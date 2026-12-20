@@ -16,6 +16,8 @@ use windows as platform;
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
+#[cfg(target_os = "macos")]
+pub use macos::{screen_access, windows};
 
 use std::{
     fmt, fs,

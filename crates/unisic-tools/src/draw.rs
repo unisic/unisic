@@ -945,7 +945,7 @@ impl Drawing {
         {
             return true;
         }
-        if key.key == "a" && m.control && !marks.is_empty() {
+        if key.key == "a" && unisic_kit::kit::cmd(m) && !marks.is_empty() {
             self.act(Action::Pick(Tool::Edit), marks, bounds);
             self.select_all(marks);
             return true;
@@ -963,8 +963,8 @@ impl Drawing {
             return true;
         }
         let action = match key.key.as_str() {
-            "z" if m.control => Some(if m.shift { Action::Redo } else { Action::Undo }),
-            "y" if m.control => Some(Action::Redo),
+            "z" if unisic_kit::kit::cmd(m) => Some(if m.shift { Action::Redo } else { Action::Undo }),
+            "y" if unisic_kit::kit::cmd(m) => Some(Action::Redo),
             k if !m.modified() => letters(k).map(Action::Pick),
             _ => None,
         };
@@ -1007,7 +1007,7 @@ impl Drawing {
                 }
                 (*caret, commit) = (0, true);
             }
-            "enter" if m.control => commit = true,
+            "enter" if unisic_kit::kit::cmd(m) => commit = true,
             "enter" => typed = Some("\n"),
             "backspace" | "delete" if selected.is_some() => typed = Some(""),
             "backspace" => {
@@ -1015,7 +1015,7 @@ impl Drawing {
                 *caret = before;
             }
             "delete" => _ = text.replace_range(*caret..after, ""),
-            "a" if m.control => (self.anchor, *caret) = (Some(0), text.len()),
+            "a" if unisic_kit::kit::cmd(m) => (self.anchor, *caret) = (Some(0), text.len()),
             // Without Shift a selection's arrow goes to its edge.
             "left" => to = Some(selected.filter(|_| !m.shift).map_or(before, |r| r.start)),
             "right" => to = Some(selected.filter(|_| !m.shift).map_or(after, |r| r.end)),

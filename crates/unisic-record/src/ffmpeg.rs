@@ -122,6 +122,53 @@ impl Child {
                 Ok(())
             });
         }
+        #[cfg(target_os = "macos")]
+        // SAFETY: between fork and exec only async-signal-safe calls (fork, waitpid, close,
+        // kqueue, kevent, kill, _exit), on nothing of the parent's memory.
+        unsafe {
+            use std::os::unix::process::CommandExt;
+            // macOS has no PR_SET_PDEATHSIG, and ffmpeg 9.1 spins on a broken pipe instead of
+            // quitting: a watcher process kills it once we are gone, however we went.
+            command.pre_exec(|| {
+                let (app, ffmpeg) = (libc::getppid(), libc::getpid());
+                let middle = libc::fork();
+                if middle == 0 {
+                    // The middle one leaves at once: launchd reaps the watcher, not ffmpeg.
+                    if libc::fork() != 0 {
+                        libc::_exit(0);
+                    }
+                    // It never execs, so it holds every descriptor of ours: a pipe it kept open
+                    // would never let an encoder see the end of its input.
+                    for fd in 0..libc::getdtablesize().min(1 << 16) {
+                        libc::close(fd);
+                    }
+                    let kq = libc::kqueue();
+                    let watch = |pid: libc::pid_t| libc::kevent {
+                        ident: pid as usize,
+                        filter: libc::EVFILT_PROC,
+                        flags: libc::EV_ADD,
+                        fflags: libc::NOTE_EXIT,
+                        data: 0,
+                        udata: std::ptr::null_mut(),
+                    };
+                    let (on_app, on_ffmpeg) = (watch(app), watch(ffmpeg));
+                    let mut fired: libc::kevent = std::mem::zeroed();
+                    // Registering a process that is gone already fails.
+                    let gone = libc::kevent(kq, &on_app, 1, std::ptr::null_mut(), 0, std::ptr::null()) < 0
+                        || (libc::kevent(kq, &on_ffmpeg, 1, std::ptr::null_mut(), 0, std::ptr::null()) == 0
+                            && libc::kevent(kq, std::ptr::null(), 0, &mut fired, 1, std::ptr::null()) == 1
+                            && fired.ident == app as usize);
+                    if gone {
+                        libc::kill(ffmpeg, libc::SIGKILL);
+                    }
+                    libc::_exit(0);
+                }
+                if middle > 0 {
+                    libc::waitpid(middle, std::ptr::null_mut(), 0);
+                }
+                Ok(())
+            });
+        }
         let child = command.spawn().map_err(|e| {
             let said = format!("{name} could not be started: {e}");
             if name != "ffmpeg" {

@@ -43,7 +43,7 @@ impl Session {
         }
         let measuring = self.drawing.tools.active == Tool::Measure;
         let step = if m.shift { 10 } else { 1 };
-        let cmd = if cfg!(target_os = "macos") { m.platform } else { m.control };
+        let cmd = unisic_kit::kit::cmd(&m);
         match key.key.as_str() {
             "escape" if self.deselect() => {}
             "escape" => self.finish(Ok(None), cx),
@@ -125,7 +125,9 @@ impl Session {
         };
         let Some(best) = (0..self.screens.len()).filter(|&i| area(self.screens[i].geometry) > 0).max_by_key(|&i| area(self.screens[i].geometry)) else { return };
         let [left, top, right, bottom] = window_selection([x, y, w, h], self.screens[best].geometry, self.screens[best].size);
+        // W records the window's area, not the window: no screen keeps a picked window.
         for (i, screen) in self.screens.iter_mut().enumerate() {
+            screen.selection.picked = None;
             if i == best { screen.selection.rect = Rect { left, top, right, bottom } } else { screen.selection.clear() }
         }
     }
@@ -204,9 +206,13 @@ mod tests {
         press(&session, "w", 0, cx);
         session.read_with(cx, |s, _| assert!(s.screens[1].selection.exists()));
         // Mostly on B (logical 220..300 of its 200..300), which is at scale 2.
-        session.update(cx, |s, _| s.active_window = Some([180, 10, 120, 30]));
+        session.update(cx, |s, _| {
+            s.active_window = Some([180, 10, 120, 30]);
+            s.screens[1].selection.picked = Some(Rect { left: 0, top: 20, right: 200, bottom: 80 });
+        });
         press(&session, "w", 0, cx);
         session.read_with(cx, |s, _| {
+            assert!(!s.screens[1].selection.is_window(), "W records the window's area");
             assert!(!s.screens[0].selection.exists());
             assert_eq!(rect(s, 1), Rect { left: 0, top: 20, right: 200, bottom: 80 });
         });

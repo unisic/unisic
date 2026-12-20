@@ -92,15 +92,19 @@ pub struct Place {
 }
 
 /// The overlays with the plain selection only, no drawing tools, named for `purpose`
-/// (a recording). Calls `done` once with the place, None when cancelled.
+/// (a recording). A bare click on one of `windows` (desktop frames, the front one first)
+/// selects it. Calls `done` once with the place and, when a click picked a window and the
+/// selection is still that, the window's desktop frame; None when cancelled.
 pub fn pick(
     purpose: Purpose,
     monitors: Vec<Monitor>,
+    windows: Vec<[i32; 4]>,
     owner: Option<WindowId>,
     cx: &mut App,
-    done: impl FnOnce(Result<Option<Place>, String>, &mut App) + 'static,
+    done: impl FnOnce(Result<Option<(Place, Option<[i32; 4]>)>, String>, &mut App) + 'static,
 ) {
-    open_with(purpose, monitors, owner, cx, move |picked, spot, cx| {
+    let frames = windows.clone();
+    open_with(purpose, monitors, windows, owner, cx, move |picked, spot, cx| {
         let place = picked.map(|_| {
             spot.map(|s| {
                 let [gx, gy, gw, gh] = s.geometry;
@@ -112,7 +116,8 @@ pub fn pick(
                     (r.width() as f64 / sx).round() as i32,
                     (r.height() as f64 / sy).round() as i32,
                 ];
-                Place { screen: s.name, geometry: s.geometry, rect, scale: sx }
+                let window = s.window.then(|| frames.iter().copied().find(|&w| window_selection(w, s.geometry, s.size) == [r.left, r.top, r.right, r.bottom])).flatten();
+                (Place { screen: s.name, geometry: s.geometry, rect, scale: sx }, window)
             })
         });
         done(place, cx)
@@ -128,7 +133,7 @@ pub fn open(
     cx: &mut App,
     done: impl FnOnce(Picked, &mut App) + 'static,
 ) {
-    open_with(purpose, monitors, owner, cx, move |picked, spot, cx| hand_off(purpose, owner, picked, spot, cx, done))
+    open_with(purpose, monitors, Vec::new(), owner, cx, move |picked, spot, cx| hand_off(purpose, owner, picked, spot, cx, done))
 }
 
 /// How a session ends: a shot goes to `done`, a spot starts the scrolling capture, which
@@ -178,7 +183,7 @@ pub fn handoff_check(owner: Option<WindowId>, cx: &mut App) -> String {
     let (narrow, short) = (ScrollStitcher::MIN_WIDTH as i32 - 1, ScrollStitcher::MIN_HEIGHT as i32 - 1);
     for (width, height, what) in [(narrow, 400, "narrow"), (300, short, "short")] {
         let rect = crate::selection::Rect { left: 10, top: 20, right: 10 + width, bottom: 20 + height };
-        let spot = crate::scroll::Spot { name: String::new(), geometry: [0, 0, 1920, 1080], size: (1920, 1080), rect, monitors: Vec::new() };
+        let spot = crate::scroll::Spot { name: String::new(), geometry: [0, 0, 1920, 1080], size: (1920, 1080), rect, window: false, monitors: Vec::new() };
         hand_off(Purpose::Shot, owner, Ok(None), Some(spot), cx, done());
         if !matches!(calls.take().as_slice(), [Err(_)]) {
             return format!("FAIL (a too-{what} selection started a scroll)");
@@ -194,6 +199,7 @@ pub fn handoff_check(owner: Option<WindowId>, cx: &mut App) -> String {
 fn open_with(
     purpose: Purpose,
     monitors: Vec<Monitor>,
+    windows: Vec<[i32; 4]>,
     owner: Option<WindowId>,
     cx: &mut App,
     done: impl FnOnce(Picked, Option<crate::scroll::Spot>, &mut App) + 'static,
@@ -207,6 +213,12 @@ fn open_with(
             let size = image.dimensions();
             let mut selection = Selection::new(size.0, size.1);
             selection.click_selects_all = purpose.tools();
+            selection.windows = windows
+                .iter()
+                .map(|&w| window_selection(w, geometry, size))
+                .filter(|[l, t, r, b]| r - l > 2 && b - t > 2)
+                .map(|[left, top, right, bottom]| crate::selection::Rect { left, top, right, bottom })
+                .collect();
             // The ruler starts on the whole screen, so the first drag measures.
             if purpose == Purpose::Measure {
                 selection.select_all();
@@ -363,8 +375,10 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
         }
     }
     // Windows: a pop-up over the whole monitor, the tool window kept on top, with no task
-    // bar button and no opening animation, as the original's frameless overlay.
-    #[cfg(windows)]
+    // bar button and no opening animation, as the original's frameless overlay. macOS: the
+    // same, at the pop-up level over the menu bar; a fullscreen window there gets a Space
+    // of its own with the menu bar above it.
+    #[cfg(any(windows, target_os = "macos"))]
     if dev::fake().is_none() {
         let opened = cx.update(|cx| cx.open_window(options(WindowKind::PopUp, WindowBounds::Windowed(bounds)), build()));
         return opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"));
@@ -385,7 +399,7 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
 impl Screen {
     fn spot(&self, all: &[Screen]) -> crate::scroll::Spot {
         let monitors = all.iter().map(|s| s.geometry).collect();
-        crate::scroll::Spot { name: self.name.clone(), geometry: self.geometry, size: self.size, rect: self.selection.rect, monitors }
+        crate::scroll::Spot { name: self.name.clone(), geometry: self.geometry, size: self.size, rect: self.selection.rect, window: self.selection.is_window(), monitors }
     }
 }
 
@@ -645,7 +659,11 @@ impl Overlay {
 
     fn track(&mut self, p: Point<gpui::Pixels>, cx: &mut Context<Self>) {
         let was = self.pointer.replace((f32::from(p.x), f32::from(p.y)));
-        if was.is_none() || (!self.loupe_hidden && self.loupe_active(cx)) {
+        // The window a click would pick is drawn: a redraw when the pointer reaches another.
+        let selection = &self.session.read(cx).screens[self.index].selection;
+        let window_at = |at: Option<(f32, f32)>| at.and_then(|(x, y)| selection.window_at(self.at(point(px(x), px(y)))));
+        let other_window = !selection.exists() && window_at(was) != window_at(self.pointer);
+        if was.is_none() || other_window || (!self.loupe_hidden && self.loupe_active(cx)) {
             cx.notify();
         }
     }
@@ -766,6 +784,10 @@ impl Render for Overlay {
         let shown = selection
             .exists()
             .then(|| [r.left as f32 / sx, r.top as f32 / sy, r.right as f32 / sx, r.bottom as f32 / sy]);
+        // With nothing selected, the window a click would pick shows as if it were.
+        let picks = self.pointer.filter(|_| !selection.exists() && !selection.dragging()).and_then(|(x, y)| selection.window_at((f64::from(x * sx), f64::from(y * sy))));
+        let painted = shown.or(picks.map(|w| [w.left as f32 / sx, w.top as f32 / sy, w.right as f32 / sx, w.bottom as f32 / sy]));
+        let r = picks.unwrap_or(r);
         let label = format!("{} × {}", r.width(), r.height());
         let hover = if selection.exists() && !session.drawing_tool() { self.hover } else { Hit::Outside };
         let purpose = session.purpose;
@@ -825,7 +847,7 @@ impl Render for Overlay {
                                 let _ = window.paint_image(at, at, Default::default(), live, 0, false);
                             }
                         }
-                        paint_selection(bounds, shown, hover, accent, &label, window, cx);
+                        paint_selection(bounds, painted, hover, accent, &label, window, cx);
                         // The selected mark: a dashed box and its handles. Not in the layer, so never saved.
                         if let Some(chrome) = &chrome {
                             unisic_tools::draw::paint_chrome(chrome, |p| point(px(p[0] / sx), px(p[1] / sy)) + bounds.origin, window);

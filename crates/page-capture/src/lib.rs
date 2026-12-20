@@ -58,6 +58,7 @@ pub fn options(cx: &App) -> unisic_after::Options {
         popup_position: text("capturePopupPosition"),
         popup_secs: int("capturePopupDurationSec"),
         popup_margin: int("capturePopupMargin"),
+        popup_over_dock: flag("capturePopupOverDock"),
         popup_style: text("capturePopupStyle"),
         popup_hidden_actions: text("hiddenNotifActions"),
         popup_action_order: text("notificationActionOrder"),
@@ -397,7 +398,12 @@ impl CapturePage {
         let history = self.history.clone();
         let tray = unisic_shell::from_tray(cx);
         cx.spawn_in(window, async move |this, cx| {
-            wait(delay, cx).await;
+            // A wait under a second shows nothing: the window goes down first, and the wait
+            // is its settle time too, instead of the two one after the other.
+            let quiet = delay < 1000;
+            if !quiet {
+                wait(delay, cx).await;
+            }
             // AppContext::hideOwnWindowForCapture: the main window sees the flag and goes
             // off the screen (src/main.rs); where the platform cannot take it away it draws
             // nothing instead.
@@ -412,10 +418,13 @@ impl CapturePage {
                     hide
                 })
                 .unwrap_or(false);
-            if hide {
-                // kSelfHideSettleMs: let the compositor show a frame without us.
-                cx.background_executor().timer(Duration::from_millis(180)).await;
-            }
+            // kSelfHideSettleMs: let the compositor show a frame without us, or without the
+            // tray menu the click came from, which fades out. KWin and Mutter animate a
+            // window away; macOS and Windows (transitions off) take it at once.
+            let gone = if cfg!(target_os = "linux") { 180 } else { 50 };
+            let settle = if tray { 180 } else if hide { gone } else { 0 };
+            let left = if quiet { delay.max(settle) } else { settle };
+            cx.background_executor().timer(Duration::from_millis(left.into())).await;
             // Through the window, not the page: the page may be gone by now, the window must come back.
             let unhide = |cx: &mut AsyncWindowContext| {
                 let _ = cx.update(|window, cx| {
@@ -895,7 +904,7 @@ impl Render for CapturePage {
                     .gap(px(8.))
                     .child(header_button("openImage", tr("Open image"), "line-image", "").on_click(|_, _, cx| page_edit::open::open_dialog(page_edit::open::OpenKind::Image, cx)))
                     .child(
-                        header_button("paste", tr("Paste"), "line-clipboard", "Ctrl V")
+                        header_button("paste", tr("Paste"), "line-clipboard", format!("{} V", unisic_kit::kit::CMD))
                             .aria_description(tr("Open the image on the clipboard in the editor, Ctrl+V"))
                             .on_click(|_, _, cx| page_edit::open::paste(cx)),
                     ),
@@ -1090,15 +1099,9 @@ impl Render for CapturePage {
                 segmented(
                     "delay",
                     &DELAYS.map(|ms| if ms == 0 { trc("CapturePage", "Off").to_owned() } else { arg(tr("%1 s"), &[&(ms / 1000)]) }),
-                    // CapturePage.qml: up to the 200 ms default is "Off", another value lights nothing.
-                    if delay <= 200 { Some(0) } else { DELAYS.iter().position(|&d| d == delay) },
-                    cx.listener(move |_, ix: &usize, _, cx| {
-                        if *ix > 0 {
-                            settings::set(cx, "captureDelayMs", DELAYS[*ix]);
-                        } else if delay > 200 {
-                            settings::set(cx, "captureDelayMs", 200);
-                        }
-                    }),
+                    // "Off" is none: the shot starts on the press. A value set in Settings lights nothing.
+                    DELAYS.iter().position(|&d| d == delay),
+                    cx.listener(move |_, ix: &usize, _, cx| settings::set(cx, "captureDelayMs", DELAYS[*ix])),
                 )
                 .aria_label(tr("Delay")),
             ))
@@ -1239,6 +1242,7 @@ impl Render for CapturePage {
             )
             .child(
                 div()
+                    .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
@@ -1246,6 +1250,7 @@ impl Render for CapturePage {
                         txt(12.)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(TEXT_PRIMARY))
+                            .truncate()
                             .child(title),
                     )
                     .child(
@@ -1259,16 +1264,25 @@ impl Render for CapturePage {
 
         page(
             main,
+            // The status stays pinned under the sections, which scroll when the window is short.
             inspector("capture-aside")
-                .track_scroll(&self.scrolls[1])
+                .overflow_hidden()
                 .aria_label(tr("Capture options"))
-                .child(after)
-                .child(inspector_divider())
-                .child(capture)
-                .child(inspector_divider())
-                .child(upload)
-                // Spycha linie statusu na dol wysokiej kolumny.
-                .child(div().flex_1())
+                .child(
+                    div()
+                        .id("capture-aside-sections")
+                        .track_scroll(&self.scrolls[1])
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .overflow_y_scroll()
+                        .child(after)
+                        .child(inspector_divider())
+                        .child(capture)
+                        .child(inspector_divider())
+                        .child(upload),
+                )
                 .child(status),
         )
     }
@@ -1627,7 +1641,7 @@ mod tests {
 
     #[gpui::test]
     fn the_delay_is_milliseconds_and_a_countdown_rounds_up(cx: &mut gpui::TestAppContext) {
-        // (captureDelayMs, when the shot is taken): the 200 ms default waits 200 ms.
+        // (captureDelayMs, when the shot is taken): 200 ms waits 200 ms.
         for (ms, at) in [(0, 0), (200, 200), (999, 999), (1000, 1000), (1500, 2000)] {
             let done = std::rc::Rc::new(std::cell::Cell::new(false));
             let flag = done.clone();

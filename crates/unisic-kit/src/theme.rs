@@ -103,15 +103,21 @@ pub fn swatches() -> Vec<u32> {
 /// Puts the windows behind glass, their grounds at the opacity given, blurred behind or
 /// not and Liquid Glass or not, or takes them out with None. The caller repaints the windows.
 pub fn set_glass(glass: Option<(f32, bool, bool)>) {
-    GROUND.store(glass.map_or(1., |(g, ..)| g.min(0.99)).to_bits(), Relaxed);
+    // Liquid Glass keeps the content opaque, as macOS does: only the rail is glass.
+    GROUND.store(glass.map_or(1., |(g, _, liquid)| if liquid { 1. } else { g.min(0.99) }).to_bits(), Relaxed);
     BLUR.store(glass.is_none_or(|(_, b, _)| b), Relaxed);
     LIQUID.store(glass.is_some_and(|(.., l)| l), Relaxed);
+}
+
+pub fn liquid() -> bool {
+    LIQUID.load(Relaxed)
 }
 
 pub fn blur() -> bool {
     BLUR.load(Relaxed)
 }
 
+/// Whether the content is see-through. Liquid Glass's window is, its content is not.
 pub fn glass() -> bool {
     f32::from_bits(GROUND.load(Relaxed)) < 1.
 }
@@ -119,8 +125,9 @@ pub fn glass() -> bool {
 /// How much of a window's ground stays with the Frosted glass preset: COSMIC's Medium
 /// strength, a soft pane text reads well on.
 pub const FROSTED_GROUND: f32 = 0.76;
-/// The Liquid Glass preset's: a clear pane that lets most of what is behind it through.
-pub const LIQUID_GROUND: f32 = 0.38;
+/// The Liquid Glass preset's, under the rail only: the content stays opaque, as in
+/// macOS's own windows.
+pub const LIQUID_GROUND: f32 = 0.72;
 
 /// The token `c` as a window's ground (the root, its rails and bars): see-through with
 /// the glass on, opaque otherwise. Cards take `card_fill`, controls `control_fill`.
@@ -146,14 +153,14 @@ pub fn card_fill(c: Rgba) -> Rgba {
 }
 
 /// A control's fill `c` (a button, a switch, a field): it takes the glass at a little
-/// over half its strength, so it still stands out from a card. Liquid Glass: 66 % opaque.
+/// over half its strength, so it still stands out from a card.
 pub fn control_fill(c: Rgba) -> Rgba {
     thinned(c, 0.55)
 }
 
-/// A card's border `c`, or Liquid Glass's bright rim in its place.
+/// A card's border `c`, or Liquid Glass's faint light edge in its place.
 pub fn rim(c: impl Into<Rgba>) -> Rgba {
-    if LIQUID.load(Relaxed) { fixed(0xFFFFFF, if is_dark() { 0.26 } else { 0.75 }) } else { c.into() }
+    if LIQUID.load(Relaxed) { fixed(0xFFFFFF, if is_dark() { 0.08 } else { 0.6 }) } else { c.into() }
 }
 
 /// Theme.isDark: whether the theme in use is a dark one.
@@ -389,9 +396,16 @@ pub const FONT_XL: f32 = 22.;
 pub const FONT_TITLE: f32 = 28.;
 
 // Qt draws with the desktop font through fontconfig; gpui's own Linux default
-// (IBM Plex Sans) is not installed here, so name the KDE default directly.
+// (IBM Plex Sans) is not installed here, so name the KDE default directly. macOS has
+// no Noto Sans: there it is the system font, as Qt's.
+#[cfg(not(target_os = "macos"))]
 pub const FONT_FAMILY: &str = "Noto Sans";
+#[cfg(not(target_os = "macos"))]
 pub const FONT_MONO: &str = "Noto Sans Mono";
+#[cfg(target_os = "macos")]
+pub const FONT_FAMILY: &str = ".SystemUIFont";
+#[cfg(target_os = "macos")]
+pub const FONT_MONO: &str = "Menlo";
 // Qt's line box is the font's ascent + descent (1.362 em for Noto Sans);
 // gpui's default of 1.618 would make every text row taller than the QML one.
 pub const LINE_HEIGHT: f32 = 1.362;

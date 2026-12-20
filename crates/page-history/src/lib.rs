@@ -602,9 +602,7 @@ impl HistoryPage {
                     .flex_col()
                     .gap(px(2.))
                     .rounded(px(RADIUS_M))
-                    .bg(rgb(SURFACE_HI))
-                    .border_1()
-                    .border_color(DIVIDER)
+                    .map(|d| unisic_kit::kit::menu_surface(d, rgb(SURFACE_HI)))
                     .line_height(relative(1.36))
                     .font_weight(FontWeight::NORMAL)
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -968,7 +966,7 @@ impl HistoryPage {
         }
         // A Popup on the window overlay in QML, so it dims the header and rail too.
         deferred(
-            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(
+            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(unisic_kit::kit::appear(
                 div()
                     .id("confirm-scrim")
                     .w(vp.width)
@@ -1021,8 +1019,8 @@ impl HistoryPage {
                                         cx.notify();
                                     }))),
                             ),
-                    ),
-            ),
+                    ), "confirm-scrim", unisic_kit::theme::ANIM_MED, cx),
+),
         )
         .with_priority(2)
         .into_any_element()

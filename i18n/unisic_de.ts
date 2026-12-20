@@ -2046,6 +2046,18 @@
         <translation>Symbol zu Ihren Symbolen im Systembereich hinzugefügt</translation>
     </message>
     <message>
+        <source>Remove this icon</source>
+        <translation>Dieses Symbol entfernen</translation>
+    </message>
+    <message>
+        <source>Icon removed</source>
+        <translation>Symbol entfernt</translation>
+    </message>
+    <message>
+        <source>Could not remove %1</source>
+        <translation>%1 konnte nicht entfernt werden</translation>
+    </message>
+    <message>
         <location filename="../src/platform/DesktopShell.cpp" line="243"/>
         <source>Unisic starts hidden in the tray so its capture shortcuts work right after you log in.</source>
         <translation>Unisic startet versteckt im Systembereich, damit seine Tastenkürzel gleich nach dem Anmelden funktionieren.</translation>
@@ -6510,6 +6522,126 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     <message>
         <source>Frosted glass</source>
         <translation>Milchglas</translation>
+    </message>
+    <message>
+        <source>Make a theme</source>
+        <translation>Theme erstellen</translation>
+    </message>
+    <message>
+        <source>Pick the colors of your own theme and see them on the whole app as you go. It is saved to the themes folder.</source>
+        <translation>Wähle die Farben deines eigenen Themes und sieh sie sofort in der ganzen App. Es wird im Themes-Ordner gespeichert.</translation>
+    </message>
+    <message>
+        <source>Create theme</source>
+        <translation>Theme erstellen</translation>
+    </message>
+    <message>
+        <source>My theme</source>
+        <translation>Mein Theme</translation>
+    </message>
+    <message>
+        <source>Primary</source>
+        <translation>Primär</translation>
+    </message>
+    <message>
+        <source>Secondary</source>
+        <translation>Sekundär</translation>
+    </message>
+    <message>
+        <source>Tertiary</source>
+        <translation>Tertiär</translation>
+    </message>
+    <message>
+        <source>Accent</source>
+        <translation>Akzent</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Hintergrund</translation>
+    </message>
+    <message>
+        <source>Cards</source>
+        <translation>Karten</translation>
+    </message>
+    <message>
+        <source>Text on accent</source>
+        <translation>Text auf Akzent</translation>
+    </message>
+    <message>
+        <source>The whole app shows the colors as you pick them. Cancel puts your theme back.</source>
+        <translation>Die ganze App zeigt die Farben, sobald du sie wählst. Abbrechen stellt dein Theme wieder her.</translation>
+    </message>
+    <message>
+        <source>Save theme</source>
+        <translation>Theme speichern</translation>
+    </message>
+    <message>
+        <source>Theme “%1” saved</source>
+        <translation>Theme „%1“ gespeichert</translation>
+    </message>
+    <message>
+        <source>The theme was not saved: %1</source>
+        <translation>Das Theme wurde nicht gespeichert: %1</translation>
+    </message>
+    <message>
+        <source>Community themes</source>
+        <translation>Community-Themes</translation>
+    </message>
+    <message>
+        <source>Themes other people made and shared. Install puts one in the themes folder and uses it.</source>
+        <translation>Themes, die andere erstellt und geteilt haben. Installieren legt eines im Themes-Ordner ab und verwendet es.</translation>
+    </message>
+    <message>
+        <source>Browse themes</source>
+        <translation>Themes durchsuchen</translation>
+    </message>
+    <message>
+        <source>Loading the gallery…</source>
+        <translation>Galerie wird geladen…</translation>
+    </message>
+    <message>
+        <source>The gallery could not be loaded: %1</source>
+        <translation>Die Galerie konnte nicht geladen werden: %1</translation>
+    </message>
+    <message>
+        <source>The theme “%1” is not in the gallery.</source>
+        <translation>Das Theme „%1“ ist nicht in der Galerie.</translation>
+    </message>
+    <message>
+        <source>A link asks to install this theme. Install it?</source>
+        <translation>Ein Link möchte dieses Theme installieren. Installieren?</translation>
+    </message>
+    <message>
+        <source>No themes in the gallery yet.</source>
+        <translation>Noch keine Themes in der Galerie.</translation>
+    </message>
+    <message>
+        <source>by %1</source>
+        <translation>von %1</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Installieren</translation>
+    </message>
+    <message>
+        <source>Theme “%1” installed</source>
+        <translation>Theme „%1“ installiert</translation>
+    </message>
+    <message>
+        <source>Ignore the Dock</source>
+        <translation>Dock ignorieren</translation>
+    </message>
+    <message>
+        <source>Measures the distance from the bottom of the screen instead of the top of the Dock, so the card may cover the Dock.</source>
+        <translation>Misst den Abstand vom unteren Bildschirmrand statt vom Dock, die Karte kann das Dock also verdecken.</translation>
+    </message>
+    <message>
+        <source>Minimal Dock icon</source>
+        <translation>Minimales Dock-Symbol</translation>
+    </message>
+    <message>
+        <source>Shows the aperture alone in the Dock, without its tile.</source>
+        <translation>Zeigt im Dock nur die Blende, ohne ihre Kachel.</translation>
     </message>
     <message>
         <source>Liquid Glass</source>

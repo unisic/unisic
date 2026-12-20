@@ -232,6 +232,8 @@ pub enum Event {
     Scheme(bool),
     /// The tray's update entry.
     Update,
+    /// A unisic://theme/<id> link: the Settings page asks whether to install it.
+    Theme(String),
 }
 
 fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<Event>) {
@@ -405,6 +407,8 @@ fn follow_settings(cx: &mut App) {
 
 // The tray shows the picture Settings chose, tinted for the system's scheme.
 fn show_tray_icon(cx: &App) {
+    #[cfg(target_os = "macos")]
+    tray::dock_icon(settings::get(cx).dock_icon_minimal());
     let Some(shell) = cx.try_global::<Shell>() else { return };
     let dark = shell.dark.unwrap_or_else(|| matches!(cx.window_appearance(), gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark));
     if let Some(tray) = shell.tray.as_ref() {
@@ -482,8 +486,6 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
     #[cfg(target_os = "macos")]
-    tray::dock_icon();
-    #[cfg(target_os = "macos")]
     if desktop_enabled("tray") {
         tray::dock(&cx.global::<Shell>().options.tray_hidden.clone(), supported, cx);
     }
@@ -520,6 +522,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                     dispatch(Action::CaptureMonitor, cx);
                 }
                 Event::Update => update::clicked(cx),
+                Event::Theme(id) => cx.set_global(unisic_kit::kit::ThemeLink(Some(id))),
                 Event::Scheme(dark) => {
                     cx.global_mut::<Shell>().dark = Some(dark);
                     show_tray_icon(cx);

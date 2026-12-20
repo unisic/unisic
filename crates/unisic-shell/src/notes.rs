@@ -199,8 +199,7 @@ impl Notes {
     /// Starts in Polish when the interface language is Polish.
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         let language = unisic_kit::settings::get(cx).ui_language();
-        let system = || ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|n| std::env::var(n).ok().filter(|v| !v.is_empty())).unwrap_or_default();
-        Self { polish: language == "pl" || (language == "system" && system().starts_with("pl")) }
+        Self { polish: language == "pl" || (language == "system" && unisic_settings::filename::system_locale().starts_with("pl")) }
     }
 }
 

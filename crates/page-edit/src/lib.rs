@@ -223,7 +223,7 @@ impl Render for EditPage {
                             )),
                     )
                     .child(
-                        header_button("paste", tr("Paste"), "line-clipboard", "Ctrl V")
+                        header_button("paste", tr("Paste"), "line-clipboard", format!("{} V", unisic_kit::kit::CMD))
                             .aria_description(tr("Open the image on the clipboard in the editor, Ctrl+V"))
                             .on_click(|_, _, cx| open::paste(cx)),
                     ),

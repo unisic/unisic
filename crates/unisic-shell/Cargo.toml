@@ -46,10 +46,11 @@ windows-sys = { version = "0.61.2", features = [
 windows-registry = "0.6.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# In the tree already (gpui): the Dock icon of a binary started outside an app bundle.
+# In the tree already (gpui): the Dock icon of a binary started outside an app bundle
+# and the menu bar icon.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSGeometry"] }
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
 # gpui's own SVG renderer, here for the tray icon: StatusNotifierItem wants raw ARGB and

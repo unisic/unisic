@@ -201,8 +201,15 @@ fn category(name: &str) -> Option<String> {
 
 /// QLocale::system().name() as the interface language reads it: LC_ALL, LC_MESSAGES,
 /// LANG, and over a locale that is not C the first entry of LANGUAGE ("pl_PL", "de").
-/// On Windows the user's locale; "C" where nothing says.
+/// On Windows the user's locale; on macOS the first of the preferred languages, which a
+/// GUI app gets no LANG for ("pl_PL", "zh_TW" for any Traditional Chinese); "C" where
+/// nothing says.
 pub fn system_locale() -> String {
+    #[cfg(target_os = "macos")]
+    if let Some(first) = objc2_foundation::NSLocale::preferredLanguages().firstObject() {
+        let first = first.to_string();
+        return if first.starts_with("zh-Hant") { "zh_TW".into() } else { first.replace('-', "_") };
+    }
     #[cfg(windows)]
     {
         let mut name = [0u16; 85];

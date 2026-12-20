@@ -111,10 +111,19 @@ fn size(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |m| m.len())
 }
 
-/// Linux, and Windows on x86_64, which the pinned zip is built for; elsewhere the editor and
-/// Settings leave the feature out.
+/// Linux, and Windows on x86_64, which the pinned zip is built for; macOS 14+ with Vision's own
+/// model; elsewhere the editor and Settings leave the feature out.
 pub fn available() -> bool {
-    cfg!(any(target_os = "linux", all(windows, target_arch = "x86_64")))
+    #[cfg(target_os = "macos")]
+    let here = crate::vision::subject_mask_available();
+    #[cfg(not(target_os = "macos"))]
+    let here = cfg!(any(target_os = "linux", all(windows, target_arch = "x86_64")));
+    here
+}
+
+/// The system does it (macOS): there is no runtime or model to download or show.
+pub fn system() -> bool {
+    cfg!(target_os = "macos")
 }
 
 /// x86_64 outside the Flatpak: a missing runtime is fetched with the model. Inside the Flatpak
@@ -137,6 +146,9 @@ pub fn runtime_found() -> bool {
 }
 
 pub fn ready() -> bool {
+    if system() {
+        return available();
+    }
     runtime_found() && model_installed()
 }
 
@@ -207,7 +219,7 @@ pub fn download_state() -> Download {
 pub fn start_download() -> bool {
     {
         let mut d = lock(&DOWNLOAD);
-        if d.running || !available() {
+        if d.running || !available() || system() {
             return false;
         }
         *d = Download { running: true, ..Download::default() };
@@ -512,6 +524,12 @@ pub fn remove(image: &RgbaImage) -> Result<RgbaImage, String> {
 }
 
 fn remove_now(image: &RgbaImage) -> Result<RgbaImage, String> {
+    #[cfg(target_os = "macos")]
+    return crate::vision::remove(image).map_err(|why| {
+        eprintln!("unisic-gpui: background removal: Vision: {why}");
+        arg(tr("Background removal failed: %1"), &[&why])
+    });
+    #[allow(unreachable_code)]
     if !ready() {
         return Err(tr("Background removal needs ONNX Runtime and its model - see Settings > Editor").into());
     }

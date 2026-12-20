@@ -43,6 +43,41 @@ pub fn drop_shadow(color: impl Into<Rgba>, y: f32, blur: f32) -> Vec<BoxShadow> 
     vec![BoxShadow::new(px(0.), px(y), color.into().into()).blur_radius(px(blur))]
 }
 
+/// A floating list's face (a dropdown, a context menu, a popup). Under Liquid Glass a pane
+/// of the controls' glass with a light rim, kept solid whatever the window's glass lets
+/// through: nothing blurs what lies under it inside the window, so even 5% of it showed
+/// the text below as a ghost between the rows.
+pub fn menu_surface<E: Styled>(d: E, fill: Rgba) -> E {
+    let d = d.border_1();
+    if liquid() {
+        glass_fill(d.border_color(rim(DIVIDER)).shadow(drop_shadow(SHADOW, 5., 28.)), Rgba { a: 1., ..fill })
+    } else {
+        d.bg(fill).border_color(DIVIDER)
+    }
+}
+
+/// A control's fill: under the Liquid Glass style lighter at the top, as light falls on
+/// glass; the fill as it is under the others.
+pub fn glass_fill<E: Styled>(d: E, fill: Rgba) -> E {
+    if liquid() {
+        d.bg(linear_gradient(180., linear_color_stop(mix(fill, alpha(0xFFFFFF, fill.a), 0.18), 0.), linear_color_stop(fill, 1.)))
+    } else {
+        d.bg(fill)
+    }
+}
+
+/// The sheen along a Liquid Glass control's top edge, `inset` in from its corners. A child
+/// of a `relative` control; it takes no room.
+pub fn sheen(inset: f32) -> Div {
+    div().absolute().top_0().left(px(inset)).right(px(inset)).h(px(1.)).bg(EDGE_LIGHT)
+}
+
+/// The Liquid Glass rim, faded in with `t`.
+fn rim_at(t: f32) -> Rgba {
+    let c = rim(DIVIDER);
+    Rgba { a: c.a * t, ..c }
+}
+
 fn thumb() -> Div {
     div()
         .rounded_full()
@@ -52,6 +87,7 @@ fn thumb() -> Div {
             linear_color_stop(rgb(THUMB_BOTTOM), 1.),
         ))
         .shadow(drop_shadow(alpha(0, 0.45 * 0.6), 2., 8.))
+        .when(liquid(), |d| d.border_1().border_color(rim(DIVIDER)))
 }
 
 /// The page slot's size: the window less the shell's header and rail.
@@ -271,15 +307,23 @@ pub fn button(
         Variant::Ghost => alpha(ACCENT, 0.14),
         _ => control_fill(lighter(base, 1.12)),
     };
+    // Liquid Glass: a pane with a light rim and a sheen along its top, over a soft shadow.
+    let liquid = liquid() && variant != Variant::Ghost;
     // QML draws the border inside the width; gpui adds it, so the padding gives it back.
-    let bordered = matches!(variant, Variant::Ghost | Variant::Tonal | Variant::Outline);
+    let bordered = liquid || matches!(variant, Variant::Ghost | Variant::Tonal | Variant::Outline);
     let pad_x = (if compact { 14. } else { 20. }) - (if bordered { 1. } else { 0. });
     let icon_size = match (variant, compact) {
         (Variant::Outline, _) => 15.,
         (_, true) => 16.,
         _ => 18.,
     };
-    let rest = if variant == Variant::Ghost { clear(hover) } else { control_fill(rgb(base)) };
+    let rest = match variant {
+        Variant::Ghost => clear(hover),
+        // The card shows through the pane; the accent stays strong enough to carry its label.
+        _ if liquid => alpha(base, if matches!(variant, Variant::Tonal | Variant::Outline) { 0.55 } else { 0.9 }),
+        _ => control_fill(rgb(base)),
+    };
+    let radius = if compact { 17. } else { 21. };
     div()
         .id(id.clone())
         .role(Role::Button)
@@ -294,7 +338,9 @@ pub fn button(
         .justify_center()
         .gap(px(7.))
         .rounded_full()
-        .when(bordered, |d| {
+        .when(liquid, |d| d.relative().border_1().border_color(rim(DIVIDER)).child(sheen(radius / 2.)))
+        .when(liquid && matches!(variant, Variant::Tonal | Variant::Outline), |d| d.shadow(drop_shadow(alpha(0, 0.45 * 0.35), 2., 10.)))
+        .when(bordered && !liquid, |d| {
             d.border_1().border_color(if variant == Variant::Outline {
                 alpha(ACCENT, 0.14)
             } else {
@@ -320,7 +366,9 @@ pub fn button(
             d.child(icon(icon_name, icon_size).text_color(fg))
         })
         .when(!label.is_empty(), |d| d.child(label))
-        .fade(id, 0., ANIM_FAST, move |d, _, h| d.bg(mix(rest, hover, h)))
+        .fade(id, 0., ANIM_FAST, move |d, _, h| {
+            if liquid { glass_fill(d, mix(rest, Rgba { a: rest.a, ..lighter(base, 1.12) }, h)) } else { d.bg(mix(rest, hover, h)) }
+        })
         .pressed(0.04)
         .tab_stop(if bordered { 1. } else { 2. }, if compact { 15. } else { 19. })
 }
@@ -353,7 +401,7 @@ pub fn icon_button_tip(
         .when(!tip.is_empty(), |d| d.aria_label(tip.clone()))
         .cursor_pointer()
         .fade(id, 0., ANIM_FAST, move |d, _, t| {
-            let d = if active { d } else { d.bg(mix(clear(hover), hover, t)) };
+            let d = if active { d } else { glass_fill(d, mix(clear(hover), hover, t)).when(liquid(), |d| d.border_color(rim_at(t))) };
             d.when(t > 0. && !tip.is_empty(), |d| d.child(hover_tip_over(tip, t, h)))
         })
         .pressed(0.08)
@@ -376,7 +424,8 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
         .items_center()
         .justify_center()
         .rounded(px(RADIUS_M))
-        .when(active, |d| d.bg(control_fill(rgb(ACCENT))))
+        .when(liquid(), |d| d.relative().border_1().border_color(rim_at(f32::from(u8::from(active)))).when(active, |d| d.child(sheen(RADIUS_M / 2.))))
+        .when(active, |d| glass_fill(d, control_fill(rgb(ACCENT))))
         .child(icon(icon_name, icon_size).text_color(rgb(if active {
             TEXT_ON_ACCENT
         } else {
@@ -472,13 +521,16 @@ fn chip_of(id: ElementId, face: impl IntoElement, label: SharedString, active: b
         .items_center()
         .justify_center()
         .rounded(px(RADIUS_M))
+        .when(liquid(), |d| d.relative().border_1().when(active, |d| d.child(sheen(RADIUS_M / 2.))))
         .when(enabled, |d| d.cursor_pointer())
         .child(face);
     let chip = if enabled { chip } else { disabled(chip, 0.35) };
     let chip = chip
         .fade(id, f32::from(u8::from(active)), ANIM_FAST, move |d, t, h| {
             let h = if enabled { h } else { 0. };
-            d.bg(state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18))).when(h > 0. && !tip.is_empty(), |d| d.child(hover_tip(tip, h)))
+            glass_fill(d, state_bg(t, h, rgb(ACCENT), alpha(ACCENT, 0.18)))
+                .when(liquid(), |d| d.border_color(rim_at(t.max(h))))
+                .when(h > 0. && !tip.is_empty(), |d| d.child(hover_tip(tip, h)))
         })
         .pressed(if enabled { 0.1 } else { 0. });
     if enabled { chip.tab_stop(3., RADIUS_M - 3.) } else { chip }
@@ -549,7 +601,7 @@ pub fn switch(id: impl Into<ElementId>, checked: bool) -> Animated<Stateful<Div>
             // scaleX 1, 1.16, 1 around its centre while it travels.
             let w = 18. * (1. + 0.16 * (std::f32::consts::PI * t).sin());
             let left = 3. + 18. * x - (w - 18.) / 2.;
-            d.bg(mix(off, on, lit)).child(
+            glass_fill(d, mix(off, on, lit)).when(liquid(), |d| d.child(sheen(12.))).child(
                 thumb()
                     .id("thumb")
                     .absolute()
@@ -581,13 +633,15 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, selected: 
         .items_center()
         .rounded_full()
         .border_1()
+        .when(liquid(), |d| d.relative().child(sheen(16.)))
         .cursor_pointer()
         .text_size(px(FONT_S))
         .font_weight(FontWeight::MEDIUM)
         .fade(id, f32::from(u8::from(selected)), ANIM_FAST, move |d, t, h| {
             let check = eased_toward(selected, t, OUT_CUBIC);
-            d.bg(control_fill(mix(rgb(SURFACE), rgb(ACCENT), t * (0.11 + 0.05 * h))))
-                .border_color(mix(mix(DIVIDER.rgba(), TEXT_25.rgba(), h), alpha(ACCENT, 0.42 + 0.18 * h), t))
+            let border = mix(mix(DIVIDER.rgba(), TEXT_25.rgba(), h), alpha(ACCENT, 0.42 + 0.18 * h), t);
+            glass_fill(d, control_fill(mix(rgb(SURFACE), rgb(ACCENT), t * (0.11 + 0.05 * h))))
+                .border_color(if liquid() { mix(rim(DIVIDER), border, t) } else { border })
                 .text_color(mix(TEXT_SECONDARY.rgba(), rgb(TEXT_PRIMARY), t.max(h)))
                 .child(
                     div()
@@ -632,9 +686,10 @@ pub fn mini_switch_inert(id: impl Into<ElementId>, checked: bool) -> Animated<St
                     .w(px(36.))
                     .h(px(20.))
                     .rounded(px(10.))
-                    .bg(track)
                     .border_1()
-                    .border_color(if checked { track } else { alpha(ACCENT, 0.24) })
+                    .border_color(if liquid() { rim(DIVIDER) } else if checked { track } else { alpha(ACCENT, 0.24) })
+                    .map(|d| glass_fill(d, track))
+                    .when(liquid(), |d| d.child(sheen(8.)))
                     // Offsets count from inside the border: QML's x 3..18 and y (20 - knob) / 2.
                     .child(
                         div()
@@ -643,7 +698,7 @@ pub fn mini_switch_inert(id: impl Into<ElementId>, checked: bool) -> Animated<St
                             .left(px(2. + 15. * x))
                             .size(px(knob))
                             .rounded_full()
-                            .bg(if checked { rgb(PRIMARY) } else { TEXT_SECONDARY.rgba() }),
+                            .map(|d| glass_fill(d, if checked { rgb(PRIMARY) } else { TEXT_SECONDARY.rgba() })),
                     ),
             )
         },
@@ -900,9 +955,9 @@ pub fn segmented(
         .h(px(36.))
         .p(px(3.))
         .rounded(px(RADIUS_M))
-        .bg(control_fill(rgb(PRIMARY)))
+        .map(|d| glass_fill(d, control_fill(rgb(PRIMARY))))
         .border_1()
-        .border_color(alpha(ACCENT, 0.10))
+        .border_color(if liquid() { rim(DIVIDER) } else { alpha(ACCENT, 0.10) })
         .ease_to(id, current.map_or(0., |ix| ix as f32), ANIM_SPRING, SPRING_SMOOTH, move |d, at| {
             // Under the labels: drawn first, so every label paints over it.
             d.child(
@@ -920,9 +975,10 @@ pub fn segmented(
                                 .rounded(px(RADIUS_M - 4.))
                                 // Under glass a dark fill on the track's own fill adds up to
                                 // the darkest spot of the pane: the pick takes a light tint.
-                                .bg(if glass() { alpha(TERTIARY, 0.7) } else { rgb(SURFACE_TOP) })
+                                .map(|d| glass_fill(d, if glass() { alpha(TERTIARY, 0.7) } else { rgb(SURFACE_TOP) }))
                                 .border_1()
-                                .border_color(DIVIDER)
+                                .border_color(rim(DIVIDER))
+                                .when(liquid(), |d| d.child(sheen(RADIUS_M / 2.)))
                                 .shadow(drop_shadow(alpha(0, 0.18), 1., 3.)),
                         )
                     })
@@ -936,7 +992,9 @@ pub fn sidebar_item(window: &Window, icon_name: &'static str, label: &'static st
     // fontSizeMode: Text.HorizontalFit down to minimumPixelSize 9: German and Italian
     // labels run past the tile at 11 px. What is still too long elides.
     let weight = if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM };
-    let room = 60. - 2. * SPACING_XS;
+    // 2 px short of the tile: a label measured to the exact room still elides once
+    // rendered, as macOS's San Francisco lays out a fraction wider than its shaped line.
+    let room = 60. - 2. * SPACING_XS - 2.;
     let size = (11. * room / text_width(window, label, 11., weight, None)).clamp(9., 11.);
     div()
         .id(label)
@@ -1299,14 +1357,31 @@ pub struct SettingsAt(pub Option<(&'static str, SharedString)>);
 
 impl gpui::Global for SettingsAt {}
 
+/// A unisic://theme/<id> link of the website's gallery, waiting for the Settings page
+/// to ask whether to install that theme.
+pub struct ThemeLink(pub Option<String>);
+
+impl gpui::Global for ThemeLink {}
+
 pub fn open_settings(tab: &'static str, query: &str, window: &mut Window, cx: &mut App) {
     cx.set_global(SettingsAt(Some((tab, query.to_owned().into()))));
     show_page("Settings", window, cx);
 }
 
-/// Kbd: a key cap.
+/// Ctrl, and on macOS also Command: the modifier of every in-app shortcut. A Mac takes
+/// Ctrl too, which a remote desktop from a PC (RustDesk) sends in Command's place.
+pub fn cmd(m: &gpui::Modifiers) -> bool {
+    m.control || cfg!(target_os = "macos") && m.platform
+}
+
+/// [`cmd`]'s key as a key cap names it.
+pub const CMD: &str = if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl" };
+
+/// Kbd: a key cap. On macOS the modifier names become the symbols a Mac shows, run
+/// together ("Ctrl K" is a global hotkey's Control there, [`CMD`] is Command).
 pub fn kbd(text: impl Into<SharedString>) -> Div {
-    div()
+    let text = text.into();
+    let cap = div()
         .min_w(px(22.))
         .h(px(22.))
         .px(px(5.))
@@ -1314,16 +1389,46 @@ pub fn kbd(text: impl Into<SharedString>) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded(px(5.))
-        .bg(control_fill(rgb(PRIMARY)))
         .border_1()
-        .border_color(alpha(ACCENT, 0.18))
-        .font_family(FONT_MONO)
-        .text_size(px(11.))
+        // Liquid Glass: a clear capsule of the same glass, not a dark well in it.
+        .map(|d| match liquid() {
+            true => glass_fill(d.rounded_full().border_color(rim(DIVIDER)), alpha(TEXT_PRIMARY, 0.08)),
+            false => d.rounded(px(5.)).bg(control_fill(rgb(PRIMARY))).border_color(alpha(ACCENT, 0.18)),
+        })
         .font_weight(FontWeight::MEDIUM)
         .text_color(alpha(TEXT_PRIMARY, 0.85))
-        .whitespace_nowrap()
-        .child(text.into())
+        .whitespace_nowrap();
+    if !cfg!(target_os = "macos") {
+        return cap.font_family(FONT_MONO).text_size(px(11.)).child(text);
+    }
+    // Menlo has no modifier symbols: the fallback drew them small and low against the
+    // letter. The system face has them, and each key is its own box, a hair apart.
+    cap.font_family(FONT_FAMILY)
+        .text_size(px(12.))
+        .gap(px(2.))
+        .children(text.split(' ').map(|k| SharedString::from(key_glyph(k).to_owned())))
+}
+
+/// A key's name as macOS prints it: the modifiers as their symbols.
+fn key_glyph(key: &str) -> &str {
+    match key {
+        "Meta" => "\u{2318}",
+        "Ctrl" => "\u{2303}",
+        "Alt" => "\u{2325}",
+        "Shift" => "\u{21E7}",
+        k => k,
+    }
+}
+
+/// A chord's keys (`settings::keys`) as running text: "Meta+Shift+I", on macOS "\u{21E7}\u{2318}I",
+/// the modifiers in Apple's order.
+pub fn chord(keys: &[String]) -> String {
+    if !cfg!(target_os = "macos") {
+        return keys.join("+");
+    }
+    let mut keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    keys.sort_by_key(|k| ["Ctrl", "Alt", "Shift", "Meta"].iter().position(|m| m == k).unwrap_or(4));
+    keys.into_iter().map(key_glyph).collect()
 }
 
 /// The tiles' shared look: SURFACE_TOP and a stronger border on hover, half opacity
@@ -1857,13 +1962,12 @@ pub fn recent_strip_on(
                                 .child(empty),
                         )
                     } else {
-                        d.child(
-                            div()
-                                .w(px(view_w))
-                                .flex()
-                                .flex_wrap()
-                                .children(items.iter().take(shown).enumerate().map(tile)),
-                        )
+                        // A row each, not one wrapping box: cells of view_w / per_row add up to
+                        // a hair over view_w, and the last one went down to a second row.
+                        let n = per_row as usize;
+                        d.children(items[..shown.min(items.len())].chunks(n).enumerate().map(|(r, row)| {
+                            div().w(px(view_w)).flex().children(row.iter().enumerate().map(|(c, it)| tile((r * n + c, it))))
+                        }))
                     }
                 }),
         )
@@ -1875,10 +1979,11 @@ pub fn header_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     icon_name: &'static str,
-    kbd_text: &'static str,
+    kbd_text: impl Into<SharedString>,
 ) -> Animated<Stateful<Div>> {
     let id = id.into();
     let label = label.into();
+    let kbd_text = kbd_text.into();
     let has_kbd = !kbd_text.is_empty();
     div()
         .id(id.clone())
@@ -1890,10 +1995,16 @@ pub fn header_button(
         .flex_none()
         .items_center()
         .gap(px(if has_kbd { 10. } else { 8. }))
-        .pl(px(13.))
-        .pr(px(if has_kbd { 7. } else { 13. }))
-        .rounded(px(8.))
+        .pl(px(if liquid() { 14. } else { 13. }))
+        // Liquid Glass: a capsule, the key's capsule 6 px in from its end all round.
+        .pr(px(match (has_kbd, liquid()) {
+            (true, true) => 6.,
+            (true, false) => 7.,
+            (false, true) => 14.,
+            (false, false) => 13.,
+        }))
         .border_1()
+        .map(|d| if liquid() { d.rounded_full().relative().child(sheen(12.)) } else { d.rounded(px(8.)) })
         .cursor_pointer()
         .whitespace_nowrap()
         .when(!icon_name.is_empty(), |d| d.child(icon(icon_name, 16.)))
@@ -1905,7 +2016,8 @@ pub fn header_button(
         )
         .when(has_kbd, |d| d.child(kbd(kbd_text)))
         .fade(id, 0., ANIM_FAST, |d, _, h| {
-            d.bg(control_fill(mix(rgb(SURFACE), rgb(SURFACE_TOP), h))).border_color(mix(alpha(ACCENT, 0.14), ACCENT_32, h))
+            let border = mix(alpha(ACCENT, 0.14), ACCENT_32, h);
+            glass_fill(d, control_fill(mix(rgb(SURFACE), rgb(SURFACE_TOP), h))).border_color(if liquid() { mix(rim(DIVIDER), border, h) } else { border })
         })
         .tab_stop(-5., 12.)
 }

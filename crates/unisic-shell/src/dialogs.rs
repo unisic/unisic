@@ -28,14 +28,14 @@ pub enum Dialog {
 
 /// Main.qml's shortcutsHelp model; keep it in step with the window's key bindings.
 pub const SHORTCUTS: [(&[&str], &str); 8] = [
-    (&["Ctrl", "/"], "Show / hide this list"),
-    (&["Ctrl", "W"], "Hide window to tray"),
-    (&["Ctrl", "Q"], "Quit Unisic"),
+    (&[unisic_kit::kit::CMD, "/"], "Show / hide this list"),
+    (&[unisic_kit::kit::CMD, "W"], "Hide window to tray"),
+    (&[unisic_kit::kit::CMD, "Q"], "Quit Unisic"),
     (&["F11"], "Toggle full screen"),
-    (&["Ctrl", "V"], "Paste an image into the editor"),
-    (&["Ctrl", ","], "Open Settings"),
-    (&["Ctrl", "K"], "Search actions, settings and captures"),
-    (&["Ctrl", "1"], "Jump to a page (Ctrl+1 \u{2026} Ctrl+7)"),
+    (&[unisic_kit::kit::CMD, "V"], "Paste an image into the editor"),
+    (&[unisic_kit::kit::CMD, ","], "Open Settings"),
+    (&[unisic_kit::kit::CMD, "K"], "Search actions, settings and captures"),
+    (&[unisic_kit::kit::CMD, "1"], "Jump to a page (Ctrl+1 \u{2026} Ctrl+7)"),
 ];
 
 /// Ctrl+/: opens the list, or closes it when it is the open dialog. Another dialog
@@ -62,7 +62,8 @@ const TOOLS: &[(&str, &[&str])] = &[
 // CZYTAJ.txt); the rest goes through the system's own APIs.
 #[cfg(windows)]
 const TOOLS: &[(&str, &[&str])] = &[("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]), ("curl", &["curl"])];
-// macOS: ffmpeg from Homebrew; screencapture, curl and zip come with the system.
+// macOS: ffmpeg beside the binary in the app bundle, else Homebrew's; screencapture, curl
+// and zip come with the system.
 #[cfg(target_os = "macos")]
 const TOOLS: &[(&str, &[&str])] = &[("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]), ("curl", &["curl"]), ("zip", &["zip"])];
 
@@ -79,8 +80,9 @@ pub fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
         (label, missing.is_empty(), detail)
     };
     let mut rows: Vec<_> = TOOLS.iter().copied().map(row).collect();
-    // Windows runs PaddleOCR only, from the bundle: a missing Tesseract pack is no gap there.
-    if cfg!(windows) {
+    // Windows runs PaddleOCR only, from the bundle, and macOS Vision, part of the system: a
+    // missing Tesseract pack is no gap there.
+    if cfg!(any(windows, target_os = "macos")) {
         return rows;
     }
     let packs = tessdata();
@@ -506,8 +508,7 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         }
     };
     let (name, about) = identity(dialog, cx.global::<Shell>().step);
-    Some(
-        div()
+    let el = div()
             .id("dialog")
             .role(gpui::Role::Dialog)
             .aria_label(name)
@@ -517,9 +518,8 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             .absolute()
             .inset_0()
             .occlude()
-            .child(body)
-            .into_any_element(),
-    )
+            .child(body);
+    Some(unisic_kit::kit::appear(el, "dialog", ANIM_MED, cx))
 }
 
 /// The screen reader's name for the dialog, and for the tour where it is.
@@ -685,7 +685,7 @@ fn update_prompt(version: &str) -> AnyElement {
 
 fn shortcuts() -> AnyElement {
     let rows = SHORTCUTS.into_iter().map(|(keys, label)| {
-        let label = trc("Main", label);
+        let label = if cfg!(target_os = "macos") { trc("Main", label).replace("Ctrl+", unisic_kit::kit::CMD) } else { trc("Main", label).to_owned() };
         let caps = keys.iter().enumerate().flat_map(|(i, key)| {
             let plus = (i > 0).then(|| div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child("+").into_any_element());
             let cap = div()
@@ -783,7 +783,7 @@ mod tests {
         let rows = report(dir.as_os_str());
         assert_eq!(rows[0], ("ffmpeg / ffprobe", false, "Missing from this install: ffprobe.".into()));
         assert!(rows.contains(&("curl", true, "Found.".into())));
-        assert_eq!(rows.iter().any(|row| row.0 == "OCR language pack"), !cfg!(windows));
+        assert_eq!(rows.iter().any(|row| row.0 == "OCR language pack"), !cfg!(any(windows, target_os = "macos")));
         let text = diagnostics(dir.as_os_str(), "portal", std::path::Path::new("/cfg/settings.json"), Some("not loaded"), [true, false]);
         assert!(text.contains("\nKWin on bus: yes\nForce blur (Better Blur): not loaded\n\n[Capabilities]\n"), "{text}");
         assert!(text.contains("\nScreenshot cursor: yes\nCursor metadata: no\nVideo playback: "), "{text}");

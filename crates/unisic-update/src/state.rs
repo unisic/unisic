@@ -475,6 +475,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "macOS has no published build: every reply reads as none")]
     fn the_feeds_answer_reads_as_the_original_does() {
         assert_eq!(read_reply(Ok((404, vec![])), false), Ok(None));
         assert_eq!(read_reply(Ok((200, b"[]".to_vec())), true), Ok(None));
@@ -488,7 +489,8 @@ mod tests {
         assert_eq!(read_reply(Err("Could not resolve host: api.github.com".into()), false).unwrap_err(), "Could not resolve host: api.github.com");
     }
 
-    #[cfg(unix)]
+    // macOS has no published build: its check finds nothing (read_reply).
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[gpui::test]
     fn a_found_version_is_announced_once_then_downloaded_checked_and_staged(cx: &mut TestAppContext) {
         let dir = scratch("flow");
@@ -514,7 +516,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[cfg(unix)]
+    // macOS has no published build: its check finds nothing (read_reply).
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[gpui::test]
     fn a_download_that_does_not_match_installs_nothing_and_a_dev_build_downloads_nothing(cx: &mut TestAppContext) {
         let dir = scratch("mismatch");
@@ -537,6 +540,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[gpui::test]
     fn a_release_without_this_platforms_file_and_a_simulated_one_only_say_so(cx: &mut TestAppContext) {
         let dir = scratch("noasset");

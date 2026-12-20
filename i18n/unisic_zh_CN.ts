@@ -2104,6 +2104,18 @@
         <translation>图标已添加到系统托盘</translation>
     </message>
     <message>
+        <source>Remove this icon</source>
+        <translation>移除此图标</translation>
+    </message>
+    <message>
+        <source>Icon removed</source>
+        <translation>图标已移除</translation>
+    </message>
+    <message>
+        <source>Could not remove %1</source>
+        <translation>无法移除 %1</translation>
+    </message>
+    <message>
         <location filename="../src/platform/DesktopShell.cpp" line="+120"/>
         <source>Unisic starts hidden in the tray so its capture shortcuts work right after you log in.</source>
         <translation>Unisic 会在系统托盘里隐藏启动，这样你登录后截图快捷键立刻可用。</translation>
@@ -6243,6 +6255,126 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <source>Frosted glass</source>
         <translation>磨砂玻璃</translation>
+    </message>
+    <message>
+        <source>Make a theme</source>
+        <translation>制作主题</translation>
+    </message>
+    <message>
+        <source>Pick the colors of your own theme and see them on the whole app as you go. It is saved to the themes folder.</source>
+        <translation>选择你自己主题的颜色，并立即在整个应用中预览。主题保存在主题文件夹中。</translation>
+    </message>
+    <message>
+        <source>Create theme</source>
+        <translation>创建主题</translation>
+    </message>
+    <message>
+        <source>My theme</source>
+        <translation>我的主题</translation>
+    </message>
+    <message>
+        <source>Primary</source>
+        <translation>主色</translation>
+    </message>
+    <message>
+        <source>Secondary</source>
+        <translation>次色</translation>
+    </message>
+    <message>
+        <source>Tertiary</source>
+        <translation>第三色</translation>
+    </message>
+    <message>
+        <source>Accent</source>
+        <translation>强调色</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>背景</translation>
+    </message>
+    <message>
+        <source>Cards</source>
+        <translation>卡片</translation>
+    </message>
+    <message>
+        <source>Text on accent</source>
+        <translation>强调色上的文字</translation>
+    </message>
+    <message>
+        <source>The whole app shows the colors as you pick them. Cancel puts your theme back.</source>
+        <translation>选择颜色时整个应用会立即显示。取消会恢复你的主题。</translation>
+    </message>
+    <message>
+        <source>Save theme</source>
+        <translation>保存主题</translation>
+    </message>
+    <message>
+        <source>Theme “%1” saved</source>
+        <translation>主题“%1”已保存</translation>
+    </message>
+    <message>
+        <source>The theme was not saved: %1</source>
+        <translation>主题未保存：%1</translation>
+    </message>
+    <message>
+        <source>Community themes</source>
+        <translation>社区主题</translation>
+    </message>
+    <message>
+        <source>Themes other people made and shared. Install puts one in the themes folder and uses it.</source>
+        <translation>其他人制作并分享的主题。安装会把主题放入主题文件夹并启用。</translation>
+    </message>
+    <message>
+        <source>Browse themes</source>
+        <translation>浏览主题</translation>
+    </message>
+    <message>
+        <source>Loading the gallery…</source>
+        <translation>正在加载主题库…</translation>
+    </message>
+    <message>
+        <source>The gallery could not be loaded: %1</source>
+        <translation>无法加载主题库：%1</translation>
+    </message>
+    <message>
+        <source>The theme “%1” is not in the gallery.</source>
+        <translation>主题库中没有主题“%1”。</translation>
+    </message>
+    <message>
+        <source>A link asks to install this theme. Install it?</source>
+        <translation>链接请求安装此主题。要安装吗？</translation>
+    </message>
+    <message>
+        <source>No themes in the gallery yet.</source>
+        <translation>主题库中还没有主题。</translation>
+    </message>
+    <message>
+        <source>by %1</source>
+        <translation>作者：%1</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>安装</translation>
+    </message>
+    <message>
+        <source>Theme “%1” installed</source>
+        <translation>已安装主题“%1”</translation>
+    </message>
+    <message>
+        <source>Ignore the Dock</source>
+        <translation>忽略程序坞</translation>
+    </message>
+    <message>
+        <source>Measures the distance from the bottom of the screen instead of the top of the Dock, so the card may cover the Dock.</source>
+        <translation>从屏幕底边而不是程序坞顶部计算距离，卡片可能会盖住程序坞。</translation>
+    </message>
+    <message>
+        <source>Minimal Dock icon</source>
+        <translation>极简程序坞图标</translation>
+    </message>
+    <message>
+        <source>Shows the aperture alone in the Dock, without its tile.</source>
+        <translation>在程序坞中只显示光圈，不带底板。</translation>
     </message>
     <message>
         <source>Liquid Glass</source>

@@ -20,7 +20,7 @@ check()
     COMPREPLY=()
     compopt_args=
     _unisic_gpui "$binary"
-    local got="${COMPREPLY[*]}"
+    local got="${COMPREPLY[*]-}"
     if [[ $got != "$expected" ]]; then
         printf 'FAIL: unisic-gpui %s\n  expected: %s\n  got:      %s\n' "$*" "$expected" "$got"
         fails=$((fails + 1))

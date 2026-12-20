@@ -1,6 +1,6 @@
 //! The title bar the app draws itself: whether a window has one and how it is dragged.
 
-use gpui::{Decorations, Window, WindowBackgroundAppearance, WindowDecorations};
+use gpui::{App, Decorations, Window, WindowBackgroundAppearance, WindowDecorations};
 
 /// Whether the app draws the title bar and the window buttons. Always on Windows: gpui
 /// renders there through DirectComposition (`WS_EX_NOREDIRECTIONBITMAP`), which leaves the
@@ -55,9 +55,9 @@ pub fn wayland_globals() -> Option<Vec<String>> {
 }
 
 /// `WindowOptions::window_background` of the app's own windows: see-through with the
-/// glass on ([`crate::theme::glass`]), blurred behind unless its blur is off.
+/// glass on ([`crate::theme::glass`], or Liquid Glass's rail), blurred behind unless its blur is off.
 pub fn background() -> WindowBackgroundAppearance {
-    match (crate::theme::glass(), crate::theme::blur()) {
+    match (crate::theme::glass() || crate::theme::liquid(), crate::theme::blur()) {
         (false, _) => WindowBackgroundAppearance::Opaque,
         (true, true) => WindowBackgroundAppearance::Blurred,
         (true, false) => WindowBackgroundAppearance::Transparent,
@@ -75,10 +75,34 @@ pub fn follow_glass(window: &Window, shown: &mut WindowBackgroundAppearance) {
 }
 
 /// `TitlebarOptions::appears_transparent`: the system title bar hidden where [`frameless`]
-/// is always on.
+/// is always on, and on macOS, where only its window buttons stay, over the app's header.
 pub const fn hide_system_title() -> bool {
-    cfg!(windows)
+    cfg!(windows) || cfg!(target_os = "macos")
 }
+
+/// A double click on the app's title bar: on macOS what the system setting says, elsewhere
+/// maximize.
+pub fn title_double_click(window: &Window) {
+    if cfg!(target_os = "macos") { window.titlebar_double_click() } else { window.zoom_window() }
+}
+
+/// The left edge of a 44 px header's content: on macOS past the window buttons.
+pub const fn title_left(other: f32) -> f32 {
+    if cfg!(target_os = "macos") { TRAFFIC_LIGHTS_W } else { other }
+}
+
+/// Whether the app draws the title bar of the main window: where [`frameless`], and on
+/// macOS, where the system bar is see-through over the app's header and keeps only its
+/// window buttons ([`TRAFFIC_LIGHTS`]).
+pub fn own_title(window: &Window) -> bool {
+    cfg!(target_os = "macos") || frameless(window)
+}
+
+/// Where macOS puts its window buttons over the app's 44 px header, and the room the
+/// header leaves for them on its left.
+pub const TRAFFIC_LIGHTS: gpui::Point<gpui::Pixels> = gpui::point(gpui::px(16.), gpui::px(15.));
+// The three buttons end near 76 px; 16 px of air follows, as after a Finder window's.
+pub const TRAFFIC_LIGHTS_W: f32 = 92.;
 
 /// Moves the window with the pointer from a press on the app's title bar.
 pub fn start_move(window: &mut Window) {
@@ -142,5 +166,21 @@ mod win {
         // SAFETY: a stale handle makes the call fail and nothing else; the value is the
         // 4-byte BOOL the attribute takes and lives across the call.
         let _ = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, (&raw const disabled).cast(), 4) };
+    }
+}
+
+/// Makes `code` the exit code of a batch run once it quits. macOS ends the process inside
+/// NSApp terminate, with 0 and Rust's stdout unflushed, before `run` returns it.
+pub fn exit_on_quit(code: std::rc::Rc<std::cell::Cell<i32>>, cx: &App) {
+    if cfg!(target_os = "macos") {
+        cx.on_app_quit(move |_| {
+            let code = code.get();
+            async move {
+                use std::io::Write;
+                let _ = std::io::stdout().flush();
+                std::process::exit(code)
+            }
+        })
+        .detach();
     }
 }

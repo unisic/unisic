@@ -196,8 +196,7 @@ impl Unisic {
         // UFlyout: 6 px under the field, never closer than 8 px to the window's bottom.
         let top = (CHROME_TOP + 30.) / 2. + 6.;
         let room = f32::from(window.viewport_size().height) - top - 8.;
-        Some(gpui::deferred(
-            div()
+        let list = div()
                 // Not the app-wide asset cache, which would keep every thumbnail ever found.
                 .image_cache(kit::drawn_only("results"))
                 .id("results")
@@ -211,13 +210,11 @@ impl Unisic {
                 .flex_col()
                 .p(px(5.))
                 .rounded(px(10.))
-                .bg(rgb(SURFACE))
-                .border_1()
-                .border_color(alpha(ACCENT, 0.18))
+                .map(|d| if unisic_kit::theme::liquid() { unisic_kit::kit::menu_surface(d, rgb(SURFACE)) } else { d.bg(rgb(SURFACE)).border_1().border_color(alpha(ACCENT, 0.18)) })
                 .overflow_y_scroll()
                 .track_scroll(&self.results)
-                .children(list),
-        ))
+                .children(list);
+        Some(gpui::deferred(unisic_kit::kit::appear(list, "results", ANIM_FAST, cx)))
     }
 
     fn rail(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -244,7 +241,8 @@ impl Unisic {
             .items_center()
             .justify_between()
             .py(px(SPACING_M))
-            .bg(bar(BACKGROUND))
+            // Liquid Glass: the rail is the window's glass itself, as a macOS sidebar.
+            .when(!unisic_kit::theme::liquid(), |d| d.bg(bar(BACKGROUND)))
             .border_r_1()
             .border_color(rim(alpha(ACCENT, 0.08)))
             .child(top)
@@ -258,7 +256,8 @@ impl Unisic {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none())
+            // A Mac app shows its icon in the Dock, never beside the traffic lights.
+            .when(!cfg!(target_os = "macos"), |d| d.child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none()))
             .child(
                 div()
                     .text_size(px(FONT_M))
@@ -323,17 +322,18 @@ impl Unisic {
             .flex()
             .items_center()
             .justify_between()
-            .pl(px(SPACING_L - 4.))
+            .pl(px(unisic_kit::chrome::title_left(SPACING_L - 4.)))
             .pr(px(6.))
             .when(!bare, |d| d.border_b_1().border_color(alpha(ACCENT, 0.10)))
+            .when(!bare && unisic_kit::theme::liquid(), |d| d.bg(rgb(PRIMARY)))
             .when(bare, |d| d.absolute().top_0().left_0().right_0().justify_end().occlude())
-            .when(frameless, |d| {
+            .when(unisic_kit::chrome::own_title(window), |d| {
                 d.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, e: &gpui::MouseDownEvent, window, _| {
                         if e.click_count == 2 {
                             this.press = None;
-                            window.zoom_window();
+                            unisic_kit::chrome::title_double_click(window);
                         } else {
                             this.press = Some(e.position);
                         }
@@ -571,7 +571,7 @@ impl Render for Unisic {
         let frameless = unisic_kit::chrome::frameless(window);
         let resizable = frameless && !window.is_maximized();
         let dialog = unisic_shell::dialogs::overlay(window, cx);
-        let strip = (frameless && unisic_shell::dialogs::welcome_open(cx)).then(|| self.header(frameless, true, window, cx));
+        let strip = (unisic_kit::chrome::own_title(window) && unisic_shell::dialogs::welcome_open(cx)).then(|| self.header(frameless, true, window, cx));
         let modal = dialog.is_some() || self.page_modal(cx);
         div()
             .id("unisic")
@@ -623,7 +623,7 @@ impl Render for Unisic {
                         if m.shift { window.focus_prev(cx) } else { window.focus_next(cx) }
                         cx.stop_propagation();
                     }
-                    if e.keystroke.key == "v" && e.keystroke.modifiers.control && !e.keystroke.modifiers.shift {
+                    if e.keystroke.key == "v" && unisic_kit::kit::cmd(&e.keystroke.modifiers) && !e.keystroke.modifiers.shift {
                         page_edit::open::paste(cx);
                     }
                     // A dev build's smoke test, from any page.
@@ -636,7 +636,9 @@ impl Render for Unisic {
             .size_full()
             .flex()
             .flex_col()
-            .bg(ground(PRIMARY))
+            // Liquid Glass: the window's glass shows only where the rail is; the header
+            // and the page paint over it.
+            .bg(if unisic_kit::theme::liquid() { alpha(PRIMARY, unisic_kit::theme::LIQUID_GROUND).into() } else { ground(PRIMARY) })
             .font_family(FONT_FAMILY)
             .text_size(px(FONT_M))
             .line_height(relative(LINE_HEIGHT))
@@ -656,7 +658,9 @@ impl Render for Unisic {
                             .min_w_0()
                             .min_h_0()
                             .overflow_hidden()
-                            .child(self.page_view.clone()),
+                            .when(unisic_kit::theme::liquid(), |d| d.bg(rgb(PRIMARY)))
+                            // A fresh id per page fades each page in as it is opened.
+                            .child(unisic_kit::kit::appear(div().size_full().child(self.page_view.clone()), ("page", self.page as usize), ANIM_FAST, cx)),
                     ),
             )
             .children(page_edit::open::drop_overlay(cx).filter(|_| !modal))
@@ -717,6 +721,7 @@ fn cli_output(run: unisic_shell::instance::Run, output: PathBuf, format: String)
     let result = code.clone();
     application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         unisic_kit::settings::init(cx);
+        unisic_kit::chrome::exit_on_quit(code.clone(), cx);
         page_capture::cli_shot(run, cx, move |picked, cx| {
             let saved = match picked {
                 Ok(Some(image)) => page_capture::after::save_cli(image, &output, &format, cx),
@@ -847,9 +852,11 @@ fn open_window(start: Page, cx: &mut App) {
             window_background: unisic_kit::chrome::background(),
             titlebar: Some(TitlebarOptions {
                 title: Some("Unisic".into()),
+                // macOS: the header is the title bar, under the system's window buttons.
                 appears_transparent: unisic_kit::chrome::hide_system_title(),
-                ..Default::default()
+                traffic_light_position: Some(unisic_kit::chrome::TRAFFIC_LIGHTS),
             }),
+            app_owns_titlebar_drag: true,
             app_id: Some(unisic_shell::DESKTOP_ID.into()),
             ..Default::default()
         },
@@ -983,13 +990,15 @@ fn main() {
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
     }
-    // An app opened from Finder gets PATH=/usr/bin:/bin:/usr/sbin:/sbin, which misses the
-    // ffmpeg and tesseract Homebrew installs; set before any thread starts.
+    // An app opened from Finder gets PATH=/usr/bin:/bin:/usr/sbin:/sbin. The bundle's
+    // Contents/Helpers goes first, for the ffmpeg packed there, Homebrew's folders last; set
+    // before any thread starts.
     #[cfg(target_os = "macos")]
     {
         let path = std::env::var_os("PATH").unwrap_or_default();
+        let bundle = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("Helpers")));
         let brew = ["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from);
-        if let Ok(path) = std::env::join_paths(std::env::split_paths(&path).chain(brew)) {
+        if let Ok(path) = std::env::join_paths(bundle.into_iter().chain(std::env::split_paths(&path)).chain(brew)) {
             // SAFETY: no other thread exists yet to read the environment.
             unsafe { std::env::set_var("PATH", path) };
         }
@@ -1211,10 +1220,28 @@ fn main() {
             cx.set_global(page_settings::dev::Buttons(smoke::BUTTONS));
             page_settings::dev::press_from_env(cx);
         }
+        // A theme gallery link, at the start or from a second launch, goes to Settings,
+        // whose page takes it. Observed before any page is: this runs first.
+        cx.observe_global::<unisic_kit::kit::ThemeLink>(|cx| {
+            if cx.global::<unisic_kit::kit::ThemeLink>().0.is_none() {
+                return;
+            }
+            match cx.global::<Main>().window {
+                Some(window) => {
+                    let _ = window.update(cx, |this, window, cx| {
+                        this.go(Page::Settings, cx);
+                        window.activate_window();
+                    });
+                }
+                None => open_window(Page::Settings, cx),
+            }
+        })
+        .detach();
         let preview = cx.new(|_| page_settings::notif::NotifPreview::new(520.));
         cx.set_global(unisic_shell::welcome::CardPreview(preview.into()));
         match command {
             Command::Show => open_window(start, cx),
+            Command::Theme(id) => cx.set_global(unisic_kit::kit::ThemeLink(Some(id))),
             // The original shows its window for these too, and runs the action 300 ms in,
             // once the window is up for the capture to take it out of the shot.
             Command::Run(run) => {

@@ -268,7 +268,8 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     let layer = cfg!(target_os = "linux") && cx.compositor_name() == "Wayland" && !plain;
     // Without layer shell and without the helper, a pop-up window in the screen's corner,
     // which Windows and X11 place as asked and a Wayland compositor places where it likes.
-    let screen = display.map(|d| d.visible_bounds()).or_else(|| cx.primary_display().map(|d| d.bounds())).unwrap_or_default();
+    let over_dock = options.popup_over_dock;
+    let screen = display.map(|d| work_area(&*d, over_dock)).or_else(|| cx.primary_display().map(|d| d.bounds())).unwrap_or_default();
     let at = origin(position, edge, screen, window_size);
     let mut fallback = options_for(if plain { WindowKind::Normal } else { WindowKind::PopUp }, at);
     #[cfg(target_os = "linux")]
@@ -299,7 +300,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         if let Some(display) = spot.and_then(|(name, geometry, _)| cx.update(|cx| crate::region::display_for(&name, geometry, &cx.displays()))) {
             layered.display_id = Some(display.id());
             fallback.display_id = layered.display_id;
-            fallback.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin(&position, edge, display.visible_bounds(), window_size), window_size)));
+            fallback.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin(&position, edge, work_area(&*display, over_dock), window_size), window_size)));
         }
         let mut opened = Err(None);
         if layer {
@@ -633,6 +634,17 @@ fn thumb_file(capture: &Capture) -> Option<std::path::PathBuf> {
 
 /// Where a window holding the card goes: the window sits `edge` from the screen's edge
 /// and the card `PAD` inside it, as the original's helper places it.
+// The area the card is placed in: the screen less its panels, or with capturePopupOverDock
+// (macOS) only less the menu bar, so the Dock's strip across the whole width does not lift it.
+fn work_area(display: &dyn gpui::PlatformDisplay, over_dock: bool) -> Bounds<Pixels> {
+    let visible = display.visible_bounds();
+    if !over_dock {
+        return visible;
+    }
+    let full = display.bounds();
+    Bounds::from_corners(point(full.left(), visible.top()), full.bottom_right())
+}
+
 fn origin(position: &str, edge: f32, screen: Bounds<Pixels>, window: Size<Pixels>) -> Point<Pixels> {
     let x = if position.ends_with("left") {
         screen.left() + px(edge)
@@ -1203,17 +1215,20 @@ impl Render for Card {
                 // edge and the clip squared off the lower corners.
                 .child(picture(RADIUS_L - 1.).absolute().inset_0())
                 .child(drag_thumb(cx))
-                .child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded(px(RADIUS_L - 1.))
-                        .bg(alpha(MEDIA_BASE, if self.inside(window) { 0.45 } else { 0.36 }))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(self.actions(30., 16., 1., cx)),
-                )
+                // The picture alone until the pointer comes: the original keeps the actions up.
+                .when(self.inside(window), |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(RADIUS_L - 1.))
+                            .bg(alpha(MEDIA_BASE, 0.45))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(self.actions(30., 16., 1., cx)),
+                    )
+                })
                 .child(
                     div()
                         .absolute()

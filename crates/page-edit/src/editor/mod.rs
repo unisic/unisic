@@ -77,8 +77,9 @@ fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i3
         titlebar: Some(TitlebarOptions {
             title: Some(tr("Unisic Editor").into()),
             appears_transparent: unisic_kit::chrome::hide_system_title(),
-            ..Default::default()
+            traffic_light_position: Some(unisic_kit::chrome::TRAFFIC_LIGHTS),
         }),
+        app_owns_titlebar_drag: true,
         app_id: Some(unisic_shell::DESKTOP_ID.into()),
         ..Default::default()
     };

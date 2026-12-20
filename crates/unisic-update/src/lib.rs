@@ -11,6 +11,7 @@ pub mod stage;
 mod state;
 pub mod version;
 
+pub use fetch::get;
 pub use state::*;
 
 use std::path::{Path, PathBuf};

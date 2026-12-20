@@ -2046,6 +2046,18 @@
         <translation>Icon added to your tray icons</translation>
     </message>
     <message>
+        <source>Remove this icon</source>
+        <translation>Remove this icon</translation>
+    </message>
+    <message>
+        <source>Icon removed</source>
+        <translation>Icon removed</translation>
+    </message>
+    <message>
+        <source>Could not remove %1</source>
+        <translation>Could not remove %1</translation>
+    </message>
+    <message>
         <location filename="../src/platform/DesktopShell.cpp" line="243"/>
         <source>Unisic starts hidden in the tray so its capture shortcuts work right after you log in.</source>
         <translation>Unisic starts hidden in the tray so its capture shortcuts work right after you log in.</translation>
@@ -6510,6 +6522,126 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
     <message>
         <source>Frosted glass</source>
         <translation>Frosted glass</translation>
+    </message>
+    <message>
+        <source>Make a theme</source>
+        <translation>Make a theme</translation>
+    </message>
+    <message>
+        <source>Pick the colors of your own theme and see them on the whole app as you go. It is saved to the themes folder.</source>
+        <translation>Pick the colors of your own theme and see them on the whole app as you go. It is saved to the themes folder.</translation>
+    </message>
+    <message>
+        <source>Create theme</source>
+        <translation>Create theme</translation>
+    </message>
+    <message>
+        <source>My theme</source>
+        <translation>My theme</translation>
+    </message>
+    <message>
+        <source>Primary</source>
+        <translation>Primary</translation>
+    </message>
+    <message>
+        <source>Secondary</source>
+        <translation>Secondary</translation>
+    </message>
+    <message>
+        <source>Tertiary</source>
+        <translation>Tertiary</translation>
+    </message>
+    <message>
+        <source>Accent</source>
+        <translation>Accent</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Background</translation>
+    </message>
+    <message>
+        <source>Cards</source>
+        <translation>Cards</translation>
+    </message>
+    <message>
+        <source>Text on accent</source>
+        <translation>Text on accent</translation>
+    </message>
+    <message>
+        <source>The whole app shows the colors as you pick them. Cancel puts your theme back.</source>
+        <translation>The whole app shows the colors as you pick them. Cancel puts your theme back.</translation>
+    </message>
+    <message>
+        <source>Save theme</source>
+        <translation>Save theme</translation>
+    </message>
+    <message>
+        <source>Theme “%1” saved</source>
+        <translation>Theme “%1” saved</translation>
+    </message>
+    <message>
+        <source>The theme was not saved: %1</source>
+        <translation>The theme was not saved: %1</translation>
+    </message>
+    <message>
+        <source>Community themes</source>
+        <translation>Community themes</translation>
+    </message>
+    <message>
+        <source>Themes other people made and shared. Install puts one in the themes folder and uses it.</source>
+        <translation>Themes other people made and shared. Install puts one in the themes folder and uses it.</translation>
+    </message>
+    <message>
+        <source>Browse themes</source>
+        <translation>Browse themes</translation>
+    </message>
+    <message>
+        <source>Loading the gallery…</source>
+        <translation>Loading the gallery…</translation>
+    </message>
+    <message>
+        <source>The gallery could not be loaded: %1</source>
+        <translation>The gallery could not be loaded: %1</translation>
+    </message>
+    <message>
+        <source>The theme “%1” is not in the gallery.</source>
+        <translation>The theme “%1” is not in the gallery.</translation>
+    </message>
+    <message>
+        <source>A link asks to install this theme. Install it?</source>
+        <translation>A link asks to install this theme. Install it?</translation>
+    </message>
+    <message>
+        <source>No themes in the gallery yet.</source>
+        <translation>No themes in the gallery yet.</translation>
+    </message>
+    <message>
+        <source>by %1</source>
+        <translation>by %1</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Install</translation>
+    </message>
+    <message>
+        <source>Theme “%1” installed</source>
+        <translation>Theme “%1” installed</translation>
+    </message>
+    <message>
+        <source>Ignore the Dock</source>
+        <translation>Ignore the Dock</translation>
+    </message>
+    <message>
+        <source>Measures the distance from the bottom of the screen instead of the top of the Dock, so the card may cover the Dock.</source>
+        <translation>Measures the distance from the bottom of the screen instead of the top of the Dock, so the card may cover the Dock.</translation>
+    </message>
+    <message>
+        <source>Minimal Dock icon</source>
+        <translation>Minimal Dock icon</translation>
+    </message>
+    <message>
+        <source>Shows the aperture alone in the Dock, without its tile.</source>
+        <translation>Shows the aperture alone in the Dock, without its tile.</translation>
     </message>
     <message>
         <source>Liquid Glass</source>

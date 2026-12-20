@@ -1,152 +1,353 @@
-// macOS frames: ffmpeg's AVFoundation screen input, cut to the area and scaled to its pixel
-// size by ffmpeg, read raw from its stdout. A reader thread keeps only the newest frame,
-// so a slow encoder never backs the screen grab up.
+// macOS frames and system sound through ScreenCaptureKit, a stream per recording: every
+// stream gets its own frames (a second AVFoundation grab of a screen got none at all),
+// Unisic's own windows are left out of them, a window is followed on its own whatever
+// covers it, and the system sound comes without a loopback device. A frame is copied out
+// of ScreenCaptureKit's buffer as it comes: a buffer held stalls the capture.
 
-use crate::source::{Frame, FrameSource, PixelFormat, Target};
+use crate::{
+    app_tracks,
+    source::{Frame, FrameSource, PixelFormat, Target},
+};
+use block2::RcBlock;
+use dispatch2::{DispatchQueue, DispatchRetained};
+use objc2::{AnyThread, DefinedClass, define_class, msg_send, rc::Retained, runtime::ProtocolObject};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_core_media::{CMSampleBuffer, CMTime};
+use objc2_core_video::{
+    CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
+    CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_32BGRA, kCVReturnSuccess,
+};
+use objc2_foundation::{NSArray, NSError, NSObject, NSObjectProtocol};
+use objc2_screen_capture_kit::{
+    SCContentFilter, SCDisplay, SCRunningApplication, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamDelegate, SCStreamOutput, SCStreamOutputType, SCWindow,
+};
 use std::{
-    io::Read,
-    path::PathBuf,
-    process::{Command, Stdio},
-    sync::{Arc, Mutex},
-    thread,
+    sync::{Arc, Mutex, mpsc},
+    time::Duration,
 };
 
-pub struct Avf {
-    child: crate::ffmpeg::Child,
-    newest: Arc<Mutex<Option<Vec<u8>>>>,
-    size: (u32, u32),
-    log: PathBuf,
+/// How long ScreenCaptureKit may take to list what it can capture, or to start or stop a
+/// stream; past it the permission prompt or a hung daemon is taken as a refusal.
+const WAIT: Duration = Duration::from_secs(4);
+
+/// The newest frame, tightly packed BGRA, and its number.
+#[derive(Default)]
+struct Latest {
+    seq: u64,
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
 }
 
-impl Avf {
-    pub fn open(target: &Target, cursor: bool, fps: u32) -> Result<Self, String> {
-        let (screen, monitor, rect, scale) = area(target)?;
-        let index = screen_device(screen)?;
-        let size = (((rect[2] as f64) * scale).round().max(2.) as u32, ((rect[3] as f64) * scale).round().max(2.) as u32);
-        // The part of the screen as fractions of its size, so the input's own pixel size
-        // (points or Retina pixels) never matters.
-        let f = |v: i32, of: i32| v as f64 / of.max(1) as f64;
-        let crop = format!(
-            "crop=w=iw*{:.6}:h=ih*{:.6}:x=iw*{:.6}:y=ih*{:.6},scale={}:{}:flags=bilinear",
-            f(rect[2], monitor[2]),
-            f(rect[3], monitor[3]),
-            f(rect[0] - monitor[0], monitor[2]),
-            f(rect[1] - monitor[1], monitor[3]),
-            size.0,
-            size.1
-        );
-        let args: Vec<String> = [
-            "-f", "avfoundation", "-capture_cursor", if cursor { "1" } else { "0" }, "-framerate", &fps.max(1).to_string(), "-pixel_format", "bgr0",
-            "-i", &format!("{index}:none"), "-vf", &crop, "-pix_fmt", "bgra", "-f", "rawvideo", "-",
-        ]
-        .iter()
-        .map(|a| a.to_string())
-        .collect();
-        let log = std::env::temp_dir().join(format!("unisic-avf-{}-{index}.log", std::process::id()));
-        let (child, mut out) = crate::ffmpeg::Child::reader(&args, &log)?;
-        let newest = Arc::new(Mutex::new(None));
-        let into = newest.clone();
-        let bytes = size.0 as usize * size.1 as usize * 4;
-        thread::Builder::new()
-            .name("avf-frames".into())
-            .spawn(move || {
-                let mut buf = vec![0u8; bytes];
-                while out.read_exact(&mut buf).is_ok() {
-                    let spare = into.lock().unwrap().replace(std::mem::take(&mut buf));
-                    buf = spare.unwrap_or_else(|| vec![0u8; bytes]);
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Avf { child, newest, size, log })
+struct Ivars {
+    video: Option<Arc<Mutex<Latest>>>,
+    audio: Option<Arc<Mutex<app_tracks::Buf>>>,
+    stopped: Arc<Mutex<Option<String>>>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements and Output implements no Drop.
+    #[unsafe(super(NSObject))]
+    #[ivars = Ivars]
+    struct Output;
+
+    unsafe impl NSObjectProtocol for Output {}
+
+    unsafe impl SCStreamOutput for Output {
+        #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
+        fn did_output(&self, _: &SCStream, buffer: &CMSampleBuffer, kind: SCStreamOutputType) {
+            match (kind, &self.ivars().video, &self.ivars().audio) {
+                (SCStreamOutputType::Screen, Some(video), _) => copy_frame(buffer, video),
+                (SCStreamOutputType::Audio, _, Some(audio)) => copy_sound(buffer, audio),
+                _ => {}
+            }
+        }
+    }
+
+    unsafe impl SCStreamDelegate for Output {
+        #[unsafe(method(stream:didStopWithError:))]
+        fn did_stop(&self, _: &SCStream, error: &NSError) {
+            let text = error.localizedDescription().to_string();
+            eprintln!("unisic-record: ScreenCaptureKit stopped: {text}");
+            *self.ivars().stopped.lock().unwrap() = Some(text);
+        }
+    }
+);
+
+/// Copies the frame's rows out; an idle frame (nothing changed) carries no picture.
+fn copy_frame(buffer: &CMSampleBuffer, into: &Mutex<Latest>) {
+    // SAFETY: a sample buffer ScreenCaptureKit handed over, valid for the call.
+    let Some(image) = (unsafe { buffer.image_buffer() }) else { return };
+    // SAFETY: locked read-only around the reads of its memory below, unlocked after.
+    if unsafe { CVPixelBufferLockBaseAddress(&image, CVPixelBufferLockFlags::ReadOnly) } != kCVReturnSuccess {
+        return;
+    }
+    let (width, height, stride) = (CVPixelBufferGetWidth(&image), CVPixelBufferGetHeight(&image), CVPixelBufferGetBytesPerRow(&image));
+    let base = CVPixelBufferGetBaseAddress(&image) as *const u8;
+    if !base.is_null() && stride >= width * 4 {
+        let mut latest = into.lock().unwrap();
+        latest.data.clear();
+        latest.data.reserve(width * height * 4);
+        for row in 0..height {
+            // SAFETY: the locked buffer holds `height` rows of `stride` bytes, BGRA as configured.
+            latest.data.extend_from_slice(unsafe { std::slice::from_raw_parts(base.add(row * stride), width * 4) });
+        }
+        (latest.width, latest.height) = (width as u32, height as u32);
+        latest.seq += 1;
+    }
+    // SAFETY: locked above with the same flags.
+    unsafe { CVPixelBufferUnlockBaseAddress(&image, CVPixelBufferLockFlags::ReadOnly) };
+}
+
+/// The sound comes as 32-bit float, one plane per channel, two channels as configured; it
+/// goes on interleaved as 16-bit, as the application slots take it.
+fn copy_sound(buffer: &CMSampleBuffer, into: &Mutex<app_tracks::Buf>) {
+    // SAFETY: a sample buffer ScreenCaptureKit handed over, valid for the call.
+    let (frames, Some(block)) = (unsafe { buffer.num_samples() }.max(0) as usize, unsafe { buffer.data_buffer() }) else { return };
+    // SAFETY: the block buffer of that sample buffer.
+    let bytes = unsafe { block.data_length() };
+    if frames == 0 || bytes != frames * 2 * 4 {
+        return;
+    }
+    let mut planes = vec![0f32; frames * 2];
+    // SAFETY: `planes` has room for exactly `bytes`.
+    if unsafe { block.copy_data_bytes(0, bytes, std::ptr::NonNull::from(&mut planes[..]).cast()) } != 0 {
+        return;
+    }
+    let (left, right) = planes.split_at(frames);
+    let s16 = |v: f32| (v.clamp(-1., 1.) * f32::from(i16::MAX)) as i16;
+    app_tracks::push(into, left.iter().zip(right).flat_map(|(l, r)| [s16(*l), s16(*r)]));
+}
+
+/// A running stream; dropping it stops the capture.
+struct Stream {
+    stream: Retained<SCStream>,
+    output: Retained<Output>,
+    _queue: DispatchRetained<DispatchQueue>,
+    stopped: Arc<Mutex<Option<String>>>,
+}
+
+// SAFETY: ScreenCaptureKit's stream may be started and stopped from any thread; its
+// samples come on the stream's own queue and only touch the Mutexes in Ivars.
+unsafe impl Send for Stream {}
+
+impl Stream {
+    fn start(filter: &SCContentFilter, config: &SCStreamConfiguration, video: Option<Arc<Mutex<Latest>>>, audio: Option<Arc<Mutex<app_tracks::Buf>>>) -> Result<Self, String> {
+        let stopped = Arc::new(Mutex::new(None));
+        let kinds: Vec<SCStreamOutputType> = [(video.is_some(), SCStreamOutputType::Screen), (audio.is_some(), SCStreamOutputType::Audio)].into_iter().filter_map(|(on, k)| on.then_some(k)).collect();
+        let output: Retained<Output> = {
+            let this = Output::alloc().set_ivars(Ivars { video, audio, stopped: stopped.clone() });
+            // SAFETY: NSObject's init on the freshly allocated object.
+            unsafe { msg_send![super(this), init] }
+        };
+        // One serial queue per stream: its samples come in order and apart from the others'.
+        let queue = DispatchQueue::new("app.unisic.capture", None);
+        // SAFETY: the filter, configuration and delegate outlive the call; the delegate is
+        // kept in `output` for the stream's life.
+        let stream = unsafe { SCStream::initWithFilter_configuration_delegate(SCStream::alloc(), filter, config, Some(ProtocolObject::from_ref(&*output))) };
+        for kind in kinds {
+            // SAFETY: `output` lives as long as the stream (removed in Drop); the queue is serial.
+            unsafe { stream.addStreamOutput_type_sampleHandlerQueue_error(ProtocolObject::from_ref(&*output), kind, Some(&*queue)) }.map_err(|e| e.localizedDescription().to_string())?;
+        }
+        let started = Stream { stream, output, _queue: queue, stopped };
+        // SAFETY: the stream is configured; the handler only sends its answer.
+        wait(|done| unsafe { started.stream.startCaptureWithCompletionHandler(Some(&*done)) })?;
+        Ok(started)
+    }
+
+    fn stopped(&self) -> Option<String> {
+        self.stopped.lock().unwrap().clone()
     }
 }
 
-impl FrameSource for Avf {
-    fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
-        let Some(data) = self.newest.lock().unwrap().take() else {
-            if let Some(Err(e)) = self.child.poll() {
-                return Err(format!("{e}; is Unisic allowed under System Settings > Privacy & Security > Screen Recording?"));
-            }
-            return Ok(false);
+impl Drop for Stream {
+    fn drop(&mut self) {
+        // SAFETY: as in start; waiting keeps `output` alive until no sample is on its way.
+        if let Err(e) = wait(|done| unsafe { self.stream.stopCaptureWithCompletionHandler(Some(&*done)) }) {
+            eprintln!("unisic-record: stopping ScreenCaptureKit: {e}");
+        }
+        for kind in [SCStreamOutputType::Screen, SCStreamOutputType::Audio] {
+            // SAFETY: removing an output that was not added only returns an error.
+            let _ = unsafe { self.stream.removeStreamOutput_type_error(ProtocolObject::from_ref(&*self.output), kind) };
+        }
+    }
+}
+
+/// Runs `call` with a completion handler and waits up to WAIT for it: its error, if any.
+fn wait(call: impl FnOnce(RcBlock<dyn Fn(*mut NSError)>)) -> Result<(), String> {
+    let (tx, rx) = mpsc::sync_channel::<Option<String>>(1);
+    // SAFETY: ScreenCaptureKit passes a valid NSError or null.
+    let done = RcBlock::new(move |error: *mut NSError| drop(tx.try_send(unsafe { error.as_ref() }.map(|e| e.localizedDescription().to_string()))));
+    call(done);
+    match rx.recv_timeout(WAIT) {
+        Ok(None) => Ok(()),
+        Ok(Some(error)) => Err(error),
+        Err(_) => Err("ScreenCaptureKit did not answer".into()),
+    }
+}
+
+/// What can be captured now. Asked once per stream: every call costs memory macOS keeps.
+fn content() -> Result<Retained<SCShareableContent>, String> {
+    struct Answer(Result<Retained<SCShareableContent>, String>);
+    // SAFETY: the content is only read, and only by the thread it is sent to.
+    unsafe impl Send for Answer {}
+    let (tx, rx) = mpsc::sync_channel::<Answer>(1);
+    let block: RcBlock<dyn Fn(*mut SCShareableContent, *mut NSError)> = RcBlock::new(move |content: *mut SCShareableContent, error: *mut NSError| {
+        // SAFETY: ScreenCaptureKit passes valid objects or null; retain keeps the content.
+        let answer = match unsafe { Retained::retain(content) } {
+            Some(content) => Ok(content),
+            None => Err(unsafe { error.as_ref() }.map_or_else(|| "no shareable content".into(), |e| e.localizedDescription().to_string())),
         };
-        (frame.width, frame.height, frame.format) = (self.size.0, self.size.1, PixelFormat::Bgra);
-        frame.data = data;
+        let _ = tx.try_send(Answer(answer));
+    });
+    // SAFETY: the handler only sends its answer.
+    unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&block) };
+    let answer = rx.recv_timeout(WAIT).map_err(|_| "ScreenCaptureKit did not list the screens".to_string())?;
+    answer.0.map_err(|e| format!("{e}; is Unisic allowed under System Settings > Privacy & Security > Screen Recording?"))
+}
+
+fn display(content: &SCShareableContent, id: &str) -> Result<Retained<SCDisplay>, String> {
+    // SAFETY: reads of the content's lists.
+    let displays = unsafe { content.displays() };
+    displays.iter().find(|d| unsafe { d.displayID() }.to_string() == id).or_else(|| displays.iter().next()).ok_or_else(|| "ScreenCaptureKit lists no screen".into())
+}
+
+/// The display with every window of Unisic's left out.
+fn display_filter(content: &SCShareableContent, display: &SCDisplay) -> Retained<SCContentFilter> {
+    let own = std::process::id() as i32;
+    // SAFETY: reads of the content's lists; the filter copies the arrays it is given.
+    unsafe {
+        let ours: Vec<Retained<SCRunningApplication>> = content.applications().iter().filter(|a| a.processID() == own).collect();
+        SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(SCContentFilter::alloc(), display, &NSArray::from_retained_slice(&ours), &NSArray::new())
+    }
+}
+
+fn config(width: usize, height: usize, cursor: bool, fps: u32) -> Retained<SCStreamConfiguration> {
+    // SAFETY: setters of a new configuration.
+    unsafe {
+        let config = SCStreamConfiguration::new();
+        config.setWidth(width.max(2));
+        config.setHeight(height.max(2));
+        config.setShowsCursor(cursor);
+        config.setPixelFormat(kCVPixelFormatType_32BGRA);
+        config.setMinimumFrameInterval(CMTime::new(1, fps.max(1) as i32));
+        // Frames ScreenCaptureKit may have out at once; each is copied as it comes.
+        config.setQueueDepth(5);
+        config
+    }
+}
+
+pub struct Sck {
+    stream: Stream,
+    latest: Arc<Mutex<Latest>>,
+    seen: u64,
+}
+
+impl Sck {
+    pub fn open(target: &Target, cursor: bool, fps: u32) -> Result<Self, String> {
+        unisic_capture::screen_access()?;
+        let content = content()?;
+        // A window by itself, whatever covers it or wherever it goes; its frame sizes it.
+        let window = |of: &[u32], at: Option<[i32; 4]>| -> Result<_, String> {
+            let (filter, frame) = window_filter(&content, of, at)?;
+            Ok((filter, area(frame, false)?))
+        };
+        let (filter, (_, monitor, rect, scale)) = match target {
+            Target::Area { rect, .. } => {
+                let area = area(*rect, true)?;
+                let screen = display(&content, &area.0)?;
+                (display_filter(&content, &screen), area)
+            }
+            Target::Window { of, at, .. } => window(of, *at)?,
+            Target::Picked => window(&[], Some(unisic_capture::active_window().ok_or("no active window")?))?,
+        };
+        let px = |v: i32| ((v as f64) * scale).round().max(2.) as usize;
+        let config = config(px(rect[2]), px(rect[3]), cursor, fps);
+        if let Target::Area { .. } = target {
+            let points = CGRect::new(CGPoint::new(f64::from(rect[0] - monitor[0]), f64::from(rect[1] - monitor[1])), CGSize::new(f64::from(rect[2]), f64::from(rect[3])));
+            // SAFETY: a setter of the new configuration.
+            unsafe { config.setSourceRect(points) };
+        } else {
+            // A window resized keeps the recording's size: its picture is fitted in.
+            // SAFETY: a setter of the new configuration.
+            unsafe { config.setScalesToFit(true) };
+        }
+        let latest = Arc::new(Mutex::new(Latest::default()));
+        let stream = Stream::start(&filter, &config, Some(latest.clone()), None)?;
+        Ok(Sck { stream, latest, seen: 0 })
+    }
+}
+
+/// The window to follow and its frame: the biggest of the processes `of`, else the one
+/// at `at`.
+fn window_filter(content: &SCShareableContent, of: &[u32], at: Option<[i32; 4]>) -> Result<(Retained<SCContentFilter>, [i32; 4]), String> {
+    let own = std::process::id() as i32;
+    // SAFETY: reads of the content's lists.
+    let windows: Vec<Retained<SCWindow>> = unsafe { content.windows() }.iter().filter(|w| unsafe { w.windowLayer() == 0 && w.isOnScreen() }).collect();
+    let pid = |w: &SCWindow| unsafe { w.owningApplication() }.map(|a| unsafe { a.processID() });
+    let frame = |w: &SCWindow| {
+        let f = unsafe { w.frame() };
+        [f.origin.x, f.origin.y, f.size.width, f.size.height].map(|v| v.round() as i32)
+    };
+    let window = if of.is_empty() {
+        windows.into_iter().find(|w| pid(w) != Some(own) && Some(frame(w)) == at)
+    } else {
+        windows.into_iter().filter(|w| pid(w).is_some_and(|p| of.contains(&(p as u32)))).max_by_key(|w| i64::from(frame(w)[2]) * i64::from(frame(w)[3]))
+    };
+    let window = window.ok_or("ScreenCaptureKit lists no such window")?;
+    // SAFETY: a window of the content just listed.
+    Ok((unsafe { SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window) }, frame(&window)))
+}
+
+impl FrameSource for Sck {
+    fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+        let mut latest = self.latest.lock().unwrap();
+        if latest.seq == self.seen {
+            drop(latest);
+            return self.stream.stopped().map_or(Ok(false), Err);
+        }
+        self.seen = latest.seq;
+        (frame.width, frame.height, frame.format) = (latest.width, latest.height, PixelFormat::Bgra);
+        // The frame's old buffer goes back to be filled next: no allocation per frame.
+        std::mem::swap(&mut frame.data, &mut latest.data);
         Ok(true)
     }
 
     fn name(&self) -> &'static str {
-        "AVFoundation"
+        "ScreenCaptureKit"
+    }
+
+    fn hides_own_windows(&self) -> bool {
+        true
     }
 }
 
-impl Drop for Avf {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.log);
+/// The system sound while it lives, into an application slot's buffer.
+pub(crate) struct SystemSound(#[allow(dead_code)] Stream);
+
+impl SystemSound {
+    pub fn start(into: Arc<Mutex<app_tracks::Buf>>) -> Result<Self, String> {
+        let content = content()?;
+        let screen = display(&content, "")?;
+        let filter = display_filter(&content, &screen);
+        // The picture is required; the smallest and slowest there is.
+        let config = config(2, 2, false, 1);
+        // SAFETY: setters of the new configuration.
+        unsafe {
+            config.setCapturesAudio(true);
+            config.setSampleRate(48_000);
+            config.setChannelCount(2);
+            config.setExcludesCurrentProcessAudio(true);
+        }
+        Stream::start(&filter, &config, Some(Arc::default()), Some(into)).map(SystemSound)
     }
 }
 
-/// The monitor's index among the displays, its rect, the recorded rect and its scale.
-fn area(target: &Target) -> Result<(usize, [i32; 4], [i32; 4], f64), String> {
+/// The id, rect and scale of the display holding most of `rect`, and the rect recorded:
+/// the part on that display when `crop`, else all of it (a window is captured by itself).
+fn area(rect: [i32; 4], crop: bool) -> Result<(String, [i32; 4], [i32; 4], f64), String> {
     let layout = unisic_capture::screen_layout();
     let rects: Vec<[i32; 4]> = layout.iter().map(|(_, r, _)| *r).collect();
-    let rect = match target {
-        Target::Area { rect, .. } => *rect,
-        Target::Window { .. } | Target::Picked => unisic_capture::active_window().ok_or("no active window")?,
-    };
     let (at, part) = unisic_capture::window_crop(rect, &rects).ok_or("the area is on no screen")?;
-    Ok((at, rects[at], part, f64::from(layout[at].2)))
-}
-
-/// AVFoundation's device index of "Capture screen `screen`": cameras come first, and the
-/// screens follow in the order Core Graphics lists the displays.
-fn screen_device(screen: usize) -> Result<usize, String> {
-    devices(&listing()?, &format!("Capture screen {screen}")).ok_or_else(|| format!("ffmpeg lists no \"Capture screen {screen}\""))
-}
-
-/// The microphones AVFoundation lists, as (name, name): its input takes the name. A
-/// loopback device such as BlackHole is how system sound gets recorded on macOS.
-pub fn microphones() -> Vec<(String, String)> {
-    listing().map(|l| audio_devices(&l)).unwrap_or_default().into_iter().map(|name| (name.clone(), name)).collect()
-}
-
-/// What `ffmpeg -f avfoundation -list_devices true` prints, on stderr.
-fn listing() -> Result<String, String> {
-    let ffmpeg: PathBuf = crate::ffmpeg::find()?;
-    let out = Command::new(ffmpeg)
-        .args(["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&out.stderr).into_owned())
-}
-
-fn audio_devices(listing: &str) -> Vec<String> {
-    listing
-        .lines()
-        .skip_while(|line| !line.ends_with("AVFoundation audio devices:"))
-        .skip(1)
-        .filter_map(|line| Some(line.split_once("] [")?.1.split_once("] ")?.1.trim().to_owned()))
-        .collect()
-}
-
-/// `[AVFoundation indev @ 0x...] [3] Capture screen 0` gives 3 for "Capture screen 0".
-fn devices(listing: &str, name: &str) -> Option<usize> {
-    listing.lines().find_map(|line| {
-        let (_, rest) = line.split_once("] [")?;
-        let (index, label) = rest.split_once("] ")?;
-        (label.trim() == name).then(|| index.parse().ok())?
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_screen_index_follows_the_cameras() {
-        let listing = "[AVFoundation indev @ 0x1] AVFoundation video devices:\n[AVFoundation indev @ 0x1] [0] FaceTime HD Camera\n[AVFoundation indev @ 0x1] [1] Capture screen 0\n[AVFoundation indev @ 0x1] [2] Capture screen 1\n[AVFoundation indev @ 0x1] AVFoundation audio devices:\n[AVFoundation indev @ 0x1] [0] MacBook Pro Microphone";
-        assert_eq!(super::devices(listing, "Capture screen 1"), Some(2));
-        assert_eq!(super::devices(listing, "Capture screen 2"), None);
-        assert_eq!(super::audio_devices(listing), ["MacBook Pro Microphone"]);
-    }
+    Ok((layout[at].0.clone(), rects[at], if crop { part } else { rect }, f64::from(layout[at].2)))
 }

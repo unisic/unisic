@@ -98,8 +98,9 @@ pub enum Target {
     /// `monitors` the geometry of every one: the portal's answer is checked against them.
     Area { rect: [i32; 4], screen: [i32; 4], scale: f64, name: String, monitors: Vec<[i32; 4]> },
     /// The active window, or the topmost other one when the active one is of process
-    /// `skip`; with `of`, the biggest window of those processes (a dev hook).
-    Window { of: Vec<u32>, skip: Option<u32> },
+    /// `skip`; with `of`, the biggest window of those processes (a dev hook); with `at`,
+    /// the window with that desktop frame (macOS: the one a click on the overlay picked).
+    Window { of: Vec<u32>, skip: Option<u32>, at: Option<[i32; 4]> },
     /// The window the user clicks: KWin's own pick, else the portal's dialog.
     Picked,
 }
@@ -139,7 +140,7 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Res
     let boxed = |s: crate::pw::Stream| Box::new(s) as Box<dyn FrameSource>;
     let cast = || match target {
         Target::Area { rect, scale, .. } => kwin_cast::open(kwin_cast::What::Region(*rect, *scale), cursor, fps).map(boxed),
-        Target::Window { of, skip } => kwin_cast::open(kwin_cast::What::Window(kwin_window::query(of, *skip)?.uuid), cursor, fps).map(boxed),
+        Target::Window { of, skip, .. } => kwin_cast::open(kwin_cast::What::Window(kwin_window::query(of, *skip)?.uuid), cursor, fps).map(boxed),
         Target::Picked => kwin_cast::open(kwin_cast::What::Picked, cursor, fps).map(boxed),
     };
     let shot = || match target {
@@ -223,11 +224,11 @@ pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32) -> Result<Bo
     Ok(Box::new(crate::win::grab::Grab::open(rect, cursor != Pointer::Hidden, fps)?))
 }
 
-/// macOS records the area, or the front window's place on the desktop, through ffmpeg's
-/// AVFoundation screen input, which draws the pointer itself.
+/// macOS records the area, or a window by itself, through ScreenCaptureKit, which draws
+/// the pointer itself and leaves Unisic's own windows out.
 #[cfg(target_os = "macos")]
 pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32) -> Result<Box<dyn FrameSource>, String> {
-    Ok(Box::new(crate::mac::Avf::open(target, cursor != Pointer::Hidden, fps)?))
+    Ok(Box::new(crate::mac::Sck::open(target, cursor != Pointer::Hidden, fps)?))
 }
 
 #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]

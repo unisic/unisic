@@ -401,10 +401,10 @@ impl RenderOnce for ComboBox {
         let base = base
             .track_focus(&focus.clone().tab_stop(!inert))
             // A face paints its own fill: a second one under it would add up to solid.
-            .when(face.is_none(), |d| d.bg(control_fill(mix(rgb(SURFACE_HI), lit(), hover))))
+            .when(face.is_none(), |d| crate::kit::glass_fill(d, control_fill(mix(rgb(SURFACE_HI), lit(), hover))))
             .border_color(match &face {
                 Some(f) => if open { f.2 } else { f.1 },
-                None => if open { rgb(ACCENT) } else { DIVIDER.rgba() },
+                None => if open { rgb(ACCENT) } else { rim(DIVIDER) },
             })
             .on_hover(move |&h, _, cx| {
                 hover_state.update(cx, |s, cx| {
@@ -598,9 +598,7 @@ impl RenderOnce for ComboBox {
             .h(place.size.height)
             .p(px(LIST_PAD - 1.))
             .rounded(px(RADIUS_M))
-            .bg(rgb(SURFACE_HI))
-            .border_1()
-            .border_color(DIVIDER)
+            .map(|d| crate::kit::menu_surface(d, rgb(SURFACE_HI)))
             .opacity(shown)
             .when(open, |d| {
                 d.occlude()

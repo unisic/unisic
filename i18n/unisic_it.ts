@@ -2080,6 +2080,18 @@
         <translation>Icona aggiunta alle tue icone dell&apos;area di notifica</translation>
     </message>
     <message>
+        <source>Remove this icon</source>
+        <translation>Rimuovi questa icona</translation>
+    </message>
+    <message>
+        <source>Icon removed</source>
+        <translation>Icona rimossa</translation>
+    </message>
+    <message>
+        <source>Could not remove %1</source>
+        <translation>Impossibile rimuovere %1</translation>
+    </message>
+    <message>
         <location filename="../src/platform/DesktopShell.cpp" line="243"/>
         <source>Unisic starts hidden in the tray so its capture shortcuts work right after you log in.</source>
         <translation>Unisic si avvia nascosto nell&apos;area di notifica, così le sue scorciatoie di cattura funzionano subito dopo l&apos;accesso.</translation>
@@ -6510,6 +6522,126 @@ Le catture con stella (preferite) nella selezione vengono mantenute - rimuovi pr
     <message>
         <source>Frosted glass</source>
         <translation>Vetro smerigliato</translation>
+    </message>
+    <message>
+        <source>Make a theme</source>
+        <translation>Crea un tema</translation>
+    </message>
+    <message>
+        <source>Pick the colors of your own theme and see them on the whole app as you go. It is saved to the themes folder.</source>
+        <translation>Scegli i colori del tuo tema e vedili subito in tutta l’app. Viene salvato nella cartella dei temi.</translation>
+    </message>
+    <message>
+        <source>Create theme</source>
+        <translation>Crea tema</translation>
+    </message>
+    <message>
+        <source>My theme</source>
+        <translation>Il mio tema</translation>
+    </message>
+    <message>
+        <source>Primary</source>
+        <translation>Primario</translation>
+    </message>
+    <message>
+        <source>Secondary</source>
+        <translation>Secondario</translation>
+    </message>
+    <message>
+        <source>Tertiary</source>
+        <translation>Terziario</translation>
+    </message>
+    <message>
+        <source>Accent</source>
+        <translation>Accento</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Sfondo</translation>
+    </message>
+    <message>
+        <source>Cards</source>
+        <translation>Schede</translation>
+    </message>
+    <message>
+        <source>Text on accent</source>
+        <translation>Testo su accento</translation>
+    </message>
+    <message>
+        <source>The whole app shows the colors as you pick them. Cancel puts your theme back.</source>
+        <translation>Tutta l’app mostra i colori mentre li scegli. Annulla ripristina il tuo tema.</translation>
+    </message>
+    <message>
+        <source>Save theme</source>
+        <translation>Salva tema</translation>
+    </message>
+    <message>
+        <source>Theme “%1” saved</source>
+        <translation>Tema “%1” salvato</translation>
+    </message>
+    <message>
+        <source>The theme was not saved: %1</source>
+        <translation>Il tema non è stato salvato: %1</translation>
+    </message>
+    <message>
+        <source>Community themes</source>
+        <translation>Temi della community</translation>
+    </message>
+    <message>
+        <source>Themes other people made and shared. Install puts one in the themes folder and uses it.</source>
+        <translation>Temi creati e condivisi da altri. Installa ne mette uno nella cartella dei temi e lo usa.</translation>
+    </message>
+    <message>
+        <source>Browse themes</source>
+        <translation>Sfoglia i temi</translation>
+    </message>
+    <message>
+        <source>Loading the gallery…</source>
+        <translation>Caricamento della galleria…</translation>
+    </message>
+    <message>
+        <source>The gallery could not be loaded: %1</source>
+        <translation>Impossibile caricare la galleria: %1</translation>
+    </message>
+    <message>
+        <source>The theme “%1” is not in the gallery.</source>
+        <translation>Il tema “%1” non è nella galleria.</translation>
+    </message>
+    <message>
+        <source>A link asks to install this theme. Install it?</source>
+        <translation>Un link chiede di installare questo tema. Installarlo?</translation>
+    </message>
+    <message>
+        <source>No themes in the gallery yet.</source>
+        <translation>Ancora nessun tema nella galleria.</translation>
+    </message>
+    <message>
+        <source>by %1</source>
+        <translation>di %1</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Installa</translation>
+    </message>
+    <message>
+        <source>Theme “%1” installed</source>
+        <translation>Tema “%1” installato</translation>
+    </message>
+    <message>
+        <source>Ignore the Dock</source>
+        <translation>Ignora il Dock</translation>
+    </message>
+    <message>
+        <source>Measures the distance from the bottom of the screen instead of the top of the Dock, so the card may cover the Dock.</source>
+        <translation>Misura la distanza dal fondo dello schermo invece che dal Dock, quindi la scheda può coprire il Dock.</translation>
+    </message>
+    <message>
+        <source>Minimal Dock icon</source>
+        <translation>Icona minimale nel Dock</translation>
+    </message>
+    <message>
+        <source>Shows the aperture alone in the Dock, without its tile.</source>
+        <translation>Mostra nel Dock solo il diaframma, senza la sua piastrella.</translation>
     </message>
     <message>
         <source>Liquid Glass</source>

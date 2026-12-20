@@ -83,6 +83,16 @@ pub fn state_bg(selected: f32, hovered: f32, on: Rgba, hover: Rgba) -> Rgba {
     mix(mix(clear(hover), hover, hovered), on, selected)
 }
 
+/// `el` fading in over `dur` the first frame it is drawn under `id`: a page, dialog or
+/// flyout that opens instead of popping up. It plays again after a frame without `id`, so
+/// a fresh id per page replays it; under reduced motion `el` shows at once.
+pub fn appear<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>, dur: Duration, cx: &App) -> AnyElement {
+    if cx.reduce_motion() {
+        return el.into_any_element();
+    }
+    gpui::AnimationExt::with_animation(el, id, gpui::Animation::new(dur).with_easing(OUT_CUBIC), |d, t| d.opacity(t)).into_any_element()
+}
+
 /// Builds an `Animated` around any element.
 pub trait AnimateExt: IntoElement + Sized + 'static {
     /// Eases a value toward `target` in `dur`, handing it to `apply` every frame.

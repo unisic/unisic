@@ -93,6 +93,13 @@ fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 /// The original's checks, in its order, with its messages; the message goes on
 /// stderr above the help, and the launch exits 2.
 pub fn parse(args: &[String]) -> Result<Cli, String> {
+    // The desktop opens a link of the theme gallery with the link alone.
+    if let [link] = args
+        && let Some(rest) = link.strip_prefix("unisic://")
+    {
+        let id = rest.strip_prefix("theme/").map(|id| id.trim_end_matches('/')).filter(|id| unisic_settings::themes::shared_id(id));
+        return id.map(|id| Cli::Launch(Command::Theme(id.into()))).ok_or_else(|| format!("Not a theme link: {link}"));
+    }
     for arg in args {
         let known = FLAGS.contains(&arg.as_str())
             || VALUED.contains(&arg.as_str())
@@ -202,6 +209,10 @@ mod tests {
     fn launches_parse_as_the_original_reads_them() {
         assert_eq!(parse(&[]), Ok(Cli::Launch(Command::Show)));
         assert_eq!(parse(&["--tray-only"]), Ok(Cli::Launch(Command::Tray)));
+        assert_eq!(parse(&["unisic://theme/nord-2/"]), Ok(Cli::Launch(Command::Theme("nord-2".into()))));
+        for bad in ["unisic://theme/../x", "unisic://theme/", "unisic://other/x"] {
+            assert_eq!(parse(&[bad]), Err(format!("Not a theme link: {bad}")));
+        }
         assert_eq!(parse(&["--region"]), launch(Action::CaptureRegion));
         assert_eq!(parse(&["--monitor"]), launch(Action::CaptureScreen));
         assert_eq!(parse(&["--recapture"]), launch(Action::Recapture));

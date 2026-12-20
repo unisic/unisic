@@ -28,6 +28,8 @@
 !define EXE "unisic-gpui.exe"
 ; The Run value Unisic writes for "Start at login" (unisic_capture::DESKTOP_ID).
 !define APP_ID "app.unisic.UnisicGpui"
+; The unisic:// link scheme, per user.
+!define URL_KEY "Software\Classes\unisic"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
 ; The original's Inno Setup entry (packaging/windows/unisic.iss in the Qt tree) and Run value.
 !define QT_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\{E5B31D14-31A5-4639-800D-2E19950EFEC3}_is1"
@@ -156,6 +158,12 @@ Section "Unisic" SecMain
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+
+  ; unisic://theme/<id> links of the theme gallery.
+  WriteRegStr HKCU "${URL_KEY}" "" "URL:Unisic"
+  WriteRegStr HKCU "${URL_KEY}" "URL Protocol" ""
+  WriteRegStr HKCU "${URL_KEY}\DefaultIcon" "" "$INSTDIR\${EXE},0"
+  WriteRegStr HKCU "${URL_KEY}\shell\open\command" "" '"$INSTDIR\${EXE}" "%1"'
 SectionEnd
 
 Section /o "$(^DesktopLink)" SecDesktop
@@ -182,6 +190,7 @@ Section "Uninstall"
   DeleteRegValue HKCU "${RUN_KEY}" "${APP_ID}"
   DeleteRegValue HKCU "${APPROVED_KEY}" "${APP_ID}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  DeleteRegKey HKCU "${URL_KEY}"
 SectionEnd
 
 Function un.onInit

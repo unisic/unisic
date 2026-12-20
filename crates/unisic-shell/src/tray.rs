@@ -105,7 +105,6 @@ fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
 
 /// A row's label in the interface language. Rows are laid out in English: the update
 /// entry arrives translated and a screen's name is the desktop's, so both pass as they are.
-#[cfg(any(target_os = "linux", windows))]
 fn shown(label: &str) -> &str {
     unisic_i18n::translation("AppContext", "", label).unwrap_or(label)
 }
@@ -161,11 +160,11 @@ mod windows;
 #[cfg(windows)]
 pub use windows::Tray;
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 pub struct Tray;
 
-// shortcut: no tray icon off Linux and Windows; closing the window quits there.
-#[cfg(not(any(target_os = "linux", windows)))]
+// shortcut: no tray icon off Linux, Windows and macOS; closing the window quits there.
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 impl Tray {
     pub(crate) fn start(_hidden: &[Action], _supported: &'static [Action]) -> Option<Self> {
         None
@@ -177,43 +176,165 @@ impl Tray {
     pub(crate) fn set_icon(&self, _path: &str, _dark: bool) {}
 }
 
-/// macOS has the Dock in place of a tray: its icon's menu takes the tray's rows, a click
-/// on it brings the window back, and the app stays when its last window closes.
+/// macOS: the icon in the menu bar (an NSStatusItem). Its menu comes from `dock`.
+#[cfg(target_os = "macos")]
+pub struct Tray(objc2::rc::Retained<objc2::runtime::AnyObject>);
+
+// ponytail: no recording dot and no update row in the menu bar yet.
+#[cfg(target_os = "macos")]
+impl Tray {
+    pub(crate) fn start(_hidden: &[Action], _supported: &'static [Action]) -> Option<Self> {
+        objc2::MainThreadMarker::new()?;
+        // SAFETY: on the main thread; the bar keeps the item while it is retained here.
+        unsafe {
+            let bar: *mut objc2::runtime::AnyObject = objc2::msg_send![objc2::class!(NSStatusBar), systemStatusBar];
+            // NSVariableStatusItemLength
+            let item: Option<objc2::rc::Retained<objc2::runtime::AnyObject>> = objc2::msg_send![bar, statusItemWithLength: -1.0f64];
+            item.map(Tray)
+        }
+    }
+    pub(crate) fn set_hidden(&self, _hidden: &[Action]) {}
+    pub(crate) fn set_dynamic(&self, _now: Dynamic) {}
+    pub(crate) fn set_update(&self, _label: Option<String>) {}
+    pub(crate) fn relabel(&self) {}
+
+    /// The trayIconPath picture, 18 points high as the bar's others. The app's monochrome
+    /// ones go in as a template, so the bar inks them for its light or dark look.
+    pub(crate) fn set_icon(&self, path: &str, _dark: bool) {
+        use objc2::AllocAnyThread as _;
+        use objc2_app_kit::NSImage;
+        let own = bundled(path);
+        let file = (own.is_none() && !path.is_empty() && !path.starts_with(":/")).then(|| std::fs::read(path).ok()).flatten();
+        let load = |bytes: &[u8]| NSImage::initWithData(NSImage::alloc(), &objc2_foundation::NSData::with_bytes(bytes));
+        // An SVG needs macOS 14; before it, or for a file that does not load, the PNG logo.
+        let image = own
+            .map(|own| own.0.as_bytes())
+            .or(file.as_deref())
+            .and_then(load)
+            .or_else(|| load(include_bytes!("../../../assets/unisic.svg")))
+            .or_else(|| load(include_bytes!("../../../resources/unisic.png")));
+        let Some(image) = image else { return };
+        let size = image.size();
+        let high = 18.0;
+        image.setSize(objc2_foundation::NSSize::new(if size.height > 0.0 { size.width * high / size.height } else { high }, high));
+        image.setTemplate(own.is_some_and(|own| own.1));
+        // SAFETY: on the main thread (start checked it), with a live item and image.
+        unsafe {
+            let button: *mut objc2::runtime::AnyObject = objc2::msg_send![&*self.0, button];
+            if !button.is_null() {
+                let _: () = objc2::msg_send![button, setImage: &*image];
+            }
+        }
+    }
+
+    /// The menu `dock` built, which the item keeps from here on.
+    fn set_menu(&self, menu: *mut objc2::runtime::AnyObject) {
+        // SAFETY: a live NSMenu, on the main thread.
+        unsafe {
+            let _: () = objc2::msg_send![&*self.0, setMenu: menu];
+        }
+    }
+}
+
+/// macOS: the Dock icon's menu and the menu bar icon's take the tray's rows, a click on
+/// the Dock icon brings the window back, and the app stays when its last window closes.
 // ponytail: the rows are fixed at start, a hide list changed later shows next launch.
 #[cfg(target_os = "macos")]
 pub(crate) fn dock(hidden: &[Action], supported: &[Action], cx: &mut gpui::App) {
     #[derive(Clone, PartialEq, Debug, gpui::Action)]
     #[action(namespace = unisic, no_json, no_register)]
     struct DockRow(usize);
-    let mut rows = Vec::new();
-    let mut group = None;
-    for (i, &(_, action, label, g)) in MENU.iter().enumerate() {
-        // The Dock has its own Open and Quit; Capture monitor would need the screens.
-        if g == LOCKED_GROUP || action == Action::CaptureMonitor || hidden.contains(&action) || !supported.contains(&action) {
-            continue;
+    // The Dock has its own Open and Quit, the menu bar does not; Capture monitor would
+    // need the screens.
+    let rows = |bar: bool| {
+        let mut rows = Vec::new();
+        let mut group = None;
+        for (i, &(_, action, label, g)) in MENU.iter().enumerate() {
+            let visible = if g == LOCKED_GROUP { bar } else { !hidden.contains(&action) && supported.contains(&action) };
+            if !visible || action == Action::CaptureMonitor {
+                continue;
+            }
+            if group.is_some_and(|last| last != g) {
+                rows.push(gpui::MenuItem::separator());
+            }
+            group = Some(g);
+            rows.push(gpui::MenuItem::action(shown(label).to_owned(), DockRow(i)));
         }
-        if group.is_some_and(|last| last != g) {
-            rows.push(gpui::MenuItem::separator());
+        rows
+    };
+    // gpui builds one NSMenu, the Dock's: the menu bar item keeps the first one built.
+    if cx.global::<crate::Shell>().tray.is_some() {
+        cx.set_dock_menu(rows(true));
+        // SAFETY: on the main thread, asking gpui's own delegate for the menu it just made.
+        let menu: *mut objc2::runtime::AnyObject = unsafe {
+            let app: *mut objc2::runtime::AnyObject = objc2::msg_send![objc2::class!(NSApplication), sharedApplication];
+            let delegate: *mut objc2::runtime::AnyObject = objc2::msg_send![app, delegate];
+            objc2::msg_send![delegate, applicationDockMenu: app]
+        };
+        if let Some(tray) = cx.global::<crate::Shell>().tray.as_ref()
+            && !menu.is_null()
+        {
+            tray.set_menu(menu);
         }
-        group = Some(g);
-        rows.push(gpui::MenuItem::action(unisic_i18n::translation("AppContext", "", label).unwrap_or(label).to_owned(), DockRow(i)));
     }
-    cx.set_dock_menu(rows);
-    cx.on_action(|row: &DockRow, cx| crate::start(MENU[row.0].1, cx));
+    cx.set_dock_menu(rows(false));
+    cx.on_action(|row: &DockRow, cx| {
+        let action = MENU[row.0].1;
+        if action == Action::Quit {
+            unisic_log::set_quit_reason("tray menu Quit");
+        }
+        crate::start(action, cx)
+    });
     crate::send(crate::Event::Tray(true));
 }
 
-/// The Dock icon: a binary started outside an app bundle has the Terminal's blank one.
+/// The Dock icon while the app runs. A binary started outside an app bundle has the
+/// Terminal's blank one and gets the PNG logo; Unisic.app has its own (Assets.car),
+/// which stays unless `minimal` (dockIconMinimal) puts the aperture alone in its place.
 #[cfg(target_os = "macos")]
-pub(crate) fn dock_icon() {
-    if let Some(mtm) = objc2::MainThreadMarker::new() {
-        use objc2::AllocAnyThread as _;
-        let data = objc2_foundation::NSData::with_bytes(include_bytes!("../../../resources/unisic.png"));
-        if let Some(icon) = objc2_app_kit::NSImage::initWithData(objc2_app_kit::NSImage::alloc(), &data) {
-            // SAFETY: on the main thread (mtm), with a live image.
-            unsafe { objc2_app_kit::NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&icon)) };
-        }
+pub(crate) fn dock_icon(minimal: bool) {
+    use objc2::AllocAnyThread as _;
+    use objc2_app_kit::{NSApplication, NSImage};
+    thread_local!(static SHOWN: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) });
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+    if SHOWN.replace(Some(minimal)) == Some(minimal) {
+        return;
     }
+    let bundled = std::env::current_exe().is_ok_and(|exe| exe.parent().is_some_and(|dir| dir.ends_with("Contents/MacOS")));
+    let bytes: Option<&[u8]> = match (minimal, bundled) {
+        (true, _) => Some(include_bytes!("../../../assets/unisic-mark.svg")),
+        (false, true) => None,
+        (false, false) => Some(include_bytes!("../../../resources/unisic.png")),
+    };
+    // An SVG needs macOS 14; before it the bundle's icon stays.
+    let icon = bytes.and_then(|bytes| NSImage::initWithData(NSImage::alloc(), &objc2_foundation::NSData::with_bytes(bytes)));
+    // SAFETY: on the main thread (mtm); None gives the bundle's icon back.
+    unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(icon.as_deref()) };
+}
+
+/// The app's own picture a trayIconPath names, as SVG, and whether it is one of the
+/// monochrome ones the panel tints; the logo in another color keeps its own.
+fn bundled(path: &str) -> Option<(&'static str, bool)> {
+    if let Some(name) = path.strip_prefix(":/resources/icons/tray/") {
+        let svg = match name {
+            "logo-lens.svg" => include_str!("../../../assets/icons/tray/logo-lens.svg"),
+            "logo-mark.svg" => include_str!("../../../assets/icons/tray/logo-mark.svg"),
+            "recording-screen.svg" => include_str!("../../../assets/icons/tray/recording-screen.svg"),
+            "recording.svg" => include_str!("../../../assets/icons/tray/recording.svg"),
+            _ => return None,
+        };
+        return Some((svg, true));
+    }
+    let svg = match path.strip_prefix(":/resources/icons/logo/")? {
+        "logo-blue.svg" => include_str!("../../../assets/logo/logo-blue.svg"),
+        "logo-teal.svg" => include_str!("../../../assets/logo/logo-teal.svg"),
+        "logo-green.svg" => include_str!("../../../assets/logo/logo-green.svg"),
+        "logo-amber.svg" => include_str!("../../../assets/logo/logo-amber.svg"),
+        "logo-rose.svg" => include_str!("../../../assets/logo/logo-rose.svg"),
+        "logo-graphite.svg" => include_str!("../../../assets/logo/logo-graphite.svg"),
+        _ => return None,
+    };
+    Some((svg, false))
 }
 
 /// The enabled row a native menu reports by `id`, a submenu's rows included; 0 is no choice.
@@ -254,18 +375,12 @@ mod draw {
     /// a picture the user chose keeps its own, and the recording dot stays red.
     pub(super) fn icons(path: &str, dark: bool, badged: bool, gray: bool, sides: &[u32]) -> Vec<Pixmap> {
         use resvg::{tiny_skia as sk, usvg};
-        let bundled = match path.strip_prefix(":/resources/icons/tray/") {
-            Some("logo-lens.svg") => Some(include_str!("../../../assets/icons/tray/logo-lens.svg")),
-            Some("logo-mark.svg") => Some(include_str!("../../../assets/icons/tray/logo-mark.svg")),
-            Some("recording-screen.svg") => Some(include_str!("../../../assets/icons/tray/recording-screen.svg")),
-            Some("recording.svg") => Some(include_str!("../../../assets/icons/tray/recording.svg")),
-            _ => None,
-        };
         let vector = |svg: &[u8]| usvg::Tree::from_data(svg, &Default::default()).ok();
         let is_svg = path.to_lowercase().ends_with(".svg") || path.to_lowercase().ends_with(".svgz");
-        let file = || (!path.is_empty() && bundled.is_none()).then(|| std::fs::read(path).ok()).flatten();
-        let tree = match bundled {
-            Some(svg) => vector(svg.as_bytes()),
+        let file = || (!path.is_empty() && !path.starts_with(":/")).then(|| std::fs::read(path).ok()).flatten();
+        let own = super::bundled(path);
+        let tree = match own {
+            Some((svg, _)) => vector(svg.as_bytes()),
             None if is_svg => file().and_then(|bytes| vector(&bytes)),
             None => None,
         };
@@ -273,7 +388,7 @@ mod draw {
         let logo = tree.is_none() && raster.is_none();
         let tree = if logo { vector(include_bytes!("../../../assets/unisic.svg")) } else { tree };
         // Near-white on a dark panel, near-black on a light one.
-        let tint: Option<[u8; 3]> = bundled.map(|_| if dark { [0xEC; 3] } else { [0x2B; 3] });
+        let tint: Option<[u8; 3]> = own.filter(|own| own.1).map(|_| if dark { [0xEC; 3] } else { [0x2B; 3] });
         sides
             .iter()
             .filter_map(|&side| {
@@ -705,6 +820,10 @@ mod linux {
         let inked = |icons: &[Pixmap]| icons[0].2.chunks(4).filter(|p| p[0] > 0).map(|p| p[1]).collect::<Vec<_>>();
         let (dark, light) = (inked(&icons(own, true, false)), inked(&icons(own, false, false)));
         assert!(!dark.is_empty() && dark.iter().all(|r| *r == 0xEC) && light.iter().all(|r| *r == 0x2B));
+        // The logo in another color keeps it, untinted and not grayed in a dev build.
+        let blue = ":/resources/icons/logo/logo-blue.svg";
+        assert_ne!(icons(blue, true, false), icons("", true, false));
+        assert_eq!(draw::icons(blue, true, false, true, &[64]), icons(blue, false, false));
 
         let file = std::env::temp_dir().join(format!("unisic-tray-{}.svg", std::process::id()));
         std::fs::write(&file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#ff0000"/></svg>"##).unwrap();

@@ -1,12 +1,13 @@
 // macOS: stills through the system's screencapture tool, the displays and windows
 // through Core Graphics. Every rect is in points, the global space gpui and Core Graphics
 // share (origin at the main display's top left); images come at the displays' pixels.
-// Screen Recording permission is asked for by macOS on the first capture.
+// Screen Recording permission is asked for by `screen_access` before each capture.
 
 use crate::{CaptureError, Image, Monitor, Target};
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect};
 use objc2_core_graphics::{
-    CGDirectDisplayID, CGDisplayBounds, CGDisplayPixelsWide, CGEvent, CGGetActiveDisplayList, CGRectMakeWithDictionaryRepresentation,
+    CGDirectDisplayID, CGDisplayBounds, CGDisplayPixelsWide, CGEvent, CGGetActiveDisplayList, CGPreflightScreenCaptureAccess,
+    CGRectMakeWithDictionaryRepresentation, CGRequestScreenCaptureAccess,
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowOwnerName,
     kCGWindowOwnerPID,
 };
@@ -75,6 +76,11 @@ pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
 /// The front window's frame, unless it is ours.
 pub fn active_window() -> Option<[i32; 4]> {
     front_window().map(|(rect, _)| rect)
+}
+
+/// The frames of the other apps' windows on the screen, the front one first.
+pub fn windows() -> Vec<[i32; 4]> {
+    listed().into_iter().map(|(rect, _)| rect).collect()
 }
 
 /// The front window's title (empty without Screen Recording permission) and its
@@ -165,19 +171,32 @@ fn one(mut images: Vec<Image>) -> Result<Image, String> {
     images.pop().ok_or_else(|| "screencapture wrote nothing".into())
 }
 
+/// Screen Recording granted, or the system's prompt shown (the first time) and an error
+/// saying where to allow it. screencapture and ffmpeg fail without the grant, and macOS
+/// asks only for an app that calls this itself.
+pub fn screen_access() -> Result<(), String> {
+    if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() {
+        Ok(())
+    } else {
+        Err("Unisic may not record the screen: allow it under System Settings > Privacy & Security > Screen Recording".into())
+    }
+}
+
 fn shoot(args: &[String], cursor: bool) -> Result<Vec<Image>, String> {
     shoot_files(1, args, cursor)
 }
 
-/// Runs `screencapture -x` (no shutter sound) into `files` new PNGs in the temp folder and
-/// reads them back, removing them either way.
+/// Runs `screencapture -x` (no shutter sound) into `files` new TIFFs in the temp folder and
+/// reads them back, removing them either way. TIFF, as it is not compressed: a 2560x1440
+/// screen takes 70 ms to write and 3 ms to read, PNG 260 ms and 40 ms.
 fn shoot_files(files: usize, args: &[String], cursor: bool) -> Result<Vec<Image>, String> {
     static RUN: AtomicU32 = AtomicU32::new(0);
+    screen_access()?;
     let run = RUN.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir();
-    let paths: Vec<PathBuf> = (0..files).map(|i| dir.join(format!("unisic-{}-{run}-{i}.png", std::process::id()))).collect();
+    let paths: Vec<PathBuf> = (0..files).map(|i| dir.join(format!("unisic-{}-{run}-{i}.tiff", std::process::id()))).collect();
     let mut command = Command::new("/usr/sbin/screencapture");
-    command.arg("-x").args(args);
+    command.args(["-x", "-ttiff"]).args(args);
     if cursor {
         command.arg("-C");
     }
@@ -202,7 +221,15 @@ fn shoot_files(files: usize, args: &[String], cursor: bool) -> Result<Vec<Image>
 /// The frontmost normal window (layer 0) of another process, as its frame and names.
 /// Core Graphics lists on-screen windows front to back.
 fn front_window() -> Option<([i32; 4], crate::Focused)> {
-    let list = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements, kCGNullWindowID)?;
+    listed().into_iter().next()
+}
+
+/// The windows of other apps on the screen, the front one first, with their titles.
+fn listed() -> Vec<([i32; 4], crate::Focused)> {
+    let mut found = Vec::new();
+    let Some(list) = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements, kCGNullWindowID) else {
+        return found;
+    };
     // SAFETY: the list holds one dictionary of CFString keys per window.
     let list: &CFArray<CFDictionary<CFString, CFType>> = unsafe { list.cast_unchecked() };
     let ours = std::process::id() as i64;
@@ -224,7 +251,7 @@ fn front_window() -> Option<([i32; 4], crate::Focused)> {
         if !unsafe { CGRectMakeWithDictionaryRepresentation(Some(&frame), &mut rect) } || rect.size.width < 2. || rect.size.height < 2. {
             continue;
         }
-        return Some((rect_of(rect), crate::Focused { title: text(&window, name), process: text(&window, owner) }));
+        found.push((rect_of(rect), crate::Focused { title: text(&window, name), process: text(&window, owner) }));
     }
-    None
+    found
 }

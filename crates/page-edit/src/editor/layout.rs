@@ -171,8 +171,10 @@ impl Frame {
         if layout.floating() {
             let actions = rect(w - parts.cluster - 2. * PILL_PAD - PILL_EDGE, PILL_EDGE, parts.cluster + 2. * PILL_PAD, PILL_H);
             let text = parts.title.min(260.).ceil();
-            let title_w = PILL_H.max((PILL_PAD + CHIP + 12. + text + 18.).min(actions.x - PILL_GAP - PILL_EDGE));
-            let title = rect(PILL_EDGE, PILL_EDGE, title_w, PILL_H);
+            // macOS: the window buttons stay in the corner, the title pill starts past them.
+            let x = unisic_kit::chrome::title_left(PILL_EDGE);
+            let title_w = PILL_H.max((PILL_PAD + CHIP + 12. + text + 18.).min(actions.x - PILL_GAP - x));
+            let title = rect(x, PILL_EDGE, title_w, PILL_H);
             let (tw, th) = pill(w - 2. * PILL_EDGE);
             let (left, right) = (title.right() + PILL_GAP, actions.x - PILL_GAP);
             let tools = if right - left >= natural {
@@ -331,12 +333,15 @@ mod tests {
         let p = parts(true);
         let f = Frame::new(Layout::Floating, (1600., 900.), &p);
         assert_eq!(f.actions, rect(1600. - 432. - 20., 20., 432., 56.));
-        assert_eq!(f.title, rect(20., 20., 6. + 44. + 12. + 120. + 18., 56.));
+        // macOS: the title pill starts past the window buttons.
+        let x = unisic_kit::chrome::title_left(20.);
+        assert_eq!(f.title, rect(x, 20., 6. + 44. + 12. + 120. + 18., 56.));
         assert_eq!(f.status, rect(1600. - 154. - 20., 900. - 76., 154., 56.));
         // 10 chips and 2 dividers: 10*44 + 2*9 + 11*2 + 12, centred between the two pills.
         let t = f.tools.expect("the tools are a pill");
         assert_eq!((t.w, t.h, t.y), (492., 56., 20.));
-        assert_eq!(t.x, (232. + (1136. - 232. - 492.) / 2f32).round());
+        let after = f.title.right() + PILL_GAP;
+        assert_eq!(t.x, (after + (1136. - after - 492.) / 2f32).round());
         assert_eq!((f.stage, f.pad, f.whole_labelled), (rect(0., 0., 1600., 900.), (12., 88., 88.), true));
         assert_eq!(f.whole, rect(20., 900. - 76., 252., 56.));
 

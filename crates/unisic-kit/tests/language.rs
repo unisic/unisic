@@ -21,8 +21,9 @@ fn a_change_of_the_setting_changes_the_language_at_once(cx: &mut gpui::TestAppCo
     cx.run_until_parked();
     assert_eq!((unisic_i18n::language(), Some(tr("Quit"))), ("de", translation_in("de", "", "", "Quit")));
 
-    // A language without a catalogue is English, as zh_TW is.
+    // A language without a catalogue falls to the system locale's, as zh_TW does.
     cx.update(|cx| settings::update(cx, |s| s.set("uiLanguage", "zh_TW".into())));
     cx.run_until_parked();
-    assert_eq!((unisic_i18n::language(), tr("Quit")), ("en", "Quit"));
+    let system = unisic_i18n::resolve("", &unisic_settings::filename::system_locale());
+    assert_eq!((unisic_i18n::language(), Some(tr("Quit"))), (system, translation_in(system, "", "", "Quit").or(Some("Quit"))));
 }

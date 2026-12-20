@@ -79,8 +79,35 @@ pub fn playing() -> Vec<AppEntry> {
     return applications(&app_streams(&nodes()));
 }
 
+/// The microphones AVFoundation lists, as (name, name): ffmpeg's input takes the name.
 #[cfg(target_os = "macos")]
-pub use crate::mac::microphones;
+pub fn microphones() -> Vec<(String, String)> {
+    listing().map(|l| audio_devices(&l)).unwrap_or_default().into_iter().map(|name| (name.clone(), name)).collect()
+}
+
+/// What `ffmpeg -f avfoundation -list_devices true` prints, on stderr.
+#[cfg(target_os = "macos")]
+fn listing() -> Result<String, String> {
+    let out = Command::new(crate::ffmpeg::find()?)
+        .args(["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn audio_devices(listing: &str) -> Vec<String> {
+    listing
+        .lines()
+        .skip_while(|line| !line.ends_with("AVFoundation audio devices:"))
+        .skip(1)
+        .filter_map(|line| Some(line.split_once("] [")?.1.split_once("] ")?.1.trim().to_owned()))
+        .collect()
+}
+
 
 /// The capture endpoints of Windows, as (id, label). Blocking: call it off the UI thread.
 #[cfg(windows)]
@@ -311,9 +338,10 @@ pub(crate) fn plan(audio: &Audio, monitors: &[(String, String)], app_tracks: boo
         _ if audio.system && audio.separate_tracks => (MAX_APP_SLOTS, true),
         _ => (0, false),
     };
-    // macOS has no monitor of its output to read: system sound needs a virtual device
-    // (BlackHole), which the user picks as the microphone.
-    if audio.system && !cfg!(target_os = "macos") {
+    // macOS: the system sound is one slot, which ScreenCaptureKit fills (lib.rs).
+    let system_slot = audio.system && cfg!(target_os = "macos");
+    let slots = slots + usize::from(system_slot);
+    if audio.system && !system_slot {
         let default = [("@DEFAULT_MONITOR@".to_string(), String::new())];
         let monitors = if monitors.is_empty() { &default[..] } else { monitors };
         for (source, label) in monitors {
@@ -332,10 +360,19 @@ pub(crate) fn plan(audio: &Audio, monitors: &[(String, String)], app_tracks: boo
         let fifo = dir.join(format!("audio-{i}.fifo"));
         push(&mut plan.inputs, &["-thread_queue_size", "1024", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", &fifo.to_string_lossy()]);
         plan.slots.push(fifo);
-        let gain = if by_app { gain(audio.system_volume) } else { None };
-        inputs.push(Input { index: inputs.len() + 1, title: String::new(), fifo: true, gain, mix: !by_app, stem: true });
+        let input = if system_slot && i == 0 {
+            Input { index: inputs.len() + 1, title: tr("System audio").into(), fifo: true, gain: gain(audio.system_volume), mix: true, stem: true }
+        } else {
+            let gain = if by_app { gain(audio.system_volume) } else { None };
+            Input { index: inputs.len() + 1, title: String::new(), fifo: true, gain, mix: !by_app, stem: true }
+        };
+        inputs.push(input);
     }
-    plan.tracks.labels = Arc::new(Mutex::new(vec![String::new(); slots]));
+    let mut labels = vec![String::new(); slots];
+    if system_slot {
+        labels[0] = tr("System audio").into();
+    }
+    plan.tracks.labels = Arc::new(Mutex::new(labels));
     let first_slot = inputs.iter().position(|i| i.fifo);
     let plan = lay(plan, inputs, audio.separate_tracks, shortest_buf);
     // The slots are tracks of their own when the tracks are separate: the mix comes first, so
@@ -522,7 +559,7 @@ pub fn final_args(webm: bool, titles: &[Option<String>]) -> Vec<String> {
 }
 
 /// The arguments of the pw-record that writes the stream `serial` into `fifo`.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn pw_record_args(serial: &str, fifo: &Path) -> Vec<String> {
     // node.dont-fallback: a target that went away between pw-dump and here must fail,
     // not link to the default source, which is the microphone.
@@ -535,6 +572,12 @@ pub(crate) fn pw_record_args(serial: &str, fifo: &Path) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_microphones_follow_the_video_devices() {
+        let listing = "[AVFoundation indev @ 0x1] AVFoundation video devices:\n[AVFoundation indev @ 0x1] [0] FaceTime HD Camera\n[AVFoundation indev @ 0x1] [1] Capture screen 0\n[AVFoundation indev @ 0x1] AVFoundation audio devices:\n[AVFoundation indev @ 0x1] [0] MacBook Pro Microphone";
+        assert_eq!(super::audio_devices(listing), ["MacBook Pro Microphone"]);
+    }
+
     use super::*;
 
     fn dump() -> Vec<Value> {
@@ -579,6 +622,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "macOS records no system audio; this is the PulseAudio plan")]
     fn plans_the_tracks() {
         let dir = Path::new("/c");
         let empty = plan(&Audio::default(), &[], true, dir, true);
@@ -617,6 +661,7 @@ mod tests {
     // Witcher on the speakers, the voice chat on the headphones: the mix hears both devices,
     // and every application that plays has a track of its own beside the microphone.
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "macOS records no system audio; this is the PulseAudio plan")]
     fn every_application_gets_a_track_beside_the_mix_of_every_output() {
         let audio = Audio { system: true, microphone: true, separate_tracks: true, system_volume: Some(150), ..Default::default() };
         let p = plan(&audio, &two_outputs(), true, Path::new("/c"), true);
@@ -649,6 +694,7 @@ mod tests {
 
     // GifRecorder's volumeFilter: a clip's volumes as ffmpeg gains, 100 % left alone.
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "macOS records no system audio; this is the PulseAudio plan")]
     fn volumes_become_gains_on_their_source() {
         let (dir, one_output) = (Path::new("/c"), &two_outputs()[..1]);
         let louder = |audio: Audio| plan(&Audio { system: true, system_volume: Some(150), ..audio }, one_output, false, dir, true);

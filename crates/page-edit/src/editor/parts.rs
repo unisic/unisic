@@ -224,7 +224,8 @@ impl Editor {
 
     fn drag(&self, d: Div, frameless: bool, cx: &mut Context<Self>) -> Div {
         let d = d.occlude();
-        if !frameless {
+        // `chrome::own_title`: macOS leaves the moving to the app's bars too.
+        if !frameless && !cfg!(target_os = "macos") {
             return d;
         }
         d.on_mouse_down(
@@ -232,7 +233,7 @@ impl Editor {
             cx.listener(|this, e: &MouseDownEvent, window, _| {
                 if e.click_count == 2 {
                     this.press = None;
-                    window.zoom_window();
+                    unisic_kit::chrome::title_double_click(window);
                 } else {
                     this.press = Some(e.position);
                 }
@@ -631,20 +632,22 @@ impl Editor {
         let w = self.frame.size.0;
         let width = |t: &str, size, weight| text_width(window, t, size, weight, Some(FONT_FAMILY));
         let edited = self.edited();
-        let fixed = 16. + 20. + 10. + width(tr("Editor"), FONT_S + 1., SEMI) + 10. + width("/", FONT_S + 1., FontWeight::NORMAL) + 10.;
+        let left = unisic_kit::chrome::title_left(16.);
+        let logo = !cfg!(target_os = "macos");
+        let fixed = left + if logo { 20. + 10. } else { 0. } + width(tr("Editor"), FONT_S + 1., SEMI) + 10. + width("/", FONT_S + 1., FontWeight::NORMAL) + 10.;
         let mark = if edited { 10. + 6. + 10. + width(tr("Edited"), FONT_S, FontWeight::NORMAL) } else { 0. };
         let room = (w - 6. - self.cluster_width(frameless, window) - 12. - fixed - mark).max(0.);
         let name = elide_middle(window, &self.file_name(), room, FONT_S, FontWeight::NORMAL, Some(FONT_MONO));
         let title = div()
             .absolute()
-            .left(px(16.))
+            .left(px(left))
             .top_0()
             .bottom_0()
             .flex()
             .items_center()
             .gap(px(10.))
             .whitespace_nowrap()
-            .child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none())
+            .when(logo, |d| d.child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none()))
             .child(txt(FONT_S + 1.).font_weight(SEMI).child(tr("Editor")))
             .child(txt(FONT_S + 1.).text_color(alpha(ACCENT, 0.35)).child("/"))
             .child(self.name_view(txt(FONT_S).font_family(FONT_MONO).child(name), room, window, cx))

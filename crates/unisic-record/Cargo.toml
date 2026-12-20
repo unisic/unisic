@@ -33,8 +33,18 @@ wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# poll and fcntl on the encoder's pipe, the stop signal handler.
+# poll and fcntl on the encoder's pipe, the stop signal handler, mkfifo.
 libc = "0.2"
+# ScreenCaptureKit: the screen, a window and the system sound. The objc2 0.6 family gpui's
+# macOS platform already builds; only the ScreenCaptureKit and Core Media bindings are new.
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMSampleBuffer", "CMTime", "objc2-core-video"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSError", "NSString"] }
+objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "SCError", "SCShareableContent", "SCStream", "block2", "dispatch2", "libc", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
 
 [target.'cfg(windows)'.dependencies]
 # The version gpui's Windows platform already builds; only features are added.

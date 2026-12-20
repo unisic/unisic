@@ -58,6 +58,8 @@ pub(crate) struct Spot {
     pub geometry: [i32; 4],
     pub size: (u32, u32),
     pub rect: Rect,
+    /// `rect` is the window a click picked, not an area.
+    pub window: bool,
     /// Every monitor's geometry: the portal's answer is checked against them.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub monitors: Vec<[i32; 4]>,
@@ -1128,7 +1130,7 @@ mod tests {
     use super::*;
 
     fn spot(geometry: [i32; 4], size: (u32, u32), [left, top, right, bottom]: [i32; 4]) -> Spot {
-        Spot { name: String::new(), geometry, size, rect: Rect { left, top, right, bottom }, monitors: vec![geometry] }
+        Spot { name: String::new(), geometry, size, rect: Rect { left, top, right, bottom }, window: false, monitors: vec![geometry] }
     }
 
     /// The part of `page` a region `h` rows tall shows scrolled to `off`.
@@ -1153,7 +1155,7 @@ mod tests {
         assert_eq!(Status::parse("c3"), None);
         #[cfg(target_os = "linux")]
         {
-            let spot = Spot { name: "DP-1".into(), geometry: [1920, 0, 1000, 800], size: (1000, 800), rect: Rect { left: 0, top: 0, right: 1, bottom: 1 }, monitors: Vec::new() };
+            let spot = Spot { name: "DP-1".into(), geometry: [1920, 0, 1000, 800], size: (1000, 800), rect: Rect { left: 0, top: 0, right: 1, bottom: 1 }, window: false, monitors: Vec::new() };
             let region = Region { x: 100, y: 200, w: 500, h: 400, covered: 58 };
             let args = helper_args(&spot, region);
             assert_eq!(args[..5], ["DP-1", "1920", "0", "1000", "800"]);

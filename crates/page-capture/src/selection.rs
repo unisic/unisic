@@ -53,11 +53,15 @@ pub struct Selection {
     /// clickSelectsAll: a bare click takes the whole screen. Off on the recording and
     /// scrolling pickers, where a stray click must not start anything.
     pub click_selects_all: bool,
+    /// The windows a bare click picks, the front one first, in image pixels.
+    pub windows: Vec<Rect>,
+    /// The window the last bare click picked; the selection is that window while it equals it.
+    pub picked: Option<Rect>,
 }
 
 impl Selection {
     pub fn new(width: u32, height: u32) -> Self {
-        Self { size: (width as i32, height as i32), rect: Rect::default(), drag: None, click_selects_all: true }
+        Self { size: (width as i32, height as i32), rect: Rect::default(), drag: None, click_selects_all: true, windows: Vec::new(), picked: None }
     }
 
     /// hasSelection: anything 2 px or thinner is not one.
@@ -105,6 +109,7 @@ impl Selection {
     /// A press grabs a handle, moves from inside (anywhere inside with `ctrl`, handles
     /// included) or starts a new rectangle that replaces the old one.
     pub fn press(&mut self, p: (f64, f64), tolerance: f64, ctrl: bool) {
+        self.picked = None;
         let from = self.rect;
         let drag = match self.hit(p, tolerance) {
             _ if ctrl && self.exists() && from.contains(p) => Drag::Move { from },
@@ -150,14 +155,27 @@ impl Selection {
     /// A click that made no selection on an overlay with none before selects it all.
     /// Whether a new selection came of it, which captureOnRelease confirms.
     pub fn release(&mut self) -> bool {
-        let Some((drag, _)) = self.drag.take() else { return false };
-        if let Drag::New { had: false } = drag
+        let Some((drag, start)) = self.drag.take() else { return false };
+        if let Drag::New { had } = drag
             && !self.exists()
-            && self.click_selects_all
         {
-            self.select_all();
+            if let Some(window) = self.window_at(start) {
+                (self.rect, self.picked) = (window, Some(window));
+            } else if !had && self.click_selects_all {
+                self.select_all();
+            }
         }
         matches!(drag, Drag::New { .. }) && self.exists()
+    }
+
+    /// Whether the selection is the window a click picked, not an area the user made.
+    pub fn is_window(&self) -> bool {
+        self.picked == Some(self.rect)
+    }
+
+    /// The front window under `p`, which a bare click there picks.
+    pub fn window_at(&self, p: (f64, f64)) -> Option<Rect> {
+        self.windows.iter().copied().find(|w| w.contains(p))
     }
 
     /// selectAll: the whole image.
@@ -249,6 +267,23 @@ mod tests {
         s.click_selects_all = false;
         assert!(!dragged(&mut s, (40., 40.), (41., 41.)));
         assert!(!s.exists());
+    }
+
+    #[test]
+    fn a_click_picks_the_front_window_under_it() {
+        let mut s = Selection::new(200, 100);
+        s.click_selects_all = false;
+        s.windows = vec![rect(50, 10, 90, 40), rect(0, 0, 150, 90)];
+        assert!(dragged(&mut s, (60., 20.), (60., 20.)));
+        assert_eq!(s.rect, rect(50, 10, 90, 40));
+        assert!(s.is_window(), "a clicked window is recorded by itself");
+        assert!(dragged(&mut s, (120., 80.), (120., 80.)));
+        assert_eq!(s.rect, rect(0, 0, 150, 90));
+        dragged(&mut s, (170., 95.), (170., 95.));
+        assert!(!s.exists());
+        assert!(dragged(&mut s, (10., 10.), (40., 40.)));
+        assert_eq!(s.rect, rect(10, 10, 40, 40));
+        assert!(!s.is_window(), "a drawn rectangle is an area");
     }
 
     #[test]

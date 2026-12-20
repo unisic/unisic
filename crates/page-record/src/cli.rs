@@ -126,6 +126,7 @@ pub fn run(request: Request, app: Application) -> i32 {
     let code = Rc::new(Cell::new(1));
     let result = code.clone();
     app.with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
+        unisic_kit::chrome::exit_on_quit(code.clone(), cx);
         session::start(request, None, cx, move |ended, cx| {
             if let Ok(Some(done)) = &ended {
                 // Into the history before the end, so the app lists it.

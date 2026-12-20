@@ -258,7 +258,7 @@ fn begin(auto: bool, cx: &mut App) {
                     let pids = cx.background_spawn(async move { root.map(unisic_record::game::with_descendants).unwrap_or_default() }).await;
                     let asked = pids.clone();
                     let Err(e) = cx.background_spawn(async move { window_exists(&asked) }).await else {
-                        break Target::Window { of: pids, skip: Some(std::process::id()) };
+                        break Target::Window { of: pids, skip: Some(std::process::id()), at: None };
                     };
                     tries += 1;
                     if !auto || pids.is_empty() || tries > 10 {
@@ -324,9 +324,11 @@ fn begin(auto: bool, cx: &mut App) {
         cx.update(|cx| {
             let secs = self::seconds(cx);
             let length = if secs < 60 { arg(tr("%1 s"), &[&secs]) } else { arg(tr("%1 min"), &[&(secs / 60)]) };
-            let detail = match settings::keys(cx, "hotkeyInstantReplay").first() {
-                Some(keys) => arg(tr("%1 saves the last %2"), &[keys, &length]),
-                None => arg(tr("Keeping the last %1"), &[&length]),
+            let keys = settings::keys(cx, "hotkeyInstantReplay");
+            let detail = if keys.is_empty() {
+                arg(tr("Keeping the last %1"), &[&length])
+            } else {
+                arg(tr("%1 saves the last %2"), &[&unisic_kit::kit::chord(&keys), &length])
             };
             osd::show(tr("Instant replay on"), &detail, Tone::Rec, 2600, cx);
         });

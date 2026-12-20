@@ -268,14 +268,17 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                 .child(div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(field_label(tr("Theme"))).child(combo.w_full()))
                 .child(picker("welcome-language", tr("Language"), LANGUAGES, p.language, |p| &mut p.language)));
             add(note(tr("Write your own as a small .json file - Settings › Appearance opens the folder.")));
-            add(group(vec![pref(
-                "welcome-decoration",
-                "line-window",
-                tr("Use the system window decoration"),
-                tr("On: your desktop draws the title bar and buttons. Off: Unisic draws its own, matching the theme."),
-                p.system_decoration,
-                |p| &mut p.system_decoration,
-            )]));
+            // Only a Linux compositor draws a title bar on request (Settings' "?decorations").
+            if cfg!(target_os = "linux") {
+                add(group(vec![pref(
+                    "welcome-decoration",
+                    "line-window",
+                    tr("Use the system window decoration"),
+                    tr("On: your desktop draws the title bar and buttons. Off: Unisic draws its own, matching the theme."),
+                    p.system_decoration,
+                    |p| &mut p.system_decoration,
+                )]));
+            }
         }
         2 => {
             add(heading(TITLES[2], tr("Each of these runs on its own, so you can have several at once.")));

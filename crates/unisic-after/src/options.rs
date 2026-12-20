@@ -44,6 +44,8 @@ pub struct Options {
     pub popup_secs: u32,
     /// capturePopupMargin
     pub popup_margin: u32,
+    /// capturePopupOverDock: macOS, the card measured from the screen's edge, not the Dock's.
+    pub popup_over_dock: bool,
     /// capturePopupStyle: casual, compact, small, minimal or thumbnail.
     pub popup_style: String,
     /// hiddenNotifActions: ids of the card's actions that are switched off, comma separated.
@@ -160,6 +162,7 @@ impl Default for Options {
             popup_position: "bottom-right".into(),
             popup_secs: 8,
             popup_margin: 8,
+            popup_over_dock: false,
             popup_style: "casual".into(),
             popup_hidden_actions: String::new(),
             popup_action_order: String::new(),

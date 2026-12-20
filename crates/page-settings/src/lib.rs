@@ -306,7 +306,6 @@ fn probe(what: &str, s: &Settings) -> bool {
         "tesseract-packs" => *PACKS.get_or_init(|| !unisic_ocr::tesseract::detected_languages().is_empty()),
         "mic-monitor" => cfg!(windows) || audio::on_path("ffmpeg"),
         "window-source" => cfg!(any(windows, target_os = "macos")) || *WINDOWS.get_or_init(dialogs::screencast_portal),
-        "system-audio" => !cfg!(target_os = "macos"),
         "glass" => unisic_kit::chrome::glass_supported(),
         "recording" => cfg!(any(windows, target_os = "macos")) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
         // App.capScreenshotCursor; a dev build keeps the switch on anyway.
@@ -330,6 +329,10 @@ fn probe(what: &str, s: &Settings) -> bool {
         // A build whose UNISIC_DISCORD_CLIENT_ID was not "".
         "discord" => unisic_shell::discord::available(),
         "gamepad" => cfg!(any(target_os = "linux", windows)),
+        // Only a Linux compositor draws a title bar on request: Windows and macOS windows
+        // have the app's whatever the setting says.
+        "decorations" => cfg!(target_os = "linux"),
+        "macos" => cfg!(target_os = "macos"),
         _ => false,
     }
 }
@@ -406,7 +409,8 @@ fn monitor_args(device: &str, volume: i32) -> Vec<String> {
 }
 
 // OcrEngines::available, the default first.
-pub const OCR_ENGINES: &[&str] = if cfg!(windows) { &["paddle"] } else { &["paddle", "tesseract"] };
+// One engine hides the choice: Windows ships PaddleOCR, macOS has Vision (effective_engine).
+pub const OCR_ENGINES: &[&str] = if cfg!(any(windows, target_os = "macos")) { &["paddle"] } else { &["paddle", "tesseract"] };
 const PADDLE_MISSING: &str = "PaddleOCR cannot run: ONNX Runtime or its model is missing. Tesseract reads the text instead.";
 const INPUT_GROUP: &str = "sudo usermod -aG input $USER";
 const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
@@ -574,6 +578,12 @@ pub struct SettingsPage {
     notif_preview: Entity<notif::NotifPreview>,
     // UColorPopup, while it is open.
     picker: Option<Picker>,
+    // The theme maker, while it is open.
+    maker: Option<Maker>,
+    // The community gallery under its row, once opened.
+    gallery: Option<Gallery>,
+    // The gallery theme a unisic://theme link asks to install, until Install or Cancel.
+    linked: Option<String>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
     help: Option<(SharedString, SharedString)>,
     // The open help dialog's keyboard: Escape closes it, Tab stays in it.
@@ -819,6 +829,9 @@ impl SettingsPage {
             bg_delete: false,
             bg_tick: Default::default(),
             picker: None,
+            maker: None,
+            gallery: None,
+            linked: None,
             template: cx.new(|cx| TextInput::new(&"filename-template".into(), &settings::get(cx).filename_template(), cx)),
             notif_preview: cx.new(|_| notif::NotifPreview::new(previews::CARD)),
             dev_record: true,
@@ -835,12 +848,21 @@ impl SettingsPage {
         };
         page.read_stats(cx);
         cx.observe_global::<StatsChanged>(Self::read_stats).detach();
+        // The page going with the maker open: the preview must not outlive it.
+        cx.on_release(|this: &mut Self, cx| {
+            if this.maker.is_some() {
+                settings::reload_theme(cx);
+            }
+        })
+        .detach();
         cx.observe_global::<ReplayActive>(|_, cx| cx.notify()).detach();
         // Loaded once on open, so the combo is ready before its pane is visited.
         page.refresh_mics(cx);
         page.probe_encoders(cx);
         page.open_at(cx);
         cx.observe_global::<SettingsAt>(Self::open_at).detach();
+        page.open_link(cx);
+        cx.observe_global::<ThemeLink>(Self::open_link).detach();
         page
     }
 
@@ -1735,6 +1757,8 @@ impl SettingsPage {
             })
             .when(matches!(r.ctl, Ctl::AppAudio), |d| d.child(self.app_audio(key, cx)))
             .when(matches!(r.ctl, Ctl::Tools), |d| d.child(self.tools(cx)))
+            .when(matches!(r.ctl, Ctl::Button("Create theme", ..)), |d| d.children(self.maker.as_ref().map(|m| self.theme_maker(m, cx))))
+            .when(matches!(r.ctl, Ctl::Button("Browse themes", ..)), |d| d.children(self.gallery.as_ref().map(|g| self.gallery(g, cx))))
             .when_some(
                 match r.ctl {
                     Ctl::Keys(action) => Some(action),
@@ -1812,8 +1836,222 @@ impl SettingsPage {
 
     // haloColorPopup.open(): the popup starts from the colour it last showed, white the first time.
     fn open_picker(&mut self, setting: &'static str, cx: &mut Context<Self>) {
-        self.picker = Some(Picker { setting, hsv: [0., 0., 1.], drag: None, moved: 0 });
+        self.picker = Some(Picker { target: PickFor::Setting(setting), hsv: [0., 0., 1.], drag: None, moved: 0 });
         cx.notify();
+    }
+
+    // A unisic://theme link: Appearance, with the gallery showing that theme alone and
+    // Install standing for the user's yes.
+    fn open_link(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = cx.try_global::<ThemeLink>().and_then(|link| link.0.clone()) else { return };
+        cx.set_global(ThemeLink(None));
+        self.tab = TABS.iter().position(|(label, _)| *label == "Appearance").unwrap_or(self.tab);
+        self.query.clear();
+        self.linked = Some(id);
+        self.open_gallery(cx);
+    }
+
+    // index.json of the gallery, read off the UI thread; a press while it loads waits for it.
+    fn open_gallery(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.gallery, Some(Gallery::Loading)) {
+            return;
+        }
+        self.gallery = Some(Gallery::Loading);
+        cx.notify();
+        // A test stays off the network.
+        if cfg!(test) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let read = cx.background_spawn(async { fetch_gallery() }).await;
+            _ = this.update(cx, |this, cx| {
+                this.gallery = Some(read.map_or_else(Gallery::Failed, Gallery::Ready));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // Writes the theme to the themes folder and uses it.
+    fn install(&mut self, theme: &themes::Shared, cx: &mut Context<Self>) {
+        match themes::install(&themes::themes_dir(), theme) {
+            Ok(id) => {
+                self.linked = None;
+                settings::update(cx, |s| s.set_theme_name(&id));
+                settings::reload_theme(cx);
+                unisic_shell::toast(arg(t("Theme “%1” installed"), &[&theme.def.name]), cx);
+            }
+            Err(e) => unisic_shell::toast(arg(t("The theme was not saved: %1"), &[&e.to_string()]), cx),
+        }
+        cx.notify();
+    }
+
+    // The gallery under its row: one line per theme, its colors, who made it, Install.
+    fn gallery(&self, gallery: &Gallery, cx: &mut Context<Self>) -> Div {
+        let body = div().flex().flex_col().gap(px(SPACING_S)).pt(px(SPACING_S));
+        let list = match gallery {
+            Gallery::Loading => return body.child(small_text(t("Loading the gallery…"), TEXT_SECONDARY.rgba())),
+            Gallery::Failed(e) => return body.child(small_text(arg(t("The gallery could not be loaded: %1"), &[e]), rgb(DANGER))),
+            Gallery::Ready(list) => list,
+        };
+        let shown: Vec<&themes::Shared> = list.iter().filter(|s| self.linked.as_ref().is_none_or(|id| *id == s.id)).collect();
+        let body = match (&self.linked, shown.is_empty()) {
+            (Some(id), true) => body.child(small_text(arg(t("The theme “%1” is not in the gallery."), &[id]), rgb(DANGER))),
+            (Some(_), false) => body.child(small_text(t("A link asks to install this theme. Install it?"), TEXT_SECONDARY.rgba())),
+            (None, true) => body.child(small_text(t("No themes in the gallery yet."), TEXT_SECONDARY.rgba())),
+            (None, false) => body,
+        };
+        let rows = shown.into_iter().enumerate().map(|(i, theme)| {
+            let colors = theme.def.expand();
+            let strip = div().flex().flex_none().rounded(px(RADIUS_S)).overflow_hidden().border_1().border_color(DIVIDER).children(
+                [themes::Token::Background, themes::Token::Surface, themes::Token::Primary, themes::Token::Accent]
+                    .map(|token| div().size(px(18.)).bg(rgb(colors.get(token) & 0xFF_FFFF))),
+            );
+            let by = if theme.author.is_empty() { String::new() } else { arg(t("by %1"), &[&theme.author]) };
+            let mode = if theme.def.is_dark { t("Dark") } else { t("Light") };
+            let shared = theme.clone();
+            let install = button(("gallery-install", i), t("Install"), "", Variant::Filled, true)
+                .on_click(cx.listener(move |this, _, _, cx| this.install(&shared, cx)));
+            mark(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(SPACING_M))
+                    .child(strip)
+                    .child(div().flex_1().min_w_0().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(theme.def.name.clone()))
+                    .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY.rgba()).child(format!("{by}  {mode}")))
+                    .child(install),
+                format!("gallery.{}", theme.id),
+            )
+        });
+        let body = body.children(rows);
+        match &self.linked {
+            Some(_) => body.child(
+                div().flex().justify_end().child(mark(
+                    div().child(button("gallery-cancel", t("Cancel"), "", Variant::Tonal, true).on_click(cx.listener(|this, _, _, cx| {
+                        this.linked = None;
+                        cx.notify();
+                    }))),
+                    "gallery.cancel".into(),
+                )),
+            ),
+            None => body,
+        }
+    }
+
+    // The theme maker opens on the colors of the theme in use.
+    fn open_maker(&mut self, cx: &mut Context<Self>) {
+        let colors = [PRIMARY, SECONDARY, TERTIARY, ACCENT, BACKGROUND, SURFACE, TEXT_PRIMARY, TEXT_ON_ACCENT].map(rgb24);
+        self.maker = Some(Maker { name: String::new(), dark: is_dark(), colors });
+        cx.notify();
+    }
+
+    // The theme being made, on every window. A change of the themes folder meanwhile
+    // puts the saved theme back until the next pick.
+    fn preview_theme(&self, cx: &mut App) {
+        if let Some(m) = &self.maker {
+            unisic_kit::theme::apply(&m.def().expand());
+            cx.refresh_windows();
+        }
+    }
+
+    // Closes the maker and puts the theme in use back.
+    fn close_maker(&mut self, cx: &mut Context<Self>) {
+        if self.maker.take().is_some() {
+            self.picker = None;
+            settings::reload_theme(cx);
+            cx.notify();
+        }
+    }
+
+    // Writes the theme to a new file of the themes folder and takes it into use.
+    fn save_maker(&mut self, cx: &mut Context<Self>) {
+        let Some(def) = self.maker.as_ref().map(Maker::def) else { return };
+        match themes::save_new(&themes::themes_dir(), &def) {
+            Ok(id) => {
+                self.maker = None;
+                self.picker = None;
+                settings::update(cx, |s| s.set_theme_name(&id));
+                settings::reload_theme(cx);
+                unisic_shell::toast(arg(t("Theme “%1” saved"), &[&def.name]), cx);
+            }
+            Err(e) => unisic_shell::toast(arg(t("The theme was not saved: %1"), &[&e.to_string()]), cx),
+        }
+        cx.notify();
+    }
+
+    // The maker under its row: name, dark or light, the eight colors, Cancel and Save.
+    fn theme_maker(&self, m: &Maker, cx: &mut Context<Self>) -> Div {
+        let colors = div().grid().grid_cols(2).gap(px(SPACING_S)).children(m.colors.iter().zip(Maker::LABELS).enumerate().map(|(i, (&c, label))| {
+            let swatch = div()
+                .id(("maker-color", i))
+                .size(px(28.))
+                .flex_none()
+                .rounded(px(RADIUS_S))
+                .bg(rgb(c))
+                .border_1()
+                .border_color(DIVIDER)
+                .cursor_pointer()
+                .role(gpui::Role::Button)
+                .aria_label(t(label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let hsv = color::hsv_of(c, 0.);
+                    this.picker = Some(Picker { target: PickFor::Theme(i), hsv, drag: None, moved: 0 });
+                    cx.notify();
+                }));
+            mark(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(SPACING_S))
+                    .child(swatch)
+                    .child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(t(label)))
+                    .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY.rgba()).child(format!("#{c:06X}"))),
+                format!("maker.color.{i}"),
+            )
+        }));
+        let name = text_field("maker-name", m.name.clone(), t("My theme"), "").w(px(260.)).h(px(34.)).on_change({
+            let page = cx.entity().downgrade();
+            move |text, _, cx| {
+                page.update(cx, |this, _| {
+                    if let Some(m) = &mut this.maker {
+                        m.name = text.to_owned();
+                    }
+                })
+                .ok();
+            }
+        });
+        let mode = segmented("maker-dark", &[t("Dark"), t("Light")], Some(usize::from(!m.dark)), {
+            let page = cx.entity().downgrade();
+            move |&ix, _, cx| {
+                page.update(cx, |this, cx| {
+                    if let Some(m) = &mut this.maker {
+                        m.dark = ix == 0;
+                    }
+                    this.preview_theme(cx);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .w(px(180.))
+        .h(px(34.));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(SPACING_M))
+            .pt(px(SPACING_S))
+            .child(div().flex().items_center().gap(px(SPACING_S)).child(mark(div().child(name), "maker.name".into())).child(mark(div().child(mode), "maker.dark".into())))
+            .child(colors)
+            .child(small_text(t("The whole app shows the colors as you pick them. Cancel puts your theme back."), TEXT_SECONDARY.rgba()))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(SPACING_S))
+                    .child(mark(div().child(button("maker-cancel", t("Cancel"), "", Variant::Tonal, true).on_click(cx.listener(|this, _, _, cx| this.close_maker(cx)))), "maker.cancel".into()))
+                    .child(mark(div().child(button("maker-save", t("Save theme"), "", Variant::Filled, true).on_click(cx.listener(|this, _, _, cx| this.save_maker(cx)))), "maker.save".into())),
+            )
     }
 
     // onColChanged: every change is written at once; Done only closes.
@@ -1823,8 +2061,16 @@ impl SettingsPage {
         if !typed {
             p.moved += 1;
         }
-        let (setting, hex) = (p.setting, format!("#{:06X}", color::rgb_of(hsv)));
-        set(cx, setting, hex);
+        let (target, col) = (p.target, color::rgb_of(hsv));
+        match target {
+            PickFor::Setting(setting) => set(cx, setting, format!("#{col:06X}")),
+            PickFor::Theme(i) => {
+                if let Some(m) = &mut self.maker {
+                    m.colors[i] = col;
+                }
+                self.preview_theme(cx);
+            }
+        }
         cx.notify();
     }
 
@@ -2032,7 +2278,7 @@ impl SettingsPage {
         };
         // A Popup on the window overlay in QML, so it dims the header and rail too.
         deferred(
-            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(
+            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(unisic_kit::kit::appear(
                 div()
                     .id("help-scrim")
                     .w(vp.width)
@@ -2092,8 +2338,8 @@ impl SettingsPage {
                                     .when(delete, |d| d.child(mark(div().child(button("help-cancel", tr("Cancel"), "", Variant::Ghost, true).on_click(cx.listener(close))), "help.cancel".to_owned())))
                                     .child(mark(div().child(confirm), "help.close".to_owned())),
                             ),
-                    ),
-            ),
+                    ), "help-scrim", unisic_kit::theme::ANIM_MED, cx),
+),
         )
         .into_any_element()
     }
@@ -2153,9 +2399,10 @@ impl SettingsPage {
             }))
     }
 
-    // The tiles of "System tray icon": the default, the app's own, the files in the icons
-    // folder, a file chosen from elsewhere, and "+". 38 px pictures; the chosen one has
-    // the accent ground and a 2 px frame.
+    // The tiles of "System tray icon": the logo, the app's own, the files in the icons
+    // folder (each with a remove button on hover), a file chosen from elsewhere, and "+",
+    // with the logo's colors as dots below. 38 px pictures; the chosen one has the
+    // accent ground and a 2 px frame.
     fn tray_tiles(&self, key: usize, cx: &mut Context<Self>) -> Div {
         let chosen = settings::get(cx).tray_icon_path();
         let presets = tray_icon_presets();
@@ -2190,14 +2437,49 @@ impl SettingsPage {
                 .child(img(std::path::PathBuf::from(path)).size(px(38.)).object_fit(gpui::ObjectFit::Contain))
                 .on_click(choose(path.to_owned()))
         };
-        let own = TRAY_ICONS.len() + 1;
+        let group: SharedString = format!("tray-tile-{key}").into();
+        let removable = |i: usize, path: &str| {
+            let doomed = path.to_owned();
+            file_tile(i, path).group(group.clone()).child(
+                div()
+                    .id(("tile-remove", key * 4096 + i))
+                    .absolute()
+                    .top(px(3.))
+                    .right(px(3.))
+                    .size(px(18.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(rgb(SURFACE))
+                    .border_1()
+                    .border_color(DIVIDER.rgba())
+                    .opacity(0.)
+                    .group_hover(group.clone(), |s| s.opacity(1.))
+                    .cursor_pointer()
+                    .aria_label(tr("Remove this icon"))
+                    .child(icon("close", 10.).text_color(rgb(TEXT_PRIMARY)))
+                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.remove_tray_icon(doomed.clone(), cx);
+                    })),
+            )
+        };
+        let own = 1 + TRAY_ICONS.len();
+        let logo = LOGO_COLORS.iter().position(|(name, _)| logo_path(name) == chosen);
         // A file picked from elsewhere still gets a tile, so the choice is always in view.
         let outside = (!chosen.is_empty() && !chosen.starts_with(":/") && !presets.contains(&chosen)).then(|| file_tile(own + presets.len(), &chosen));
-        div()
+        // The logo tile in the chosen color; the default one while another icon is chosen.
+        let shown = logo.unwrap_or(0);
+        let logo_img = match LOGO_COLORS[shown].0 {
+            "" => img("unisic.svg").grayscale(cfg!(debug_assertions)),
+            name => img(SharedString::from(format!("logo/{name}.svg"))),
+        };
+        let tiles = div()
             .flex()
             .flex_wrap()
             .gap(px(SPACING_S))
-            .child(tile(0, chosen.is_empty(), "".into()).child(img("unisic.svg").size(px(38.)).grayscale(cfg!(debug_assertions))).on_click(choose(String::new())))
+            .child(tile(0, logo.is_some(), "".into()).child(logo_img.size(px(38.))).on_click(choose(logo_path(LOGO_COLORS[shown].0))))
             .children(TRAY_ICONS.iter().enumerate().map(|(i, name)| {
                 // The path the original stores for a bundled icon, so an export reads the same there.
                 let path = format!(":/resources/icons/{name}.svg");
@@ -2205,7 +2487,7 @@ impl SettingsPage {
                     .child(icon(name, 38.).text_color(tray_ink()))
                     .on_click(choose(path))
             }))
-            .children(presets.iter().enumerate().map(|(i, path)| file_tile(own + i, path)))
+            .children(presets.iter().enumerate().map(|(i, path)| removable(own + i, path)))
             .children(outside)
             .child(
                 tile(own + presets.len() + 1, false, tr("Add an icon (copies it here)").into())
@@ -2213,7 +2495,35 @@ impl SettingsPage {
                     .text_color(TEXT_SECONDARY)
                     .child("+")
                     .on_click(cx.listener(|this, _, _, cx| this.add_tray_icon(cx))),
-            )
+            );
+        div().flex().flex_col().gap(px(SPACING_S)).child(tiles).child(div().flex().gap(px(SPACING_S)).children(LOGO_COLORS.iter().enumerate().map(|(i, (name, color))| {
+            color_dot_sized(("logo-color", key * 16 + i), *color, logo == Some(i), 20.).on_click(choose(logo_path(name)))
+        })))
+    }
+
+    // A picture of the icons folder deleted; the tray goes back to the logo if it was the chosen one.
+    fn remove_tray_icon(&mut self, path: String, cx: &mut Context<Self>) {
+        let gone = cx.background_spawn({
+            let path = path.clone();
+            async move { std::fs::remove_file(path) }
+        });
+        cx.spawn(async move |this, cx| {
+            let done = gone.await;
+            this.update(cx, |this, cx| {
+                this.notice = Some(match done {
+                    Ok(()) => {
+                        if settings::get(cx).tray_icon_path() == path {
+                            settings::update(cx, |s| s.set_tray_icon_path(""));
+                        }
+                        (tr("Icon removed").into(), false)
+                    }
+                    Err(_) => (arg(tr("Could not remove %1"), &[&path]), true),
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     // App.addTrayIcon: ask for a picture, copy it into the icons folder and choose it.
@@ -2470,6 +2780,14 @@ impl SettingsPage {
                     .min_w(px(110.))
                     .on_click(|_, _, cx| unisic_shell::dispatch(Action::InstantReplay, cx));
                 mark(div().child(b), "replay-save".into()).into_any_element()
+            }
+            Ctl::Button("Browse themes", ..) => {
+                let b = button(("button", key), t("Browse themes"), "", Variant::Tonal, true);
+                if matches!(self.gallery, Some(Gallery::Loading)) { disabled(b, 0.4).into_any_element() } else { b.on_click(cx.listener(|this, _, _, cx| this.open_gallery(cx))).into_any_element() }
+            }
+            Ctl::Button("Create theme", ..) => {
+                let b = button(("button", key), t("Create theme"), "", Variant::Tonal, true);
+                if self.maker.is_some() { disabled(b, 0.4).into_any_element() } else { b.on_click(cx.listener(|this, _, _, cx| this.open_maker(cx))).into_any_element() }
             }
             Ctl::Button("Save clip", ..) => disabled(button(("button", key), tr("Save clip"), "", Variant::Filled, true).min_w(px(110.)), 0.4).into_any_element(),
             Ctl::Button("Check now", ..) => {
@@ -2742,6 +3060,9 @@ impl Render for SettingsPage {
             self.theme_files = settings::theme_files(cx);
             (self.themes, self.rejected) = (theme_list(), themes::rejected());
         }
+        if self.maker.is_some() && (TABS[self.tab].0 != "Appearance" || !self.query.is_empty()) {
+            self.close_maker(cx);
+        }
         if std::mem::take(&mut self.dev_record) {
             window.defer(cx, hotkeys::dev_record);
             window.defer(cx, unisic_shell::gamepad::dev_record);
@@ -2809,10 +3130,59 @@ impl Render for SettingsPage {
 // the part a held press is moving (the hue strip, or the square), and a count of the
 // changes that did not come from the hex field, which then shows the new colour.
 struct Picker {
-    setting: &'static str,
+    target: PickFor,
     hsv: [f32; 3],
     drag: Option<bool>,
     moved: usize,
+}
+
+// What the color popup sets: a setting, or one color of the theme being made.
+#[derive(Clone, Copy)]
+enum PickFor {
+    Setting(&'static str),
+    Theme(usize),
+}
+
+// The theme maker while it is open: what the theme will be, shown on the whole app.
+// ponytail: only the eight colors a theme file must give; the ~36 overrides stay for
+// hand edits of the file, add rows for them if people ask.
+struct Maker {
+    name: String,
+    dark: bool,
+    colors: [u32; 8],
+}
+
+impl Maker {
+    // The labels of themes::REQUIRED, in its order.
+    const LABELS: [&str; 8] = ["Primary", "Secondary", "Tertiary", "Accent", "Background", "Cards", "Text", "Text on accent"];
+
+    fn def(&self) -> themes::Def {
+        let name = self.name.trim();
+        themes::Def::of(if name.is_empty() { t("My theme") } else { name }, self.dark, self.colors)
+    }
+}
+
+// The community gallery: what its index.json gave, or why it gave nothing.
+enum Gallery {
+    Loading,
+    Failed(String),
+    Ready(Vec<themes::Shared>),
+}
+
+// The gallery's index, from the unisic-themes repository every Unisic app reads.
+const GALLERY_URL: &str = "https://raw.githubusercontent.com/unisic/unisic-themes/main/index.json";
+// Another index, such as a local one while a gallery change is tried out.
+const GALLERY_ENV: &str = "UNISIC_GPUI_THEMES_URL";
+// Some 600 bytes a theme: room for the 500 the page reads.
+const GALLERY_LIMIT: u64 = 1 << 20;
+
+fn fetch_gallery() -> Result<Vec<themes::Shared>, String> {
+    let url = std::env::var(GALLERY_ENV).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| GALLERY_URL.to_owned());
+    let (status, body) = unisic_update::get(&url, Some("application/json"), GALLERY_LIMIT)?;
+    if !(200..300).contains(&status) {
+        return Err(arg(tr("the server answered HTTP %1"), &[&status]));
+    }
+    themes::parse_shared(&String::from_utf8_lossy(&body))
 }
 
 const PICKER_W: f32 = 240.;
@@ -2907,7 +3277,8 @@ fn shown(g: &Group, cx: &gpui::App) -> bool {
     } else if g.title == OCR_GROUP {
         OCR_ENGINES.len() > 1
     } else if g.title == BG_REMOVAL {
-        background::available()
+        // macOS: Vision does it, so there is nothing to download or set.
+        background::available() && !background::system()
     } else if has(|c| matches!(c, Ctl::Task(_))) {
         !binder::unavailable(cx)
     } else if g.rows.iter().all(hotkey) {
@@ -2989,6 +3360,21 @@ fn ctl_width(ctl: Ctl) -> f32 {
 // such a tile is empty and choosing it is refused; add decoders if anyone uses them.
 const TRAY_ICON_TYPES: [&str; 8] = ["png", "svg", "svgz", "xpm", "ico", "jpg", "jpeg", "webp"];
 const TRAY_ICONS: [&str; 4] = ["tray/logo-lens", "tray/logo-mark", "tray/recording-screen", "tray/recording"];
+// The logo and its other colors (assets/logo), with the color of a blade for its dot.
+const LOGO_COLORS: [(&str, u32); 7] = [
+    ("", 0xA487C0),
+    ("logo-blue", 0x87A2C0),
+    ("logo-teal", 0x87C0C0),
+    ("logo-green", 0x8ABD9B),
+    ("logo-amber", 0xC0A987),
+    ("logo-rose", 0xC08794),
+    ("logo-graphite", 0xA4A1A6),
+];
+
+// The trayIconPath of the logo in a color of LOGO_COLORS; the default logo is empty.
+fn logo_path(name: &str) -> String {
+    if name.is_empty() { String::new() } else { format!(":/resources/icons/logo/{name}.svg") }
+}
 
 fn small_text(text: impl Into<SharedString>, color: Rgba) -> Div {
     div().w_full().text_size(px(FONT_S)).text_color(color).child(text.into())
@@ -2998,7 +3384,7 @@ const CAPTURE: &[Group] = &[
     Group {
         title: "Capture behavior",
         rows: &[
-            row("line-timer", "Capture delay", "Waits this long before taking the capture.", Ctl::Combo(DELAY, 3, 130.)).more().set(Bind::Value("captureDelayMs")),
+            row("line-timer", "Capture delay", "Waits this long before taking the capture.", Ctl::Combo(DELAY, 0, 130.)).more().set(Bind::Value("captureDelayMs")),
             row(
                 "line-eye-off",
                 "Hide Unisic while capturing",
@@ -3299,7 +3685,7 @@ const RECORDING: &[Group] = &[
                 "Captures what you hear (system output) into video recordings and clips.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("clipSystemAudio")).needs("?system-audio").hint("macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone."),
+            .more().set(Bind::Flag("clipSystemAudio")),
             row(
                 "line-mic",
                 "Record microphone",
@@ -3424,7 +3810,7 @@ const CLIPS: &[Group] = &[
     Group {
         title: "What clips include",
         rows: &[
-            row("line-volume", "Record system audio", "The game's sound and everything else you hear. The same switch as under Recording.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")).needs("?system-audio").hint("macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone."),
+            row("line-volume", "Record system audio", "The game's sound and everything else you hear. The same switch as under Recording.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")),
             row("line-mic", "Record microphone", "Your voice, from the microphone input chosen under Recording.", Ctl::Switch(false)).set(Bind::Flag("clipMicrophone")),
             row(
                 "line-volume",
@@ -3778,6 +4164,13 @@ const NOTIFICATIONS: &[Group] = &[
             )
             .more().set(Bind::Value("capturePopupMargin")).shown("showCapturePopup"),
             row(
+                "line-position",
+                "Ignore the Dock",
+                "Measures the distance from the bottom of the screen instead of the top of the Dock, so the card may cover the Dock.",
+                Ctl::Switch(false),
+            )
+            .set(Bind::Flag("capturePopupOverDock")).shown("showCapturePopup,?macos"),
+            row(
                 "line-timer",
                 "Hide after",
                 "How long the capture card stays on screen. 0 keeps it open.",
@@ -3825,6 +4218,18 @@ const APPEARANCE: &[Group] = &[
                 ),
             )
             .more(),
+            row(
+                "line-eyedropper",
+                "Make a theme",
+                "Pick the colors of your own theme and see them on the whole app as you go. It is saved to the themes folder.",
+                Ctl::Button("Create theme", "", Variant::Tonal, 0.),
+            ),
+            row(
+                "line-globe",
+                "Community themes",
+                "Themes other people made and shared. Install puts one in the themes folder and uses it.",
+                Ctl::Button("Browse themes", "", Variant::Tonal, 0.),
+            ),
             row("", "", "", Ctl::Rejected),
         ],
     },
@@ -3837,7 +4242,7 @@ const APPEARANCE: &[Group] = &[
                 "On: the desktop's own title bar and borders. Off: Unisic draws its own title bar in the app's colors.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("useSystemDecoration")),
+            .more().set(Bind::Flag("useSystemDecoration")).shown("?decorations"),
             row(
                 "line-window",
                 "Glass windows",
@@ -3870,7 +4275,9 @@ const APPEARANCE: &[Group] = &[
                 ],
                 SPACING_M,
             ),
-        )],
+        ),
+        row("line-square", "Minimal Dock icon", "Shows the aperture alone in the Dock, without its tile.", Ctl::Switch(false))
+            .set(Bind::Flag("dockIconMinimal")).shown("?macos")],
     },
     Group {
         title: "System tray menu",
@@ -4140,7 +4547,7 @@ const STAMP: &[&str] = &["Text", "Logo image"];
 const PATTERN: &[&str] = &["One stamp", "Tiled", "Diagonal tiled", "Four corners", "Diagonal band"];
 const WATERMARK_POS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right", "Center"];
 const STAMP_SIZE: &[&str] = &["25%", "50%", "75%", "100%", "125%", "150%", "200%", "250%", "300%", "400%"];
-const OCR: &[&str] = if cfg!(windows) { &["PaddleOCR"] } else { &["PaddleOCR", "Tesseract"] };
+const OCR: &[&str] = if cfg!(any(windows, target_os = "macos")) { &["PaddleOCR"] } else { &["PaddleOCR", "Tesseract"] };
 const LANGUAGE: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
 const CHANNEL: &[&str] = &["Stable", "Beta"];
 const COUNTDOWN: &[&str] = &["0 s", "1 s", "2 s", "3 s", "5 s", "10 s"];
@@ -4700,6 +5107,60 @@ mod tests {
         assert_eq!(rgb(BACKGROUND), before);
     }
 
+    // The maker paints the whole app as colors are picked and Cancel puts the theme
+    // in use back. Saving is themes::save_new's test: the page writes the real folder.
+    #[gpui::test]
+    fn the_theme_maker_previews_a_pick_and_cancel_puts_the_theme_back(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("maker", cx);
+        let _theme = THEME.lock().unwrap_or_else(|e| e.into_inner());
+        show(&view, "Appearance", cx);
+        let before = rgb24(ACCENT);
+        view.update(cx, |v, cx| v.open_maker(cx));
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |v, _| v.maker.as_ref().map(|m| m.colors[3])), Some(before));
+        // The 28 px swatch at the row's start.
+        let row = at("maker.color.3", cx);
+        cx.simulate_click(point(row.left() + px(14.), row.center().y), Modifiers::default());
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |v, _| v.picker.is_some()), "the swatch opened no picker");
+        let pure = if before == 0xFF0000 { [1. / 3., 1., 1.] } else { [0., 1., 1.] };
+        view.update(cx, |v, cx| v.pick(pure, true, cx));
+        let picked = rgb24(ACCENT);
+        assert_ne!(picked, before);
+        assert_eq!(view.read_with(cx, |v, _| v.maker.as_ref().map(|m| m.colors[3])), Some(picked));
+        // The first press outside the color popup only closes the popup.
+        click("maker.cancel", cx);
+        assert!(view.read_with(cx, |v, _| v.picker.is_none()));
+        click("maker.cancel", cx);
+        assert!(view.read_with(cx, |v, _| v.maker.is_none()));
+        assert_eq!(rgb24(ACCENT), before);
+    }
+
+    // A unisic://theme link opens Appearance on that theme alone, Install standing for
+    // the yes; Cancel leaves the whole gallery. Install itself is themes::write_new's
+    // test: the page writes the real folder.
+    #[gpui::test]
+    fn a_theme_link_shows_its_theme_alone_until_canceled(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("gallery", cx);
+        cx.update(|_, cx| cx.set_global(ThemeLink(Some("dusk".into()))));
+        cx.run_until_parked();
+        let appearance = TABS.iter().position(|t| t.0 == "Appearance").unwrap();
+        assert_eq!(view.read_with(cx, |v, _| (v.tab, v.linked.clone())), (appearance, Some("dusk".into())));
+        assert!(view.read_with(cx, |v, _| matches!(v.gallery, Some(Gallery::Loading))));
+        assert!(cx.update(|_, cx| cx.global::<ThemeLink>().0.is_none()));
+        let shared = |id: &str| themes::Shared { id: id.into(), author: "Ann".into(), def: themes::Def::of(id, true, [0x202020; 8]) };
+        view.update(cx, |v, cx| {
+            v.gallery = Some(Gallery::Ready(vec![shared("dawn"), shared("dusk")]));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("gallery.dusk").is_some());
+        assert!(cx.debug_bounds("gallery.dawn").is_none());
+        click("gallery.cancel", cx);
+        assert!(view.read_with(cx, |v, _| v.linked.is_none()));
+        assert!(cx.debug_bounds("gallery.dawn").is_some() && cx.debug_bounds("gallery.cancel").is_none());
+    }
+
     #[gpui::test]
     fn rejected_theme_files_are_listed_and_a_new_read_of_the_folder_reaches_the_page(cx: &mut TestAppContext) {
         let (view, cx, _) = page("rejected", cx);
@@ -4773,20 +5234,22 @@ mod tests {
     fn the_advanced_section_opens_in_place_in_its_own_pane(cx: &mut TestAppContext) {
         let (view, cx, _) = page("details", cx);
         show(&view, "Capture", cx);
-        assert!(cx.debug_bounds("ocrEngine").is_none(), "closed at first");
+        // One OCR engine hides its group (Windows, macOS): the overlay's toolbar row stands in.
+        let probe = if OCR_ENGINES.len() == 1 { "overlayToolbarPosition" } else { "ocrEngine" };
+        assert!(cx.debug_bounds(probe).is_none(), "closed at first");
         let watermark = at("watermarkOpacity", cx);
         let summary = at("advanced", cx).center();
         cx.simulate_click(summary, Modifiers::default());
         cx.run_until_parked();
         // Under the summary, and nothing above it moves.
-        assert!(at("ocrEngine", cx).top() > at("advanced", cx).bottom());
+        assert!(at(probe, cx).top() > at("advanced", cx).bottom());
         assert_eq!(at("watermarkOpacity", cx), watermark);
         let capture = TABS.iter().position(|t| t.0 == "Capture").unwrap();
         assert!(view.read_with(cx, |v, _| v.advanced == std::array::from_fn(|i| i == capture)));
         let summary = at("advanced", cx).center();
         cx.simulate_click(summary, Modifiers::default());
         cx.run_until_parked();
-        assert!(cx.debug_bounds("ocrEngine").is_none(), "closed again");
+        assert!(cx.debug_bounds(probe).is_none(), "closed again");
     }
 
     #[gpui::test]
@@ -4856,7 +5319,7 @@ mod tests {
     fn background_removal_shows_on_linux_and_its_delete_asks_first(cx: &mut TestAppContext) {
         let (view, cx, _file) = page("background", cx);
         show(&view, "Editor", cx);
-        assert_eq!(cx.debug_bounds("backgroundRemoval").is_some(), background::available());
+        assert_eq!(cx.debug_bounds("backgroundRemoval").is_some(), background::available() && !background::system());
         view.update(cx, |v, cx| {
             v.bg_delete = true;
             cx.notify();
@@ -4874,6 +5337,13 @@ mod tests {
         if cfg!(windows) {
             s.set_ocr_engine("easyocr");
             assert_eq!(ocr_engine(&s), "paddle");
+            assert!(!holds("?ocr-tesseract", &s));
+            return;
+        }
+        // macOS reads with Vision whatever the setting says.
+        if cfg!(target_os = "macos") {
+            s.set_ocr_engine("tesseract");
+            assert_eq!(ocr_engine(&s), "vision");
             assert!(!holds("?ocr-tesseract", &s));
             return;
         }

@@ -245,10 +245,8 @@ impl Editor {
             .flex()
             .flex_col()
             .rounded(px(RADIUS_M))
-            .bg(rgb(SURFACE))
-            .border_1()
-            .border_color(DIVIDER)
             .shadow(drop_shadow(SHADOW, 5., 28.))
+            .map(|d| unisic_kit::kit::menu_surface(d, rgb(SURFACE)))
             .cursor(CursorStyle::Arrow)
             .children(rows)
             .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
@@ -377,7 +375,7 @@ impl Editor {
                     .child(button("dialog-cancel", tr("Cancel"), "", Variant::Ghost, false).on_click(cx.listener(|this, _, window, cx| this.dialog_done(false, window, cx))))
                     .child(button("dialog-accept", accept, "", variant, false).on_click(cx.listener(|this, _, window, cx| this.dialog_done(true, window, cx)))),
             );
-        div()
+        let scrim = div()
             .id("editor-scrim")
             .occlude()
             .absolute()
@@ -388,7 +386,8 @@ impl Editor {
             .bg(MODAL_SCRIM)
             // A press outside closes it, as Escape does.
             .on_click(cx.listener(|this, _, window, cx| this.dialog_done(false, window, cx)))
-            .child(card.on_click(|_, _, cx| cx.stop_propagation()))
+            .child(card.on_click(|_, _, cx| cx.stop_propagation()));
+        unisic_kit::kit::appear(scrim, "editor-scrim", unisic_kit::theme::ANIM_MED, cx)
     }
 }
 

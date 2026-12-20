@@ -73,6 +73,14 @@ pub fn bind_text_keys(cx: &mut App) {
         KeyBinding::new("ctrl-v", PasteText, c),
         KeyBinding::new("escape", Leave, c),
     ]);
+    // Command as every Mac app; Ctrl above stays for a remote desktop from a PC (RustDesk).
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([
+        KeyBinding::new("cmd-a", SelectAll, c),
+        KeyBinding::new("cmd-c", CopyText, c),
+        KeyBinding::new("cmd-x", CutText, c),
+        KeyBinding::new("cmd-v", PasteText, c),
+    ]);
 }
 
 // One grapheme, so a flag, a skin-toned emoji or a letter with its accent goes in one
@@ -977,7 +985,7 @@ impl RenderOnce for TextField {
                 .child(icon(icon_name, 15.).text_color(TEXT_SECONDARY))
                 // The Ctrl K cap gives its room to the text while the field has focus.
                 .child(content.ml(px(8.)).mr(px(if lit { 4. } else { 8. })))
-                .when(!lit, |d| d.child(kbd("Ctrl K")));
+                .when(!lit, |d| d.child(kbd(format!("{} K", crate::kit::CMD))));
         }
         base.relative()
             .gap(px(7.))

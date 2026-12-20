@@ -3,7 +3,7 @@
 // as a lossless intermediate; stopping converts that into the GIF (two palette passes),
 // MP4 or WebM. No gpui here: a recording runs on its own thread and is watched by polling.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod app_tracks;
 pub mod art;
 pub mod audio;
@@ -15,8 +15,7 @@ pub mod input;
 pub mod kwin_cast;
 #[cfg(target_os = "linux")]
 pub mod kwin_window;
-#[cfg(any(target_os = "macos", test))]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(target_os = "macos")]
 mod mac;
 mod mkv;
 pub mod overlay;
@@ -765,7 +764,7 @@ fn drain(mut child: ffmpeg::Child, temp: &Path, stall: Duration, shared: &Shared
 }
 
 fn make_fifo(path: &Path) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::unix::ffi::OsStrExt;
         let name = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
@@ -775,7 +774,7 @@ fn make_fifo(path: &Path) -> Result<(), String> {
         }
         Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     Err(format!("{}: application audio is not captured on this system", path.display()))
 }
 
@@ -908,8 +907,14 @@ fn run(
     }
     let mut encoder = ffmpeg::Child::spawn(&args, Stdio::piped(), &log)?;
     // Fills the FIFOs ffmpeg opens for reading, silence until an application plays.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let app_audio = (!sound.slots.is_empty()).then(|| app_tracks::AppTracks::start(&sound.slots, &options.audio.apps, sound.tracks.labels.clone(), &scratch.0));
+    // On macOS the system sound is the first slot (audio::plan), filled by ScreenCaptureKit.
+    #[cfg(target_os = "macos")]
+    let system_sound = match &app_audio {
+        Some(tracks) if options.audio.system => Some(mac::SystemSound::start(tracks.feed(0))?),
+        _ => None,
+    };
     let mut stdin = encoder.stdin().ok_or("ffmpeg has no stdin")?;
     let died = |encoder: &mut ffmpeg::Child, e: std::io::Error| {
         // Its pipe breaks a moment before it can be reaped with its exit code.
@@ -1088,7 +1093,9 @@ fn run(
     shared.encoder.store(0, Relaxed);
     drop(source);
     drop(input);
-    #[cfg(target_os = "linux")]
+    #[cfg(target_os = "macos")]
+    drop(system_sound);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     drop(app_audio);
     // The slots' tracks are named for good: what they heard until now.
     #[cfg(windows)]

@@ -19,7 +19,7 @@ settings! {
     bool cursor_click_ripple set_cursor_click_ripple "cursorClickRipple" "record/cursorClickRipple" = true;
     bool record_keystrokes set_record_keystrokes "recordKeystrokes" "record/keystrokes" = false;
     str measure_copy_format set_measure_copy_format "measureCopyFormat" "capture/measureCopyFormat" = "readable";
-    int capture_delay_ms set_capture_delay_ms "captureDelayMs" "captureDelayMs" = 200, 0..=10000;
+    int capture_delay_ms set_capture_delay_ms "captureDelayMs" "captureDelayMs" = 0, 0..=10000;
     bool hide_window_on_capture set_hide_window_on_capture "hideWindowOnCapture" "capture/hideWindowOnCapture" = true;
     str capture_sound set_capture_sound "captureSound" "captureSound" = "shutter";
     str recording_sound set_recording_sound "recordingSound" "recordingSound" = "ding";
@@ -174,6 +174,8 @@ settings! {
     str capture_popup_style set_capture_popup_style "capturePopupStyle" "capturePopupStyle" = "casual";
     int capture_popup_duration_sec set_capture_popup_duration_sec "capturePopupDurationSec" "capturePopupDurationSec" = 8, 0..=600;
     int capture_popup_margin set_capture_popup_margin "capturePopupMargin" "capturePopupMargin" = 8, 0..=400;
+    bool capture_popup_over_dock set_capture_popup_over_dock "capturePopupOverDock" "capturePopupOverDock" = false;
+    bool dock_icon_minimal set_dock_icon_minimal "dockIconMinimal" "dockIconMinimal" = false;
     str hidden_notif_actions set_hidden_notif_actions "hiddenNotifActions" "hiddenNotifActions" = "";
     str notification_action_order set_notification_action_order "notificationActionOrder" "notificationActionOrder" = "edit,copy,link,qr,folder,upload,ocr,trim,delete";
     bool mute_on_fullscreen set_mute_on_fullscreen "muteOnFullscreen" "muteOnFullscreen" = false;

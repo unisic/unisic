@@ -296,9 +296,12 @@ fn desktop_file_text(exe: &str, icon: &str) -> String {
     // Quoted per the Desktop Entry spec: a bare path with a space breaks the entry and KWin's check.
     let exe = exe.replace('\\', "\\\\").replace('"', "\\\"");
     let name = if cfg!(debug_assertions) { "Unisic GPUI (dev)" } else { "Unisic GPUI" };
+    // unisic://theme/<id> links of the theme gallery; a dev build never takes them from
+    // the installed app.
+    let links = if cfg!(debug_assertions) { "" } else { " %u\nMimeType=x-scheme-handler/unisic;" };
     format!(
         "[Desktop Entry]\nType=Application\nName={name}\n\
-         Comment=Screenshots, annotations, uploads and GIF recording\nExec=\"{exe}\"\n\
+         Comment=Screenshots, annotations, uploads and GIF recording\nExec=\"{exe}\"{links}\n\
          Icon={icon}\nTerminal=false\nCategories=Utility;Graphics;\n\
          X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n"
     )
@@ -342,7 +345,9 @@ mod tests {
     #[test]
     fn desktop_file_quotes_exec() {
         let text = desktop_file_text("/home/a b/un\"isic", "/i/u.svg");
-        assert!(text.contains("\nExec=\"/home/a b/un\\\"isic\"\n"));
+        // A release build takes the theme gallery's links, a dev build none.
+        let links = if cfg!(debug_assertions) { "" } else { " %u\nMimeType=x-scheme-handler/unisic;" };
+        assert!(text.contains(&format!("\nExec=\"/home/a b/un\\\"isic\"{links}\n")), "{text}");
         assert!(text.contains("\nX-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n"));
         assert!(text.starts_with("[Desktop Entry]\n"));
         assert!(text.contains("\nIcon=/i/u.svg\n"));
@@ -351,9 +356,9 @@ mod tests {
     #[test]
     fn the_dev_icon_is_the_logo_in_gray() {
         let (logo, gray) = (icon_svg(false), icon_svg(true));
-        assert!(logo.contains("#433D8B") && logo.contains("url(#bg)"));
-        // 0x43 * 11 + 0x3D * 16 + 0x8B * 5 = 2410, / 32 = 75.
-        assert!(gray.contains("stop-color=\"#4B4B4B\"") && gray.contains("url(#bg)") && !gray.contains("#433D8B"));
+        assert!(logo.contains("#2E236C") && logo.contains("url(#tile)"));
+        // 0x2E * 11 + 0x23 * 16 + 0x6C * 5 = 1606, / 32 = 50.
+        assert!(gray.contains("stop-color=\"#323232\"") && gray.contains("url(#tile)") && !gray.contains("#2E236C"));
         assert_eq!(gray.len(), logo.len());
     }
 }

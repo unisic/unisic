@@ -64,10 +64,10 @@ const SHORTCUTS: &[(&[&str], &str)] = &[
     (&["+"], "Zoom in on the timeline"),
     (&["-"], "Zoom out"),
     (&["0"], "Show the whole timeline"),
-    (&["Ctrl", "Z"], "Undo"),
-    (&["Ctrl", "Shift", "Z"], "Redo"),
-    (&["Ctrl", "S"], "Save trimmed copy"),
-    (&["Ctrl", "W"], "Close"),
+    (&[kit::CMD, "Z"], "Undo"),
+    (&[kit::CMD, "Shift", "Z"], "Redo"),
+    (&[kit::CMD, "S"], "Save trimmed copy"),
+    (&[kit::CMD, "W"], "Close"),
     (&["?"], "Show / hide this list"),
 ];
 
@@ -92,8 +92,9 @@ pub fn open(path: PathBuf, cx: &mut App, failed: impl FnOnce(String, &mut App) +
                     titlebar: Some(TitlebarOptions {
                         title: Some(trc("TrimWindow", "Trim recording").into()),
                         appears_transparent: unisic_kit::chrome::hide_system_title(),
-                        ..Default::default()
+                        traffic_light_position: Some(unisic_kit::chrome::TRAFFIC_LIGHTS),
                     }),
+                    app_owns_titlebar_drag: true,
                     app_id: Some(unisic_shell::DESKTOP_ID.into()),
                     ..Default::default()
                 };
@@ -174,6 +175,9 @@ pub struct Trim {
     tracks: Loaded<Vec<Track>>,
     /// Per track the loudest sample of each bin, against the loudest of the file.
     peaks: Loaded<Arc<Vec<Vec<f32>>>>,
+    /// Per track, silent through the whole clip (an app that made no sound): not shown,
+    /// unless every track is.
+    silent: Vec<bool>,
     /// The part of a track the inspector and the arrow keys act on: (track, index).
     selected: Option<(usize, usize)>,
     view_start: f64,
@@ -229,6 +233,7 @@ impl Trim {
             strip: Loaded::Busy,
             tracks: if gif { Loaded::Ready(Vec::new()) } else { Loaded::Busy },
             peaks: Loaded::Idle,
+            silent: Vec::new(),
             selected: None,
             view_start: 0.,
             view_len: probe.duration,
@@ -291,12 +296,21 @@ impl Trim {
                 let peaks = cx
                     .background_spawn(async move {
                         let mut peaks = trim::peaks(&file, count, duration, bins)?;
+                        // Under -60 dBFS all the way: nothing to hear or edit.
+                        let mut silent: Vec<bool> = peaks.iter().map(|bins| bins.iter().all(|v| *v < 0.001)).collect();
+                        if silent.iter().all(|s| *s) {
+                            silent.fill(false);
+                        }
                         let top = peaks.iter().flatten().fold(0.01f32, |m, v| m.max(*v));
                         peaks.iter_mut().flatten().for_each(|v| *v /= top);
-                        Ok::<_, String>(Arc::new(peaks))
+                        Ok::<_, String>((silent, Arc::new(peaks)))
                     })
                     .await;
                 this.update(cx, |this, cx| {
+                    let peaks = peaks.map(|(silent, peaks)| {
+                        this.silent = silent;
+                        peaks
+                    });
                     this.peaks = peaks.map_or(Loaded::Failed, Loaded::Ready);
                     cx.notify();
                 })
@@ -697,7 +711,8 @@ impl Trim {
     fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let (m, k) = (key.modifiers, key.key.as_str());
         cx.notify();
-        let help_key = k == "?" || k == "/" && (m.control || m.shift);
+        let cmd = kit::cmd(&m);
+        let help_key = k == "?" || k == "/" && (cmd || m.shift);
         if self.help && help_key {
             return self.help = false;
         }
@@ -708,11 +723,11 @@ impl Trim {
             return;
         }
         match k {
-            "w" if m.control => return self.close(window, cx),
-            "s" if m.control => return self.save(cx),
-            "z" if m.control && m.shift => return self.redo(),
-            "y" if m.control => return self.redo(),
-            "z" if m.control => return self.undo(),
+            "w" if cmd => return self.close(window, cx),
+            "s" if cmd => return self.save(cx),
+            "z" if cmd && m.shift => return self.redo(),
+            "y" if cmd => return self.redo(),
+            "z" if cmd => return self.undo(),
             _ if help_key => return self.help = true,
             _ => {}
         }
@@ -812,9 +827,10 @@ impl Trim {
         [20. + (bw - sw * fit) / 2., TOP_H + 20. + (bh - sh * fit) / 2., sw * fit, sh * fit]
     }
 
-    /// The tracks drawn as lanes: all but the mix, which the export rebuilds from them.
+    /// The tracks drawn as lanes: all but the mix, which the export rebuilds from them, and
+    /// the silent ones.
     fn lanes(&self) -> Vec<usize> {
-        self.tracks().iter().enumerate().filter(|(_, t)| !t.mix).map(|(i, _)| i).collect()
+        self.tracks().iter().enumerate().filter(|&(i, t)| !t.mix && !self.silent.get(i).copied().unwrap_or(false)).map(|(i, _)| i).collect()
     }
 
     fn lane_h(&self) -> f32 {
@@ -1051,19 +1067,19 @@ impl Trim {
             .flex()
             .items_center()
             .gap(px(10.))
-            .pl(px(16.))
+            .pl(px(unisic_kit::chrome::title_left(16.)))
             .pr(px(16.))
             .border_b_1()
             .border_color(HAIRLINE)
             // TrimWindow.qml's topBar: it moves the frameless window after 6 px, and a
-            // double click maximizes.
-            .when(frameless, |d| {
+            // double click maximizes. `chrome::own_title`: on macOS too.
+            .when(frameless || cfg!(target_os = "macos"), |d| {
                 d.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, e: &MouseDownEvent, window, _| {
                         if e.click_count == 2 {
                             this.press = None;
-                            window.zoom_window();
+                            unisic_kit::chrome::title_double_click(window);
                         } else {
                             this.press = Some(e.position);
                         }
@@ -1078,7 +1094,7 @@ impl Trim {
                     }
                 }))
             })
-            .child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none())
+            .when(!cfg!(target_os = "macos"), |d| d.child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none()))
             .child(kit::txt(13.).flex_none().font_weight(FontWeight::SEMIBOLD).child(trc("TrimWindow", "Trim recording")))
             .child(kit::txt(13.).flex_none().text_color(alpha(ACCENT, 0.35)).child("/"))
             .child(div().flex_1().min_w_0().flex().child({
@@ -1491,7 +1507,7 @@ impl Trim {
                 _ => tr("Drag across a track under the timeline to pick a part of it, then cut it out or make it louder or quieter with the buttons over it."),
             };
             list.push(kit::txt(FONT_S).text_color(TEXT_TERTIARY).child(hint).into_any_element());
-            for (i, track) in tracks.iter().enumerate().filter(|(_, t)| !t.mix) {
+            for (i, track) in self.lanes().into_iter().map(|i| (i, &tracks[i])) {
                 let kept = !self.edit.muted.get(i).copied().unwrap_or(false);
                 let gain = self.edit.gains.get(i).copied().unwrap_or(1.);
                 let toggle = kit::mini_switch(("track", i), kept).aria_label(arg(tr("Keep track %1"), &[&track.label])).on_click(cx.listener(move |this, _, _, cx| {
@@ -1811,7 +1827,7 @@ impl Render for Trim {
                             window.remove_window();
                         }))),
                 );
-            self.modal(card)
+            kit::appear(self.modal(card), "trim-confirm", unisic_kit::theme::ANIM_MED, cx)
         });
         let help = self.help.then(|| {
             let row = |(keys, label): &(&'static [&'static str], &'static str)| {
@@ -1827,10 +1843,11 @@ impl Render for Trim {
                 .gap(px(SPACING_M))
                 .child(kit::txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child(tr("Keyboard shortcuts")))
                 .child(div().flex().flex_wrap().gap_x(px(12.)).children(SHORTCUTS.iter().map(row)));
-            self.modal(card).on_click(cx.listener(|this, _, _, cx| {
+            let modal = self.modal(card).on_click(cx.listener(|this, _, _, cx| {
                 this.help = false;
                 cx.notify();
-            }))
+            }));
+            kit::appear(modal, "trim-help", unisic_kit::theme::ANIM_MED, cx)
         });
         div()
             .size_full()

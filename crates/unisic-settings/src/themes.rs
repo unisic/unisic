@@ -73,7 +73,8 @@ const KEYS: [&str; TOKENS] = [
     "countdownNumber", "keystrokeBg", "keystrokeText", "modeShot", "modeMeasure", "modeOcr", "modeGif",
     "modeVideo",
 ];
-const REQUIRED: [Token; 8] = [Primary, Secondary, Tertiary, Accent, Background, Surface, TextPrimary, TextOnAccent];
+/// The colors a theme file must give, in the order the theme maker shows them.
+pub const REQUIRED: [Token; 8] = [Primary, Secondary, Tertiary, Accent, Background, Surface, TextPrimary, TextOnAccent];
 
 /// Theme.qml's `swatches` when a theme gives none: the editor's stroke colours, 0xRRGGBB.
 pub const SWATCHES: [u32; 7] = [0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6, 0xFFFFFF, 0x17153B];
@@ -298,6 +299,10 @@ fn color(s: &str) -> Option<u32> {
 /// Keys it does not know are ignored.
 pub fn parse(text: &str, fallback_name: &str) -> Result<Def, String> {
     let root: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
+    from_value(&root, fallback_name)
+}
+
+fn from_value(root: &Value, fallback_name: &str) -> Result<Def, String> {
     let obj = root.as_object().ok_or("top level must be a JSON object")?;
     let mut def = Def::default();
     for t in REQUIRED {
@@ -318,6 +323,110 @@ pub fn parse(text: &str, fallback_name: &str) -> Result<Def, String> {
     let name = obj.get("name").and_then(Value::as_str).map(str::trim).unwrap_or_default();
     def.name = if name.is_empty() { fallback_name } else { name }.into();
     Ok(def)
+}
+
+impl Def {
+    /// A theme of the required colors alone, each 0xRRGGBB in [`REQUIRED`] order; the
+    /// rest is derived as for a file that gives no more.
+    pub fn of(name: &str, is_dark: bool, colors: [u32; 8]) -> Self {
+        let mut def = Def { name: name.into(), is_dark, ..Default::default() };
+        for (t, c) in REQUIRED.into_iter().zip(colors) {
+            def.colors[t as usize] = Some(OPAQUE | c);
+        }
+        def
+    }
+
+    /// The theme as a file [`parse`] reads back: its name, isDark, every color it gives
+    /// and its swatches, in the keys the original's files use.
+    pub fn to_json(&self) -> String {
+        let hex = |c: u32| if c >> 24 == 0xFF { format!("\"#{:06X}\"", c & 0xFF_FFFF) } else { format!("\"#{c:08X}\"") };
+        let mut lines = vec![format!("  \"name\": {}", Value::from(self.name.as_str())), format!("  \"isDark\": {}", self.is_dark)];
+        lines.extend(self.colors.iter().zip(KEYS).filter_map(|(c, key)| Some(format!("  \"{key}\": {}", hex((*c)?)))));
+        if !self.swatches.is_empty() {
+            lines.push(format!("  \"swatches\": [{}]", self.swatches.iter().map(|&c| hex(c)).collect::<Vec<_>>().join(", ")));
+        }
+        format!("{{\n{}\n}}\n", lines.join(",\n"))
+    }
+}
+
+/// Writes `def` to a new file of `dir` named after the theme, never over a file there
+/// (a bundled theme the user kept is theirs): "my-theme.json", else "my-theme-2.json"
+/// and so on. Returns the theme's id.
+pub fn save_new(dir: &Path, def: &Def) -> std::io::Result<String> {
+    let mut stem = String::new();
+    for c in def.name.trim().chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            stem.push(c);
+        } else if !stem.is_empty() && !stem.ends_with('-') {
+            stem.push('-');
+        }
+    }
+    let stem = match stem.trim_end_matches('-') {
+        "" => "theme",
+        s => s,
+    };
+    for n in 1..100 {
+        let name = if n == 1 { stem.to_owned() } else { format!("{stem}-{n}") };
+        match write_new(dir, &name, def) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            r => return r,
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
+/// Writes `def` to `dir/<name>.json` unless that file is there. Returns the theme's id.
+pub fn write_new(dir: &Path, name: &str, def: &Def) -> std::io::Result<String> {
+    use std::io::Write;
+    fs::create_dir_all(dir)?;
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(dir.join(format!("{name}.json")))?;
+    file.write_all(def.to_json().as_bytes()).map(|()| format!("custom:{name}"))
+}
+
+/// Puts a gallery theme in `dir` as `<id>.json` and returns its theme id. The same theme
+/// installed before is taken again; a different file of that name, the user's own, is
+/// kept and the theme goes beside it under a free name.
+pub fn install(dir: &Path, theme: &Shared) -> std::io::Result<String> {
+    match write_new(dir, &theme.id, &theme.def) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let old = fs::read_to_string(dir.join(format!("{}.json", theme.id))).ok().and_then(|text| parse(&text, &theme.id).ok());
+            if old.as_ref() == Some(&theme.def) { Ok(format!("custom:{}", theme.id)) } else { save_new(dir, &theme.def) }
+        }
+        r => r,
+    }
+}
+
+/// A theme of the community gallery on unisic.app: its id there, who made it, the theme.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shared {
+    pub id: String,
+    pub author: String,
+    pub def: Def,
+}
+
+/// Most gallery themes read; the index is capped by size too, when it is fetched.
+pub const SHARED_MAX: usize = 500;
+
+/// An id the gallery gives a theme: also its file name here, so nothing but
+/// lowercase letters, digits and dashes.
+pub fn shared_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The gallery's index.json: an array of theme files, each with its "id" and "author".
+/// An entry that is not a theme, or has a bad id, is left out.
+pub fn parse_shared(text: &str) -> Result<Vec<Shared>, String> {
+    let root: Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
+    let list = root.as_array().ok_or("the index must be a JSON array")?;
+    Ok(list
+        .iter()
+        .filter_map(|v| {
+            let id = v.get("id")?.as_str().filter(|id| shared_id(id))?;
+            let author = v.get("author").and_then(Value::as_str).unwrap_or_default().trim().chars().take(64).collect();
+            Some(Shared { id: id.into(), author, def: from_value(v, id).ok()? })
+        })
+        .take(SHARED_MAX)
+        .collect())
 }
 
 /// `<config>/themes`, where a user drops theme files.
@@ -783,6 +892,47 @@ mod tests {
         seed(&dir, all);
         assert!(dir.join("nord.json").exists());
         assert_eq!(palette("custom:gone", &System::default()), palette("unisic", &System::default()));
+    }
+
+    #[test]
+    fn a_made_theme_reads_back_and_never_replaces_a_file() {
+        for (name, text) in BUNDLED {
+            let def = parse(text, name).unwrap();
+            assert_eq!(parse(&def.to_json(), "").unwrap(), def, "{name}");
+        }
+        let dir = temp("save");
+        let def = Def::of("  Moje Tło!  ", false, [0x112233, 0x223344, 0x334455, 0x445566, 0x556677, 0x667788, 0x778899, 0x8899AA]);
+        assert_eq!(save_new(&dir, &def).unwrap(), "custom:moje-t-o");
+        assert_eq!(save_new(&dir, &def).unwrap(), "custom:moje-t-o-2");
+        let (found, rejected) = scan(&dir);
+        assert!(rejected.is_empty(), "{rejected:?}");
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].1, Def { name: "Moje Tło!".into(), ..def.clone() });
+        assert_eq!(found[0].1.expand().get(Accent), 0xFF445566);
+        assert_eq!(save_new(&dir, &Def::of("***", true, [0; 8])).unwrap(), "custom:theme");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_gallery_index_keeps_only_themes_with_a_good_id() {
+        let theme = r##""name": "Dusk", "primary": "#111111", "secondary": "#222222", "tertiary": "#333333", "accent": "#444444", "bg": "#555555", "surface": "#666666", "text": "#777777", "textOnAccent": "#888888", "isDark": true"##;
+        let text = format!(
+            r#"[{{"id": "dusk", "author": " Ann ", {theme}}}, {{"id": "../evil", {theme}}}, {{"id": "Dusk", {theme}}}, {{"id": "half", "isDark": true}}, {{"id": "no-author", {theme}}}]"#
+        );
+        let list = parse_shared(&text).unwrap();
+        assert_eq!(list.iter().map(|s| (s.id.as_str(), s.author.as_str())).collect::<Vec<_>>(), [("dusk", "Ann"), ("no-author", "")]);
+        assert_eq!(list[0].def.name, "Dusk");
+        assert_eq!(list[0].def.expand().get(Accent), 0xFF444444);
+        assert!(parse_shared("{}").is_err());
+        assert!(!shared_id("") && !shared_id(&"a".repeat(65)) && !shared_id("a b") && shared_id("nord-2"));
+        let dir = temp("shared");
+        assert_eq!(install(&dir, &list[0]).unwrap(), "custom:dusk");
+        assert_eq!(install(&dir, &list[0]).unwrap(), "custom:dusk", "installed again");
+        let mut other = list[0].clone();
+        other.def.name = "Mine".into();
+        assert_eq!(install(&dir, &other).unwrap(), "custom:mine", "a different dusk.json is kept");
+        assert_eq!(parse(&fs::read_to_string(dir.join("dusk.json")).unwrap(), "").unwrap(), list[0].def);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

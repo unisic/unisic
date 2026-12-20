@@ -304,22 +304,36 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     // Where the countdown of a screen or window recording shows: that screen, else the first.
     let mut whole = None;
     let target = match kind {
+        // macOS has no window picker of its own: the overlay picks one. A clicked window is
+        // recorded by itself; W there, or a drawn rectangle, records that area of the screen.
+        #[cfg(target_os = "macos")]
+        Kind::Window if dev_window_pids().is_empty() => {
+            let Some((picked, window, all)) = pick_area(output, true, owner, cx).await? else { return Ok(None) };
+            let target = match window {
+                Some(at) => Target::Window { of: Vec::new(), skip: Some(std::process::id()), at: Some(at) },
+                None => Target::Area { rect: picked.rect, screen: picked.geometry, scale: picked.scale, name: picked.screen.clone(), monitors: all },
+            };
+            place = Some(picked);
+            target
+        }
         // AppContext::startVideoWindow: the user picks it; the dev hook names its process instead.
         #[cfg(not(windows))]
         Kind::Window => match dev_window_pids() {
             pids if pids.is_empty() => Target::Picked,
-            of => Target::Window { of, skip: Some(std::process::id()) },
+            of => Target::Window { of, skip: Some(std::process::id()), at: None },
         },
-        // On Windows the window in front is not picked: its area is recorded as a region,
-        // with the frame around it.
+        // On Windows the window in front is not picked: the window itself is recorded
+        // (Windows.Graphics.Capture), with the frame around its place.
         #[cfg(windows)]
         Kind::Window => {
-            let Ok((name, geometry, rect)) = cx.background_spawn(async { unisic_capture::window_area(&dev_window_pids()) }).await else {
+            let of = dev_window_pids();
+            let pids = of.clone();
+            let Ok((name, geometry, rect)) = cx.background_spawn(async move { unisic_capture::window_area(&pids) }).await else {
                 cx.update(|cx| unisic_kit::feedback::show_toast(cx, tr("No window to record. Click the window first, then start the recording."), true));
                 return Ok(None);
             };
-            place = Some(region::Place { screen: name.clone(), geometry, rect, scale: 1. });
-            Target::Area { rect, screen: geometry, scale: 1., name, monitors: vec![geometry] }
+            place = Some(region::Place { screen: name, geometry, rect, scale: 1. });
+            Target::Window { of, skip: Some(std::process::id()), at: None }
         }
         Kind::Screen => {
             let monitors = cx.background_spawn(async { screens() }).await?;
@@ -339,24 +353,10 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                     let monitor = monitor_of(&monitors, rect).ok_or_else(|| tr("No screen is available to record"))?;
                     (region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect, scale: scale_of(monitor) }, geometries(&monitors))
                 }
-                None => {
-                    hide(owner, true, cx);
-                    // kSelfHideSettleMs: let the compositor show a frame without us.
-                    cx.background_executor().timer(Duration::from_millis(180)).await;
-                    let frozen = cx.background_spawn(async { region::freeze() }).await;
-                    let (tx, rx) = futures_channel();
-                    let all = frozen.as_ref().map(|m| geometries(m)).unwrap_or_default();
-                    match frozen {
-                        Ok(monitors) => cx.update(|cx| region::pick(if matches!(output, Output::Gif) { region::Purpose::Gif } else { region::Purpose::Video }, monitors, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
-                        Err(e) => tx(Err(e.to_string())),
-                    }
-                    let picked = rx.await;
-                    hide(owner, false, cx);
-                    match picked? {
-                        Some(place) => (place, all),
-                        None => return Ok(None),
-                    }
-                }
+                None => match pick_area(output, false, owner, cx).await? {
+                    Some((picked, _, all)) => (picked, all),
+                    None => return Ok(None),
+                },
             };
             let target = Target::Area { rect: picked.rect, screen: picked.geometry, scale: picked.scale, name: picked.screen.clone(), monitors: all };
             place = Some(picked);
@@ -529,6 +529,32 @@ fn folder(videos: &str, month: Option<&String>) -> Option<PathBuf> {
         Some(m) => dir.join(m),
         None => dir,
     })
+}
+
+/// The region overlays over the frozen screens, with the windows a click picks when
+/// `windows`: the place picked, the frame of the window a click picked, and every
+/// monitor's geometry; None when cancelled.
+async fn pick_area(output: Output, windows: bool, owner: Option<AnyWindowHandle>, cx: &mut AsyncApp) -> Result<Option<(region::Place, Option<[i32; 4]>, Vec<[i32; 4]>)>, String> {
+    hide(owner, true, cx);
+    // kSelfHideSettleMs: let the compositor show a frame without us.
+    cx.background_executor().timer(Duration::from_millis(180)).await;
+    let (frozen, windows) = cx.background_spawn(async move { (region::freeze(), if windows { listed_windows() } else { Vec::new() }) }).await;
+    let (tx, rx) = futures_channel();
+    let all = frozen.as_ref().map(|m| m.iter().map(|m| m.geometry).collect()).unwrap_or_default();
+    match frozen {
+        Ok(monitors) => cx.update(|cx| region::pick(if matches!(output, Output::Gif) { region::Purpose::Gif } else { region::Purpose::Video }, monitors, windows, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
+        Err(e) => tx(Err(e.to_string())),
+    }
+    let picked = rx.await;
+    hide(owner, false, cx);
+    Ok(picked?.map(|(place, window)| (place, window, all)))
+}
+
+fn listed_windows() -> Vec<[i32; 4]> {
+    #[cfg(target_os = "macos")]
+    return unisic_capture::windows();
+    #[cfg(not(target_os = "macos"))]
+    Vec::new()
 }
 
 /// UNISIC_GPUI_RECORD_WINDOW_PID=<pid>: the Window source records that process's biggest

@@ -8,6 +8,8 @@ pub mod background;
 pub mod paddle;
 pub mod sensitive;
 pub mod tesseract;
+#[cfg(target_os = "macos")]
+mod vision;
 
 use image::RgbaImage;
 use ort::environment::Environment;
@@ -193,9 +195,10 @@ pub fn paddle_usable() -> Result<(), String> {
 /// cannot run means Tesseract, and so does "paddle" while ONNX Runtime or its model is missing.
 /// The stored id stays, so the engine comes back once it can run. Windows has PaddleOCR only
 /// (the zip carries the runtime and the models), so any id there, "windows" of older settings
-/// included, is PaddleOCR, whose failure is then the message.
+/// included, is PaddleOCR, whose failure is then the message. macOS has Apple Vision only.
 pub fn effective_engine(id: &str) -> &'static str {
     match id {
+        _ if cfg!(target_os = "macos") => "vision",
         _ if cfg!(windows) => "paddle",
         "paddle" if paddle_usable().is_ok() => "paddle",
         _ => "tesseract",
@@ -233,6 +236,15 @@ pub(crate) fn engine_failed(engine: &str, why: &str) -> String {
 // PaddleOCR when it is the engine, then Tesseract with that engine's failure
 // standing in for an empty or failed read, as the original falls back.
 fn run(image: &RgbaImage, options: &Options, boxes: bool) -> Result<(String, Vec<OcrWord>), String> {
+    // Vision sets its own languages and always returns boxes.
+    #[cfg(target_os = "macos")]
+    let _ = (options, boxes);
+    #[cfg(target_os = "macos")]
+    return vision::recognize(image).map_err(|why| {
+        eprintln!("unisic-gpui: OCR: Vision: {why}");
+        engine_failed("Vision", &why)
+    });
+    #[allow(unreachable_code)]
     let mut failed = None;
     let engine = effective_engine(&options.engine);
     if engine == "paddle" {

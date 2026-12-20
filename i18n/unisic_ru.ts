@@ -2047,6 +2047,18 @@
         <translation>Значок добавлен к вашим значкам в трее</translation>
     </message>
     <message>
+        <source>Remove this icon</source>
+        <translation>Удалить этот значок</translation>
+    </message>
+    <message>
+        <source>Icon removed</source>
+        <translation>Значок удалён</translation>
+    </message>
+    <message>
+        <source>Could not remove %1</source>
+        <translation>Не удалось удалить %1</translation>
+    </message>
+    <message>
         <location filename="../src/platform/DesktopShell.cpp" line="243"/>
         <source>Unisic starts hidden in the tray so its capture shortcuts work right after you log in.</source>
         <translation>Unisic запускается скрытым в трее, чтобы его горячие клавиши работали сразу после входа в систему.</translation>
@@ -6517,6 +6529,126 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <source>Frosted glass</source>
         <translation>Матовое стекло</translation>
+    </message>
+    <message>
+        <source>Make a theme</source>
+        <translation>Создать тему</translation>
+    </message>
+    <message>
+        <source>Pick the colors of your own theme and see them on the whole app as you go. It is saved to the themes folder.</source>
+        <translation>Выберите цвета своей темы и сразу увидите их во всём приложении. Тема сохраняется в папку тем.</translation>
+    </message>
+    <message>
+        <source>Create theme</source>
+        <translation>Создать тему</translation>
+    </message>
+    <message>
+        <source>My theme</source>
+        <translation>Моя тема</translation>
+    </message>
+    <message>
+        <source>Primary</source>
+        <translation>Основной</translation>
+    </message>
+    <message>
+        <source>Secondary</source>
+        <translation>Вторичный</translation>
+    </message>
+    <message>
+        <source>Tertiary</source>
+        <translation>Третичный</translation>
+    </message>
+    <message>
+        <source>Accent</source>
+        <translation>Акцент</translation>
+    </message>
+    <message>
+        <source>Background</source>
+        <translation>Фон</translation>
+    </message>
+    <message>
+        <source>Cards</source>
+        <translation>Карточки</translation>
+    </message>
+    <message>
+        <source>Text on accent</source>
+        <translation>Текст на акценте</translation>
+    </message>
+    <message>
+        <source>The whole app shows the colors as you pick them. Cancel puts your theme back.</source>
+        <translation>Всё приложение показывает цвета сразу при выборе. «Отмена» возвращает вашу тему.</translation>
+    </message>
+    <message>
+        <source>Save theme</source>
+        <translation>Сохранить тему</translation>
+    </message>
+    <message>
+        <source>Theme “%1” saved</source>
+        <translation>Тема «%1» сохранена</translation>
+    </message>
+    <message>
+        <source>The theme was not saved: %1</source>
+        <translation>Тема не сохранена: %1</translation>
+    </message>
+    <message>
+        <source>Community themes</source>
+        <translation>Темы сообщества</translation>
+    </message>
+    <message>
+        <source>Themes other people made and shared. Install puts one in the themes folder and uses it.</source>
+        <translation>Темы, которые сделали и выложили другие. «Установить» кладёт тему в папку тем и включает её.</translation>
+    </message>
+    <message>
+        <source>Browse themes</source>
+        <translation>Обзор тем</translation>
+    </message>
+    <message>
+        <source>Loading the gallery…</source>
+        <translation>Загрузка галереи…</translation>
+    </message>
+    <message>
+        <source>The gallery could not be loaded: %1</source>
+        <translation>Не удалось загрузить галерею: %1</translation>
+    </message>
+    <message>
+        <source>The theme “%1” is not in the gallery.</source>
+        <translation>Темы «%1» нет в галерее.</translation>
+    </message>
+    <message>
+        <source>A link asks to install this theme. Install it?</source>
+        <translation>Ссылка предлагает установить эту тему. Установить?</translation>
+    </message>
+    <message>
+        <source>No themes in the gallery yet.</source>
+        <translation>В галерее пока нет тем.</translation>
+    </message>
+    <message>
+        <source>by %1</source>
+        <translation>автор: %1</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Установить</translation>
+    </message>
+    <message>
+        <source>Theme “%1” installed</source>
+        <translation>Тема «%1» установлена</translation>
+    </message>
+    <message>
+        <source>Ignore the Dock</source>
+        <translation>Не учитывать Dock</translation>
+    </message>
+    <message>
+        <source>Measures the distance from the bottom of the screen instead of the top of the Dock, so the card may cover the Dock.</source>
+        <translation>Отступ считается от нижнего края экрана, а не от Dock, поэтому карточка может перекрыть Dock.</translation>
+    </message>
+    <message>
+        <source>Minimal Dock icon</source>
+        <translation>Минималистичный значок в Dock</translation>
+    </message>
+    <message>
+        <source>Shows the aperture alone in the Dock, without its tile.</source>
+        <translation>Показывает в Dock только диафрагму, без плитки.</translation>
     </message>
     <message>
         <source>Liquid Glass</source>

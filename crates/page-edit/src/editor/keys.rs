@@ -11,8 +11,7 @@ use unisic_tools::{Context, tools::tool_for_shortcut};
 pub fn shortcut(key: &Keystroke, ocr: bool, selection: bool) -> Option<Command> {
     let m = &key.modifiers;
     let k = key.key.as_str();
-    // Command on macOS, as every Mac app.
-    let cmd = if cfg!(target_os = "macos") { m.platform } else { m.control };
+    let cmd = unisic_kit::kit::cmd(m);
     let step = if m.shift { 10. } else { 1. };
     Some(match k {
         "z" if cmd => {
@@ -69,7 +68,7 @@ pub enum Clip {
 /// and Ctrl+Insert, Shift+Delete and Shift+Insert.
 pub fn text_clip(key: &Keystroke) -> Option<Clip> {
     let m = &key.modifiers;
-    let (ctrl, shift) = (m.control && !m.shift && !m.alt, m.shift && !m.control && !m.alt);
+    let (ctrl, shift) = (unisic_kit::kit::cmd(m) && !m.shift && !m.alt, m.shift && !m.control && !m.platform && !m.alt);
     match key.key.as_str() {
         "c" | "insert" if ctrl => Some(Clip::Copy),
         "x" if ctrl => Some(Clip::Cut),

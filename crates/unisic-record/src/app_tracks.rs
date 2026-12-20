@@ -37,7 +37,7 @@ const MAX_PENDING: usize = RATE * 4;
 
 /// Interleaved s16 stereo samples of one stream.
 #[derive(Default)]
-struct Buf {
+pub(crate) struct Buf {
     samples: VecDeque<i16>,
     primed: bool,
     ended: bool,
@@ -75,7 +75,9 @@ impl AppTracks {
             let (fifos, stop, state) = (fifos.to_vec(), stop.clone(), state.clone());
             thread::Builder::new().name("unisic-app-audio".into()).spawn(move || write(&fifos, &state, &stop)).ok()
         };
-        let watcher = match ffmpeg::Child::helper_out("pw-dump", &["--monitor".into(), "--no-colors".into()], &dir.join("pw-dump.log")) {
+        // macOS has no PipeWire: its one slot is the system sound, fed through `feed`.
+        let watched = cfg!(target_os = "linux").then(|| ffmpeg::Child::helper_out("pw-dump", &["--monitor".into(), "--no-colors".into()], &dir.join("pw-dump.log")));
+        let watcher = watched.and_then(|watched| match watched {
             Ok((child, out)) => {
                 let (stop, state, apps, dir) = (stop.clone(), state.clone(), apps.to_vec(), dir.to_path_buf());
                 let thread = thread::Builder::new().name("unisic-app-watch".into()).spawn(move || watch(out, &state, &apps, &labels, &stop, &dir));
@@ -85,8 +87,16 @@ impl AppTracks {
                 eprintln!("unisic-record: application tracks stay silent: {e}");
                 None
             }
-        };
+        });
         Self { stop, state, watcher, writer }
+    }
+
+    /// A source of slot `slot`, filled by the caller (macOS: ScreenCaptureKit's system sound).
+    #[cfg(target_os = "macos")]
+    pub fn feed(&self, slot: usize) -> Arc<Mutex<Buf>> {
+        let buf = Arc::new(Mutex::new(Buf::default()));
+        self.state.lock().unwrap().slots[slot].sources.push(buf.clone());
+        buf
     }
 }
 
@@ -173,18 +183,24 @@ fn read(mut out: ChildStdout, buf: &Mutex<Buf>) {
             Ok(n) => n,
         };
         let mut bytes = &chunk[..n];
-        let mut buf = buf.lock().unwrap();
-        if let Some(low) = odd.take() {
-            buf.samples.push_back(i16::from_le_bytes([low, bytes[0]]));
+        let first = odd.take().map(|low| {
+            let sample = i16::from_le_bytes([low, bytes[0]]);
             bytes = &bytes[1..];
-        }
+            sample
+        });
         let (pairs, rest) = bytes.as_chunks::<2>();
         odd = rest.first().copied();
-        buf.samples.extend(pairs.iter().map(|p| i16::from_le_bytes(*p)));
-        let over = buf.samples.len().saturating_sub(CAP * 2) & !1;
-        buf.samples.drain(..over);
+        push(buf, first.into_iter().chain(pairs.iter().map(|p| i16::from_le_bytes(*p))));
     }
     buf.lock().unwrap().ended = true;
+}
+
+/// Adds interleaved stereo samples to `buf`, keeping at most CAP frames.
+pub(crate) fn push(buf: &Mutex<Buf>, samples: impl Iterator<Item = i16>) {
+    let mut buf = buf.lock().unwrap();
+    buf.samples.extend(samples);
+    let over = buf.samples.len().saturating_sub(CAP * 2) & !1;
+    buf.samples.drain(..over);
 }
 
 enum Fifo {

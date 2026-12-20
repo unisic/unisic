@@ -42,7 +42,8 @@ edition.workspace = true
 [dependencies]
 unisic-i18n = { path = "crates/unisic-i18n" }
 gpui.workspace = true
-gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+# font-kit: the macOS text system; without it gpui draws no text there.
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11", "font-kit"] }
 unisic-kit = { path = "crates/unisic-kit" }
 unisic-capture = { path = "crates/unisic-capture" }
 unisic-history = { path = "crates/unisic-history" }

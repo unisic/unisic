@@ -604,7 +604,8 @@ mod tests {
         assert!(uploads("replay", false, true) && !uploads("replay", false, false));
         let entry = |file: &str, origin: &str| Entry { origin: origin.into(), kind: "video".into(), ..Entry::new(file.as_ref(), &Image::new(1, 1)) };
         let entries = [entry("/v/a.mp4", ""), entry("/v/b.mp4", "replay"), entry("/v/c.mp4", "session"), entry("/v/Unisic_Replay_x.mp4", "")];
-        let origin = |file: &str| cut_origin(file.as_ref(), &entries);
+        // An entry holds its file made absolute, which on Windows adds the drive.
+        let origin = |file: &str| cut_origin(&std::path::absolute(file).unwrap(), &entries);
         assert_eq!([origin("/v/a.mp4"), origin("/v/b.mp4"), origin("/v/c.mp4"), origin("/v/Unisic_Replay_x.mp4"), origin("/v/gone.mp4")], ["", "clip", "clip", "clip", ""]);
     }
 }

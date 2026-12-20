@@ -18,11 +18,7 @@ pub fn from_original() {
     let (Some(original), Some(data)) = (unisic_log::paths::original(), unisic_log::paths::data_dir()) else { return };
     let ours = (unisic_settings::config_dir(), data);
     if ours == original {
-        let Some(beta) = unisic_log::paths::beta().filter(|beta| *beta != ours && beta.0.join("settings.json").is_file()) else { return };
-        let report = copy_all(&beta, &ours);
-        // Done once: the beta's file stays, under a name that says it was taken in.
-        let _ = fs::rename(beta.0.join("settings.json"), beta.0.join("settings.json.migrated"));
-        unisic_log::info(&format!("took in the 0.9.0-beta files: {report}"));
+        into_shared(unisic_log::paths::beta(), &ours);
         return;
     }
     // Builds up to 0.9.0-beta kept the upload servers in the data folder.
@@ -42,6 +38,19 @@ pub fn from_original() {
         Ok(None) => {}
         Err(e) => unisic_log::info(&format!("copying the original app's history failed: {e}")),
     }
+}
+
+/// A release build in the original's folders: a beta's files come in, then the original's
+/// own start-up steps run over the result. In that order: the welcome decision written
+/// first would hide the beta's own, which comes in only where the file lacks a key.
+fn into_shared(beta: Option<(PathBuf, PathBuf)>, ours: &(PathBuf, PathBuf)) {
+    if let Some(beta) = beta.filter(|beta| beta != ours && beta.0.join("settings.json").is_file()) {
+        let report = copy_all(&beta, ours);
+        // Done once: the beta's file stays, under a name that says it was taken in.
+        let _ = fs::rename(beta.0.join("settings.json"), beta.0.join("settings.json.migrated"));
+        unisic_log::info(&format!("took in the 0.9.0-beta files: {report}"));
+    }
+    unisic_settings::adopt_original(&ours.0.join("unisic.conf"));
 }
 
 /// `old` and `new`: the config and the data folder each. Settings come from old's
@@ -236,7 +245,8 @@ mod tests {
         fs::create_dir_all(icon.parent().unwrap()).unwrap();
         fs::write(&icon, b"png").unwrap();
         fs::write(old.0.join("themes/nord.json"), b"{}").unwrap();
-        let conf = format!("[General]\nautoSave=false\n[ui]\ntrayIconPath={}\n[hotkeys]\nregion=Meta+R\n[upload]\nactiveDestination=b\nwatchFolder=/w\n", icon.display());
+        // Escaped as QSettings writes it: a Windows path's backslashes are doubled.
+        let conf = format!("[General]\nautoSave=false\n[ui]\ntrayIconPath={}\n[hotkeys]\nregion=Meta+R\n[upload]\nactiveDestination=b\nwatchFolder=/w\n", icon.display().to_string().replace('\\', "\\\\"));
         fs::write(old.0.join("unisic.conf"), conf).unwrap();
         fs::write(old.0.join("destinations.json"), r#"[{"name":"a","type":"Custom"},{"name":"b","type":"Custom"}]"#).unwrap();
         let thumb = old.1.join("thumbs/t.png");
@@ -320,5 +330,21 @@ mod tests {
         assert!(names.contains(&"mine") && servers.iter().any(|d| d["requestURL"] == "https://shared"), "{names:?}");
         assert_eq!(unisic_history::stats::read(&shared.1.join("unisic.stats"), "2026-03-02".parse().unwrap()).total, 2);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    // A beta user who finished the welcome flow is not shown it again by the move.
+    #[test]
+    fn a_beta_users_welcome_choice_survives_the_move() {
+        let root = std::env::temp_dir().join(format!("unisic-migrate-welcome-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let beta = (root.join("beta/config"), root.join("beta/data"));
+        let shared = (root.join("shared/config"), root.join("shared/data"));
+        fs::create_dir_all(&beta.0).unwrap();
+        fs::write(beta.0.join("settings.json"), r#"{"app": "unisic", "settings": {"autoSave": false}}"#).unwrap();
+        into_shared(Some(beta), &shared);
+        let s = unisic_settings::Settings::open(shared.0.join("unisic.conf"));
+        let conf = fs::read_to_string(shared.0.join("unisic.conf")).unwrap_or_default();
+        fs::remove_dir_all(&root).unwrap();
+        assert!(!s.auto_save() && !s.show_welcome(), "{conf}");
     }
 }

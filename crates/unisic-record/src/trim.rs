@@ -142,11 +142,12 @@ impl Temp {
         let dir = cache()?;
         let old = |p: &Path| p.metadata().and_then(|m| m.modified()).is_ok_and(|m| SystemTime::now().duration_since(m).is_ok_and(|age| age > Duration::from_secs(3600)));
         for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if entry.file_name().to_string_lossy().starts_with("trim-") && old(&entry.path()) {
+            // The original's trim- files share the folder; they are its own to remove.
+            if entry.file_name().to_string_lossy().starts_with("gpui-trim-") && old(&entry.path()) {
                 let _ = fs::remove_file(entry.path());
             }
         }
-        Ok(Self(dir.join(format!("trim-{kind}-{}-{}.{ext}", process::id(), SERIAL.fetch_add(1, Relaxed)))))
+        Ok(Self(dir.join(format!("gpui-trim-{kind}-{}-{}.{ext}", process::id(), SERIAL.fetch_add(1, Relaxed)))))
     }
 }
 

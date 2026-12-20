@@ -204,11 +204,11 @@ pub fn surface_card() -> Div {
         .rounded(px(RADIUS_L))
         .bg(linear_gradient(
             180.,
-            linear_color_stop(rgb(SURFACE_TOP), 0.),
-            linear_color_stop(rgb(SURFACE_BOTTOM), 1.),
+            linear_color_stop(card_fill(rgb(SURFACE_TOP)), 0.),
+            linear_color_stop(card_fill(rgb(SURFACE_BOTTOM)), 1.),
         ))
         .border_1()
-        .border_color(DIVIDER)
+        .border_color(rim(DIVIDER))
         .shadow(drop_shadow(alpha(0, 0.45 * 0.55), 5., 24.))
         .child(
             div()
@@ -269,7 +269,7 @@ pub fn button(
     };
     let hover = match variant {
         Variant::Ghost => alpha(ACCENT, 0.14),
-        _ => lighter(base, 1.12),
+        _ => control_fill(lighter(base, 1.12)),
     };
     // QML draws the border inside the width; gpui adds it, so the padding gives it back.
     let bordered = matches!(variant, Variant::Ghost | Variant::Tonal | Variant::Outline);
@@ -279,7 +279,7 @@ pub fn button(
         (_, true) => 16.,
         _ => 18.,
     };
-    let rest = if variant == Variant::Ghost { clear(hover) } else { rgb(base) };
+    let rest = if variant == Variant::Ghost { clear(hover) } else { control_fill(rgb(base)) };
     div()
         .id(id.clone())
         .role(Role::Button)
@@ -376,7 +376,7 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
         .items_center()
         .justify_center()
         .rounded(px(RADIUS_M))
-        .when(active, |d| d.bg(rgb(ACCENT)))
+        .when(active, |d| d.bg(control_fill(rgb(ACCENT))))
         .child(icon(icon_name, icon_size).text_color(rgb(if active {
             TEXT_ON_ACCENT
         } else {
@@ -525,27 +525,82 @@ fn toggled(checked: bool) -> Toggled {
     if checked { Toggled::True } else { Toggled::False }
 }
 
-/// USwitch, 50x30. Name it with `.aria_label`, act with `.on_click`.
+/// Arc's switch, 42x24. The thumb glides on a smooth spring and swells for a moment on
+/// the way; held down, it stretches toward where it will go. Name it with `.aria_label`,
+/// act with `.on_click`.
 pub fn switch(id: impl Into<ElementId>, checked: bool) -> Animated<Stateful<Div>> {
     let id = id.into();
     div()
         .id(id.clone())
+        .group("switch")
         .role(Role::Switch)
         .aria_toggled(toggled(checked))
-        .w(px(50.))
-        .h(px(30.))
+        .w(px(42.))
+        .h(px(24.))
         .flex_none()
         .rounded_full()
-        .border_1()
-        .border_color(if checked { rgb(ACCENT) } else { DIVIDER.rgba() })
         .cursor_pointer()
-        .ease_to(id, f32::from(u8::from(checked)), ANIM_MED, LINEAR, move |d, t| {
-            let x = eased_toward(checked, t, SWITCH_EASE);
-            d.bg(mix(rgb(SURFACE_HI), rgb(ACCENT), t))
-                .child(thumb().absolute().top(px(2.)).left(px(2. + 20. * x)).size(px(24.)))
+        .fade(id, f32::from(u8::from(checked)), ANIM_SPRING, move |d, t, h| {
+            let x = eased_toward(checked, t, SPRING_SMOOTH);
+            // The track crossfades in the first third of the glide, as Arc's in 150 ms.
+            let lit = if checked { (t * 3.).min(1.) } else { 1. - ((1. - t) * 3.).min(1.) };
+            let off = alpha(ACCENT, 0.18 + 0.08 * h);
+            let on = control_fill(mix(rgb(ACCENT), rgb(ACCENT_LIGHTER), h));
+            // scaleX 1, 1.16, 1 around its centre while it travels.
+            let w = 18. * (1. + 0.16 * (std::f32::consts::PI * t).sin());
+            let left = 3. + 18. * x - (w - 18.) / 2.;
+            d.bg(mix(off, on, lit)).child(
+                thumb()
+                    .id("thumb")
+                    .absolute()
+                    .top(px(3.))
+                    .left(px(left))
+                    .w(px(w))
+                    .h(px(18.))
+                    // The far edge stays put: off it grows right, on it grows left.
+                    .group_active("switch", move |s| s.w(px(23.)).left(px(if checked { 16. } else { 3. }))),
+            )
         })
-        // USwitch's ring is on its edge: inset, it would cut across the thumb.
-        .tab_stop(-1., 15.)
+        .tab_stop(-3., 15.)
+}
+
+/// Arc's filter chip, a 32 px pill: selected reads as a quiet accent tint plus a check
+/// that slides in before the label, never colour alone. Act with `.on_click`.
+pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, selected: bool) -> Animated<Stateful<Div>> {
+    let id = id.into();
+    let label = label.into();
+    div()
+        .id(id.clone())
+        .role(Role::CheckBox)
+        .aria_label(label.clone())
+        .aria_toggled(toggled(selected))
+        .flex_none()
+        .h(px(32.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .rounded_full()
+        .border_1()
+        .cursor_pointer()
+        .text_size(px(FONT_S))
+        .font_weight(FontWeight::MEDIUM)
+        .fade(id, f32::from(u8::from(selected)), ANIM_FAST, move |d, t, h| {
+            let check = eased_toward(selected, t, OUT_CUBIC);
+            d.bg(control_fill(mix(rgb(SURFACE), rgb(ACCENT), t * (0.11 + 0.05 * h))))
+                .border_color(mix(mix(DIVIDER.rgba(), TEXT_25.rgba(), h), alpha(ACCENT, 0.42 + 0.18 * h), t))
+                .text_color(mix(TEXT_SECONDARY.rgba(), rgb(TEXT_PRIMARY), t.max(h)))
+                .child(
+                    div()
+                        .w(px(18. * check))
+                        .flex_none()
+                        .overflow_hidden()
+                        .opacity(check)
+                        .child(icon("checkmark", 14.).text_color(rgb(ACCENT))),
+                )
+                .child(div().truncate().child(label))
+        })
+        .pressed(0.03)
+        .tab_stop(-3., 18.)
 }
 
 /// MiniSwitch, 36x20: the inspector and list switch. The padding cancelled by the
@@ -569,7 +624,7 @@ pub fn mini_switch_inert(id: impl Into<ElementId>, checked: bool) -> Animated<St
             // QML eases only the track colour and the knob's x; size, knob colour
             // and the border (drawn here in the track colour when off) snap.
             let x = eased_toward(checked, t, OUT_CUBIC);
-            let track = mix(rgb(SECONDARY), rgb(ACCENT), t);
+            let track = control_fill(mix(rgb(SECONDARY), rgb(ACCENT), t));
             let knob = if checked { 16. } else { 14. };
             d.child(
                 div()
@@ -636,9 +691,9 @@ struct SliderState {
     ratio: Option<f32>,
 }
 
-/// The share of the track, 10 px in from each end of the slider, that `x` points at.
+/// The share of the track, half a thumb in from each end of the slider, that `x` points at.
 fn slider_ratio(x: f32, left: f32, width: f32) -> f32 {
-    if width <= 20. { 0. } else { ((x - left - 10.) / (width - 20.)).clamp(0., 1.) }
+    if width <= 22. { 0. } else { ((x - left - 11.) / (width - 22.)).clamp(0., 1.) }
 }
 
 impl RenderOnce for Slider {
@@ -694,21 +749,22 @@ impl RenderOnce for Slider {
         .absolute()
         .size_full();
         base.child(
+            // Arc's slider: a 6 px pill track inset by half the 22 px thumb.
             div()
                 .absolute()
-                .left(px(10.))
-                .right(px(10.))
+                .left(px(11.))
+                .right(px(11.))
                 .top_0()
                 .bottom_0()
                 .child(
                     div()
                         .absolute()
-                        .top(px(12.5))
+                        .top(px(12.))
                         .w_full()
-                        .h(px(5.))
-                        .rounded(px(2.5))
-                        .bg(rgb(SURFACE_HI))
-                        .child(div().h_full().w(relative(ratio)).rounded(px(2.5)).bg(rgb(ACCENT))),
+                        .h(px(6.))
+                        .rounded_full()
+                        .bg(alpha(ACCENT, 0.18))
+                        .child(div().h_full().w(relative(ratio)).rounded_full().bg(control_fill(rgb(ACCENT)))),
                 )
                 .child(thumb().absolute().left(relative(ratio)).ease_to(
                     "scale",
@@ -716,7 +772,7 @@ impl RenderOnce for Slider {
                     ANIM_FAST,
                     LINEAR,
                     // Grows about its centre, as Item.scale does.
-                    |t, s| t.size(px(20. * s)).top(px(15. - 10. * s)).ml(px(-10. * s)),
+                    |t, s| t.size(px(22. * s)).top(px(15. - 11. * s)).ml(px(-11. * s)),
                 )),
         )
         .child(pointer)
@@ -758,7 +814,7 @@ pub fn shortcut_list(
                 .pl(px(9.))
                 .pr(px(1.))
                 .rounded(px(RADIUS_M))
-                .bg(rgb(SURFACE_HI))
+                .bg(control_fill(rgb(SURFACE_HI)))
                 .border_1()
                 .border_color(DIVIDER)
                 .role(Role::ListItem)
@@ -806,53 +862,73 @@ pub fn shortcut_list(
         })
 }
 
-/// SegmentedControl: `current` None lights no segment; `on_pick` gets the index.
-/// Pass `cx.listener(|this, ix: &usize, _, cx| ..)`. Segments share the width.
+/// Arc's segmented control: `current` None lights no segment; `on_pick` gets the index.
+/// Pass `cx.listener(|this, ix: &usize, _, cx| ..)`. Segments share the width; one
+/// highlight glides under the labels on a spring and the label colour follows it.
 pub fn segmented(
     id: impl Into<ElementId>,
     labels: &[impl Into<SharedString> + Clone],
     current: Option<usize>,
     on_pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
+) -> Animated<Stateful<Div>> {
+    let id = id.into();
     let on_pick = Rc::new(on_pick);
+    let n = labels.len().max(1) as f32;
+    let row = div().relative().size_full().flex().children(labels.iter().enumerate().map(|(ix, label)| {
+        let on = current == Some(ix);
+        let on_pick = on_pick.clone();
+        div()
+            .id(ix)
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .text_size(px(FONT_S))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if on { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY.rgba() })
+            .child(div().truncate().child(label.clone().into()))
+            .on_click(move |_, window, cx| on_pick(&ix, window, cx))
+            .hover_fade(|d| d.text_color(rgb(TEXT_PRIMARY)))
+    }));
     div()
-        .id(id)
+        .id(id.clone())
         .flex_none()
         .h(px(36.))
         .p(px(3.))
-        .flex()
-        .gap(px(2.))
-        .rounded(px(9.))
-        .bg(rgb(PRIMARY))
+        .rounded(px(RADIUS_M))
+        .bg(control_fill(rgb(PRIMARY)))
         .border_1()
         .border_color(alpha(ACCENT, 0.10))
-        .children(labels.iter().enumerate().map(|(ix, label)| {
-            let on = current == Some(ix);
-            let on_pick = on_pick.clone();
-            div()
-                .id(ix)
-                .flex_1()
-                .min_w_0()
-                .h(px(28.))
-                .px(px(4.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(6.))
-                .cursor_pointer()
-                .text_size(px(FONT_S))
-                .map(|d| {
-                    if on {
-                        d.text_color(rgb(TEXT_PRIMARY)).font_weight(FontWeight::SEMIBOLD)
-                    } else {
-                        d.text_color(TEXT_SECONDARY)
-                    }
-                })
-                .child(div().truncate().child(label.clone().into()))
-                .on_click(move |_, window, cx| on_pick(&ix, window, cx))
-                // QML has no sliding highlight: each segment fades its own colour.
-                .fade(ix, f32::from(u8::from(on)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, rgb(SECONDARY), rgb(SURFACE_TOP))))
-        }))
+        .ease_to(id, current.map_or(0., |ix| ix as f32), ANIM_SPRING, SPRING_SMOOTH, move |d, at| {
+            // Under the labels: drawn first, so every label paints over it.
+            d.child(
+                div()
+                    .size_full()
+                    .relative()
+                    .when(current.is_some(), |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .left(relative(at / n))
+                                .w(relative(1. / n))
+                                .rounded(px(RADIUS_M - 4.))
+                                // Under glass a dark fill on the track's own fill adds up to
+                                // the darkest spot of the pane: the pick takes a light tint.
+                                .bg(if glass() { alpha(TERTIARY, 0.7) } else { rgb(SURFACE_TOP) })
+                                .border_1()
+                                .border_color(DIVIDER)
+                                .shadow(drop_shadow(alpha(0, 0.18), 1., 3.)),
+                        )
+                    })
+                    .child(row),
+            )
+        })
 }
 
 /// SidebarItem, stacked, with the overrides Main.qml's RailItem gives it.
@@ -895,7 +971,7 @@ pub fn sidebar_item(window: &Window, icon_name: &'static str, label: &'static st
                 .map(|d| if active { d.text_color(rgb(TEXT_PRIMARY)) } else { d.text_color(TEXT_SECONDARY) })
                 .child(label),
         )
-        .fade(label, f32::from(u8::from(active)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, rgb(SECONDARY), rgb(SURFACE_TOP))))
+        .fade(label, f32::from(u8::from(active)), ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, control_fill(rgb(SECONDARY)), control_fill(rgb(SURFACE_TOP)))))
         .tab_stop(1., 9.)
 }
 
@@ -920,9 +996,9 @@ pub fn setting_row(
         .gap(px(SPACING_S))
         .p(px(SPACING_M - 1.))
         .rounded(px(RADIUS_M))
-        .bg(rgb(SURFACE))
+        .bg(card_fill(rgb(SURFACE)))
         .border_1()
-        .border_color(alpha(ACCENT, 0.10))
+        .border_color(rim(alpha(ACCENT, 0.10)))
         .child(
             div()
                 .min_h(px(44.))
@@ -1037,9 +1113,9 @@ pub fn inspector(id: impl Into<ElementId>) -> Stateful<Div> {
         .flex()
         .flex_col()
         .overflow_y_scroll()
-        .bg(rgb(SURFACE))
+        .bg(bar(SURFACE))
         .border_l_1()
-        .border_color(alpha(ACCENT, 0.10))
+        .border_color(rim(alpha(ACCENT, 0.10)))
 }
 
 /// One inspector section: 20 px sides, the pages' compact and roomy paddings; the
@@ -1239,7 +1315,7 @@ pub fn kbd(text: impl Into<SharedString>) -> Div {
         .items_center()
         .justify_center()
         .rounded(px(5.))
-        .bg(rgb(PRIMARY))
+        .bg(control_fill(rgb(PRIMARY)))
         .border_1()
         .border_color(alpha(ACCENT, 0.18))
         .font_family(FONT_MONO)
@@ -1257,7 +1333,7 @@ pub fn interactive(mut d: Stateful<Div>, enabled: bool, radius: f32) -> Animated
     if enabled {
         d.cursor_pointer()
             .fade(id, 0., ANIM_FAST, |d, _, h| {
-                d.bg(mix(rgb(SURFACE), rgb(SURFACE_TOP), h)).border_color(mix(ACCENT_10, ACCENT_32, h))
+                d.bg(card_fill(mix(rgb(SURFACE), rgb(SURFACE_TOP), h))).border_color(rim(mix(ACCENT_10, ACCENT_32, h)))
             })
             .tab_stop(-5., radius + 4.)
     } else {
@@ -1311,9 +1387,9 @@ pub fn action_tile(
         .pl(px(icon_x - 1.))
         .pr(px(9.))
         .rounded(px(10.))
-        .bg(rgb(SURFACE))
+        .bg(card_fill(rgb(SURFACE)))
         .border_1()
-        .border_color(ACCENT_10)
+        .border_color(rim(ACCENT_10))
         .role(Role::Button)
         .aria_label(tile_name(t.title, &t.sub, &t.hotkey))
         .map(|d| interactive(d, t.enabled, 10.))
@@ -1325,7 +1401,7 @@ pub fn action_tile(
                 .items_center()
                 .justify_center()
                 .rounded(px(8.))
-                .bg(rgb(SECONDARY))
+                .bg(control_fill(rgb(SECONDARY)))
                 .child(icon(t.icon, 18.).text_color(t.icon_color)),
         )
         .child(
@@ -1409,9 +1485,9 @@ pub fn source_tile(
         .pt(px(9.))
         .pb(px(13.))
         .rounded(px(12.))
-        .bg(rgb(SURFACE))
+        .bg(card_fill(rgb(SURFACE)))
         .border_1()
-        .border_color(ACCENT_10)
+        .border_color(rim(ACCENT_10))
         .role(Role::Button)
         .aria_label(tile_name(t.title, &t.sub, &t.hotkey))
         .map(|d| interactive(d, t.enabled, 12.))
@@ -1419,7 +1495,8 @@ pub fn source_tile(
             div()
                 .h(px(art_h))
                 .rounded(px(8.))
-                .bg(rgb(BACKGROUND))
+                // On a card that is already a pane: a second card fill would add up to dark.
+                .bg(bar(BACKGROUND))
                 .overflow_hidden()
                 .flex()
                 .items_center()
@@ -1463,6 +1540,91 @@ pub struct Recent {
 pub fn thumbnail(path: Arc<Path>) -> Img {
     // Sized, not only inset: img() takes the picture's own size where none is set.
     img(path).absolute().inset_0().size_full().rounded(px(7.)).object_fit(ObjectFit::Cover)
+}
+
+/// The thumbnail under the pointer while a capture is dragged out to another app.
+struct DragOut(Option<Arc<Path>>);
+
+impl gpui::Render for DragOut {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // Its own cache: a full-size file shown here is dropped once the drag ends.
+        div().w(px(120.)).h(px(75.)).rounded(px(6.)).overflow_hidden().bg(rgb(BACKGROUND)).opacity(0.85).image_cache(drawn_only("drag-out")).children(
+            self.0.clone().map(|thumb| img(thumb).size_full().object_fit(ObjectFit::Cover)),
+        )
+    }
+}
+
+/// A capture shown anywhere but the editor drags out as its file: past the window's edge
+/// a real file drag, for a file manager, a chat or a video editor to take. A click still
+/// clicks; the drag starts only once the pointer moves.
+pub fn drag_out(d: Stateful<Div>, file: Arc<Path>, thumb: Option<Arc<Path>>) -> Stateful<Div> {
+    let picture = DragPicture::default();
+    let slot = picture.clone();
+    d.on_drag(file, move |_: &Arc<Path>, _, _, cx| {
+        if let Some(thumb) = thumb.clone() {
+            slot.load(cx, move || {
+                let rgba = image::open(&*thumb).ok()?.into_rgba8();
+                drag_picture(rgba.width(), rgba.height(), rgba.as_raw(), false)
+            });
+        }
+        cx.new(|_| DragOut(thumb.clone()))
+    })
+    .external_drag_payload(move |file: &Arc<Path>, _, _| Some(picture.files(file.to_path_buf())))
+}
+
+/// The picture a file drag shows once it leaves the window, where the in-app ghost cannot
+/// follow. Made off the UI thread when the drag starts; a drag out before it is ready shows
+/// the platform's file icon.
+#[derive(Clone, Default)]
+pub struct DragPicture(Arc<std::sync::Mutex<Option<gpui::DragImage>>>);
+
+impl DragPicture {
+    /// Runs `make` in the background and keeps what it returns for [`Self::files`].
+    pub fn load(&self, cx: &App, make: impl FnOnce() -> Option<gpui::DragImage> + Send + 'static) {
+        let slot = self.0.clone();
+        cx.background_spawn(async move {
+            let picture = make();
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = picture;
+        })
+        .detach();
+    }
+
+    /// The platform drag of `file`, with the picture if it is ready.
+    pub fn files(&self, file: std::path::PathBuf) -> gpui::ExternalDragPayload {
+        let paths = gpui::FileDragPaths::new([(file, false)]);
+        let picture = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+        gpui::ExternalDragPayload::Files(match picture {
+            Some(picture) => paths.with_image(picture),
+            None => paths,
+        })
+    }
+}
+
+/// `w` x `h` 4-byte `pixels` as [`DragOut`] draws them: 120x75 px, cropped to fill, 6 px
+/// corners, 85% opaque. `bgra` says the channels are already in the platform's order, else
+/// RGBA; the alpha is straight.
+pub fn drag_picture(w: u32, h: u32, pixels: &[u8], bgra: bool) -> Option<gpui::DragImage> {
+    const W: u32 = 120;
+    const H: u32 = 75;
+    const RADIUS: f32 = 6.;
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let pixels = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, pixels)?;
+    // The largest centered part with the ghost's proportions.
+    let (cw, ch) = if w * H > h * W { ((h * W / H).max(1), h) } else { (w, (w * H / W).max(1)) };
+    let part = image::imageops::crop_imm(&pixels, (w - cw) / 2, (h - ch) / 2, cw, ch);
+    let mut small = image::imageops::thumbnail(&*part, W, H);
+    for (x, y, p) in small.enumerate_pixels_mut() {
+        // Distance past the rounded corner's circle: the share of the pixel it leaves inside.
+        let dx = (RADIUS - x as f32 - 0.5).max(x as f32 + 0.5 - (W as f32 - RADIUS)).max(0.);
+        let dy = (RADIUS - y as f32 - 0.5).max(y as f32 + 0.5 - (H as f32 - RADIUS)).max(0.);
+        let inside = (RADIUS + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0., 1.);
+        let a = p[3] as f32 / 255. * inside * 0.85;
+        let [c0, c1, c2] = [p[0], p[1], p[2]].map(|c| (c as f32 * a).round() as u8);
+        p.0 = if bgra { [c0, c1, c2, (a * 255.).round() as u8] } else { [c2, c1, c0, (a * 255.).round() as u8] };
+    }
+    gpui::DragImage::new(W, H, small.into_raw().into())
 }
 
 /// An image cache that keeps only the pictures its children drew in the last frame.
@@ -1603,6 +1765,10 @@ pub fn recent_strip_on(
                     let open = open_item.clone();
                     move |_, window, cx| open(Some(i), window, cx)
                 })
+                .map(|d| match &it.file {
+                    Some(file) => drag_out(d, file.clone(), it.thumb.clone()),
+                    None => d,
+                })
                 .child(
                     div()
                         .relative()
@@ -1611,7 +1777,7 @@ pub fn recent_strip_on(
                         .items_center()
                         .justify_center()
                         .rounded(px(8.))
-                        .bg(rgb(BACKGROUND))
+                        .bg(card_fill(rgb(BACKGROUND)))
                         .border_1()
                         .border_color(ACCENT_12)
                         .group_hover("recent", |s| s.border_color(ACCENT_45))
@@ -1739,7 +1905,7 @@ pub fn header_button(
         )
         .when(has_kbd, |d| d.child(kbd(kbd_text)))
         .fade(id, 0., ANIM_FAST, |d, _, h| {
-            d.bg(mix(rgb(SURFACE), rgb(SURFACE_TOP), h)).border_color(mix(alpha(ACCENT, 0.14), ACCENT_32, h))
+            d.bg(control_fill(mix(rgb(SURFACE), rgb(SURFACE_TOP), h))).border_color(mix(alpha(ACCENT, 0.14), ACCENT_32, h))
         })
         .tab_stop(-5., 12.)
 }
@@ -1837,10 +2003,10 @@ mod tests {
 
     #[test]
     fn slider_share_follows_the_pointer_along_the_track() {
-        // A 220 px slider at x = 100: the track runs from 110 to 310.
-        assert_eq!(slider_ratio(110., 100., 220.), 0.);
+        // A 220 px slider at x = 100: the track runs from 111 to 309.
+        assert_eq!(slider_ratio(111., 100., 220.), 0.);
         assert_eq!(slider_ratio(210., 100., 220.), 0.5);
-        assert_eq!(slider_ratio(310., 100., 220.), 1.);
+        assert_eq!(slider_ratio(309., 100., 220.), 1.);
         // Past either end, where a drag may go, and on a slider with no track.
         assert_eq!(slider_ratio(0., 100., 220.), 0.);
         assert_eq!(slider_ratio(900., 100., 220.), 1.);
@@ -1872,10 +2038,10 @@ mod tests {
         let (view, cx) = cx.add_window_view(|_, _| Sliders { heard: 0. });
         let at = |x: f32, y: f32| point(px(x), px(y));
         let none = Modifiers::default();
-        cx.simulate_mouse_down(at(60., 15.), MouseButton::Left, none);
+        cx.simulate_mouse_down(at(60.5, 15.), MouseButton::Left, none);
         assert_eq!(view.read_with(cx, |v, _| v.heard), 0.25);
         // Off the strip and past its end: the drag still leads.
-        cx.simulate_mouse_move(at(160., 200.), Some(MouseButton::Left), none);
+        cx.simulate_mouse_move(at(159.5, 200.), Some(MouseButton::Left), none);
         assert_eq!(view.read_with(cx, |v, _| v.heard), 0.75);
         cx.simulate_mouse_move(at(900., 200.), Some(MouseButton::Left), none);
         assert_eq!(view.read_with(cx, |v, _| v.heard), 1.);
@@ -1988,5 +2154,25 @@ mod tests {
             cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
         }
         assert_eq!(view.read_with(cx, |v, _| v.clicks.clone()), ["a", "a", "c", "k"]);
+    }
+}
+
+#[cfg(test)]
+mod drag_picture_tests {
+    use super::drag_picture;
+
+    #[test]
+    fn crops_rounds_and_orders_the_channels() {
+        // A wide red picture: cropped to 120x75, red ends up in the third byte (BGRA).
+        let raw: Vec<u8> = [255, 0, 0, 255].repeat(400 * 100);
+        let picture = drag_picture(400, 100, &raw, false).unwrap();
+        assert_eq!((picture.width(), picture.height()), (120, 75));
+        let at = |x: usize, y: usize| &picture.bgra()[(y * 120 + x) * 4..][..4];
+        assert_eq!(at(60, 37), [0, 0, 217, 217]);
+        assert_eq!(at(0, 0), [0, 0, 0, 0]);
+        assert_eq!(at(119, 74), [0, 0, 0, 0]);
+        // Already BGRA: kept as it is.
+        let picture = drag_picture(400, 100, &raw, true).unwrap();
+        assert_eq!(&picture.bgra()[(37 * 120 + 60) * 4..][..4], [217, 0, 0, 217]);
     }
 }

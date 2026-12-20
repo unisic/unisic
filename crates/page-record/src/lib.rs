@@ -674,9 +674,9 @@ impl Render for RecordPage {
         let now = unisic_history::label::Zoned::now();
         let kind = if gif { "gif" } else { "video" };
         let entries: Vec<&unisic_history::Entry> = self.history.read(cx).iter().filter(|e| e.category() == kind).collect();
-        // A recording opens in the system's player, not the trim window (openToEdit is false).
+        // A recording opens where clickOpens says, as everywhere else.
         let files: Vec<std::path::PathBuf> = entries.iter().map(|e| e.file.clone()).collect();
-        let recent: Vec<Recent> = entries.iter().map(|e| Recent { file: None, ..recent_item(e, &now) }).collect();
+        let recent: Vec<Recent> = entries.iter().map(|e| recent_item(e, &now)).collect();
         let col = div()
             .flex()
             .flex_col()
@@ -694,7 +694,8 @@ impl Render for RecordPage {
                 page_h - 2. * 20. - self.strip_top[0],
                 qt_line(window),
                 move |item, window, cx| match item {
-                    Some(i) => cx.open_with_system(&files[i]),
+                    Some(i) if !files[i].as_os_str().is_empty() => page_capture::open_capture(&files[i], false, cx),
+                    Some(_) => {}
                     None => open_history(window, cx),
                 },
             ));
@@ -918,8 +919,8 @@ fn filter_chip(id: SharedString, label: String, checked: bool, icon: Option<Arc<
         .font_weight(FontWeight::SEMIBOLD)
         .cursor_pointer()
         .when(checked, |d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).text_color(rgb(TEXT_ON_ACCENT)))
-        .when(!checked, |d| d.bg(rgb(SURFACE)).border_color(DIVIDER).text_color(TEXT_SECONDARY))
-        .hover_fade(move |s| if checked { s } else { s.bg(rgb(SURFACE_HI)) })
+        .when(!checked, |d| d.bg(control_fill(rgb(SURFACE))).border_color(DIVIDER).text_color(TEXT_SECONDARY))
+        .hover_fade(move |s| if checked { s } else { s.bg(control_fill(rgb(SURFACE_HI))) })
         .children(icon.map(|i| img(i).flex_none().size(px(13.)).opacity(if checked { 1. } else { TEXT_SECONDARY.rgba().a })))
         .child(label)
 }

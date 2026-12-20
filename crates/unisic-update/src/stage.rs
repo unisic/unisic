@@ -59,9 +59,10 @@ pub struct Install {
     pub staging: PathBuf,
 }
 
-/// <data>/updates, in this port's data folder.
+/// <data>/updates-gpui. The data folder is the original app's, and its own updates/
+/// holds a `current` it would start, and one this would clean away as older.
 pub fn staging_dir() -> PathBuf {
-    unisic_upload::data_dir().map(|d| d.join("updates")).unwrap_or_default()
+    unisic_upload::data_dir().map(|d| d.join("updates-gpui")).unwrap_or_default()
 }
 
 /// The AppImage this process runs from. $APPIMAGE alone is not enough: a child of the

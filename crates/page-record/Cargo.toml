@@ -14,6 +14,7 @@ unisic-capture = { path = "../unisic-capture" }
 unisic-history = { path = "../unisic-history" }
 unisic-record = { path = "../unisic-record" }
 # The game pictures from SteamGridDB and Wikipedia go through its curl, and live in its data folder.
+unisic-log = { path = "../unisic-log" }
 unisic-upload = { path = "../unisic-upload" }
 # The watermark: page-settings draws it (its preview and the recorder must not drift),
 # unisic-after expands %game% and %date%, resvg is the pixmap type between them.

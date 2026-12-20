@@ -5,7 +5,7 @@ use gpui::{
     AnyElement, App, Div, ObjectFit, Role, SharedString, Stateful, StyledImage, Window, div, img,
     prelude::*, px, relative,
 };
-use page_capture::{files, open_recent};
+use page_capture::{files, open_capture};
 use std::path::PathBuf;
 use unisic_history::{Entry, filter::Filter};
 use unisic_i18n::{arg, tr, trc};
@@ -118,7 +118,7 @@ pub fn open(e: &Entry, cx: &mut App) {
         }
         return;
     }
-    open_recent(&e.file, e.kind == "image", cx)
+    open_capture(&e.file, e.kind == "image", cx)
 }
 
 /// One 40 px result row. Not a tab stop: the caret stays in the field.
@@ -208,12 +208,14 @@ mod tests {
             (e.kind, e.url) = (kind.into(), url.into());
             e
         };
-        let mut list: Vec<Entry> = (0..6).map(|i| entry(&format!("/shots/beach-{i}.png"), "image", "")).collect();
+        // An entry makes its file absolute: compare against the same.
+        let shot = |i| std::path::absolute(format!("/shots/beach-{i}.png")).unwrap();
+        let mut list: Vec<Entry> = (0..6).map(|i| entry(shot(i).to_str().unwrap(), "image", "")).collect();
         list.push(entry("", "image", "https://host/beach-link"));
         list.push(entry("/beach/other.mp4", "video", ""));
         let found = captures(&list, "BEACH");
         assert_eq!(found.len(), 4);
-        assert_eq!(found[0].file, PathBuf::from("/shots/beach-0.png"));
+        assert_eq!(found[0].file, shot(0));
         // The folders never match, the link does.
         assert_eq!(captures(&list, "other").len(), 1);
         assert!(captures(&list, "/beach/").is_empty());

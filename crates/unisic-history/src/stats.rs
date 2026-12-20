@@ -152,6 +152,10 @@ fn write(path: &Path, id: &str, days: &BTreeMap<String, i32>) -> io::Result<()> 
         fs::create_dir_all(dir)?;
     }
     // Atomic, like QSaveFile: a crash mid-write leaves the old counts.
+    // A link (a dotfiles checkout) is written through, as QSaveFile does: renaming over
+    // it would put a plain file where the link was.
+    let resolved = fs::canonicalize(path);
+    let path = resolved.as_deref().unwrap_or(path);
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
     let written = fs::File::create(&tmp).and_then(|mut f| f.write_all(&json).and_then(|()| f.sync_all())).and_then(|()| fs::rename(&tmp, path));

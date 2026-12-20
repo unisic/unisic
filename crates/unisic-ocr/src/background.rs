@@ -750,6 +750,10 @@ mod tests {
         assert!(clear > 0 && clear < cut.pixels().len(), "{clear} transparent pixels");
         cut.save(std::env::temp_dir().join("unisic-bg-cut.png")).unwrap();
         // The runtime this machine may not need: fetched, unpacked and loadable all the same.
+        // Windows cannot replace a library this process loaded, and a fetched one ran above.
+        if cfg!(windows) && downloaded_runtime().is_some_and(|p| p.exists()) {
+            return;
+        }
         let archive = pin_path(&RUNTIME).unwrap();
         assert_eq!(fetch(&RUNTIME, &archive, |_| {}, &AtomicBool::new(false)), Ok(true));
         assert_eq!(install_runtime(&archive, &AtomicBool::new(false)), Ok(true));

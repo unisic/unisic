@@ -56,6 +56,7 @@ pub fn init(cx: &mut App) {
 pub fn init_with(cx: &mut App, settings: Settings) {
     let (theme, system) = (settings.theme_name(), system(cx));
     theme::apply(&themes::palette(&theme, &system));
+    theme::set_glass(glass(&settings, &system));
     cx.set_global(Store { settings, theme, system, theme_files: 0, language: None, save: None });
     // Dropping the global writes too, but gpui does not promise to drop it on quit.
     cx.on_app_quit(|cx| {
@@ -118,7 +119,20 @@ fn retheme(cx: &mut App, system_changed: bool, files_changed: bool) {
         theme::apply(&themes::palette(&name, &store.system));
         store.theme = name;
     }
+    theme::set_glass(glass(&store.settings, &store.system));
     cx.refresh_windows();
+}
+
+// windowGlass in its style, or COSMIC's Frosted glass at its own opacity, where the
+// system can blur behind a window. The Frosted preset takes COSMIC's strength too.
+fn glass(settings: &Settings, system: &themes::System) -> Option<(f32, bool, bool)> {
+    let glass = match settings.window_glass().then(|| settings.glass_style()).as_deref() {
+        None => (system.frost?, true, false),
+        Some("liquid") => (theme::LIQUID_GROUND, true, true),
+        Some("custom") => (settings.glass_opacity() as f32 / 100., settings.glass_blur(), false),
+        Some(_) => (system.frost.unwrap_or(theme::FROSTED_GROUND), true, false),
+    };
+    crate::chrome::glass_supported().then_some(glass)
 }
 
 /// The settings, to read. Before `init` (a test, a page shown on its own) they are
@@ -167,6 +181,15 @@ pub fn int(cx: &App, name: &str) -> i32 {
 
 pub fn text(cx: &App, name: &str) -> String {
     get(cx).get(name).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// The glyph over a capture's thumbnail: what a click on it opens (clickOpens).
+pub fn click_glyph(cx: &App) -> &'static str {
+    match text(cx, "clickOpens").as_str() {
+        "preview" => "fullscreen",
+        "system" => "document-open",
+        _ => "edit",
+    }
 }
 
 pub fn set(cx: &mut App, name: &str, v: impl Into<unisic_settings::Value>) {

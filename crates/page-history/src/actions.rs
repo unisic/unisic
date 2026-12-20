@@ -158,9 +158,11 @@ mod tests {
 
     #[test]
     fn copy_as_prefers_the_link_and_escapes_the_rest() {
-        let file = Path::new("/tmp/a b.png");
-        assert_eq!(copy_as_text(file, "", "path").unwrap(), "/tmp/a b.png");
-        assert_eq!(copy_as_text(file, "", "markdown").unwrap(), "![](file:///tmp/a%20b.png)");
+        // Windows paths start at a drive, which the URI keeps after a third slash.
+        let (path, uri) = if cfg!(windows) { (r"C:\tmp\a b.png", "file:///C:/tmp/a%20b.png") } else { ("/tmp/a b.png", "file:///tmp/a%20b.png") };
+        let file = Path::new(path);
+        assert_eq!(copy_as_text(file, "", "path").unwrap(), path);
+        assert_eq!(copy_as_text(file, "", "markdown").unwrap(), format!("![]({uri})"));
         assert_eq!(copy_as_text(file, "https://x.y/?a=1&b=2", "html").unwrap(), "<img src=\"https://x.y/?a=1&amp;b=2\" alt=\"\">");
         assert!(copy_as_text(file, "", "nope").is_err());
     }

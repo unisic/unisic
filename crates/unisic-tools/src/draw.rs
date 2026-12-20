@@ -987,7 +987,11 @@ impl Drawing {
         let before = text[..*caret].grapheme_indices(true).next_back().map_or(0, |(i, _)| i);
         let after = text[*caret..].graphemes(true).next().map_or(*caret, |g| *caret + g.len());
         let (mut typed, mut commit, mut to) = (None, false, None);
+        // Windows reports AltGr as Ctrl+Alt: a character it makes (Polish AltGr+A is ą) is
+        // typed, not taken for Ctrl+A. A real Ctrl+Alt shortcut makes none, or the key's own.
+        let altgr = m.control && m.alt && key.key_char.as_deref().is_some_and(|c| c != key.key);
         match key.key.as_str() {
+            _ if altgr => typed = key.key_char.as_deref(),
             "escape" => {
                 // cancelTextEdit: a placed mark goes back as it was, with no undo step.
                 if let Some((at, original)) = self.reedit.take() {
@@ -2149,6 +2153,28 @@ mod tests {
         d.edit_key(&key("backspace"), &mut marks, b);
         assert!(d.edit_key(&Keystroke::parse("ctrl-enter").unwrap(), &mut marks, b));
         assert_eq!(marks.items()[0].shape, Shape::Text { at: [10., 10.], text: "xb!".into() });
+    }
+
+    #[test]
+    fn altgr_letters_type_and_ctrl_alt_shortcuts_do_not() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 400., 400.]);
+        let ctrl_alt = |k: &str, c: Option<&str>| Keystroke {
+            modifiers: gpui::Modifiers { control: true, alt: true, ..Default::default() },
+            key: k.into(),
+            key_char: c.map(Into::into),
+        };
+        d.act(Action::Pick(Tool::Text), &mut marks, b);
+        d.press(&mut marks, b, [10., 10.], Mods::default(), |_| None);
+        d.edit_type("x");
+        // Windows: AltGr+A and AltGr+L on a Polish layout; Ctrl+Alt+B makes only its own key.
+        for k in [ctrl_alt("a", Some("ą")), ctrl_alt("l", Some("ł")), ctrl_alt("b", Some("b"))] {
+            d.edit_key(&k, &mut marks, b);
+        }
+        assert_eq!(d.typing().map(|(i, c, _)| (words(i).to_owned(), c)), Some(("xął".into(), 5)));
+        assert!(d.edit_selection().is_none(), "AltGr+A is not Ctrl+A");
+        // Ctrl+Alt+A on a US layout makes no letter: it stays the Ctrl+A shortcut.
+        d.edit_key(&ctrl_alt("a", None), &mut marks, b);
+        assert!(d.edit_selection().is_some());
     }
 
     #[test]

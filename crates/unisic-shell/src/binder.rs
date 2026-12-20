@@ -959,7 +959,7 @@ pub fn head(cx: &App) -> Div {
         .rounded(px(RADIUS_M))
         .border_1()
         .border_color(ACCENT_10)
-        .bg(rgb(SURFACE))
+        .bg(card_fill(rgb(SURFACE)))
         .child(div().flex().items_center().gap(px(SPACING_M)).child(tile).child(text).child(div().flex_none().child(apply)))
         .when_some(stop, |d, text| d.child(small(text, rgb(DANGER))))
 }
@@ -973,7 +973,7 @@ fn markdown(text: &str) -> Div {
             continue;
         }
         if i % 2 == 1 {
-            let code = div().p(px(SPACING_S)).rounded(px(RADIUS_S)).bg(rgb(PRIMARY)).font_family(FONT_MONO).overflow_hidden().child(part.to_string());
+            let code = div().p(px(SPACING_S)).rounded(px(RADIUS_S)).bg(card_fill(rgb(PRIMARY))).font_family(FONT_MONO).overflow_hidden().child(part.to_string());
             col = col.child(code);
             continue;
         }

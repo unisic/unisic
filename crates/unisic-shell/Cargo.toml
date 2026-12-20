@@ -57,9 +57,6 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 unisic-record = { path = "../unisic-record" }
 serde = "1"
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
-# In the tree already (gpui, unisic-record): what the compositor offers, for the
-# Developer pane and the diagnostics.
-wayland-client = "0.31.15"
 # In the tree already (gpui, unisic-record): XGrabKey on an X11 session.
 x11rb = "0.13"
 

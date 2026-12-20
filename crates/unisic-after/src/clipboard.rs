@@ -20,18 +20,18 @@ pub fn image_offers(png: Vec<u8>) -> Offers {
     vec![("image/png", png), ("x-kde-force-image-copy", Vec::new())]
 }
 
-/// A saved GIF: its own bytes and the file, so a paste keeps it moving, and `png` (its
-/// still) for programs that take no GIF.
-pub fn copy_gif(path: &Path, png: Vec<u8>) -> Result<&'static str, String> {
+/// A saved GIF: its own bytes and the file, so a paste keeps it moving. No still beside
+/// them: Chromium (Discord, the browsers) takes a PNG on the clipboard before a file and
+/// pastes a frozen picture, which is what the original's file-only copy never did.
+pub fn copy_gif(path: &Path) -> Result<&'static str, String> {
     let gif = std::fs::read(path).map_err(|e| e.to_string())?;
     #[cfg(windows)]
-    return windows::copy_gif(path, &gif, &png);
+    return windows::copy_gif(path, &gif);
     #[cfg(not(windows))]
     {
         // First the GIF: wl-copy, outside Plasma, offers only the first.
         let mut offers = vec![("image/gif", gif)];
         offers.extend(file_offers(path));
-        offers.push(("image/png", png));
         put(offers)
     }
 }
@@ -284,15 +284,14 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(4));
     }
 
-    // As above: wl-paste -l lists image/gif first, then the file and image/png.
+    // As above: wl-paste -l lists image/gif first, then the file, and no image/png.
     #[test]
     #[ignore]
     fn live_gif_reaches_the_compositor() {
         let image = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 172, 214, 255]));
-        let png = crate::save::encode(&image, "png", 90).unwrap().bytes;
         let gif = std::env::temp_dir().join("unisic-after-live.gif");
         image::DynamicImage::ImageRgba8(image).save(&gif).unwrap();
-        println!("backend: {}", copy_gif(&gif, png).unwrap());
+        println!("backend: {}", copy_gif(&gif).unwrap());
         std::thread::sleep(std::time::Duration::from_secs(4));
     }
 
@@ -379,12 +378,10 @@ mod windows {
         Ok((drop, text))
     }
 
-    /// A saved GIF: the "GIF" format browsers and chat paste moving, the file for those
-    /// that upload files, and the still for Paint and Office.
-    pub fn copy_gif(path: &Path, gif: &[u8], png: &[u8]) -> Result<&'static str, String> {
-        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).map_err(|e| e.to_string())?.into_rgba8();
-        let (dib, (drop, _)) = (super::dibv5(&image), drop_files(path)?);
-        set(&[(registered("GIF"), gif), (CF_HDROP as u32, &drop), (CF_DIBV5 as u32, &dib), (registered("PNG"), png)])?;
+    /// A saved GIF: the "GIF" format and the file, as Explorer copies one; see `super::copy_gif`.
+    pub fn copy_gif(path: &Path, gif: &[u8]) -> Result<&'static str, String> {
+        let (drop, _) = drop_files(path)?;
+        set(&[(registered("GIF"), gif), (CF_HDROP as u32, &drop)])?;
         Ok("GIF")
     }
 

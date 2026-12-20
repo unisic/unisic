@@ -11,7 +11,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn defaults_are_the_originals() {
     let s = Settings::open(temp("defaults").join("unisic.conf"));
-    assert_eq!(DEFS.len(), 189);
+    assert_eq!(DEFS.len(), 194);
     assert!(s.auto_save() && s.copy_to_clipboard() && s.open_editor() && !s.upload_after_capture());
     assert_eq!(s.capture_delay_ms(), 200);
     assert_eq!(s.image_format(), "png");
@@ -265,4 +265,43 @@ fn the_recordings_system_sound_switch_folds_into_the_clips_one() {
     let file: Map<String, Value> = serde_json::from_str(r#"{"audio/recordSystemAudio": true}"#).unwrap();
     assert_eq!(imported.import_values(&file).applied, 1);
     assert!(imported.clip_system_audio());
+}
+
+// A dotfiles setup links unisic.conf: a save writes the file behind the link and keeps the link.
+#[cfg(unix)]
+#[test]
+fn a_linked_file_stays_linked() {
+    let dir = temp("linked");
+    let (real, link) = (dir.join("dotfiles.conf"), dir.join("unisic.conf"));
+    fs::write(&real, "[ocr]\nlanguages=pol\n").unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let mut s = Settings::open(&link);
+    assert!(s.set("ocrLanguages", "deu".into()));
+    s.save().unwrap();
+    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    assert!(fs::read_to_string(&real).unwrap().contains("languages=deu"));
+}
+
+// The original's start-up over an old setup: the old folder's file comes over, and
+// someone who used the app is not shown the welcome flow again.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_old_setup_is_adopted_as_the_original_does() {
+    let dir = temp("adopt");
+    let conf = dir.join("unisic").join("unisic.conf");
+    fs::create_dir_all(dir.join("Unisic")).unwrap();
+    fs::write(dir.join("Unisic").join("unisic.conf"), "[General]\nautoSave=false\n").unwrap();
+    adopt_original(&conf);
+    let s = Settings::open(&conf);
+    assert!(!s.auto_save() && !s.show_welcome());
+
+    fs::write(&conf, "[General]\nwelcomeSeen=false\n").unwrap();
+    adopt_original(&conf);
+    assert!(Settings::open(&conf).show_welcome());
+
+    fs::write(&conf, "").unwrap();
+    fs::remove_file(dir.join("Unisic").join("unisic.conf")).unwrap();
+    adopt_original(&conf);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), "[General]\nshowWelcome=true\n");
+    fs::remove_dir_all(&dir).unwrap();
 }

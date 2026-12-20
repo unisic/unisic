@@ -73,6 +73,7 @@ fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i3
         // Frameless like the main window unless useSystemDecoration; a compositor that
         // refuses gets its own title bar.
         window_decorations: Some(unisic_kit::chrome::decorations(unisic_kit::settings::get(cx).use_system_decoration())),
+        window_background: unisic_kit::chrome::background(),
         titlebar: Some(TitlebarOptions {
             title: Some(tr("Unisic Editor").into()),
             appears_transparent: unisic_kit::chrome::hide_system_title(),

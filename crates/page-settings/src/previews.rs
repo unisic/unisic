@@ -180,7 +180,7 @@ pub fn clip_osd(look: &str, dot_corner: &str, window: &Window) -> Div {
         .py(px(SPACING_L))
         .rounded(px(RADIUS_M))
         // A game-like scene: the pill must hold up on a dark, busy picture.
-        .bg(rgb(BACKGROUND_DEEP))
+        .bg(card_fill(rgb(BACKGROUND_DEEP)))
         .child(
             div()
                 .absolute()

@@ -13,8 +13,8 @@ use super::{
     view::{Stage, View},
 };
 use gpui::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, FocusHandle, Image, ImageFormat, Keystroke, Pixels, Point, RenderImage,
-    SharedString, Task, Window,
+    App, AppContext as _, Bounds, ClipboardItem, Context, Entity, FocusHandle, Image, ImageFormat, Keystroke, Pixels, Point, RenderImage,
+    SharedString, Subscription, Task, Window,
 };
 use image::RgbaImage;
 use std::{
@@ -25,7 +25,10 @@ use std::{
 use unisic_after::{save, template};
 use unisic_annotate::Arrange;
 use unisic_i18n::{arg, tr, trn};
-use unisic_kit::theme::{BACKGROUND_DEEP, PRIMARY, rgb};
+use unisic_kit::{
+    input::TextInput,
+    theme::{BACKGROUND_DEEP, PRIMARY, rgb},
+};
 use unisic_tools::{
     Drawing, Entry, Layer, Tool, editor_sequence,
     memory::Memory,
@@ -163,6 +166,8 @@ pub struct Editor {
     pub(super) rings: [std::rc::Rc<unisic_kit::anim::Ring>; 3],
     /// useSystemDecoration as last asked of the compositor.
     pub(super) system_decoration: bool,
+    /// windowGlass as last asked of the platform.
+    pub(super) glass: gpui::WindowBackgroundAppearance,
     /// Follows the settings while the window is open.
     _settings: gpui::Subscription,
     /// The file this picture was opened from: Save overwrites it.
@@ -211,6 +216,9 @@ pub struct Editor {
     pub(super) focus: FocusHandle,
     /// A background removal this window started is running.
     pub(super) removing: bool,
+    /// The file's name being edited in place of the title, and the watch that takes it
+    /// when the field loses the keyboard.
+    pub(super) renaming: Option<(Entity<TextInput>, Subscription)>,
 }
 
 impl Drop for Editor {
@@ -259,6 +267,7 @@ impl Editor {
             layout_seen: defaults.layout,
             hidden: unisic_kit::settings::text(cx, "hiddenTools"),
             system_decoration: unisic_kit::settings::get(cx).use_system_decoration(),
+            glass: unisic_kit::chrome::background(),
             _settings: follow,
             path,
             saved: None,
@@ -286,6 +295,7 @@ impl Editor {
             vignette: vignette(rgb(PRIMARY), rgb(BACKGROUND_DEEP)),
             focus,
             removing: false,
+            renaming: None,
         }
     }
 
@@ -344,6 +354,62 @@ impl Editor {
     pub(super) fn file_name(&self) -> String {
         let path = self.saved.as_ref().or(self.path.as_ref());
         path.and_then(|p| p.file_name()).map_or(tr("Untitled").into(), |n| n.to_string_lossy().into_owned())
+    }
+
+    /// The file the title names: the last save, else the file the picture came from.
+    pub(super) fn named_file(&self) -> Option<&PathBuf> {
+        self.saved.as_ref().or(self.path.as_ref())
+    }
+
+    /// A click on the file's name: it becomes a field with the name, extension aside, selected.
+    pub(super) fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(stem) = self.named_file().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned()) else { return };
+        if self.renaming.is_some() {
+            return;
+        }
+        self.commit_text();
+        let input = cx.new(|cx| TextInput::new(&"editor-rename".into(), &stem, cx));
+        input.update(cx, |i, cx| i.focus_all(window, cx));
+        let focus = input.read(cx).focus_handle().clone();
+        let left = cx.on_blur(&focus, window, |this, window, cx| this.finish_rename(true, window, cx));
+        self.renaming = Some((input, left));
+        cx.notify();
+    }
+
+    /// Return or leaving the field renames the file, Escape keeps its name. A name that
+    /// is taken or not a name says so and leaves the file as it is.
+    pub(super) fn finish_rename(&mut self, accept: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((input, _)) = self.renaming.take() else { return };
+        window.focus(&self.focus, cx);
+        cx.notify();
+        let (Some(file), true) = (self.named_file().cloned(), accept) else { return };
+        let name = input.read(cx).text().trim().to_owned();
+        if file.file_stem().is_some_and(|s| s.to_string_lossy() == name) {
+            return;
+        }
+        let from = file.clone();
+        let renamed = cx.background_spawn(async move { unisic_history::Store::default_location().and_then(|store| store.rename(&file, &name)) });
+        cx.spawn(async move |this, cx| {
+            let renamed = renamed.await;
+            let _ = this.update(cx, |this, cx| {
+                match renamed {
+                    Ok(to) => {
+                        let from = std::path::absolute(&from).unwrap_or(from);
+                        for p in [&mut this.saved, &mut this.path].into_iter().flatten() {
+                            if std::path::absolute(&*p).is_ok_and(|a| a == from) {
+                                *p = to.clone();
+                            }
+                        }
+                        let name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        this.say(arg(tr("Renamed to %1"), &[&name]));
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => this.say(tr("A file with this name is already there")),
+                    Err(_) => this.say(tr("Could not rename the file")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn bounds(&self) -> [f32; 4] {
@@ -876,7 +942,9 @@ impl Editor {
             Ok(to) => {
                 // The whole picture goes on the clipboard too, a GIF as the GIF it saved;
                 // the status keeps the saved name.
-                to_clipboard(&image, (ext == "gif").then(|| to.clone()), cx);
+                // Without ffmpeg the GIF came out a PNG: the file's own type decides.
+                let gif = to.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+                to_clipboard(&image, gif.then(|| to.clone()), cx);
                 self.saved_to(to, image, cx);
             }
             Err(_) => self.say(tr("Save failed")),
@@ -1006,6 +1074,14 @@ impl Editor {
 
     pub(super) fn key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
+        // The name field has every key; Return and Escape end it, before the field's own Escape.
+        if self.renaming.is_some() {
+            if let accept @ ("enter" | "escape") = key.key.as_str() {
+                self.finish_rename(accept == "enter", window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         if self.dialog.is_some() {
             return self.dialog_key(key, window, cx);
         }
@@ -1092,9 +1168,13 @@ fn to_clipboard(image: &RgbaImage, gif: Option<PathBuf>, cx: &mut App) -> bool {
             let left = cx
                 .background_spawn(async move {
                     let copied = match &gif {
-                        Some(path) => unisic_after::clipboard::copy_gif(path, png.clone()),
+                        Some(path) => unisic_after::clipboard::copy_gif(path),
                         None => unisic_after::clipboard::copy_image(png.clone()),
                     };
+                    // Which backend took a GIF, for the next report that its paste froze.
+                    if gif.is_some() {
+                        eprintln!("unisic-editor: GIF to the clipboard: {copied:?}");
+                    }
                     copied.err().map(|_| gif.and_then(|path| std::fs::read(path).ok()).map_or(Image::from_bytes(ImageFormat::PNG, png), |b| Image::from_bytes(ImageFormat::GIF, b)))
                 })
                 .await;

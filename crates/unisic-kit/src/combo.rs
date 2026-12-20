@@ -369,7 +369,7 @@ impl RenderOnce for ComboBox {
             let widest = entries.iter().map(|&i| crate::kit::text_width(window, options[i], FONT_M, gpui::FontWeight::NORMAL, None)).fold(0., f32::max);
             (widest + 20. + 5. + 15. + 2. * LIST_PAD).ceil()
         };
-        let (open, shown, hover, ring, place) = state.update(cx, |s, _| {
+        let (open, shown, hover, ring, place, above) = state.update(cx, |s, _| {
             if focused && !s.was_focused {
                 s.keyboard = keyboard_now;
             }
@@ -384,8 +384,10 @@ impl RenderOnce for ComboBox {
             if !calm && [s.shown, s.hover, s.ring].iter().any(|t| t.running(now, ANIM_FAST)) {
                 window.request_animation_frame();
             }
-            (s.open, value(&s.shown), value(&s.hover), value(&s.ring), place)
+            (s.open, value(&s.shown), value(&s.hover), value(&s.ring), place, above)
         });
+        // Arc's menu grows out of the field: it comes 6 px from the field's side as it fades in.
+        let slide = (1. - OUT_CUBIC(shown)) * if above { 6. } else { -6. };
 
         let field_state = state.clone();
         let bounds_state = state.clone();
@@ -398,7 +400,8 @@ impl RenderOnce for ComboBox {
         let spinner = on_custom.is_some();
         let base = base
             .track_focus(&focus.clone().tab_stop(!inert))
-            .bg(mix(rgb(SURFACE_HI), lit(), hover))
+            // A face paints its own fill: a second one under it would add up to solid.
+            .when(face.is_none(), |d| d.bg(control_fill(mix(rgb(SURFACE_HI), lit(), hover))))
             .border_color(match &face {
                 Some(f) => if open { f.2 } else { f.1 },
                 None => if open { rgb(ACCENT) } else { DIVIDER.rgba() },
@@ -502,7 +505,7 @@ impl RenderOnce for ComboBox {
                     .child(
                         icon("chevron-down", 16.)
                             .text_color(TEXT_SECONDARY)
-                            .with_transformation(Transformation::rotate(radians(PI * shown))),
+                            .with_transformation(Transformation::rotate(radians(PI * OUT_CUBIC(shown)))),
                     ),
             })
             // The field's bounds for placing the list, taken where they are painted.
@@ -590,7 +593,7 @@ impl RenderOnce for ComboBox {
             .id("list")
             .absolute()
             .left(place.origin.x)
-            .top(place.origin.y)
+            .top(place.origin.y + px(slide))
             .w(place.size.width)
             .h(place.size.height)
             .p(px(LIST_PAD - 1.))

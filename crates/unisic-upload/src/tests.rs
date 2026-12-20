@@ -261,6 +261,31 @@ fn chain_and_store() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Shapes the C++ app writes or reads by itself: one server it cannot read does not take
+// the others with it, and the file as it was is kept, private.
+#[test]
+fn a_bad_server_is_left_out_and_the_rest_kept() {
+    let dir = scratch("lenient");
+    let file = dir.join("destinations.json");
+    std::fs::write(
+        &file,
+        r#"[{"name":"mine","requestUrl":"https://a.test","headers":null,"arguments":[]},
+            {"name":"other","requestUrl":"https://b.test","headers":"x","user":"bob:hunter2"},
+            {"name":7}]"#,
+    )
+    .unwrap();
+    let up = Uploads::open(&dir);
+    assert!(up.find("mine").is_some_and(|d| d.headers.is_empty() && d.arguments.is_empty()));
+    assert!(up.find("other").is_some());
+    let problem = up.problem.unwrap();
+    assert!(problem.contains("broken-") && !problem.contains("hunter2"), "{problem}");
+    let kept = std::fs::read_dir(&dir).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains("broken-")).unwrap();
+    assert!(std::fs::read_to_string(kept.path()).unwrap().contains(r#"{"name":7}"#));
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&kept.metadata().unwrap().permissions()) & 0o777, 0o600);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn old_config_is_cleaned() {
     let dir = scratch("old");

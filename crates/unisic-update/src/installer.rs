@@ -228,7 +228,7 @@ mod tests {
         let launch = Launch::plan(&installer, Some(("konsole".into(), "/usr/bin/konsole".into())), Path::new("/home/u"), false).unwrap();
         let script = dir.join("run-update.sh");
         assert_eq!(launch, Launch { exe: "/usr/bin/konsole".into(), argv: vec!["-e".into(), script.clone().into()] });
-        assert_eq!(fs::read_to_string(&script).unwrap(), wrapper(installer.to_str().unwrap(), "/home/u/.local", false));
+        assert_eq!(fs::read_to_string(&script).unwrap(), wrapper(installer.to_str().unwrap(), Path::new("/home/u").join(".local").to_str().unwrap(), false));
         #[cfg(unix)]
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&script).unwrap().permissions()) & 0o777, 0o700);
         assert_eq!(Launch::plan(&installer, None, Path::new("/home/u"), false).unwrap_err().1, "no terminal found");

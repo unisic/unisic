@@ -587,11 +587,16 @@ mod tests {
                     let copied = cx.read_from_clipboard().is_some_and(|c| c.entries().iter().any(|e| matches!(e, gpui::ClipboardEntry::Image(_))));
                     (e.menu.map(|m| m.kind), copied)
                 };
+                // Windows copies through its own clipboard code off the UI thread
+                // (window::to_clipboard), never gpui's: there the status line tells.
+                let copied = !cfg!(windows);
                 assert_eq!(right(e, Tool::Pen, 20., 15.), (Some(MenuKind::Shape), false));
-                assert_eq!(right(e, Tool::Pen, 2., 2.), (None, true));
+                assert_eq!(right(e, Tool::Pen, 2., 2.), (None, copied));
                 assert_eq!(e.session.status, "Copied to clipboard");
-                assert_eq!(right(e, Tool::Crop, 20., 15.), (None, true));
-                assert_eq!(right(e, Tool::Select, 20., 15.), (None, true));
+                e.session.status.clear();
+                assert_eq!(right(e, Tool::Crop, 20., 15.), (None, copied));
+                assert_eq!(e.session.status, "Copied to clipboard");
+                assert_eq!(right(e, Tool::Select, 20., 15.), (None, copied));
             })
         });
         let _ = std::fs::remove_dir_all(&dir);

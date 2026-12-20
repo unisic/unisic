@@ -794,10 +794,16 @@ const STEPS: [(&str, &str, bool); 5] = [
 
 pub use page_edit::recent_item;
 
-/// RecentStrip's activate outside openToEdit: a still to the preview window, a recording
-/// to the system player.
-pub fn open_recent(file: &Path, image: bool, cx: &mut App) {
-    if image { preview::open(file, cx) } else { cx.open_with_system(file) }
+/// A click on a saved capture (a History tile, a recent one, the desktop notification):
+/// clickOpens. The editor takes a recording to the trim window; the floating preview,
+/// which shows only stills, sends it to the system's player.
+pub fn open_capture(file: &Path, image: bool, cx: &mut App) {
+    match settings::text(cx, "clickOpens").as_str() {
+        "system" => cx.open_with_system(file),
+        "preview" if image => preview::open(file, cx),
+        "preview" => cx.open_with_system(file),
+        _ => page_edit::open::open_path(file.into(), cx),
+    }
 }
 
 // The tile column's width between its margins, the page's height, and whether the page
@@ -974,7 +980,7 @@ impl Render for CapturePage {
                 page_h - 2. * col_y - self.strip_top[0],
                 qt_line(window),
                 move |item, window, cx| match item.map(|i| &opens[i]) {
-                    Some((file, image)) if !file.as_os_str().is_empty() => open_recent(file, *image, cx),
+                    Some((file, image)) if !file.as_os_str().is_empty() => open_capture(file, *image, cx),
                     Some(_) => {}
                     None => show_page("History", window, cx),
                 },
@@ -1117,7 +1123,7 @@ impl Render for CapturePage {
                     .pl(px(11.))
                     .pr(px(11.))
                     .rounded(px(8.))
-                    .bg(rgb(PRIMARY))
+                    .bg(control_fill(rgb(PRIMARY)))
                     .border_1()
                     .border_color(alpha(ACCENT, 0.12))
                     .map(|d| {
@@ -1129,7 +1135,7 @@ impl Render for CapturePage {
                     })
                     .hover_fade({
                         let none = region_size.is_none();
-                        move |s| if none { s } else { s.bg(rgb(SURFACE_TOP)) }
+                        move |s| if none { s } else { s.bg(control_fill(rgb(SURFACE_TOP))) }
                     })
                     .child(icon("line-repeat", 16.).text_color(rgb(ACCENT)))
                     .child(field_label(tr("Repeat last region")).flex_1().min_w_0().truncate())
@@ -1161,7 +1167,7 @@ impl Render for CapturePage {
                             .pl(px(11.))
                             .pr(px(11.))
                             .rounded(px(7.))
-                            .bg(mix(rgb(PRIMARY), rgb(SURFACE_TOP), hover))
+                            .bg(control_fill(mix(rgb(PRIMARY), rgb(SURFACE_TOP), hover)))
                             .child(
                                 div()
                                     .size(px(28.))
@@ -1170,7 +1176,7 @@ impl Render for CapturePage {
                                     .items_center()
                                     .justify_center()
                                     .rounded(px(7.))
-                                    .bg(rgb(SECONDARY))
+                                    .bg(control_fill(rgb(SECONDARY)))
                                     .child(icon("line-upload", 16.).text_color(rgb(ACCENT))),
                             )
                             .child(
@@ -1276,7 +1282,7 @@ fn step_marker(on: bool, side: f32, number: Option<usize>) -> Div {
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(rgb(if on { ACCENT } else { SURFACE }))
+        .bg(if on { rgb(ACCENT) } else { control_fill(rgb(SURFACE)) })
         .when(!on, |d| d.border(px(1.5)).border_color(rgb(TERTIARY)))
         .when_some(number, |d, n| {
             d.child(
@@ -1324,8 +1330,14 @@ struct Pen {
 impl Pen {
     fn paint(&self, art: Art, rec: bool, window: &mut Window, cx: &mut App) {
         let accent = rgb(ACCENT);
-        let secondary = rgb(SECONDARY);
-        let tertiary = rgb(TERTIARY);
+        // Under glass the shapes let the window through like the card around them.
+        let glassy = |c: u32, o: f32| {
+            let mut c = card_fill(rgb(c));
+            c.a *= o;
+            c
+        };
+        let secondary = glassy(SECONDARY, 1.);
+        let tertiary = glassy(TERTIARY, 1.);
         match art {
             Art::FullScreen => {
                 self.framed(window, [20., 28., 104., 66.], 4., 1.5, alpha(ACCENT, 0.16), accent);
@@ -1334,9 +1346,9 @@ impl Pen {
                 // Drugi monitor przygasa przy nagrywaniu; Item.opacity mnozy kazdy element osobno.
                 let o = if rec { 0.4 } else { 1. };
                 self.framed(window, [134., 38., 68., 48.], 4., 1.5, alpha(ACCENT, 0.16 * o), alpha(ACCENT, o));
-                self.rect(window, [142., 46., 52., 30.], 3., alpha(TERTIARY, o));
-                self.rect(window, [166.75, 84.75, 2.5, 22.5], 1.25, alpha(TERTIARY, o));
-                self.rect(window, [154.75, 104.75, 26.5, 2.5], 1.25, alpha(TERTIARY, o));
+                self.rect(window, [142., 46., 52., 30.], 3., glassy(TERTIARY, o));
+                self.rect(window, [166.75, 84.75, 2.5, 22.5], 1.25, glassy(TERTIARY, o));
+                self.rect(window, [154.75, 104.75, 26.5, 2.5], 1.25, glassy(TERTIARY, o));
                 self.rect(window, [70.75, 92.75, 2.5, 14.5], 1.25, tertiary);
                 self.rect(window, [56.75, 104.75, 30.5, 2.5], 1.25, tertiary);
                 if rec {
@@ -1348,7 +1360,7 @@ impl Pen {
                 self.rect(window, [96., 40., 110., 80.], 4., secondary);
                 self.rect(window, [108., 54., 60., 5.], 2.5, tertiary);
                 self.rect(window, [108., 66., 86., 40.], 3., tertiary);
-                let dim = alpha(BACKGROUND_DEEP, 0.62);
+                let dim = glassy(BACKGROUND_DEEP, 0.62);
                 for r in [
                     [-2000., -2000., 4220., 2030.],
                     [-2000., 94., 4220., 2038.],
@@ -1375,8 +1387,8 @@ impl Pen {
             }
             Art::Window => {
                 let o = if rec { 0.3 } else { 0.55 };
-                self.rect(window, [18., 16., 100., 70.], 5., alpha(SECONDARY, o));
-                self.rect(window, [128., 62., 76., 56.], 5., alpha(SECONDARY, o));
+                self.rect(window, [18., 16., 100., 70.], 5., glassy(SECONDARY, o));
+                self.rect(window, [128., 62., 76., 56.], 5., glassy(SECONDARY, o));
                 self.framed(window, [58., 34., 110., 78.], 6., 2., secondary, accent);
                 self.rect(window, [58., 49.5, 110., 1.], 0., alpha(ACCENT, 0.4));
                 self.rect(window, [65.5, 39.5, 5., 5.], 2.5, accent);

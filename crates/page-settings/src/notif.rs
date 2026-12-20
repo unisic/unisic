@@ -89,7 +89,7 @@ fn button_size(avail: f32, max: f32, spacing: f32) -> f32 {
     ((avail - (count - 1.) * spacing) / count).floor().clamp(14., max)
 }
 
-fn thumb(w: f32, h: f32, radius: f32, cue: bool) -> Div {
+fn thumb(w: f32, h: f32, radius: f32, cue: Option<&'static str>) -> Div {
     let size = (w.min(h) * 0.45).round().clamp(12., 26.);
     div()
         .relative()
@@ -103,7 +103,7 @@ fn thumb(w: f32, h: f32, radius: f32, cue: bool) -> Div {
         .items_center()
         .justify_center()
         .child(icon("image", size).text_color(TEXT_TERTIARY))
-        .when(cue, |d| {
+        .when_some(cue, |d, glyph| {
             d.child(
                 div()
                     .absolute()
@@ -112,7 +112,7 @@ fn thumb(w: f32, h: f32, radius: f32, cue: bool) -> Div {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icon("fullscreen", (h * 0.4).round().min(22.)).text_color(rgb(MEDIA_TEXT))),
+                    .child(icon(glyph, (h * 0.4).round().min(22.)).text_color(rgb(MEDIA_TEXT))),
             )
         })
 }
@@ -222,7 +222,7 @@ impl NotifPreview {
                         .map(|d| match (held, off) {
                             (true, _) => d.bg(alpha(ACCENT, 0.3)).border_color(rgb(ACCENT)),
                             (_, true) => d.border_color(alpha(TEXT_PRIMARY, 0.12 * 0.7)).opacity(0.5),
-                            _ => d.bg(rgb(SURFACE_HI)).border_color(DIVIDER),
+                            _ => d.bg(control_fill(rgb(SURFACE_HI))).border_color(DIVIDER),
                         })
                         .hover_fade(move |d| match (held, off) {
                             (true, _) => d,
@@ -304,6 +304,7 @@ impl NotifPreview {
         let s = settings::get(cx);
         let (style, position) = (s.capture_popup_style(), s.capture_popup_position());
         let (w, h) = card_size(&style);
+        let glyph = settings::click_glyph(cx);
         let row = |this: &Self, avail: f32, max: f32, spacing: f32, cx: &mut Context<Self>| {
             let size = button_size(avail, max, spacing);
             this.notif_buttons(size, (size * 0.55).round().max(9.), spacing, 0, cx)
@@ -315,7 +316,7 @@ impl NotifPreview {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(thumb(76., h - 16., RADIUS_M, true))
+                .child(thumb(76., h - 16., RADIUS_M, Some(glyph)))
                 .child(div().flex().flex_col().gap(px(3.)).child(file_line(260., window)).child(row(self, 260., 26., 2., cx))),
             "small" => {
                 let avail = ((w - 16. - 36. - 28.) * 0.55).round();
@@ -326,12 +327,12 @@ impl NotifPreview {
                     .inset(px(8.))
                     .flex()
                     .items_center()
-                    .child(thumb(36., 36., 6., true))
+                    .child(thumb(36., 36., 6., Some(glyph)))
                     .child(div().ml(px(8.)).child(file_line(w - 16. - 36. - 8. - 6. - actions - 20., window)))
                     .child(div().ml(px(6.)).mr(px(20.)).child(row(self, avail, 22., 1., cx)))
             }
             "minimal" => div().absolute().inset(px(8.)).flex().items_center().child(file_line(w - 16. - 16., window)),
-            "thumbnail" => div().absolute().inset(px(6.)).child(thumb(w - 12., h - 12., RADIUS_M, false)).child(
+            "thumbnail" => div().absolute().inset(px(6.)).child(thumb(w - 12., h - 12., RADIUS_M, None)).child(
                 div()
                     .absolute()
                     .inset_0()
@@ -342,7 +343,7 @@ impl NotifPreview {
                     .justify_center()
                     .child(self.notif_buttons(26., 14., 3., 5, cx)),
             ),
-            _ => div().absolute().inset(px(10.)).flex().gap(px(10.)).child(thumb(122., h - 20., RADIUS_M, true)).child(
+            _ => div().absolute().inset(px(10.)).flex().gap(px(10.)).child(thumb(122., h - 20., RADIUS_M, Some(glyph))).child(
                 div()
                     .w(px(w - 20. - 132.))
                     .flex()
@@ -379,7 +380,7 @@ impl NotifPreview {
             .h(px(HEIGHT))
             .rounded(px(RADIUS_M))
             .overflow_hidden()
-            .bg(rgb(BACKGROUND_DEEP))
+            .bg(card_fill(rgb(BACKGROUND_DEEP)))
             .border_1()
             .border_color(DIVIDER)
             .child(

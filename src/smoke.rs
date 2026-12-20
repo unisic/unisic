@@ -255,7 +255,7 @@ fn word(ok: bool) -> String {
 }
 
 fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(format!("{program}{}", std::env::consts::EXE_SUFFIX)).is_file()))
 }
 
 // One scratch name per run and check: a second run overwrites, nothing piles up.
@@ -363,7 +363,9 @@ fn tool_letters() -> String {
 }
 
 fn history_drag() -> String {
-    word(unisic_after::clipboard::file_uri(Path::new("/tmp/a b.png")) == "file:///tmp/a%20b.png")
+    // Windows paths start at a drive, which the URI keeps after a third slash.
+    let (path, uri) = if cfg!(windows) { (r"C:\tmp\a b.png", "file:///C:/tmp/a%20b.png") } else { ("/tmp/a b.png", "file:///tmp/a%20b.png") };
+    word(unisic_after::clipboard::file_uri(Path::new(path)) == uri)
 }
 
 // The original's step asks only the unsaved half; the card's check also asks the saved one.
@@ -1072,14 +1074,16 @@ fn external_action_timeout(cx: &mut App) -> Task<String> {
 
 fn external_action() -> String {
     let input = std::env::temp_dir().join("Unisic input.png");
-    match unisic_after::action::expand("true --source $input --dest $output", &input) {
+    // Any program on PATH does: the command is only expanded, never run.
+    let helper = if cfg!(windows) { "cmd" } else { "true" };
+    match unisic_after::action::expand(&format!("{helper} --source $input --dest $output"), &input) {
         Ok((_, argv, output)) => {
             let ok = argv.iter().any(|a| Path::new(a) == input)
                 && argv.iter().any(|a| Path::new(a) == output)
                 && output.to_string_lossy().ends_with("-action.png");
             if ok { "PASS (direct argv + tokens)".into() } else { "FAIL (token expansion)".into() }
         }
-        Err(_) if !on_path("true") => "SKIP (no true helper)".into(),
+        Err(_) if !on_path(helper) => format!("SKIP (no {helper} helper)"),
         Err(e) => format!("FAIL ({e})"),
     }
 }

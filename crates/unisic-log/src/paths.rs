@@ -52,6 +52,15 @@ pub fn data_dir() -> Option<PathBuf> {
     }
 }
 
+/// Qt's AppLocalDataLocation: the data folder, but out of the roaming profile on Windows
+/// (%LOCALAPPDATA%). Elsewhere the two are one folder.
+pub fn local_data_dir() -> Option<PathBuf> {
+    match env_dir("UNISIC_GPUI_DATA") {
+        None if RELEASE && cfg!(windows) => Some(dirs::data_local_dir()?.join("Unisic").join("unisic")),
+        _ => data_dir(),
+    }
+}
+
 /// Files that can go at any time. Qt's CacheLocation is <cache>/Unisic/unisic, with a
 /// "cache" folder under it on Windows, where <cache> is %LOCALAPPDATA%.
 pub fn cache_dir() -> Option<PathBuf> {

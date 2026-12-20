@@ -402,7 +402,7 @@ pub fn rejected() -> Vec<String> {
 pub struct Change {
     /// A file of the themes folder, or the folder itself.
     pub files: bool,
-    /// Plasma's colour scheme, and its accent with it.
+    /// The desktop's colours or glass: Plasma's scheme and accent, COSMIC's frosted glass.
     pub desktop: bool,
 }
 
@@ -414,10 +414,12 @@ pub struct Watch {
     fd: std::os::fd::OwnedFd,
     #[cfg(target_os = "linux")]
     themes: PathBuf,
-    // The watch descriptors of the themes folder (-1 while it is gone), its parent and
-    // the folder kdeglobals is in.
+    // The watch descriptors of the themes folder (-1 while it is gone) and its parent.
     #[cfg(target_os = "linux")]
-    wds: [i32; 3],
+    wds: [i32; 2],
+    // Each desktop file with the descriptor of its folder.
+    #[cfg(target_os = "linux")]
+    desktop: Vec<(i32, std::ffi::OsString)>,
     #[cfg(windows)]
     themes: PathBuf,
     // The change handle on the themes folder, or on its parent while the folder is gone.
@@ -428,20 +430,26 @@ pub struct Watch {
 #[cfg(target_os = "linux")]
 impl Watch {
     /// Watches `themes`, its parent for the folder coming back after a delete, and
-    /// `kdeglobals` when given.
-    pub fn new(themes: &Path, kdeglobals: Option<&Path>) -> std::io::Result<Self> {
+    /// the `desktop` files (see [`desktop_files`]) whose folder is there.
+    pub fn new(themes: &Path, desktop: &[PathBuf]) -> std::io::Result<Self> {
         use libc::*;
         use std::os::fd::FromRawFd;
         let fd = unsafe { inotify_init1(IN_CLOEXEC) };
         if fd < 0 {
             return Err(std::io::Error::last_os_error());
         }
-        let mut w = Watch { fd: unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) }, themes: themes.into(), wds: [-1; 3] };
+        let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
+        let mut w = Watch { fd, themes: themes.into(), wds: [-1; 2], desktop: Vec::new() };
         if let Some(parent) = themes.parent() {
             w.wds[1] = w.add(parent, IN_CREATE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE)?;
         }
-        if let Some(dir) = kdeglobals.and_then(Path::parent) {
-            w.wds[2] = w.add(dir, IN_CLOSE_WRITE | IN_MOVED_TO)?;
+        for file in desktop {
+            // A COSMIC field nobody has set yet has no folder: the defaults stay.
+            if let (Some(dir), Some(name)) = (file.parent(), file.file_name())
+                && let Ok(wd) = w.add(dir, IN_CLOSE_WRITE | IN_MOVED_TO)
+            {
+                w.desktop.push((wd, name.to_owned()));
+            }
         }
         w.arm();
         Ok(w)
@@ -465,7 +473,7 @@ impl Watch {
         self.wds[0] = self.add(&self.themes.clone(), mask).unwrap_or(-1);
     }
 
-    /// Blocks until a theme file or Plasma's scheme changed.
+    /// Blocks until a theme file or a desktop file changed.
     pub fn wait(&mut self) -> std::io::Result<Change> {
         use libc::*;
         use std::os::fd::AsRawFd;
@@ -488,7 +496,7 @@ impl Watch {
                 at += 16 + len;
                 let json = name.len() > 5 && name[name.len() - 5..].eq_ignore_ascii_case(b".json");
                 if mask & IN_Q_OVERFLOW != 0 {
-                    change = Change { files: true, desktop: self.wds[2] >= 0 };
+                    change = Change { files: true, desktop: !self.desktop.is_empty() };
                 } else if wd == self.wds[0] && mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED) != 0 {
                     self.wds[0] = -1;
                     change.files = true;
@@ -499,7 +507,7 @@ impl Watch {
                     self.arm();
                     change.files = true;
                 }
-                if wd == self.wds[2] && name == b"kdeglobals" && mask & (IN_CLOSE_WRITE | IN_MOVED_TO) != 0 {
+                if mask & (IN_CLOSE_WRITE | IN_MOVED_TO) != 0 && self.desktop.iter().any(|(w, n)| *w == wd && n.as_encoded_bytes() == name) {
                     change.desktop = true;
                 }
             }
@@ -514,7 +522,7 @@ impl Watch {
 // files change, and the handle is made again for the folder that is there now.
 #[cfg(windows)]
 impl Watch {
-    pub fn new(themes: &Path, _: Option<&Path>) -> std::io::Result<Self> {
+    pub fn new(themes: &Path, _: &[PathBuf]) -> std::io::Result<Self> {
         let mut w = Watch { themes: themes.into(), handle: std::ptr::null_mut() };
         w.arm()?;
         Ok(w)
@@ -566,7 +574,7 @@ impl Drop for Watch {
 // shortcut: off Linux and Windows nothing watches; the Reload button reads the folder again.
 #[cfg(not(any(target_os = "linux", windows)))]
 impl Watch {
-    pub fn new(_: &Path, _: Option<&Path>) -> std::io::Result<Self> {
+    pub fn new(_: &Path, _: &[PathBuf]) -> std::io::Result<Self> {
         Err(std::io::ErrorKind::Unsupported.into())
     }
 
@@ -584,8 +592,65 @@ pub fn list() -> Vec<(String, String)> {
 
 /// Where Plasma keeps its colour scheme, when the session is Plasma's.
 pub fn kdeglobals() -> Option<PathBuf> {
-    let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    desktops.split(':').any(|d| d.eq_ignore_ascii_case("KDE")).then(|| dirs::config_dir().map(|d| d.join("kdeglobals")))?
+    on_desktop("KDE").then(|| dirs::config_dir().map(|d| d.join("kdeglobals")))?
+}
+
+// One of the desktops XDG_CURRENT_DESKTOP names is `name`.
+pub fn on_desktop(name: &str) -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().split(':').any(|d| d.eq_ignore_ascii_case(name))
+}
+
+// cosmic-config keeps one RON file per field: <config>/cosmic/<id>/v1/<field>.
+fn cosmic_dir(id: &str) -> Option<PathBuf> {
+    on_desktop("COSMIC").then(|| dirs::config_dir().map(|d| d.join("cosmic").join(id).join("v1")))?
+}
+
+const COSMIC_THEMES: [&str; 2] = ["com.system76.CosmicTheme.Dark", "com.system76.CosmicTheme.Light"];
+const COSMIC_FROST: [&str; 3] = ["frosted_windows", "frosted", "alpha_map"];
+
+/// The files of this session's desktop that hold its colours or its glass, for a
+/// [`Watch`]: kdeglobals on Plasma, the theme fields of COSMIC.
+pub fn desktop_files() -> Vec<PathBuf> {
+    let cosmic = COSMIC_THEMES.iter().flat_map(|id| COSMIC_FROST.iter().filter_map(move |f| Some(cosmic_dir(id)?.join(f))));
+    let mode = cosmic_dir("com.system76.CosmicTheme.Mode").map(|d| d.join("is_dark"));
+    kdeglobals().into_iter().chain(mode).chain(cosmic).collect()
+}
+
+// libcosmic's BlurStrength, weakest first, and AlphaMap's field and default for each.
+const BLUR_STRENGTHS: [(&str, &str, f32); 14] = [
+    ("ExtremelyLow", "extremely_low", 0.9),
+    ("ExtremelyLow2", "extremely_low_2", 0.87692),
+    ("VeryLow", "very_low", 0.85385),
+    ("VeryLow2", "very_low_2", 0.83076),
+    ("Low", "low", 0.80769),
+    ("Low2", "low_2", 0.78461),
+    ("Medium", "medium", 0.76154),
+    ("Medium2", "medium_2", 0.73846),
+    ("High", "high", 0.71538),
+    ("High2", "high_2", 0.69231),
+    ("VeryHigh", "very_high", 0.66023),
+    ("VeryHigh2", "very_high_2", 0.64615),
+    ("ExtremelyHigh", "extremely_high", 0.62308),
+    ("ExtremelyHigh2", "extremely_high_2", 0.6),
+];
+
+/// COSMIC's Frosted glass for windows, as the ground's opacity libcosmic gives its
+/// own windows: `frosted_windows` of the theme in use, `alpha_map` at `frosted`.
+/// The three fields are what `cosmic_dir` holds; a missing one is libcosmic's default.
+fn cosmic_frost(dir: &Path) -> Option<f32> {
+    let field = |name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
+    if field("frosted_windows").trim() != "true" {
+        return None;
+    }
+    let strength = field("frosted");
+    let (_, key, default) = BLUR_STRENGTHS.iter().find(|(name, ..)| *name == strength.trim()).unwrap_or(&BLUR_STRENGTHS[6]);
+    // alpha_map is a RON struct, "(extremely_low: 0.9, ...)".
+    let map = field("alpha_map");
+    let alpha = map.trim().trim_start_matches('(').trim_end_matches(')').split(',').find_map(|pair| {
+        let (k, v) = pair.split_once(':')?;
+        (k.trim() == *key).then(|| v.trim().parse::<f32>().ok())?
+    });
+    Some(alpha.unwrap_or(*default).clamp(0., 1.))
 }
 
 /// The desktop's colours, which "system" follows.
@@ -596,14 +661,19 @@ pub struct System {
     /// The text of KDE's kdeglobals, where Plasma keeps the colour scheme; None
     /// off KDE, where "system" is the stock dark or light theme.
     pub kdeglobals: Option<String>,
+    /// COSMIC's Frosted glass for windows, when on: the opacity of a window's ground.
+    pub frost: Option<f32>,
 }
 
 impl System {
     /// Reads kdeglobals of this session, on Plasma only: one left behind elsewhere
-    /// must not win.
+    /// must not win. On COSMIC, its glass from the theme of its own mode.
     pub fn read(dark: bool) -> Self {
         let kdeglobals = kdeglobals().and_then(|path| fs::read_to_string(path).ok());
-        System { dark, kdeglobals }
+        let mode = cosmic_dir("com.system76.CosmicTheme.Mode").and_then(|d| fs::read_to_string(d.join("is_dark")).ok());
+        let cosmic_dark = mode.map_or(dark, |m| m.trim() == "true");
+        let frost = cosmic_dir(COSMIC_THEMES[usize::from(!cosmic_dark)]).and_then(|d| cosmic_frost(&d));
+        System { dark, kdeglobals, frost }
     }
 
     // "r,g,b" under [group] key.
@@ -740,6 +810,20 @@ mod tests {
         assert!(scan(&dir).1[0].starts_with("mine.json: not valid JSON"));
     }
 
+    #[test]
+    fn cosmic_frost_reads_the_alpha_of_the_strength_in_use() {
+        let dir = &temp("frost");
+        fs::create_dir_all(dir).unwrap();
+        assert_eq!(cosmic_frost(dir), None);
+        fs::write(dir.join("frosted_windows"), "true").unwrap();
+        assert_eq!(cosmic_frost(dir), Some(0.76154));
+        fs::write(dir.join("frosted"), "High").unwrap();
+        fs::write(dir.join("alpha_map"), "(\n    low: 0.1,\n    high: 0.5,\n    very_high: 0.2,\n)").unwrap();
+        assert_eq!(cosmic_frost(dir), Some(0.5));
+        fs::write(dir.join("frosted_windows"), "false").unwrap();
+        assert_eq!(cosmic_frost(dir), None);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn the_watch_wakes_for_theme_files_the_folder_and_kdeglobals() {
@@ -747,7 +831,7 @@ mod tests {
         let (dir, kde) = (root.join("themes"), root.join("kde"));
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir_all(&kde).unwrap();
-        let mut watch = Watch::new(&dir, Some(&kde.join("kdeglobals"))).unwrap();
+        let mut watch = Watch::new(&dir, &[kde.join("kdeglobals")]).unwrap();
         fs::write(dir.join("notes.txt"), "x").unwrap();
         fs::write(dir.join("a.JSON"), "{}").unwrap();
         assert_eq!(watch.wait().unwrap(), Change { files: true, desktop: false });
@@ -808,14 +892,14 @@ mod tests {
 
     #[test]
     fn system_follows_the_desktop_scheme() {
-        let kde = System { dark: true, kdeglobals: Some(BREEZE_DARK.into()) };
+        let kde = System { dark: true, kdeglobals: Some(BREEZE_DARK.into()), frost: None };
         let p = palette("system", &kde);
         assert_eq!((p.get(Background), p.get(Surface), p.get(Accent)), (0xFF2A2E32, 0xFF31363B, 0xFF3DAEE9));
         assert_eq!((p.get(Success), p.get(Danger), p.get(TextPrimary)), (0xFF27AE60, 0xFFDA4453, 0xFFFCFCFC));
         assert_eq!(p.get(Divider), 0x24FCFCFC);
         // Off KDE, and when the scheme on disk contradicts the desktop: the stock theme.
-        assert_eq!(palette("system", &System { dark: true, kdeglobals: None }), palette("dark", &kde));
-        let light = System { dark: false, kdeglobals: Some(BREEZE_DARK.into()) };
+        assert_eq!(palette("system", &System { dark: true, kdeglobals: None, frost: None }), palette("dark", &kde));
+        let light = System { dark: false, kdeglobals: Some(BREEZE_DARK.into()), frost: None };
         assert_eq!(palette("system", &light), palette("light", &kde));
     }
 }

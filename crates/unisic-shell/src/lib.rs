@@ -412,13 +412,14 @@ fn show_tray_icon(cx: &App) {
     }
 }
 
-// ThemeController's watcher: a theme file saved shows at once, and on Plasma a new
-// colour scheme or accent reaches the System theme with no dark/light flip.
+// ThemeController's watcher: a theme file saved shows at once, on Plasma a new colour
+// scheme or accent reaches the System theme with no dark/light flip, and on COSMIC its
+// Frosted glass takes the windows in or out.
 fn follow_theme_files(cx: &mut App) {
     let (changed, changes) = async_channel::unbounded();
-    let kdeglobals = unisic_settings::themes::kdeglobals();
+    let desktop = unisic_settings::themes::desktop_files();
     std::thread::spawn(move || {
-        let mut watch = match unisic_settings::themes::Watch::new(&unisic_settings::themes::themes_dir(), kdeglobals.as_deref()) {
+        let mut watch = match unisic_settings::themes::Watch::new(&unisic_settings::themes::themes_dir(), &desktop) {
             Ok(watch) => watch,
             Err(e) => return eprintln!("unisic-gpui: themes folder not watched: {e}"),
         };

@@ -59,6 +59,8 @@ struct Unisic {
     press: Option<Point<Pixels>>,
     // useSystemDecoration as last asked of the compositor.
     system_decoration: bool,
+    // windowGlass as last asked of the platform.
+    glass: gpui::WindowBackgroundAppearance,
     // HeaderSearch's width, measured from the last frame: it gives way to the pills.
     search_width: Rc<Cell<f32>>,
 }
@@ -187,7 +189,9 @@ impl Unisic {
         for (i, e) in captures.into_iter().enumerate() {
             let ix = count + i;
             let (title, sub, icon) = search::capture_row(&e);
-            list.push(item(ix, search::row(ix, title, sub, icon, e.thumb, ix == pick), cx).into_any_element());
+            let row = search::row(ix, title, sub, icon, e.thumb.clone(), ix == pick);
+            let row = if e.file.as_os_str().is_empty() { row } else { kit::drag_out(row, e.file.as_path().into(), e.thumb.as_deref().map(Into::into)) };
+            list.push(item(ix, row, cx).into_any_element());
         }
         // UFlyout: 6 px under the field, never closer than 8 px to the window's bottom.
         let top = (CHROME_TOP + 30.) / 2. + 6.;
@@ -240,9 +244,9 @@ impl Unisic {
             .items_center()
             .justify_between()
             .py(px(SPACING_M))
-            .bg(rgb(BACKGROUND))
+            .bg(bar(BACKGROUND))
             .border_r_1()
-            .border_color(alpha(ACCENT, 0.08))
+            .border_color(rim(alpha(ACCENT, 0.08)))
             .child(top)
             .child(self.rail_item(Page::Settings, window, cx))
     }
@@ -563,6 +567,7 @@ impl Render for Unisic {
             self.system_decoration = system;
             window.request_decorations(unisic_kit::chrome::decorations(system));
         }
+        unisic_kit::chrome::follow_glass(window, &mut self.glass);
         let frameless = unisic_kit::chrome::frameless(window);
         let resizable = frameless && !window.is_maximized();
         let dialog = unisic_shell::dialogs::overlay(window, cx);
@@ -631,7 +636,7 @@ impl Render for Unisic {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(PRIMARY))
+            .bg(ground(PRIMARY))
             .font_family(FONT_FAMILY)
             .text_size(px(FONT_M))
             .line_height(relative(LINE_HEIGHT))
@@ -839,6 +844,7 @@ fn open_window(start: Page, cx: &mut App) {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(880.), px(560.))),
             window_decorations: Some(unisic_kit::chrome::decorations(system_decoration)),
+            window_background: unisic_kit::chrome::background(),
             titlebar: Some(TitlebarOptions {
                 title: Some("Unisic".into()),
                 appears_transparent: unisic_kit::chrome::hide_system_title(),
@@ -870,7 +876,7 @@ fn open_window(start: Page, cx: &mut App) {
                     let now = cx.global::<page_capture::HiddenForCapture>().0;
                     if now != down {
                         down = now;
-                        window.set_shown(!now);
+                        unisic_kit::chrome::set_shown_for_capture(window, !now);
                     }
                 })
                 .detach();
@@ -897,6 +903,7 @@ fn open_window(start: Page, cx: &mut App) {
                     results: ScrollHandle::new(),
                     press: None,
                     system_decoration,
+                    glass: unisic_kit::chrome::background(),
                     search_width: Rc::new(Cell::new(440.)),
                 }
             })

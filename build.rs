@@ -5,9 +5,23 @@ fn main() {
     println!("cargo::rerun-if-changed=resources/unisic.ico");
     println!("cargo::rerun-if-changed=assets");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        embed_resource::compile("resources/unisic.rc", embed_resource::NONE).manifest_required().unwrap();
+        embed_resource::compile(version_rc(), embed_resource::NONE).manifest_required().unwrap();
     }
     embed_svgs();
+}
+
+// resources/unisic.rc with the icon's absolute path and the crate version filled in.
+fn version_rc() -> std::path::PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let version = env!("CARGO_PKG_VERSION");
+    // FILEVERSION takes four numbers: 0.9.0-beta is 0,9,0,0.
+    let numbers = [env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"), env!("CARGO_PKG_VERSION_PATCH"), "0"].join(",");
+    let icon = root.join("resources/unisic.ico").to_str().unwrap().replace('\\', "/");
+    let rc = std::fs::read_to_string(root.join("resources/unisic.rc")).unwrap();
+    let rc = rc.replace("@ICON@", &icon).replace("@VERSION_NUMBERS@", &numbers).replace("@VERSION@", version);
+    let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("unisic.rc");
+    std::fs::write(&out, rc).unwrap();
+    out
 }
 
 // Every SVG under assets/ goes into the binary as a sorted (path, bytes) table, so the

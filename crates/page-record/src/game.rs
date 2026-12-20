@@ -226,9 +226,9 @@ fn changed(game: Game, cx: &mut App) {
     fill_covers(cx);
 }
 
-/// GameArt::dir: <app data>/game-art.
+/// GameArt::dir: <app local data>/game-art.
 pub fn art_dir() -> PathBuf {
-    unisic_upload::data_dir().unwrap_or_default().join("game-art")
+    unisic_log::paths::local_data_dir().unwrap_or_default().join("game-art")
 }
 
 /// At start: the helpers taken for games up to 0.8.10-test8 leave the list, and the

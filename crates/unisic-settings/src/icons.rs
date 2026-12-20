@@ -163,7 +163,7 @@ mod tests {
         theme(&system, "Parent", "[Icon Theme]\nInherits=Mine,hicolor\nDirectories=apps/32,apps/256\n[apps/32]\nSize=32\nType=Fixed\n[apps/256]\nSize=128\nScale=2\nType=Fixed\n", &["apps/32/game.png", "apps/256/game.svg", "apps/32/small.png"]);
         theme(&system, "hicolor", "[Icon Theme]\nDirectories=scalable/apps,48x48/apps\n[scalable/apps]\nSize=128\nMinSize=16\nMaxSize=512\nType=Scalable\n[48x48/apps]\nSize=48\n", &["scalable/apps/game.svg", "48x48/apps/own.png", "48x48/apps/plain.png"]);
         let bases = [user.clone(), system.clone()];
-        let at = |icon, theme, size| themed_icon(icon, theme, &bases, size).map(|p| p.strip_prefix(&system).or_else(|_| p.strip_prefix(&user)).unwrap().to_string_lossy().into_owned());
+        let at = |icon, theme, size| themed_icon(icon, theme, &bases, size).map(|p| p.strip_prefix(&system).or_else(|_| p.strip_prefix(&user)).unwrap().to_string_lossy().replace('\\', "/"));
         let found = |icon, theme| at(icon, theme, 256);
 
         assert_eq!(found("own", Some("Mine")).as_deref(), Some("Mine/48x48/apps/own.png"));

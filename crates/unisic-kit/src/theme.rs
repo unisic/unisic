@@ -70,6 +70,12 @@ static COLORS: [AtomicU32; SLOTS] = [
     AtomicU32::new(0xFFFF8A9B),
 ];
 static IS_DARK: AtomicBool = AtomicBool::new(true);
+// The opacity of a window's ground as f32 bits: below 1 while the glass is on.
+static GROUND: AtomicU32 = AtomicU32::new(0x3F80_0000);
+// Whether the glass blurs what is behind it.
+static BLUR: AtomicBool = AtomicBool::new(true);
+// Whether the glass is Liquid Glass: see-through cards with a bright rim.
+static LIQUID: AtomicBool = AtomicBool::new(false);
 // The theme's swatches; empty until `apply`, which reads as the default.
 static SWATCH_LIST: RwLock<Vec<u32>> = RwLock::new(Vec::new());
 
@@ -92,6 +98,62 @@ pub fn apply(palette: &Palette) {
 pub fn swatches() -> Vec<u32> {
     let list = SWATCH_LIST.read().map(|l| l.clone()).unwrap_or_default();
     if list.is_empty() { themes::SWATCHES.to_vec() } else { list }
+}
+
+/// Puts the windows behind glass, their grounds at the opacity given, blurred behind or
+/// not and Liquid Glass or not, or takes them out with None. The caller repaints the windows.
+pub fn set_glass(glass: Option<(f32, bool, bool)>) {
+    GROUND.store(glass.map_or(1., |(g, ..)| g.min(0.99)).to_bits(), Relaxed);
+    BLUR.store(glass.is_none_or(|(_, b, _)| b), Relaxed);
+    LIQUID.store(glass.is_some_and(|(.., l)| l), Relaxed);
+}
+
+pub fn blur() -> bool {
+    BLUR.load(Relaxed)
+}
+
+pub fn glass() -> bool {
+    f32::from_bits(GROUND.load(Relaxed)) < 1.
+}
+
+/// How much of a window's ground stays with the Frosted glass preset: COSMIC's Medium
+/// strength, a soft pane text reads well on.
+pub const FROSTED_GROUND: f32 = 0.76;
+/// The Liquid Glass preset's: a clear pane that lets most of what is behind it through.
+pub const LIQUID_GROUND: f32 = 0.38;
+
+/// The token `c` as a window's ground (the root, its rails and bars): see-through with
+/// the glass on, opaque otherwise. Cards take `card_fill`, controls `control_fill`.
+pub fn ground(c: u32) -> Rgba {
+    alpha(c, f32::from_bits(GROUND.load(Relaxed)))
+}
+
+/// The token `c` as a bar or rail on a window's ground: with the glass on, a light tint
+/// over that ground, which a second `ground` would double into a dark pane.
+pub fn bar(c: u32) -> Rgba {
+    if glass() { alpha(c, 0.15) } else { rgb(c) }
+}
+
+// `c` letting through `share` of what the ground lets through.
+fn thinned(c: Rgba, share: f32) -> Rgba {
+    Rgba { a: c.a * (1. - (1. - f32::from_bits(GROUND.load(Relaxed))) * share), ..c }
+}
+
+/// A card's fill `c` on the ground: see-through a little less than the ground, so a
+/// low Custom opacity does not leave solid cards on a clear window.
+pub fn card_fill(c: Rgba) -> Rgba {
+    thinned(c, 0.7)
+}
+
+/// A control's fill `c` (a button, a switch, a field): it takes the glass at a little
+/// over half its strength, so it still stands out from a card. Liquid Glass: 66 % opaque.
+pub fn control_fill(c: Rgba) -> Rgba {
+    thinned(c, 0.55)
+}
+
+/// A card's border `c`, or Liquid Glass's bright rim in its place.
+pub fn rim(c: impl Into<Rgba>) -> Rgba {
+    if LIQUID.load(Relaxed) { fixed(0xFFFFFF, if is_dark() { 0.26 } else { 0.75 }) } else { c.into() }
 }
 
 /// Theme.isDark: whether the theme in use is a dark one.
@@ -337,6 +399,8 @@ pub const LINE_HEIGHT: f32 = 1.362;
 // Theme.animFast and Theme.animMed.
 pub const ANIM_FAST: Duration = Duration::from_millis(130);
 pub const ANIM_MED: Duration = Duration::from_millis(220);
+// Arc's smooth spring (motion's bounce 0, visualDuration 0.3 s) has come to rest by then.
+pub const ANIM_SPRING: Duration = Duration::from_millis(500);
 // UTextField's caret: Qt's cursorFlashTime of 1000 ms, half on and half off.
 pub const CARET_BLINK: Duration = Duration::from_millis(500);
 
@@ -350,6 +414,16 @@ pub const OUT_CUBIC: Ease = out_cubic;
 pub const SWITCH_EASE: Ease = out_back_12;
 /// Easing.OutBack with Qt's default overshoot.
 pub const OUT_BACK: Ease = out_back_qt;
+
+/// Arc's smooth spring over ANIM_SPRING: critically damped, ω = 2π / (0.3 s × 1.2),
+/// scaled so it lands on 1 exactly.
+pub const SPRING_SMOOTH: Ease = spring_smooth;
+
+fn spring_smooth(t: f32) -> f32 {
+    let w = 2. * std::f32::consts::PI / (0.3 * 1.2) * ANIM_SPRING.as_secs_f32();
+    let at = |t: f32| 1. - (1. + w * t) * (-w * t).exp();
+    at(t) / at(1.)
+}
 
 fn linear(t: f32) -> f32 {
     t
@@ -380,6 +454,16 @@ pub const INSPECTOR_W: f32 = 300.;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Arc's smooth spring: from 0 to exactly 1, never past it, most of the way by mid-run.
+    #[test]
+    fn the_smooth_spring_lands_without_overshoot() {
+        assert_eq!(SPRING_SMOOTH(0.), 0.);
+        assert!((SPRING_SMOOTH(1.) - 1.).abs() < 1e-6);
+        let steps: Vec<f32> = (0..=50).map(|i| SPRING_SMOOTH(i as f32 / 50.)).collect();
+        assert!(steps.windows(2).all(|w| w[1] >= w[0] && w[1] <= 1. + 1e-6));
+        assert!(SPRING_SMOOTH(0.5) > 0.9);
+    }
 
     // 0xAARRGGBB, since two ways to the same colour differ in the last float bit.
     fn hex(c: Rgba) -> u32 {

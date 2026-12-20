@@ -48,9 +48,9 @@ pub struct Destination {
     pub method: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub file_form_name: String,
-    #[serde(skip_serializing_if = "Map::is_empty")]
+    #[serde(skip_serializing_if = "Map::is_empty", deserialize_with = "object_or_empty")]
     pub headers: Map<String, Value>,
-    #[serde(skip_serializing_if = "Map::is_empty")]
+    #[serde(skip_serializing_if = "Map::is_empty", deserialize_with = "object_or_empty")]
     pub arguments: Map<String, Value>,
     /// "json": `data` is the body, with $base64$, $filename$ and $mime$ filled in.
     /// Anything else is multipart/form-data with the file part.
@@ -264,6 +264,10 @@ pub fn data_dir() -> io::Result<PathBuf> {
 
 /// Atomic, and owner-only from the first byte: the file holds logins and API keys.
 fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    // A link (a dotfiles checkout) is written through, as QSaveFile does: renaming over
+    // it would put a plain file where the link was.
+    let resolved = fs::canonicalize(path);
+    let path = resolved.as_deref().unwrap_or(path);
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -277,6 +281,15 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     written
+}
+
+/// The C++ app reads a header or argument list that is not an object (null, [], a
+/// string) as empty, the rest of the server still in use.
+fn object_or_empty<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Map<String, Value>, D::Error> {
+    Ok(match Value::deserialize(de)? {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    })
 }
 
 /// A file left group- or world-readable by an older build or a copy is tightened.
@@ -381,14 +394,29 @@ impl Uploads {
         if raw.trim_ascii().is_empty() {
             return;
         }
-        match serde_json::from_slice(&raw) {
-            Ok(list) => self.destinations = list,
+        let secs = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        match serde_json::from_slice::<Vec<Value>>(&raw) {
+            Ok(list) => {
+                let total = list.len();
+                self.destinations = list.into_iter().filter_map(|d| serde_json::from_value(d).ok()).collect();
+                if self.destinations.len() < total {
+                    // The ones read stay in use; the next save drops the rest, so the
+                    // file as it was is kept, as private as the original.
+                    let aside = self.dir.join(format!("destinations.json.broken-{}", secs()));
+                    let _ = write_private(&aside, &raw);
+                    // Written back at once, or every start would keep another copy.
+                    let _ = self.persist();
+                    self.problem = Some(arg(
+                        tr("Some upload servers could not be read and were left out. The file was kept as %1."),
+                        &[&aside.display()],
+                    ));
+                }
+            }
             Err(_) => {
                 // Set aside, or the next save would replace every custom server and
                 // its stored login with the built-ins alone. The reason is not shown:
                 // serde quotes the offending value, which may be a key.
-                let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-                let aside = self.dir.join(format!("destinations.json.broken-{secs}"));
+                let aside = self.dir.join(format!("destinations.json.broken-{}", secs()));
                 let _ = fs::rename(&path, &aside);
                 self.problem = Some(arg(
                     tr("The upload servers file was damaged. It was kept as %1 and only the built-in servers were loaded."),

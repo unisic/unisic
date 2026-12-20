@@ -18,8 +18,14 @@ resvg = { version = "0.49", default-features = false, features = ["text", "syste
 # The headless test window, to press and drag controls in tests.
 gpui = { workspace = true, features = ["test-support"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# In the tree already (gpui, unisic-record): whether the compositor blurs behind windows,
+# and the Developer pane's list of what it offers.
+wayland-client = "0.31.15"
+
 [target.'cfg(windows)'.dependencies]
-# The caption drag of the frameless windows. Both are in the tree with these features
-# already (gpui's Windows platform, unisic-record), so nothing new is compiled.
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+# The caption drag of the frameless windows and the instant hide for a capture. Both are
+# in the tree with these features already (gpui's Windows platform, unisic-record), so
+# nothing new is compiled.
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 raw-window-handle = "0.6"

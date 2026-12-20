@@ -6,7 +6,7 @@
 use super::{
     Editor, Layout,
     dev::{keystroke, test_image},
-    layout::Rect,
+    layout::{PILL_H, Rect},
     menus::MenuKind,
     review::{self, ReviewEvent},
     stickers::{self, StickerEvent, catalog},
@@ -133,7 +133,9 @@ fn bars(e: &Editor) -> Vec<(&'static str, Rect)> {
     out.extend(f.rail.map(|r| ("rail", r)));
     out.extend(f.tools.map(|r| ("tools", r)));
     out.extend(f.inspector.map(|r| ("inspector", r)));
-    out.extend(f.options.map(|(r, _)| ("options", r)));
+    // Wrapped options grow up over the picture by design (bottomMargin pans it out from
+    // under them, so wrapping moves nothing); the bottom row is what always takes room.
+    out.extend(f.options.map(|(r, _)| ("options", Rect { y: r.bottom() - r.h.min(PILL_H), h: r.h.min(PILL_H), ..r })));
     out.retain(|(_, r)| r.w > 0. && r.h > 0.);
     out
 }
@@ -213,6 +215,11 @@ fn layouts(p: &mut Probe) -> String {
                 if !apart(bar, &image) {
                     fails.push(format!("{id}: the {name} lies over the image"));
                 }
+            }
+            if let Some((o, _)) = e.frame.options
+                && e.frame.margin + 0.5 < o.h - PILL_H
+            {
+                fails.push(format!("{id}: the picture cannot pan out from under the wrapped options"));
             }
             let find = |name: &str| bars.iter().find(|b| b.0 == name).map(|b| b.1);
             let room = match layout {

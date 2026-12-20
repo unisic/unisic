@@ -565,7 +565,11 @@ impl Render for Preview {
             .child(bar)
             // Not the app-wide asset cache, which would keep every previewed file at full size.
             .image_cache(drawn_only("preview"))
-            .child(img(file).flex_1().min_h_0().w_full().object_fit(ObjectFit::Contain))
+            .child({
+                let picture = div().id("picture").flex_1().min_h_0().w_full().child(img(file.clone()).size_full().object_fit(ObjectFit::Contain));
+                // A layer surface spans the screen: a drag never leaves it to become a file drag.
+                if self.s.layer.is_none() { drag_out(picture, file.as_path().into(), Some(file.as_path().into())) } else { picture }
+            })
             .child(grip);
         let card = match &self.s.layer {
             Some(l) => card.absolute().left(l.card.origin.x).top(l.card.origin.y).w(l.card.size.width).h(l.card.size.height),

@@ -201,6 +201,27 @@ impl Editor {
 
     /// DragArea: a bar of the frameless window moves it after 6 px, and a double click
     /// maximizes. Either way the bar eats the pointer and the wheel.
+    /// The file's name in a title: a click edits it in place, `room` wide at most. A press
+    /// on it is no window move.
+    fn name_view(&self, name: Div, room: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let keep = |d: Div| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        if let Some((input, _)) = &self.renaming {
+            let wide = text_width(window, input.read(cx).text(), FONT_M, FontWeight::NORMAL, None) + 40.;
+            let field = text_field("editor-rename", "", "", "").over(input).h(px(28.)).w(px(wide.clamp(120., room.max(120.))));
+            return keep(div().flex_none()).child(field.aria_label(tr("File name"))).into_any_element();
+        }
+        if self.named_file().is_none() {
+            return name.into_any_element();
+        }
+        keep(name)
+            .id("editor-file-name")
+            .cursor(CursorStyle::IBeam)
+            .role(Role::Button)
+            .aria_label(tr("Rename"))
+            .on_click(cx.listener(|this, _, window, cx| this.start_rename(window, cx)))
+            .into_any_element()
+    }
+
     fn drag(&self, d: Div, frameless: bool, cx: &mut Context<Self>) -> Div {
         let d = d.occlude();
         if !frameless {
@@ -430,7 +451,7 @@ impl Editor {
             // USplitMenuButton: one outlined pill, the action and the dropdown with the other
             // formats split by a hairline.
             let (inner, line) = (px(radius - 1.), alpha(ACCENT, 0.14));
-            let main = button("editorSave", save, "line-save", Variant::Outline, true).h(px(h - 2.)).border_0().rounded_l(inner).rounded_r(px(0.));
+            let main = button("editorSave", save, "line-save", Variant::Ghost, true).h(px(h - 2.)).border_0().rounded_l(inner).rounded_r(px(0.));
             let more = icon_button("editorSaveMenu", "line-chevron-down", 14., false).w(px(28.)).h(px(h - 2.)).rounded_l(px(0.)).rounded_r(inner).aria_label(tr("More save options"));
             div()
                 .relative()
@@ -440,7 +461,7 @@ impl Editor {
                 .rounded(px(radius))
                 .border_1()
                 .border_color(line)
-                .bg(rgb(SURFACE))
+                .bg(control_fill(rgb(SURFACE)))
                 .child(self.on(main, Command::Save, cx))
                 .child(div().w(px(1.)).h_full().bg(line))
                 .child(self.on(more, Command::Menu(MenuKind::Save), cx))
@@ -486,7 +507,7 @@ impl Editor {
         let (copy, save) = if floating {
             (chip, chip)
         } else {
-            (button_width(window, tr("Copy"), true, Variant::Outline), button_width(window, self.save_label(), true, Variant::Outline) + 1. + 28.)
+            (button_width(window, tr("Copy"), true, Variant::Outline), button_width(window, self.save_label(), true, Variant::Ghost) + 1. + 28.)
         };
         let buttons = if frameless { gap + 9. + gap + 3. * button + 4. } else { 0. };
         2. * chip + 9. + copy + save + upload + chip + 6. * gap + buttons
@@ -517,7 +538,7 @@ impl Editor {
             .justify_center()
             .rounded(px(r))
             .cursor_pointer()
-            .hover_fade(|d| d.bg(rgb(SURFACE_TOP)))
+            .hover_fade(|d| d.bg(control_fill(rgb(SURFACE_TOP))))
             .map(|d| if floating { d.text_size(px(FONT_S + 1.)).font_weight(FontWeight::EXTRA_BOLD) } else { d.font_family(FONT_MONO).text_size(px(FONT_S)) })
             .child(format!("{percent}%"));
         // TextChip.
@@ -536,8 +557,8 @@ impl Editor {
                 .text_size(px(FONT_S))
                 .font_weight(MEDIUM)
                 .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY.rgba() })
-                .when(active, |d| d.bg(rgb(SECONDARY)))
-                .hover_fade(move |d| if active { d } else { d.bg(rgb(SURFACE_TOP)) })
+                .when(active, |d| d.bg(control_fill(rgb(SECONDARY))))
+                .hover_fade(move |d| if active { d } else { d.bg(control_fill(rgb(SURFACE_TOP))) })
                 .child(label);
             self.on(chip, command, cx)
         };
@@ -580,7 +601,7 @@ impl Editor {
             b.h(px(CHIP)).pl(px(12.)).pr(px(14.)).gap(px(8.)).rounded(px(14.)).font_weight(BOLD).hover_fade(|d| d.bg(ACCENT_18)).child(icon(glyph, 18.).text_color(rgb(ACCENT)))
         } else {
             let edge = div().absolute().inset_0().rounded(px(8.)).border_1().border_color(ACCENT_12);
-            b.relative().w_full().h(px(36.)).px(px(12.)).gap(px(10.)).rounded(px(8.)).font_weight(MEDIUM).bg(rgb(PRIMARY)).hover_fade(|d| d.bg(rgb(SURFACE_TOP))).child(edge).child(icon(glyph, 16.).text_color(rgb(ACCENT)))
+            b.relative().w_full().h(px(36.)).px(px(12.)).gap(px(10.)).rounded(px(8.)).font_weight(MEDIUM).bg(control_fill(rgb(PRIMARY))).hover_fade(|d| d.bg(control_fill(rgb(SURFACE_TOP)))).child(edge).child(icon(glyph, 16.).text_color(rgb(ACCENT)))
         };
         let b = b.child(text);
         if enabled { self.on(b.cursor_pointer(), command, cx).into_any_element() } else { b.opacity(0.4).into_any_element() }
@@ -626,10 +647,10 @@ impl Editor {
             .child(img("unisic.svg").size(px(20.)).grayscale(cfg!(debug_assertions)).flex_none())
             .child(txt(FONT_S + 1.).font_weight(SEMI).child(tr("Editor")))
             .child(txt(FONT_S + 1.).text_color(alpha(ACCENT, 0.35)).child("/"))
-            .child(txt(FONT_S).font_family(FONT_MONO).child(name))
+            .child(self.name_view(txt(FONT_S).font_family(FONT_MONO).child(name), room, window, cx))
             .when(edited, |d| d.child(div().size(px(6.)).rounded_full().bg(rgb(ACCENT))).child(txt(FONT_S).text_color(TEXT_SECONDARY).child(tr("Edited"))));
         let cluster = div().absolute().right(px(6.)).top_0().bottom_0().flex().items_center().child(self.cluster(frameless, cx));
-        self.drag(place(Rect { x: 0., y: 0., w, h: HEADER_H }), frameless, cx).bg(rgb(PRIMARY)).child(hairline(ACCENT_10, bottom)).child(title).child(cluster)
+        self.drag(place(Rect { x: 0., y: 0., w, h: HEADER_H }), frameless, cx).bg(bar(PRIMARY)).child(hairline(ACCENT_10, bottom)).child(title).child(cluster)
     }
 
     /// The options bar of the top layout.
@@ -643,11 +664,11 @@ impl Editor {
         let high = options.as_ref().map_or(0., |o| o.1.1);
         let wrapped = high + 8. > OPTIONS_H;
         let x = if wrapped { rail } else { 0. };
-        let bar = self.drag(place(Rect { x: 0., y: HEADER_H, w, h: OPTIONS_H }), frameless, cx).bg(rgb(SURFACE));
+        let bar = self.drag(place(Rect { x: 0., y: HEADER_H, w, h: OPTIONS_H }), frameless, cx).bg(bar(SURFACE));
         let line = div().absolute().left_0().bottom_0().h(px(1.)).w(px(if wrapped { rail } else { w })).bg(ACCENT_10);
         let rows = wrapped.then(|| {
             let edge = div().absolute().left_0().top(px(OPTIONS_H)).bottom_0().w(px(1.)).bg(ACCENT_10);
-            self.drag(div().absolute().left(px(rail)).top_0().w(px(w - rail)).h(px(high + 8.)), frameless, cx).bg(rgb(SURFACE)).child(hairline(ACCENT_10, bottom)).child(edge).id("editorOptionsRows")
+            self.drag(div().absolute().left(px(rail)).top_0().w(px(w - rail)).h(px(high + 8.)), frameless, cx).bg(unisic_kit::theme::bar(SURFACE)).child(hairline(ACCENT_10, bottom)).child(edge).id("editorOptionsRows")
         });
         let slot = match options {
             Some((flow, _)) => div().absolute().left(px(12. + x)).top(px(((OPTIONS_H - high) / 2.).round().max(4.))).child(flow),
@@ -658,7 +679,7 @@ impl Editor {
 
     fn rail(&self, r: Rect, cx: &mut Context<Self>) -> Stateful<Div> {
         let flow = div().absolute().left(px(9.)).top(px(8.)).bottom(px(8.)).flex().flex_col().flex_wrap().content_start().gap(px(2.));
-        place(r).occlude().bg(rgb(BACKGROUND)).child(hairline(edge(), right)).child(flow.children(self.tool_chips(false, cx))).id("editorToolRail").role(Role::Toolbar).aria_label(tr("Annotation tools"))
+        place(r).occlude().bg(bar(BACKGROUND)).child(hairline(edge(), right)).child(flow.children(self.tool_chips(false, cx))).id("editorToolRail").role(Role::Toolbar).aria_label(tr("Annotation tools"))
     }
 
     fn tool_pill(&self, r: Rect, frameless: bool, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -671,7 +692,7 @@ impl Editor {
         let text = elide_middle(window, &self.status_line(cx), (r.w - 16. - zoom - 24.).max(0.), FONT_S - 1., FontWeight::NORMAL, Some(FONT_MONO));
         let label = txt(FONT_S - 1.).absolute().left(px(16.)).top_0().bottom_0().flex().items_center().whitespace_nowrap().font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(text);
         let row = div().absolute().right(px(12.)).top_0().bottom_0().flex().items_center().child(self.zoom_row(cx));
-        self.drag(place(r), frameless, cx).bg(rgb(BACKGROUND)).child(hairline(edge(), top)).child(label).child(row).id("editorStatusBar")
+        self.drag(place(r), frameless, cx).bg(bar(BACKGROUND)).child(hairline(edge(), top)).child(label).child(row).id("editorStatusBar")
     }
 
     /// The column on the right: what is in focus, its options, the whole-picture actions
@@ -689,7 +710,7 @@ impl Editor {
             .gap(px(12.))
             .pl(px(20.))
             .pr(px(16.))
-            .child(div().size(px(36.)).flex_none().flex().items_center().justify_center().rounded(px(9.)).bg(rgb(SECONDARY)).child(icon(glyph, 18.).text_color(rgb(ACCENT))))
+            .child(div().size(px(36.)).flex_none().flex().items_center().justify_center().rounded(px(9.)).bg(control_fill(rgb(SECONDARY))).child(icon(glyph, 18.).text_color(rgb(ACCENT))))
             .child(
                 div()
                     .flex_1()
@@ -739,10 +760,10 @@ impl Editor {
                     .gap(px(8.))
                     .rounded(px(7.))
                     .cursor_pointer()
-                    .when(a.selected, |d| d.bg(rgb(SECONDARY)))
+                    .when(a.selected, |d| d.bg(control_fill(rgb(SECONDARY))))
                     .hover_fade({
                         let selected = a.selected;
-                        move |d| if selected { d } else { d.bg(rgb(SURFACE_TOP)) }
+                        move |d| if selected { d } else { d.bg(control_fill(rgb(SURFACE_TOP))) }
                     })
                     .child(icon(glyph, 16.))
                     .child(txt(FONT_S + 1.).flex_1().min_w_0().truncate().when(a.selected, |d| d.font_weight(SEMI)).child(name))
@@ -767,7 +788,7 @@ impl Editor {
         });
         place(r)
             .occlude()
-            .bg(rgb(SURFACE))
+            .bg(bar(SURFACE))
             .id("editorInspector")
             .overflow_y_scroll()
             .flex()
@@ -799,7 +820,7 @@ impl Editor {
                     .flex_col()
                     .justify_center()
                     .whitespace_nowrap()
-                    .child(txt(16.).font_weight(BOLD).child(name))
+                    .child(self.name_view(txt(16.).font_weight(BOLD).child(name), room, window, cx))
                     .child(
                         div()
                             .flex()
@@ -834,6 +855,7 @@ impl Render for Editor {
             self.system_decoration = system;
             window.request_decorations(unisic_kit::chrome::decorations(system));
         }
+        unisic_kit::chrome::follow_glass(window, &mut self.glass);
         // The compositor may refuse client decorations; then it draws the title bar and
         // the buttons, like the original with useSystemDecoration on.
         let frameless = unisic_kit::chrome::frameless(window);
@@ -929,7 +951,7 @@ impl Render for Editor {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(if floating { BACKGROUND_DEEP } else { PRIMARY }))
+            .bg(ground(if floating { BACKGROUND_DEEP } else { PRIMARY }))
             .font_family(FONT_FAMILY)
             .text_size(px(FONT_M))
             .line_height(relative(LINE_HEIGHT))

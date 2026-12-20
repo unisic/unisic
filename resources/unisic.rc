@@ -1,2 +1,32 @@
+// The template build.rs fills in (@ICON@, @VERSION@, @VERSION_NUMBERS@) and compiles.
 // Resource 1 is the icon gpui gives every window (LoadImageW(module, 1)) and Explorer shows.
-1 ICON "unisic.ico"
+1 ICON "@ICON@"
+
+// Name, publisher and version Explorer shows under Details. Antivirus heuristics read an
+// exe without them as more suspect, and SignPath, which signs the original's binaries,
+// requires the product name and version on every file it signs.
+1 VERSIONINFO
+FILEVERSION @VERSION_NUMBERS@
+PRODUCTVERSION @VERSION_NUMBERS@
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Unisic"
+      VALUE "FileDescription", "Unisic"
+      VALUE "FileVersion", "@VERSION@"
+      VALUE "InternalName", "unisic-gpui"
+      VALUE "LegalCopyright", "GPL-3.0-or-later"
+      VALUE "OriginalFilename", "unisic-gpui.exe"
+      VALUE "ProductName", "Unisic"
+      VALUE "ProductVersion", "@VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

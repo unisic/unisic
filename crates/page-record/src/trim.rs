@@ -88,6 +88,7 @@ pub fn open(path: PathBuf, cx: &mut App, failed: impl FnOnce(String, &mut App) +
                     // Frameless like the editor window unless useSystemDecoration; a compositor
                     // that refuses gets its own title bar.
                     window_decorations: Some(unisic_kit::chrome::decorations(settings::get(cx).use_system_decoration())),
+                    window_background: unisic_kit::chrome::background(),
                     titlebar: Some(TitlebarOptions {
                         title: Some(trc("TrimWindow", "Trim recording").into()),
                         appears_transparent: unisic_kit::chrome::hide_system_title(),
@@ -184,6 +185,8 @@ pub struct Trim {
     close_confirmed: bool,
     /// useSystemDecoration as last asked of the compositor.
     system_decoration: bool,
+    /// windowGlass as last asked of the platform.
+    glass: gpui::WindowBackgroundAppearance,
     /// Where the header was pressed: the window moves once the pointer has gone 6 px.
     press: Option<Point<Pixels>>,
     /// A finished save closes the window at the next tick, which has the window to close.
@@ -235,6 +238,7 @@ impl Trim {
             confirm: false,
             close_confirmed: false,
             system_decoration: settings::get(cx).use_system_decoration(),
+            glass: unisic_kit::chrome::background(),
             press: None,
             closing: false,
             help: false,
@@ -1301,7 +1305,7 @@ impl Trim {
             .absolute()
             .inset_0()
             .rounded(px(8.))
-            .bg(rgb(SURFACE_HI))
+            .bg(card_fill(rgb(SURFACE_HI)))
             .overflow_hidden()
             .when(moving, |d| d.cursor(CursorStyle::ClosedHand))
             .children(cells)
@@ -1548,7 +1552,7 @@ impl Trim {
             .flex()
             .items_center()
             .gap(px(12.))
-            .child(div().size(px(36.)).flex_none().rounded(px(9.)).bg(rgb(SECONDARY)).flex().items_center().justify_center().child(kit::icon("line-cut", 18.).text_color(rgb(ACCENT))))
+            .child(div().size(px(36.)).flex_none().rounded(px(9.)).bg(control_fill(rgb(SECONDARY))).flex().items_center().justify_center().child(kit::icon("line-cut", 18.).text_color(rgb(ACCENT))))
             .child(
                 div()
                     .flex()
@@ -1565,7 +1569,7 @@ impl Trim {
             .right_0()
             .bottom_0()
             .w(px(INSPECTOR_W))
-            .bg(rgb(SURFACE))
+            .bg(bar(SURFACE))
             .border_l_1()
             .border_color(HAIRLINE)
             .overflow_y_scroll()
@@ -1686,7 +1690,7 @@ impl Trim {
                 .w_full()
                 .h(px(h))
                 .rounded(px(6.))
-                .bg(rgb(SURFACE_HI))
+                .bg(card_fill(rgb(SURFACE_HI)))
                 .overflow_hidden()
                 .cursor(CursorStyle::Crosshair)
                 .when(regions.is_empty(), |d| d.tooltip(tip(arg(tr("Drag to pick a part of %1"), &[&label]))))
@@ -1724,7 +1728,7 @@ impl Trim {
                 .items_center()
                 .gap(px(2.))
                 .rounded(px(RADIUS_M))
-                .bg(rgb(SURFACE))
+                .bg(control_fill(rgb(SURFACE)))
                 .border_1()
                 .border_color(alpha(ACCENT, 0.35))
                 .shadow(kit::drop_shadow(SHADOW, 2., 8.))
@@ -1750,6 +1754,7 @@ impl Render for Trim {
             self.system_decoration = system;
             window.request_decorations(unisic_kit::chrome::decorations(system));
         }
+        unisic_kit::chrome::follow_glass(window, &mut self.glass);
         // The compositor may refuse client decorations; then it draws the title bar and
         // the buttons, like the original with useSystemDecoration on.
         let frameless = unisic_kit::chrome::frameless(window);
@@ -1769,7 +1774,7 @@ impl Render for Trim {
                     .right_0()
                     .bottom_0()
                     .h(px(self.dock_h()))
-                    .bg(rgb(SURFACE))
+                    .bg(bar(SURFACE))
                     .border_t_1()
                     .border_color(HAIRLINE)
                     .px(px(20.))
@@ -1831,7 +1836,7 @@ impl Render for Trim {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(PRIMARY))
+            .bg(ground(PRIMARY))
             .text_color(rgb(TEXT_PRIMARY))
             .font_family(FONT_FAMILY)
             .track_focus(&self.focus)
@@ -1895,7 +1900,8 @@ mod tests {
     }
 
     /// The test platform decorates the window itself, the original's useSystemDecoration
-    /// case; the frameless header is checked in a nested KWin (UNISIC_GPUI_TRIM).
+    /// case; the frameless header is checked in a nested KWin (UNISIC_GPUI_TRIM). Windows
+    /// is always frameless (unisic_kit::chrome::frameless), so there the buttons are drawn.
     #[gpui::test]
     fn a_decorated_window_has_no_buttons_of_its_own(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
@@ -1906,7 +1912,7 @@ mod tests {
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
         assert!(tree.contains("Undo (Ctrl+Z)"), "{tree}");
         for name in ["Minimize", "Maximize"] {
-            assert!(!tree.contains(name), "{name} in {tree}");
+            assert_eq!(tree.contains(name), cfg!(windows), "{name} in {tree}");
         }
     }
 

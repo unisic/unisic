@@ -240,7 +240,7 @@ fn capture_second(ffmpeg: &Path, name: &str, input: Vec<String>) -> String {
     let started = Instant::now();
     let child = std::fs::File::create(&log).and_then(|out| {
         let mut command = Command::new(ffmpeg);
-        command.args(QUIET).args(input).args(["-t", "1"]).arg(&wav).stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out);
+        command.args(QUIET).args(ffmpeg::supported(&input)).args(["-t", "1"]).arg(&wav).stdin(Stdio::null()).stdout(out.try_clone()?).stderr(out);
         command.spawn()
     });
     let Ok(mut child) = child else {
@@ -271,6 +271,11 @@ fn capture_second(ffmpeg: &Path, name: &str, input: Vec<String>) -> String {
 /// audioCaptureCheck: the system sound and the microphone each give one second of
 /// audio in about a second.
 pub fn audio_capture(cx: &mut App) -> Task<String> {
+    // The PulseAudio inputs below are not how Windows records: WASAPI feeds ffmpeg a pipe,
+    // which the video recording step runs.
+    if cfg!(windows) {
+        return Task::ready("SKIP (WASAPI, checked by the video recording)".into());
+    }
     let mic_source = unisic_kit::settings::get(cx).microphone_source();
     cx.background_spawn(async move {
         let Some(ffmpeg) = tools() else { return MISSING.into() };

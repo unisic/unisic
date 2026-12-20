@@ -68,6 +68,7 @@ settings! {
     bool show_welcome set_show_welcome "showWelcome" "showWelcome" = true;
     bool minimize_to_tray_on_close set_minimize_to_tray_on_close "minimizeToTrayOnClose" "minimizeToTrayOnClose" = true;
     bool open_after_save set_open_after_save "openAfterSave" "openAfterSave" = false;
+    str click_opens set_click_opens "clickOpens" "clickOpens" = "editor";
     bool after_upload_copy_link set_after_upload_copy_link "afterUploadCopyLink" "upload/afterUploadCopyLink" = true;
     bool after_upload_open_in_browser set_after_upload_open_in_browser "afterUploadOpenInBrowser" "upload/afterUploadOpenInBrowser" = false;
     bool after_upload_shorten_url set_after_upload_shorten_url "afterUploadShortenUrl" "upload/afterUploadShortenUrl" = false;
@@ -184,6 +185,10 @@ settings! {
     str editor_tool_icons set_editor_tool_icons "editorToolIcons" "ui/editorToolIcons" = "";
     str ui_language set_ui_language "uiLanguage" "uiLanguage" = "system";
     bool use_system_decoration set_use_system_decoration "useSystemDecoration" "ui/useSystemDecoration" = false;
+    bool window_glass set_window_glass "windowGlass" "ui/windowGlass" = false;
+    str glass_style set_glass_style "glassStyle" "ui/glassStyle" = "frosted";
+    int glass_opacity set_glass_opacity "glassOpacity" "ui/glassOpacity" = 62, 20..=95;
+    bool glass_blur set_glass_blur "glassBlur" "ui/glassBlur" = true;
     int record_page_mode set_record_page_mode "recordPageMode" "ui/recordMode" = 0, 0..=1;
     str tray_icon_path set_tray_icon_path "trayIconPath" "ui/trayIconPath" = "";
     str hidden_tray_items set_hidden_tray_items "hiddenTrayItems" "ui/hiddenTrayItems" = "";

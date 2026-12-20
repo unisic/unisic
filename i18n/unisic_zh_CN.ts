@@ -3929,6 +3929,42 @@
         <translation>每边最多 16384 像素，总计最多 6400 万像素。</translation>
     </message>
     <message>
+        <source>Rename</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>Renamed to %1</source>
+        <translation>已重命名为 %1</translation>
+    </message>
+    <message>
+        <source>A file with this name is already there</source>
+        <translation>已有同名文件</translation>
+    </message>
+    <message>
+        <source>Could not rename the file</source>
+        <translation>无法重命名文件</translation>
+    </message>
+    <message>
+        <source>Clicking a capture opens</source>
+        <translation>点击截图时打开</translation>
+    </message>
+    <message>
+        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
+        <translation>适用于卡片、历史记录和最近截图。录像会进入剪辑窗口，或在浮动预览的位置改用系统播放器。</translation>
+    </message>
+    <message>
+        <source>System app</source>
+        <translation>系统应用</translation>
+    </message>
+    <message>
+        <source>Floating preview</source>
+        <translation>浮动预览</translation>
+    </message>
+    <message>
+        <source>Glass windows</source>
+        <translation>玻璃窗口</translation>
+    </message>
+    <message>
         <location line="+9"/>
         <source>Cancel</source>
         <translation>取消</translation>
@@ -6186,10 +6222,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>手柄：保存剪辑</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux and Windows only.</source>
-        <translation>仅在 Linux 和 Windows 上读取游戏手柄。</translation>
-    </message>
-    <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
         <translation>在游戏中也能用手柄保存剪辑：按住 Home（Xbox 键或 PS 键）再按一个肩键。</translation>
     </message>
@@ -6204,6 +6236,268 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>Custom</source>
+        <translation>自定义</translation>
+    </message>
+    <message>
+        <source>Frosted glass</source>
+        <translation>磨砂玻璃</translation>
+    </message>
+    <message>
+        <source>Liquid Glass</source>
+        <translation>Liquid Glass</translation>
+    </message>
+    <message>
+        <source>Blur behind</source>
+        <translation>模糊背景</translation>
+    </message>
+    <message>
+        <source>Blurs what shows through the glass. Off, it stays sharp.</source>
+        <translation>模糊透过玻璃看到的内容。关闭时保持清晰。</translation>
+    </message>
+    <message>
+        <source>Glass opacity: %1%</source>
+        <translation>玻璃不透明度：%1%</translation>
+    </message>
+    <message>
+        <source>How much of the window&apos;s color stays over what shows through.</source>
+        <translation>窗口颜色在透出内容上方保留的程度。</translation>
+    </message>
+    <message>
+        <source>How strong the blur is, the desktop decides; the presets and Custom set how much of the window stays over it.</source>
+        <translation>模糊强度由桌面决定；预设和“自定义”决定窗口在其上方保留多少。</translation>
+    </message>
+    <message>
+        <source>Makes window backgrounds see-through. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.</source>
+        <translation>使窗口背景透明。磨砂玻璃柔和，Liquid Glass 清透，自定义可在下方设置。</translation>
+    </message>
+    <message>
+        <source>Makes window backgrounds see-through. Frosted glass takes the strength set in COSMIC&apos;s Appearance settings, where turning it on turns it on here too. Liquid Glass is a clear pane, Custom sets both below.</source>
+        <translation>使窗口背景透明。磨砂玻璃采用 COSMIC 外观设置中的强度，在那里开启也会在此开启。Liquid Glass 是清透玻璃，自定义可在下方设置。</translation>
+    </message>
+    <message>
+        <source>This desktop does not let apps pause its notifications.</source>
+        <translation>此桌面不允许应用暂停其通知。</translation>
+    </message>
+    <message>
+        <source>Puts the stamp on every new screenshot before it is saved, copied or uploaded.</source>
+        <translation>在每张新截图保存、复制或上传之前为其加上水印。</translation>
+    </message>
+    <message>
+        <source>Game controllers cannot be read on this system.</source>
+        <translation>此系统无法读取游戏手柄。</translation>
+    </message>
+    <message>
+        <source>The game&apos;s sound and everything else you hear. The same switch as under Recording.</source>
+        <translation>游戏声音以及你听到的其他一切。与“录制”中的开关相同。</translation>
+    </message>
+    <message>
+        <source>Your voice, from the microphone input chosen under Recording.</source>
+        <translation>你的声音，来自“录制”中选择的麦克风输入。</translation>
+    </message>
+    <message>
+        <source>Where saved clips go. Left empty, they go to the recordings folder.</source>
+        <translation>保存的片段存放位置。留空时存入录制文件夹。</translation>
+    </message>
+    <message>
+        <source>The session is written here while it runs, so pick a big drive rather than the system disk. Left empty, it goes to the clips folder.</source>
+        <translation>会话在运行时写入此处，请选择大容量硬盘而非系统盘。留空时存入片段文件夹。</translation>
+    </message>
+    <message>
+        <source>SteamGridDB API key</source>
+        <translation>SteamGridDB API 密钥</translation>
+    </message>
+    <message>
+        <source>With your own free key, games take their pictures from steamgriddb.com first, which gets each game&apos;s name. Left empty, nothing is sent and pictures come from the game launchers on this computer.</source>
+        <translation>使用你自己的免费密钥时，游戏图片优先来自 steamgriddb.com，它会收到每个游戏的名称。留空时不发送任何内容，图片来自本机上的游戏启动器。</translation>
+    </message>
+    <message>
+        <source>When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</source>
+        <translation>当其他来源都没有某个游戏的图片时，使用其维基百科条目中的图片。会将游戏名称发送至 en.wikipedia.org。</translation>
+    </message>
+    <message>
+        <source>Icons of the drawing tools in the editor and on the capture overlay.</source>
+        <translation>编辑器和截图叠加层中绘图工具的图标。</translation>
+    </message>
+    <message>
+        <source>Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.</source>
+        <translation>每次截图后运行，不经过 shell，两分钟后停止。$input 为截图文件，$output 为可选的结果文件。</translation>
+    </message>
+    <message>
+        <source>Runs the command above after every capture.</source>
+        <translation>每次截图后运行上方的命令。</translation>
+    </message>
+    <message>
+        <source>Where screenshots are saved.</source>
+        <translation>截图的保存位置。</translation>
+    </message>
+    <message>
+        <source>Recordings folder</source>
+        <translation>录制文件夹</translation>
+    </message>
+    <message>
+        <source>Where videos and GIFs are saved.</source>
+        <translation>视频和 GIF 的保存位置。</translation>
+    </message>
+    <message>
+        <source>Tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (a counter), %window% and %process% (the window in front).</source>
+        <translation>可用标记：%date%、%time%、%datetime%、%unix%、%rand%、%i%（计数器）、%window% 和 %process%（前台窗口）。</translation>
+    </message>
+    <message>
+        <source>Click a button on the preview to hide it from the card.</source>
+        <translation>点击预览中的按钮即可在卡片中隐藏它。</translation>
+    </message>
+    <message>
+        <source>This desktop has no notification service and does not let Unisic draw its own card, so no notification can be shown.</source>
+        <translation>此桌面没有通知服务，也不允许 Unisic 绘制自己的卡片，因此无法显示任何通知。</translation>
+    </message>
+    <message>
+        <source>This desktop does not let Unisic draw its own card, so the system&apos;s notifications are used instead.</source>
+        <translation>此桌面不允许 Unisic 绘制自己的卡片，因此改用系统通知。</translation>
+    </message>
+    <message>
+        <source>Only Unisic&apos;s own card has styles; the system draws its notifications itself.</source>
+        <translation>只有 Unisic 自己的卡片有样式；系统通知由系统自行绘制。</translation>
+    </message>
+    <message>
+        <source>The system places its notifications itself.</source>
+        <translation>系统自行决定其通知的位置。</translation>
+    </message>
+    <message>
+        <source>Volume of the capture and recording sounds. 0 mutes them.</source>
+        <translation>截图和录制提示音的音量。0 为静音。</translation>
+    </message>
+    <message>
+        <source>Colors of the whole app. System follows your desktop&apos;s light or dark mode and accent color.</source>
+        <translation>整个应用的颜色。“系统”跟随桌面的浅色或深色模式及强调色。</translation>
+    </message>
+    <message>
+        <source>Put .json theme files in the themes folder. They show up in the list above and reload while you edit them.</source>
+        <translation>将 .json 主题文件放入主题文件夹。它们会出现在上方列表中，并在你编辑时自动重新加载。</translation>
+    </message>
+    <message>
+        <source>On: the desktop&apos;s own title bar and borders. Off: Unisic draws its own title bar in the app&apos;s colors.</source>
+        <translation>开启：使用桌面自带的标题栏和边框。关闭：Unisic 以应用配色绘制自己的标题栏。</translation>
+    </message>
+    <message>
+        <source>This desktop cannot blur what is behind a window.</source>
+        <translation>此桌面无法模糊窗口后方的内容。</translation>
+    </message>
+    <message>
+        <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
+        <translation>点击图标即可在托盘中使用。图标文件夹中你自己的 .png 和 .svg 文件也会显示在这里。</translation>
+    </message>
+    <message>
+        <source>Hotkey: start or stop a video of the window you pick.</source>
+        <translation>快捷键：开始或停止录制你选择的窗口。</translation>
+    </message>
+    <message>
+        <source>Hotkey: start or stop a video of the window in front.</source>
+        <translation>快捷键：开始或停止录制前台窗口。</translation>
+    </message>
+    <message>
+        <source>Hotkey: capture the full screen.</source>
+        <translation>快捷键：截取全屏。</translation>
+    </message>
+    <message>
+        <source>Starts Unisic hidden in the tray when you log in, so hotkeys work right away.</source>
+        <translation>登录时将 Unisic 隐藏在托盘中启动，让快捷键立即可用。</translation>
+    </message>
+    <message>
+        <source>Only the latest release version is fetched from GitHub; nothing about you or your system is sent. Where Unisic can update itself, the new version is downloaded in the background and starts on the next launch. An install from a package manager is updated by that package manager.</source>
+        <translation>仅从 GitHub 获取最新版本号；不会发送任何关于你或你系统的信息。在 Unisic 能自行更新的地方，新版本会在后台下载，并在下次启动时生效。通过包管理器安装的版本由该包管理器更新。</translation>
+    </message>
+    <message>
+        <source>Lists the helper programs and data files Unisic uses and names any that are missing, so you know what to repair.</source>
+        <translation>列出 Unisic 使用的辅助程序和数据文件，并指出缺少的项目，让你知道该修复什么。</translation>
+    </message>
+    <message>
+        <source>Copies your Unisic version, desktop and session, and the tools Unisic found to the clipboard. Nothing is sent anywhere: you paste it into an issue yourself.</source>
+        <translation>将你的 Unisic 版本、桌面和会话以及 Unisic 找到的工具复制到剪贴板。不会发送到任何地方：由你自己粘贴到问题报告中。</translation>
+    </message>
+    <message>
+        <source>Applies to screenshots and recordings. Where the desktop offers only its plain screenshot dialog, the cursor cannot be included.</source>
+        <translation>适用于截图和录制。如果桌面只提供简单的截图对话框，则无法包含光标。</translation>
+    </message>
+    <message>
+        <source>Applies to screenshots and recordings.</source>
+        <translation>适用于截图和录制。</translation>
+    </message>
+    <message>
+        <source>Taken from the default playback device. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
+        <translation>取自默认播放设备。两者都开启时与麦克风混音。GIF 没有音频。</translation>
+    </message>
+    <message>
+        <source>Needs “Include mouse cursor”. Unisic draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it, so a game that hides the cursor stays cursor-less.</source>
+        <translation>需要开启“包含鼠标光标”。Unisic 自行绘制指针，清晰且带光晕。桌面隐藏指针时它也会隐藏，因此隐藏光标的游戏仍不会显示光标。</translation>
+    </message>
+    <message>
+        <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, Proton games from Heroic, Lutris or Bottles, games using GameMode, and cloud gaming in the GeForce NOW, Steam Link, Moonlight, Boosteroid or Greenlight app, or in a browser app window; it stops when the game closes. It keeps running while you record.</source>
+        <translation>Unisic 启动时：从启动起直到你停止。游戏运行时：由 Steam 启动的游戏、来自 Heroic、Lutris 或 Bottles 的 Proton 游戏、使用 GameMode 的游戏，以及在 GeForce NOW、Steam Link、Moonlight、Boosteroid 或 Greenlight 应用或浏览器应用窗口中的云游戏；游戏关闭时停止。录制期间持续运行。</translation>
+    </message>
+    <message>
+        <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam or installed by another launcher, and cloud gaming apps such as GeForce NOW or Moonlight; it stops when the game closes. It keeps running while you record.</source>
+        <translation>Unisic 启动时：从启动起直到你停止。游戏运行时：由 Steam 启动或由其他启动器安装的游戏，以及 GeForce NOW、Moonlight 等云游戏应用；游戏关闭时停止。录制期间持续运行。</translation>
+    </message>
+    <message>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change applies the next time instant replay starts.</source>
+        <translation>“游戏窗口”会找到正在运行的游戏窗口，未检测到游戏时则使用最前面的窗口。桌面允许时录制会跟随该窗口，否则录制整个屏幕。更改将在下次启动即时回放时生效。</translation>
+    </message>
+    <message>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change applies the next time instant replay starts.</source>
+        <translation>“游戏窗口”会找到正在运行的游戏窗口；未检测到游戏时则使用前台窗口，并录制该窗口所占的屏幕区域。更改将在下次启动即时回放时生效。</translation>
+    </message>
+    <message>
+        <source>It never takes a click. Instant replay records what is on the screen, so the dot is in your clips too.</source>
+        <translation>它从不拦截点击。即时回放录制屏幕上的内容，因此圆点也会出现在你的片段中。</translation>
+    </message>
+    <message>
+        <source>“System” takes icons from your desktop icon theme; “custom” uses the bundled monochrome set that follows the app theme.</source>
+        <translation>“系统”使用桌面图标主题中的图标；“自定义”使用随附的单色图标集，跟随应用主题。</translation>
+    </message>
+    <message>
+        <source>If the program is missing or fails, the other actions still run. Example: oxipng -o 4 $input --out $output</source>
+        <translation>如果程序不存在或运行失败，其他操作仍会执行。示例：oxipng -o 4 $input --out $output</translation>
+    </message>
+    <message>
+        <source>On: the capture notification is Unisic&apos;s own always-on-top card, with the position, style and auto-hide options below.
+Off or unsupported: a native desktop notification is shown instead. The capture feedback itself never disappears; use the master switch above to silence everything.</source>
+        <translation>开启：截图通知为 Unisic 自己的始终置顶卡片，下方可设置位置、样式和自动隐藏。
+关闭或不支持时：改为显示桌面原生通知。截图反馈本身永远不会消失；如需全部静音，请使用上方的总开关。</translation>
+    </message>
+    <message>
+        <source>Applies to the card Unisic draws itself. Native desktop notifications are placed by the system and ignore this.</source>
+        <translation>适用于 Unisic 自己绘制的卡片。桌面原生通知由系统放置，不受此影响。</translation>
+    </message>
+    <message>
+        <source>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way.</source>
+        <translation>Unisic 已让卡片避开为自身预留空间的面板。如果程序坞或面板仍然挡住，请调大此值。</translation>
+    </message>
+    <message>
+        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready. Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
+        <translation>截图时、开始录制时以及录制文件就绪时播放简短提示音。开启后，每个静音的提示都会恢复默认声音；提示音设置保存在设置文件中。</translation>
+    </message>
+    <message>
+        <source>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
+        <translation>截取整个屏幕，然后执行截图后操作。“截图”中的“全屏截图”可将其限定为光标所在的屏幕。</translation>
+    </message>
+    <message>
+        <source>First press opens the recording setup for a region; pressing again while recording stops and saves the file. The emergency stop hotkey stops a recording at any time.</source>
+        <translation>第一次按下会打开区域录制设置；录制中再次按下会停止录制并保存文件。紧急停止快捷键可随时停止录制。</translation>
+    </message>
+    <message>
+        <source>While instant replay runs, each press saves the last moments, as long as Replay length, without stopping it.</source>
+        <translation>即时回放运行期间，每次按下都会保存最近的片段（时长为“回放时长”），且不会停止回放。</translation>
+    </message>
+    <message>
+        <source>Needs FFmpeg on the PATH.</source>
+        <translation>需要 PATH 中有 FFmpeg。</translation>
+    </message>
+    <message>
+        <source>File name</source>
+        <translation>文件名</translation>
+    </message>
     <message>
         <source>Show clipping in Discord</source>
         <translation>在 Discord 中显示正在录制片段</translation>
@@ -6223,10 +6517,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <source>With this on, colors, stroke width, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</source>
         <translation>开启后，在编辑器或截图覆盖层中更改的颜色、线条粗细、字体、文字描边和背景开关以及形状填充不会覆盖已保存的默认值：下一次会话仍从“设置 &gt; 编辑器”中配置的值开始。</translation>
-    </message>
-    <message>
-        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready, played through the system audio (pw-play, paplay or aplay). Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
-        <translation>截图完成、录制开始以及录制文件就绪时播放一个简短提示音，通过系统音频播放（pw-play、paplay 或 aplay）。开启后，每个静音的提示音都会恢复为默认声音；提示音本身保存在设置文件中。</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="+291"/>
@@ -6488,16 +6778,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>开机启动（最小化到系统托盘）</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Launches Unisic automatically when you log in.</source>
-        <translation>登录时自动启动 Unisic。</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Creates an XDG autostart entry that starts the app hidden in the tray, so hotkeys work right away without a visible window.</source>
-        <translation>创建 XDG 自启动项，让应用在隐藏于系统托盘的状态下启动，这样没有可见窗口也能马上使用快捷键。</translation>
-    </message>
-    <message>
         <location line="+2255"/>
         <source>Open file after saving</source>
         <translation>保存后打开文件</translation>
@@ -6643,11 +6923,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>截图后</translation>
     </message>
     <message>
-        <location line="+3002"/>
-        <source>Each enabled action runs immediately when the region is dropped. The editor opens alongside the others without blocking them.</source>
-        <translation>每个启用的操作会在区域确定后立即执行。编辑器会与其他操作同时打开，不会阻塞它们。</translation>
-    </message>
-    <message>
         <location line="+12"/>
         <source>Copy image to clipboard</source>
         <translation>复制图像到剪贴板</translation>
@@ -6656,11 +6931,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location line="+2"/>
         <source>Puts every capture on the clipboard automatically.</source>
         <translation>自动把每张截图放入剪贴板。</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>On Wayland the copy is mirrored through wl-copy (when installed), which keeps the clipboard content alive reliably even when no Unisic window has focus.</source>
-        <translation>在 Wayland 上，复制会通过 wl-copy 镜像（如果已安装），这样即使没有 Unisic 窗口获得焦点，剪贴板内容也能可靠地保持有效。</translation>
     </message>
     <message>
         <location line="-10"/>
@@ -6712,11 +6982,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>启动后不久检查一次新版本，之后每天一次，然后在后台安装。</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Only the latest release version is fetched from the GitHub API - nothing about you or your system is sent. AppImage installs are downloaded and swapped in place automatically; the new version starts on the next launch (or via the tray&apos;s Restart entry). Package installs are updated by the system package manager instead.</source>
-        <translation>只从 GitHub API 获取最新发行版本，不会发送任何关于你或你的系统的信息。AppImage 安装会自动下载并原地替换；新版本将在下次启动时（或通过托盘的“重启”项）生效。软件包安装则由系统包管理器更新。</translation>
-    </message>
-    <message>
         <location line="+28"/>
         <location line="+7"/>
         <source>Check now</source>
@@ -6759,11 +7024,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>AppImage 所在位置为只读，无法从这里自行更新。</translation>
     </message>
     <message>
-        <location line="+1326"/>
-        <source>With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game&apos;s name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.</source>
-        <translation>使用你自己的免费 SteamGridDB API 密钥后，你玩的每个游戏都会先从 steamgriddb.com 获取图片：Unisic 会把游戏名称发送到那里并保留找到的图片。留空则不发送任何内容，图片来自你磁盘上的 Steam、Heroic 和 Lutris。</translation>
-    </message>
-    <message>
         <location line="+780"/>
         <source>Organizes saved screenshots and recordings into per-month subfolders (yyyy-MM).</source>
         <translation>把保存的截图和录像按月份整理到子文件夹（yyyy-MM）。</translation>
@@ -6779,19 +7039,9 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>在截图被保存、复制、上传、显示在历史记录或打开到编辑器之前，给图像加上文字或标志水印。</translation>
     </message>
     <message>
-        <location line="+7"/>
-        <source>Applies the selected stamp to every new screenshot.</source>
-        <translation>对每张新截图应用选定的水印。</translation>
-    </message>
-    <message>
         <location line="+80"/>
         <source>Corner, center edge, or middle of the image for the watermark.</source>
         <translation>水印在图像中的位置：角落、边缘中点或正中央。</translation>
-    </message>
-    <message>
-        <location line="+1833"/>
-        <source>No notification support was detected on this desktop: there is no notification server and the compositor has no layer-shell, so Unisic cannot show any notification.</source>
-        <translation>未在此桌面检测到通知支持：没有通知服务器，合成器也不支持 layer-shell，因此 Unisic 无法显示任何通知。</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -6803,31 +7053,9 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">显示应用通知（样式化）</translation>
     </message>
     <message>
-        <location line="+10"/>
-        <source>This compositor has no layer-shell support, so Unisic cannot draw its own stylized card. Native desktop notifications are used instead.</source>
-        <translation>此合成器不支持 layer-shell，因此 Unisic 无法绘制自己的自定义卡片，改为使用系统原生桌面通知。</translation>
-    </message>
-    <message>
         <location line="+1"/>
         <source>Draws capture notifications as Unisic&apos;s own themed card.</source>
         <translation>把截图通知绘制为 Unisic 自己的主题卡片。</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>On: the capture notification is Unisic&apos;s stylized always-on-top card (layer-shell), with the position, style and auto-hide options below.
-Off or unsupported: a native desktop notification is shown instead - the capture feedback itself never disappears; use the master switch above to silence everything.</source>
-        <translation>开：截图通知是 Unisic 自定义的置顶卡片（layer-shell），下方还有位置、样式和自动隐藏选项。
-关或不支持：改为显示系统原生桌面通知，截图反馈本身不会消失；要全部静音，请使用上方的总开关。</translation>
-    </message>
-    <message>
-        <location line="+32"/>
-        <source>The system notification server decides the position here, because this compositor has no card for Unisic to place.</source>
-        <translation>位置由系统通知服务器决定，因为此合成器上没有可供 Unisic 放置的卡片。</translation>
-    </message>
-    <message>
-        <location line="+4"/>
-        <source>Applies to the card Unisic draws itself (the layer-shell card or the GNOME XWayland card). Native desktop notifications are placed by the system notification server and ignore this.</source>
-        <translation>适用于 Unisic 自己绘制的卡片（layer-shell 卡片或 GNOME XWayland 卡片）。系统原生桌面通知由系统通知服务器放置，不受此项影响。</translation>
     </message>
     <message>
         <source>Notification auto-hide</source>
@@ -6947,19 +7175,9 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>每次上传成功后使用系统默认浏览器执行。</translation>
     </message>
     <message>
-        <location line="+416"/>
-        <source>The style only applies to the card Unisic draws itself; a native notification is drawn by the system server.</source>
-        <translation>此样式仅适用于 Unisic 自己绘制的卡片；系统原生通知由系统服务器绘制。</translation>
-    </message>
-    <message>
         <location line="+266"/>
         <source>Theme</source>
         <translation>主题</translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>Color theme for the whole app.</source>
-        <translation>整个应用的颜色主题。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -7008,11 +7226,6 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>缩略图</translation>
     </message>
     <message>
-        <location line="+272"/>
-        <source>The System theme follows your desktop&apos;s light/dark mode and accent color.</source>
-        <translation>系统主题会跟随桌面的明暗模式和强调色。</translation>
-    </message>
-    <message>
         <location line="-2284"/>
         <source>The icons are drawn for 24 px, where their lines are cleanest. At other sizes thin diagonal lines can look a little softer or jagged.</source>
         <translation>图标按 24 px 绘制，此时线条最清晰。其他尺寸下细斜线可能略显模糊或有锯齿。</translation>
@@ -7028,29 +7241,14 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>使用系统窗口装饰</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Uses the desktop&apos;s normal title bar and borders.</source>
-        <translation>使用桌面常规的标题栏和边框。</translation>
-    </message>
-    <message>
         <location line="+1"/>
         <source>When off, Unisic draws its own frameless chrome. Turn this on if window dragging/snapping misbehaves on your compositor.</source>
         <translation>关闭时，Unisic 自行绘制无边框外观。如果窗口拖动或吸附在你的合成器上表现异常，请开启此项。</translation>
     </message>
     <message>
-        <location line="+6"/>
-        <source>Off = Unisic draws its own title bar with themed minimize/maximize/close buttons.</source>
-        <translation>关闭时，Unisic 自行绘制标题栏，最小化、最大化、关闭按钮跟随主题。</translation>
-    </message>
-    <message>
         <location line="+12"/>
         <source>System tray icon</source>
         <translation>系统托盘图标</translation>
-    </message>
-    <message>
-        <location line="+4"/>
-        <source>Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.</source>
-        <translation>点击图标即可在系统托盘中使用。把你自己的 .png/.svg 文件放进图标文件夹，它们会自动出现在这里。</translation>
     </message>
     <message>
         <location line="+47"/>
@@ -7083,29 +7281,9 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>重置</translation>
     </message>
     <message>
-        <location line="-1132"/>
-        <source>Editor tool icons</source>
-        <translation>编辑器工具图标</translation>
-    </message>
-    <message>
-        <location line="+4"/>
-        <source>Choose the icon set for the drawing tools only; the main app icons stay fixed.</source>
-        <translation>仅为绘图工具选择图标集；应用主图标保持不变。</translation>
-    </message>
-    <message>
         <location line="+5"/>
         <source>Icon style</source>
         <translation>图标风格</translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>Icon set used by the editor toolbars.</source>
-        <translation>编辑器工具栏使用的图标集。</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>“System” takes icons from your desktop icon theme (with Breeze as fallback); “custom” uses the bundled monochrome set that follows the app theme.</source>
-        <translation>“系统”从你的桌面图标主题取用图标（以 Breeze 作为回退）；“自定义”使用随附的单色图标集，跟随应用主题。</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -7173,11 +7351,6 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <location line="+4"/>
         <source>Choose which entries the tray menu shows. Open Unisic and Quit always stay.</source>
         <translation>选择托盘菜单显示哪些条目。打开 Unisic 和退出始终保留。</translation>
-    </message>
-    <message>
-        <location line="+233"/>
-        <source>Grabs the entire workspace silently (KWin path) or via the portal elsewhere, then runs the normal after-capture pipeline. The “Full screen captures” preference in Capture can narrow it to the screen under the cursor.</source>
-        <translation>静默抓取整个工作区（KWin 路径），在其他环境则通过桌面门户，然后走常规的截图后处理流程。截图设置中的“全屏截图”偏好可以把它缩小到光标所在的屏幕。</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -7445,11 +7618,6 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>截图文件夹</translation>
     </message>
     <message>
-        <location line="+21"/>
-        <source>Recordings folder (GIF and video)</source>
-        <translation>录像文件夹（GIF 和视频）</translation>
-    </message>
-    <message>
         <location line="-1774"/>
         <location line="+3513"/>
         <source>Capture on release</source>
@@ -7524,11 +7692,6 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <location line="+6"/>
         <source>Windows OCR is built into Windows and reads the languages installed for your Windows account. Tesseract uses its own language packs and the language settings below. When no Windows OCR language is installed, Unisic recognizes with Tesseract instead.</source>
         <translation>Windows OCR 内置于 Windows，识别为你的 Windows 帐户安装的语言。Tesseract 使用自己的语言包和下方的语言设置。如果没有安装任何 Windows OCR 语言，Unisic 会改用 Tesseract 识别。</translation>
-    </message>
-    <message>
-        <location line="+6"/>
-        <source>PaddleOCR ships with Unisic and needs no language packs. It reads Latin-script languages and Chinese.</source>
-        <translation>PaddleOCR 随 Unisic 提供，无需语言包。可识别拉丁字母语言和中文。</translation>
     </message>
     <message>
         <location line="-620"/>
@@ -7632,11 +7795,6 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>复制一份环境摘要，用于提交缺陷报告。</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Copies your Unisic and Qt versions, desktop and session, compiled-in features and detected tools to the clipboard. Nothing is sent anywhere - you paste it into an issue yourself.</source>
-        <translation>把你的 Unisic 和 Qt 版本、桌面和会话、编译时启用的功能以及检测到的工具复制到剪贴板。不会发送到任何地方，你自行粘贴到问题报告中。</translation>
-    </message>
-    <message>
         <location line="+5"/>
         <location line="+3593"/>
         <source>Copy diagnostics</source>
@@ -7693,11 +7851,6 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>此桌面上，纯 Screenshot 桌面门户无法包含光标。</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>KWin ScreenShot2, grim and recording ScreenCast streams support cursor embedding. The plain portal Screenshot API does not expose a cursor mode.</source>
-        <translation>KWin ScreenShot2、grim 以及录制的 ScreenCast 流支持嵌入光标。纯门户的 Screenshot API 不提供光标模式。</translation>
-    </message>
-    <message>
         <location line="+4"/>
         <source>Do not disturb while capturing</source>
         <translation>截图时勿扰</translation>
@@ -7706,11 +7859,6 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <location line="+3"/>
         <source>Temporarily pauses desktop notifications during captures and recordings.</source>
         <translation>在截图和录制期间临时暂停桌面通知。</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.</source>
-        <translation>在 KDE Plasma 上可用；当前桌面没有提供兼容的通知抑制接口。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -7813,11 +7961,6 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <location line="+10"/>
         <source>Preview mode</source>
         <translation>预览模式</translation>
-    </message>
-    <message>
-        <location line="+6"/>
-        <source>A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.</source>
-        <translation>这里是一块模拟屏幕，不是真实截图：你改动这张卡片里的任何设置，都会在这里实时绘制出来。切换模式可以看到：当快捷键启动的是测量或录制而不是截图时，覆盖层是什么样子。</translation>
     </message>
     <message>
         <location line="-60"/>
@@ -7939,16 +8082,6 @@ Applies to the next capture.</source>
         <location line="+5"/>
         <source>Command</source>
         <translation>命令</translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>Example: oxipng -o 4 $input --out $output</source>
-        <translation>示例：oxipng -o 4 $input --out $output</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>If the program is missing or exits with an error, the other save/copy/upload/editor actions still continue.</source>
-        <translation>如果程序不存在或以错误退出，其他的保存、复制、上传、编辑器操作仍会继续。</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -8147,11 +8280,6 @@ Applies to the next capture.</source>
         <translation>录制中的覆盖层</translation>
     </message>
     <message>
-        <location line="+7"/>
-        <source>Needs “Include mouse cursor”. Unisic asks the portal for the cursor as data instead of burnt into the picture, then draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it - a game that hides the cursor stays cursor-less.</source>
-        <translation>需要启用“包含鼠标指针”。Unisic 会向桌面门户请求光标数据，而不是让它烧录进画面，然后自行绘制指针，清晰并带有光晕。桌面隐藏指针时，指针也会被隐藏，隐藏光标的游戏依然不会显示光标。</translation>
-    </message>
-    <message>
         <location line="-81"/>
         <source>Audio</source>
         <translation>音频</translation>
@@ -8243,11 +8371,6 @@ Applies to the next capture.</source>
         <translation>打开 unisic.app/stats</translation>
     </message>
     <message>
-        <location line="+18"/>
-        <source>Unisic packages include or require FFmpeg, wl-clipboard and the OCR data packs. If one is missing, the installation is incomplete; the check names what must be repaired.</source>
-        <translation>Unisic 的安装包会包含或依赖 FFmpeg、wl-clipboard 和 OCR 数据包。缺少其中任何一个，安装就不完整；检查会指出需要修复什么。</translation>
-    </message>
-    <message>
         <location line="+36"/>
         <source>See, filter or copy what Unisic has been doing this run.</source>
         <translation>查看、筛选或复制 Unisic 本次运行期间的操作记录。</translation>
@@ -8260,11 +8383,6 @@ Applies to the next capture.</source>
     <message>
         <source>Applies to every capture started while the window is open, and to recordings. The window comes back as soon as the capture ends. Turn this off only when Unisic itself is the subject, for example when taking documentation screenshots.</source>
         <translation type="vanished">适用于窗口打开期间发起的每次截图，也适用于录制。截图一结束窗口就会回来。只有在 Unisic 本身就是拍摄对象时才关闭它，例如拍摄文档用截图时。</translation>
-    </message>
-    <message>
-        <location line="+633"/>
-        <source>Taken from the default playback device through Windows loopback capture. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
-        <translation>从默认播放设备经 Windows 环回采集获取。两者都启用时会与麦克风混合。GIF 没有声音。</translation>
     </message>
     <message>
         <location line="+18"/>
@@ -8285,11 +8403,6 @@ Applies to the next capture.</source>
         <location line="+2"/>
         <source>Applications appear here while they play audio and the list updates by itself. A ticked application is remembered by name, so it stays ticked after it restarts, and every stream it has open is recorded. This can be mixed with the microphone or system audio.</source>
         <translation>应用在播放音频时会出现在这里，列表会自动更新。勾选的应用按名称记住，因此重启后仍保持勾选，它打开的每条音频流都会被录制。这可以与麦克风或系统音频混合。</translation>
-    </message>
-    <message>
-        <location line="+13"/>
-        <source>Applies to video recordings (MP4/WebM); GIFs have no audio.</source>
-        <translation>适用于视频录制（MP4/WebM）；GIF 没有声音。</translation>
     </message>
     <message>
         <location line="-138"/>
@@ -8325,11 +8438,6 @@ Applies to the next capture.</source>
         <location line="+1073"/>
         <source>Icon name for %1</source>
         <translation>%1 的图标名称</translation>
-    </message>
-    <message>
-        <location line="+289"/>
-        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)</source>
-        <translation>文件名模板。可用占位符：%date% %time% %datetime% %unix% %rand% %i%（计数） %window% %process%（最前方的窗口）</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -8458,16 +8566,6 @@ Applies to the next capture.</source>
         <translation>截图卡片与屏幕边缘之间的间距。</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way - Wayland gives an app no way to see where those are, so this is the manual knob.</source>
-        <translation>Unisic 已经会让卡片避开那些为自己预留空间的面板。如果仍有停靠栏或面板挡路，就调大这个值：Wayland 不允许应用查看这些面板的位置，所以只能手动调整。</translation>
-    </message>
-    <message>
-        <location line="-76"/>
-        <source>Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.</source>
-        <translation>隐藏你从不点击的按钮，其余按钮会占据腾出的空间。按钮仍然只在截图具备相应条件时才出现：有上传链接、支持 OCR，或已保存文件。</translation>
-    </message>
-    <message>
         <location line="-1187"/>
         <source>Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.</source>
         <translation>整个屏幕：指针所在的显示器。游戏窗口：游戏本身，在桌面支持时单独录制。</translation>
@@ -8537,11 +8635,6 @@ Applies to the next capture.</source>
         <translation>监听</translation>
     </message>
     <message>
-        <location line="+113"/>
-        <source>Game pictures from SteamGridDB</source>
-        <translation>来自 SteamGridDB 的游戏图片</translation>
-    </message>
-    <message>
         <source>For games that Steam, Heroic and Lutris have no picture of. With your own free SteamGridDB API key, Unisic sends such a game&apos;s name to steamgriddb.com and keeps the picture it finds. Left empty, nothing is sent.</source>
         <translation type="vanished">用于 Steam、Heroic 和 Lutris 都没有图片的游戏。使用你自己的免费 SteamGridDB API 密钥，Unisic 会把这类游戏的名称发送到 steamgriddb.com，并保留找到的图片。留空则不发送任何内容。</translation>
     </message>
@@ -8559,11 +8652,6 @@ Applies to the next capture.</source>
         <location line="+7"/>
         <source>Game pictures from Wikipedia</source>
         <translation>来自维基百科的游戏图片</translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>For a game none of the above has a picture of, uses the picture of its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</source>
-        <translation>对于以上来源都没有图片的游戏，使用其维基百科条目的图片。会把游戏名称发送到 en.wikipedia.org。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -8631,16 +8719,6 @@ Applies to the next capture.</source>
         <translation>音量：%1 %</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Playback volume for the capture and recording sound cues.</source>
-        <translation>截图和录制提示音的播放音量。</translation>
-    </message>
-    <message>
-        <location line="+1"/>
-        <source>0 is muted. Applied via the player (pw-play/paplay); aplay has no volume flag and plays at the sample level.</source>
-        <translation>0 表示静音。通过播放器（pw-play/paplay）生效；aplay 没有音量参数，按采样电平播放。</translation>
-    </message>
-    <message>
         <location line="+450"/>
         <source>Registered directly with the X server (XGrabKey) for this X11 session. Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
         <translation>在这个 X11 会话中直接向 X 服务器注册（XGrabKey）。每个操作可以绑定多个快捷键：先录制一个，再用小标签添加替代项（最多 4 个）。点击 × 可移除某个绑定。</translation>
@@ -8649,16 +8727,6 @@ Applies to the next capture.</source>
         <location line="+2"/>
         <source>Registered directly with Windows (RegisterHotKey). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
         <translation>直接向 Windows 注册（RegisterHotKey）。每个操作可以绑定多个快捷键：先录制一个，再用小标签添加替代项（最多 4 个）。点击 × 可移除某个绑定。</translation>
-    </message>
-    <message>
-        <location line="+141"/>
-        <source>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Alt+Esc is the always-on emergency stop (Windows keeps Ctrl+Esc for the Start menu).</source>
-        <translation>第一次按下会打开区域录制设置；录制中再次按下会停止并生成文件。Ctrl+Alt+Esc 是始终生效的紧急停止（Windows 的 Ctrl+Esc 留给开始菜单）。</translation>
-    </message>
-    <message>
-        <location line="+34"/>
-        <source>Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.</source>
-        <translation>快捷键：开始或停止录制一个窗口的视频：你选择的窗口，在 Windows 上则是前台窗口所在的区域。</translation>
     </message>
     <message>
         <location line="+194"/>
@@ -8916,11 +8984,6 @@ Applies to the next capture.</source>
         <translation type="vanished">整个屏幕：指针所在的显示器。游戏窗口：仅游戏本身，即使有东西遮挡。</translation>
     </message>
     <message>
-        <location line="-150"/>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. On KDE Plasma the recording follows that window; on Windows its area is recorded; elsewhere the whole screen is. A change applies the next time instant replay starts.</source>
-        <translation>“游戏窗口”会找到正在运行的游戏的窗口；未检测到游戏时则使用最前面的窗口。在 KDE Plasma 上录制会跟随该窗口；在 Windows 上录制它所在的区域；其他环境录制整个屏幕。更改将在下次开启即时回放时生效。</translation>
-    </message>
-    <message>
         <location line="+172"/>
         <source>Stopping instant replay saves everything it recorded as one session recording, to cut clips from later on the Clips page.</source>
         <translation>停止即时回放时，会将其录下的全部内容保存为一个会话录像，之后可在“剪辑”页面从中剪出剪辑。</translation>
@@ -8933,11 +8996,6 @@ Applies to the next capture.</source>
         <location line="+10"/>
         <source>Session recordings folder</source>
         <translation>会话录像文件夹</translation>
-    </message>
-    <message>
-        <location line="+7"/>
-        <source>Pick a big second drive here: the session is also recorded into this folder while it runs, not onto the system disk.</source>
-        <translation>请在此选择一块大容量的第二块硬盘：会话在进行期间也会录制到此文件夹，而不是系统盘。</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -8954,11 +9012,6 @@ Applies to the next capture.</source>
         <translation>自动开启</translation>
     </message>
     <message>
-        <location line="+3"/>
-        <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, and on Linux also Proton games from Heroic, Lutris or Bottles, games using GameMode, and cloud gaming in the GeForce NOW, Steam Link, Moonlight, Boosteroid or Greenlight app, or in a browser app window; it stops when the game closes. It keeps running while you record.</source>
-        <translation>Unisic 启动时：从启动起一直运行，直到你停止它。游戏运行时：由 Steam 启动的游戏；在 Linux 上还包括 Heroic、Lutris 或 Bottles 的 Proton 游戏、使用 GameMode 的游戏，以及在 GeForce NOW、Steam Link、Moonlight、Boosteroid 或 Greenlight 应用或浏览器应用窗口中的云游戏；游戏关闭时停止。录制时它会继续运行。</translation>
-    </message>
-    <message>
         <location line="+10"/>
         <source>Replay length</source>
         <translation>回放时长</translation>
@@ -8972,16 +9025,6 @@ Applies to the next capture.</source>
         <location line="+42"/>
         <source>What clips include</source>
         <translation>剪辑包含的内容</translation>
-    </message>
-    <message>
-        <location line="+4"/>
-        <source>System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording &gt; Audio.</source>
-        <translation>系统声音与录像共用同一开关；麦克风开关是分开的。麦克风本身在“录制 &gt; 音频”中选择。</translation>
-    </message>
-    <message>
-        <location line="+7"/>
-        <source>The game&apos;s sound, and everything else you hear.</source>
-        <translation>游戏声音以及你听到的其他一切。</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -9292,11 +9335,6 @@ Applies to the next capture.</source>
         <translation>全屏</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Hotkey: capture all monitors at once.</source>
-        <translation>快捷键：一次截取所有显示器。</translation>
-    </message>
-    <message>
         <location line="+7"/>
         <source>Region</source>
         <translation>区域</translation>
@@ -9335,11 +9373,6 @@ Applies to the next capture.</source>
         <location line="+2"/>
         <source>Hotkey: toggle video recording.</source>
         <translation>快捷键：开始/停止视频录制。</translation>
-    </message>
-    <message>
-        <location line="+3"/>
-        <source>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Esc is the always-on emergency stop.</source>
-        <translation>第一次按下会为某个区域打开录制设置；录制中再次按下则停止并完成文件。Ctrl+Esc 是始终可用的紧急停止。</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -9387,11 +9420,6 @@ Applies to the next capture.</source>
         <translation>快捷键：把最近一张截图放回剪贴板。</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Copies the last screenshot taken in this session, whenever you press it. A dedicated shortcut never collides with the normal Ctrl+C - this replaces the old 2-second Ctrl+C grab, which could steal an ordinary copy right after a capture.</source>
-        <translation>按下时复制本次会话中拍摄的最后一张截图。专用快捷键不会与常规的 Ctrl+C 冲突：它取代了过去 2 秒内拦截 Ctrl+C 的做法，那种做法可能在截图后立刻抢走一次普通复制。</translation>
-    </message>
-    <message>
         <location line="-2060"/>
         <location line="+2656"/>
         <source>Instant replay</source>
@@ -9400,11 +9428,6 @@ Applies to the next capture.</source>
     <message>
         <source>Starts the rolling replay ring; later presses save the recent segment window.</source>
         <translation type="vanished">启动滚动回放缓冲区；之后每次按下会保存最近一段时长的片段。</translation>
-    </message>
-    <message>
-        <location line="-507"/>
-        <source>The first press opens the screen-sharing portal and starts the bounded encoded ring. While it is active, each press saves the latest configured duration without stopping capture.</source>
-        <translation>第一次按下会打开屏幕共享门户并启动限定长度的编码环形缓冲。它运行期间，每次按下都会保存最近一段设定时长的片段，且不会停止采集。</translation>
     </message>
     <message>
         <location line="-172"/>
@@ -9423,8 +9446,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>It never takes a click. Instant replay records what is on the screen, so with Whole screen the dot is in your clips too; Game window on KDE Plasma leaves it out.</source>
-        <translation>它从不接收点击。即时回放录制屏幕上的内容，因此选择“整个屏幕”时圆点也会出现在剪辑中；在 KDE Plasma 上选择“游戏窗口”则不会。</translation>
+        <source>It never takes a click. Instant replay records what is on the screen, so the dot can end up in your clips too.</source>
+        <translation>它从不接收点击。即时回放会录制屏幕上的内容，因此圆点也可能出现在你的片段中。</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -9775,11 +9798,6 @@ Applies to the next capture.</source>
         <translation>剪辑编辑器是否可以显示实时视频预览。</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Needs the QtMultimedia QML module (qt6-qtmultimedia). Without it the trim editor falls back to a slider-only range picker.</source>
-        <translation>需要 QtMultimedia QML 模块（qt6-qtmultimedia）。缺少它时剪辑编辑器会回退为仅用滑块的范围选择器。</translation>
-    </message>
-    <message>
         <location line="+15"/>
         <source>Copy log</source>
         <translation>复制日志</translation>
@@ -10024,11 +10042,6 @@ Applies to the next capture.</source>
         <location line="+1925"/>
         <source>Custom themes</source>
         <translation>自定义主题</translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>Drop .json theme files into the themes folder - they appear in the list above and reload live while you edit them.</source>
-        <translation>把 .json 主题文件拖进主题文件夹，它们会出现在上面的列表中，并在你编辑时实时重新加载。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -12570,8 +12583,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+8"/>
-        <source>Screenshots, screen recording and clips, built for Wayland.</source>
-        <translation>为 Wayland 打造的截图、录屏与剪辑工具。</translation>
+        <source>Screenshots, screen recording and clips.</source>
+        <translation>截图、录屏与剪辑工具。</translation>
     </message>
     <message>
         <location line="+9"/>

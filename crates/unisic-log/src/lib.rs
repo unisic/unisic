@@ -209,9 +209,11 @@ pub fn file_path() -> Option<PathBuf> {
     log().file.as_ref().map(|f| f.1.clone())
 }
 
-/// <data>/logs, beside the history, where the original keeps its logs too.
+/// <data>/logs/gpui: the original keeps its unisic.log in <data>/logs and turns it over
+/// at start, so a shared file would move a running app's log away and read it as a run
+/// that was killed.
 pub fn dir() -> PathBuf {
-    paths::data_dir().unwrap_or_default().join("logs")
+    paths::data_dir().unwrap_or_default().join("logs").join("gpui")
 }
 
 fn now() -> String {

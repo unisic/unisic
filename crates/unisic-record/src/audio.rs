@@ -128,7 +128,7 @@ pub fn mic_silent(source: &str) -> Option<bool> {
     let input = mic_input(Some(source.trim()).filter(|s| !s.is_empty()).unwrap_or("default"));
     let stats = ["-t", "0.5", "-af", "astats=measure_perchannel=none:measure_overall=Peak_level", "-f", "null", "-"];
     let mut command = Command::new(crate::ffmpeg::find().ok()?);
-    command.args(["-hide_banner", "-nostats"]).args(input).args(stats).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    command.args(["-hide_banner", "-nostats"]).args(crate::ffmpeg::supported(&input)).args(stats).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     let mut child = command.spawn().ok()?;

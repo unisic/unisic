@@ -64,14 +64,14 @@ impl Child {
     /// Runs ffmpeg with `args`; its stderr goes to `log`, read back when it fails.
     pub fn spawn(args: &[String], stdin: Stdio, log: &Path) -> Result<Self, String> {
         let mut command = Command::new(find()?);
-        command.args(["-y", "-nostats", "-loglevel", "error"]).args(args).stdout(Stdio::null());
+        command.args(["-y", "-nostats", "-loglevel", "error"]).args(supported(args)).stdout(Stdio::null());
         Self::guard(command, "ffmpeg", stdin, log)
     }
 
     /// ffmpeg writing to a pipe: the decoded frames of a preview.
     pub fn reader(args: &[String], log: &Path) -> Result<(Self, process::ChildStdout), String> {
         let mut command = Command::new(find()?);
-        command.args(["-nostats", "-loglevel", "error"]).args(args).stdout(Stdio::piped());
+        command.args(["-nostats", "-loglevel", "error"]).args(supported(args)).stdout(Stdio::piped());
         let mut child = Self::guard(command, "ffmpeg", Stdio::null(), log)?;
         let out = child.child.stdout.take().ok_or("ffmpeg has no output pipe")?;
         Ok((child, out))
@@ -177,17 +177,46 @@ impl Drop for Child {
     }
 }
 
-/// Whether this ffmpeg knows -shortest_buf_duration (6.0 and later list it under "-h long").
-pub fn shortest_buf() -> bool {
-    static CACHE: OnceLock<bool> = OnceLock::new();
-    *CACHE.get_or_init(|| {
-        let Ok(ffmpeg) = find() else { return false };
+/// This ffmpeg's "-h long" text, asked once; empty when it cannot be run.
+fn long_help() -> &'static str {
+    static CACHE: OnceLock<String> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let Ok(ffmpeg) = find() else { return String::new() };
         let mut command = Command::new(ffmpeg);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let out = command.args(["-hide_banner", "-h", "long"]).stdin(Stdio::null()).stderr(Stdio::null()).output();
-        out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("-shortest_buf_duration"))
+        out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
     })
+}
+
+/// Whether this ffmpeg knows -shortest_buf_duration (6.0 and later list it under "-h long").
+pub fn shortest_buf() -> bool {
+    long_help().contains("-shortest_buf_duration")
+}
+
+/// `args` for this ffmpeg: 9.1 dropped the input side of -thread_queue_size, and an input
+/// carrying it then fails to open, so there every one is left out. An ffmpeg that did not
+/// answer keeps them: the run itself reports what is wrong.
+pub fn supported(args: &[String]) -> Vec<String> {
+    let help = long_help();
+    without_input_queue(args, help.is_empty() || help.contains("queued packets from the demuxer"))
+}
+
+fn without_input_queue(args: &[String], keep: bool) -> Vec<String> {
+    if keep {
+        return args.to_vec();
+    }
+    let mut out = Vec::with_capacity(args.len());
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        if arg == "-thread_queue_size" {
+            it.next();
+        } else {
+            out.push(arg.clone());
+        }
+    }
+    out
 }
 
 /// The lossless intermediate's codec, in the original's order of preference. `live`: fed
@@ -416,6 +445,13 @@ fn dies_with_us(child: &process::Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ffmpeg_without_input_queues_gets_none() {
+        let args: Vec<String> = ["-f", "matroska", "-thread_queue_size", "2", "-i", "-", "-thread_queue_size", "1024", "-f", "s16le", "-i", "a"].map(String::from).to_vec();
+        assert_eq!(without_input_queue(&args, true), args);
+        assert_eq!(without_input_queue(&args, false).join(" "), "-f matroska -i - -f s16le -i a");
+    }
 
     #[test]
     fn encoder_choice_and_fallback() {

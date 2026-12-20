@@ -295,7 +295,7 @@ mod tests {
         assert!(stem("Session", "").starts_with("Unisic_Session_2"));
         assert!(!stem("Replay", ".hidden").contains("hidden"));
         let args = muxer_args(Path::new("/r"), 17, 30);
-        assert_eq!(args[args.len() - 2..], ["16".to_string(), "/r/segment-%03d.mkv".to_string()]);
+        assert_eq!(args[args.len() - 2..], ["16".to_string(), Path::new("/r").join("segment-%03d.mkv").to_string_lossy().into_owned()]);
     }
 
     #[test]

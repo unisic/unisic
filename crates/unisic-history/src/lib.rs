@@ -58,9 +58,12 @@ pub struct Entry {
     pub file: PathBuf,
     /// A PNG in thumbs/; None when there is none, or it was found missing.
     pub thumb: Option<PathBuf>,
-    /// "image", "gif" or "video".
+    /// "image", "gif" or "video"; the C++ Unisic reads a missing one as "image".
+    #[serde(default = "image")]
     pub kind: String,
-    #[serde(rename = "ts", serialize_with = "local", deserialize_with = "timestamp_or_local")]
+    /// The epoch while read when the list has no time it can read; `read` puts in the
+    /// file's own.
+    #[serde(default, rename = "ts", serialize_with = "local", deserialize_with = "timestamp_or_local")]
     pub time: jiff::Timestamp,
     /// The C++ Unisic's list has no sizes: 0 until `read_file`.
     #[serde(default)]
@@ -85,12 +88,18 @@ pub struct Entry {
     pub delete_url: String,
 }
 
-/// A timestamp, or the C++ Unisic's local time without an offset (Qt::ISODate).
+fn image() -> String {
+    "image".into()
+}
+
+/// A timestamp, or the C++ Unisic's local time without an offset (Qt::ISODate); the
+/// epoch for anything else, as Qt keeps an entry whose time it cannot read.
 fn timestamp_or_local<'de, D: serde::Deserializer<'de>>(de: D) -> Result<jiff::Timestamp, D::Error> {
-    let text = String::deserialize(de)?;
-    text.parse::<jiff::Timestamp>()
+    let serde_json::Value::String(text) = serde_json::Value::deserialize(de)? else { return Ok(jiff::Timestamp::UNIX_EPOCH) };
+    Ok(text
+        .parse::<jiff::Timestamp>()
         .or_else(|_| text.parse::<jiff::civil::DateTime>().and_then(|t| t.to_zoned(jiff::tz::TimeZone::system())).map(|z| z.timestamp()))
-        .map_err(serde::de::Error::custom)
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH))
 }
 
 /// Local time without an offset, as the C++ Unisic writes it, with the nanoseconds the id
@@ -499,35 +508,31 @@ impl Store {
         self.change(|entries| entries.iter_mut().filter(|e| ids.contains(&e.id())).for_each(|e| e.favorite = favorite))
     }
 
-    /// Renames the entry's file within its folder and returns the entry as it is now.
-    /// `name` is a file name, not a path; given without an extension it keeps the
-    /// file's, so a rename cannot turn a PNG into something nothing opens. Never
-    /// replaces another file.
-    pub fn rename(&self, id: Id, name: &str) -> io::Result<Entry> {
-        let name = name.trim();
-        if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
-            return Err(io::Error::other("not a file name"));
-        }
+    /// Renames `file` within its folder, and its entry when it has one; returns the new
+    /// path. `name` is a file name, not a path, and the file keeps its extension, so a
+    /// rename cannot turn a PNG into something nothing opens. Never replaces another file.
+    pub fn rename(&self, file: &Path, name: &str) -> io::Result<PathBuf> {
+        let file = std::path::absolute(file)?;
+        let to = renamed(&file, name).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a file name"))?;
         self.change(|entries| {
-            let entry = entries.iter_mut().find(|e| e.id() == id).ok_or_else(|| io::Error::other("no such entry"))?;
-            let mut to = entry.file.with_file_name(name);
-            if to.extension().is_none()
-                && let Some(ext) = entry.file.extension()
-            {
-                to.set_extension(ext);
+            if to != file {
+                // Only the case changes: on a filesystem that ignores case `to` is `file` itself.
+                let case_only = cfg!(any(windows, target_os = "macos")) && to.to_string_lossy().eq_ignore_ascii_case(&file.to_string_lossy());
+                if case_only {
+                    fs::rename(&file, &to)?;
+                } else {
+                    // hard_link then remove: unlike rename it fails when `to` exists.
+                    fs::hard_link(&file, &to).or_else(|e| match e.kind() {
+                        io::ErrorKind::AlreadyExists => Err(e),
+                        // A filesystem without hard links (FAT, some network shares).
+                        _ if !to.exists() => fs::rename(&file, &to),
+                        _ => Err(e),
+                    })?;
+                    let _ = fs::remove_file(&file);
+                }
             }
-            if to != entry.file {
-                // hard_link then remove: unlike rename it fails when `to` exists.
-                fs::hard_link(&entry.file, &to).or_else(|e| match e.kind() {
-                    io::ErrorKind::AlreadyExists => Err(io::Error::new(e.kind(), "a file with this name is already there")),
-                    // A filesystem without hard links (FAT, some network shares).
-                    _ if !to.exists() => fs::rename(&entry.file, &to),
-                    _ => Err(e),
-                })?;
-                let _ = fs::remove_file(&entry.file);
-                entry.file = to;
-            }
-            Ok(entry.clone())
+            entries.iter_mut().filter(|e| e.file == file).for_each(|e| e.file = to.clone());
+            Ok(to)
         })?
     }
 
@@ -582,7 +587,28 @@ impl Store {
         if raw.trim_ascii().is_empty() {
             return Ok(Vec::new());
         }
-        let entries: Result<Vec<Entry>, _> = serde_json::from_slice(&raw);
+        let entries = serde_json::from_slice::<Vec<serde_json::Value>>(&raw).map(|list| {
+            let total = list.len();
+            let mut entries: Vec<Entry> = list.into_iter().filter_map(|e| serde_json::from_value(e).ok()).collect();
+            let partial = entries.len() < total;
+            if partial {
+                // The rest stays in use and is written back at once, or every reload
+                // would keep another copy; the list as it was is kept first.
+                let aside = self.dir.join(format!("history.json.broken-{}", jiff::Timestamp::now().as_second()));
+                let _ = fs::write(&aside, &raw);
+                eprintln!("unisic-gpui: {} history entries unreadable, list kept as {}", total - entries.len(), aside.display());
+            }
+            for e in &mut entries {
+                if e.time == jiff::Timestamp::UNIX_EPOCH {
+                    let modified = fs::metadata(&e.file).and_then(|m| m.modified()).ok();
+                    e.time = modified.and_then(|t| jiff::Timestamp::try_from(t).ok()).unwrap_or(e.time);
+                }
+            }
+            if partial {
+                let _ = self.write(&entries);
+            }
+            entries
+        });
         // The C++ Unisic's times are whole seconds; two captures in one second would share an id.
         let entries = entries.map(|mut entries| {
             let mut seen = HashSet::new();
@@ -607,10 +633,14 @@ impl Store {
     fn write(&self, entries: &[Entry]) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
         let json = serde_json::to_vec(entries).map_err(io::Error::other)?;
-        let tmp = self.dir.join(format!("history.json.{}.tmp", std::process::id()));
+        // A link (a dotfiles checkout) is written through, as QSaveFile does: renaming over
+        // it would put a plain file where the link was.
+        let path = self.json();
+        let path = fs::canonicalize(&path).unwrap_or(path);
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
         let written = fs::File::create(&tmp)
             .and_then(|mut f| f.write_all(&json).and_then(|()| f.sync_all()))
-            .and_then(|()| fs::rename(&tmp, self.json()));
+            .and_then(|()| fs::rename(&tmp, &path));
         if let Err(e) = &written {
             let _ = fs::remove_file(&tmp);
             problem(arg(tr("Couldn't save the capture history: %1"), &[&e]));
@@ -642,6 +672,17 @@ pub fn trash_uploaded(file: &Path) -> io::Result<()> {
 /// Adds a capture just saved at `file` to the default store. A failure is printed on
 /// stderr and never fails the capture, which is on disk already; the entry then comes
 /// back without a thumbnail, for this session only.
+/// `name` as a file beside `file`, with `file`'s extension unless it already ends in it.
+fn renamed(file: &Path, name: &str) -> Option<PathBuf> {
+    let name = name.trim();
+    if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+        return None;
+    }
+    let ext = file.extension().map(|e| e.to_string_lossy()).unwrap_or_default();
+    let has = ext.is_empty() || Path::new(name).extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case(&ext));
+    Some(file.with_file_name(if has { name.to_owned() } else { format!("{name}.{ext}") }))
+}
+
 pub fn record(file: &Path, image: &RgbaImage) -> Entry {
     Store::default_location().and_then(|store| store.add(file, image)).unwrap_or_else(|e| {
         eprintln!("unisic-gpui: capture history: {e}");
@@ -665,13 +706,23 @@ pub fn record_recording(file: &Path, kind: &str, origin: &str, poster: Option<&R
     })
 }
 
+/// How old a thumbnail no entry points at must be before it counts as left over.
+const ORPHAN_AGE: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// HistoryStore's pruneMissing and sweepThumbs: drops an entry whose file is gone from a
 /// folder that is still there (a missing folder may be an unmounted drive), forgets a
 /// thumbnail that is gone, and deletes the PNGs in `thumbs` no entry points at, which a
 /// crash between writing a thumbnail and the list leaves behind. True when an entry changed.
 fn reconcile(entries: &mut Vec<Entry>, thumbs: &Path) -> bool {
     let before = entries.len();
-    entries.retain(|e| e.file.exists() || !e.file.parent().is_some_and(Path::exists));
+    let mut dropped = Vec::new();
+    entries.retain(|e| {
+        let keep = e.file.exists() || !e.file.parent().is_some_and(Path::exists);
+        if !keep {
+            dropped.extend(e.thumb.clone());
+        }
+        keep
+    });
     let mut changed = entries.len() != before;
     for e in entries.iter_mut() {
         if e.thumb.as_ref().is_some_and(|t| !t.exists()) {
@@ -680,8 +731,13 @@ fn reconcile(entries: &mut Vec<Entry>, thumbs: &Path) -> bool {
         }
     }
     let kept: HashSet<&Path> = entries.iter().filter_map(|e| e.thumb.as_deref()).collect();
-    for path in fs::read_dir(thumbs).into_iter().flatten().flatten().map(|f| f.path()) {
-        if path.extension().is_some_and(|x| x == "png") && !kept.contains(path.as_path()) {
+    // An unknown one may be a capture whose entry is not in the list yet: the original
+    // writes the list 500 ms after the PNG, and `add_entry` here writes the PNG first too.
+    let settled = |f: &fs::DirEntry| f.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age > ORPHAN_AGE));
+    for f in fs::read_dir(thumbs).into_iter().flatten().flatten() {
+        let path = f.path();
+        let stray = dropped.contains(&path) || settled(&f);
+        if stray && path.extension().is_some_and(|x| x == "png") && !kept.contains(path.as_path()) {
             let _ = fs::remove_file(path);
         }
     }
@@ -790,7 +846,8 @@ mod tests {
     #[test]
     fn the_cpp_unisics_list_is_read_and_two_captures_in_one_second_stay_apart() {
         let dir = temp("cpp");
-        let entry = |fav: bool| format!(r#"{{"deleteUrl":"","fav":{fav},"file":"{}/a.png","kind":"image","thumb":"","ts":"2026-12-16T18:39:14","url":""}}"#, dir.display());
+        let file = serde_json::to_string(&dir.join("a.png")).unwrap();
+        let entry = |fav: bool| format!(r#"{{"deleteUrl":"","fav":{fav},"file":{file},"kind":"image","thumb":"","ts":"2026-12-16T18:39:14","url":""}}"#);
         fs::write(dir.join("history.json"), format!("[{},{}]", entry(true), entry(false))).unwrap();
         let entries = Store::new(&dir).read().unwrap();
         let local = "2026-12-16T18:39:14".parse::<jiff::civil::DateTime>().unwrap().to_zoned(jiff::tz::TimeZone::system()).unwrap().timestamp();
@@ -854,6 +911,27 @@ mod tests {
         for key in ["\"file\"".to_string(), "\"thumb\"".into(), "\"kind\"".into(), "\"fav\":false".into(), format!("\"ts\":\"{local}\"")] {
             assert!(raw.contains(&key), "{key} in {raw}");
         }
+    }
+
+    #[test]
+    fn an_entry_it_cannot_read_is_left_out_and_the_rest_kept() {
+        let dir = temp("lenient");
+        let shot = dir.join("a.png");
+        fs::write(&shot, b"x").unwrap();
+        let mtime = jiff::Timestamp::try_from(fs::metadata(&shot).unwrap().modified().unwrap()).unwrap();
+        let file = serde_json::to_string(&shot).unwrap();
+        let list = format!(r#"[{{"file":{file},"ts":""}},{{"file":{file},"ts":"2026-12-16T18:39:14","kind":"video"}},{{"ts":"2026-12-16T18:39:15"}}]"#);
+        fs::write(dir.join("history.json"), &list).unwrap();
+        let entries = Store::new(&dir).read().unwrap();
+        let aside = fs::read_dir(&dir).unwrap().flatten().map(|f| f.path()).find(|f| f.to_string_lossy().contains("history.json.broken-"));
+        let kept = aside.map(|a| fs::read_to_string(a).unwrap());
+        let rewritten = fs::read_to_string(dir.join("history.json")).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!((entries[0].kind.as_str(), entries[0].time), ("image", mtime));
+        assert_eq!(entries[1].kind, "video");
+        assert_eq!(kept.as_deref(), Some(list.as_str()));
+        assert!(!rewritten.contains("18:39:15"));
     }
 
     #[test]
@@ -973,6 +1051,10 @@ mod tests {
         let (kept, kept_thumb) = (touch("kept.png"), touch("thumbs/kept.png"));
         let gone_thumb = touch("thumbs/gone.png");
         let orphan = touch("thumbs/orphan.png");
+        let old = std::time::SystemTime::now() - ORPHAN_AGE * 2;
+        fs::File::options().write(true).open(&orphan).unwrap().set_modified(old).unwrap();
+        // Written a moment ago, its entry not in the list yet: kept.
+        let fresh = touch("thumbs/fresh.png");
         let other = touch("thumbs/notes.txt");
         let mut entries = vec![
             entry(&kept, Some(&kept_thumb)),
@@ -986,11 +1068,30 @@ mod tests {
         let changed = reconcile(&mut entries, &thumbs);
         let again = reconcile(&mut entries.clone(), &thumbs);
         let left = |p: &Path| p.exists();
-        let files = (left(&kept_thumb), left(&gone_thumb), left(&orphan), left(&other));
+        let files = (left(&kept_thumb), left(&gone_thumb), left(&orphan), left(&fresh), left(&other));
         fs::remove_dir_all(&dir).unwrap();
         assert!(changed && !again);
         assert_eq!(entries, [entry(&kept, Some(&kept_thumb)), entry(&dir.join("unmounted/x.png"), None), entry(&kept, None)]);
-        assert_eq!(files, (true, false, false, true));
+        assert_eq!(files, (true, false, false, true, true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_list_stays_linked() {
+        let dir = temp("linked");
+        let (data, real) = (dir.join("data"), dir.join("dotfiles/history.json"));
+        fs::create_dir_all(real.parent().unwrap()).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        fs::write(&real, b"[]").unwrap();
+        std::os::unix::fs::symlink(&real, data.join("history.json")).unwrap();
+        let file = dir.join("a.png");
+        let image = RgbaImage::new(4, 4);
+        image.save(&file).unwrap();
+        Store::new(data.clone()).add(&file, &image).unwrap();
+        let linked = fs::symlink_metadata(data.join("history.json")).unwrap().file_type().is_symlink();
+        let text = fs::read_to_string(&real).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(linked && text.contains("a.png"));
     }
 
     #[test]
@@ -1012,10 +1113,14 @@ mod tests {
         // The entry goes, the file is the caller's to trash.
         let file_left = plain.file.exists();
 
-        let renamed = store.rename(starred.id(), "kept").unwrap();
+        let renamed = store.rename(&starred.file, "kept").unwrap();
         let clash = shot("clash.png");
-        let refused = store.rename(clash.id(), "kept.png");
-        let bad = [store.rename(clash.id(), "../up.png").is_err(), store.rename(clash.id(), " ").is_err(), store.rename(1, "x.png").is_err()];
+        let refused = store.rename(&clash.file, "kept.png");
+        let bad = [store.rename(&clash.file, "../up.png").is_err(), store.rename(&clash.file, " ").is_err(), store.rename(&dir.join("gone.png"), "x.png").is_err()];
+        // Outside the history the file is renamed all the same; a dot in the name is no extension.
+        let loose = dir.join("loose.png");
+        fs::write(&loose, b"x").unwrap();
+        let loose = store.rename(&loose, "report v1.2").unwrap();
         let after = store.load().unwrap();
         let on_disk = (dir.join("kept.png").exists(), dir.join("starred.png").exists(), dir.join("clash.png").exists());
         fs::remove_dir_all(&dir).unwrap();
@@ -1024,7 +1129,7 @@ mod tests {
         assert_eq!(left.iter().map(|e| (e.id(), e.favorite)).collect::<Vec<_>>(), [(starred.id(), true)]);
         assert_eq!(thumbs, (false, true));
         assert!(file_left);
-        assert_eq!(renamed.file, dir.join("kept.png"));
+        assert_eq!((renamed, loose), (dir.join("kept.png"), dir.join("report v1.2.png")));
         assert!(refused.is_err() && bad == [true; 3]);
         assert_eq!(after.iter().map(|e| e.file.clone()).collect::<Vec<_>>(), [dir.join("clash.png"), dir.join("kept.png")]);
         assert_eq!(on_disk, (true, false, true));
@@ -1123,7 +1228,7 @@ mod tests {
         // Newest first: the two oldest are starred, so the oldest plain ones go instead.
         let mut list: Vec<Entry> = (0..LIMIT + 2).map(|n| entry(n, n >= LIMIT)).collect();
         let gone = cap(&mut list);
-        assert_eq!(gone.iter().map(|e| e.file.clone()).collect::<Vec<_>>(), [PathBuf::from("/c/499.png"), PathBuf::from("/c/498.png")]);
+        assert_eq!(gone.iter().map(|e| e.file.file_name().unwrap().to_owned()).collect::<Vec<_>>(), ["499.png", "498.png"]);
         assert_eq!(list.len(), LIMIT);
         assert!(list[LIMIT - 2].favorite && list[LIMIT - 1].favorite);
         // HistoryStoreTest: everything starred runs past the cap.

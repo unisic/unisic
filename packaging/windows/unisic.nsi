@@ -1,5 +1,6 @@
 ; Per-user Windows installer for the folder the release zip holds (unisic-gpui.exe,
-; onnxruntime.dll, share\unisic\models). Built with NSIS 3 on any OS:
+; onnxruntime.dll and the Visual C++ runtime DLLs it links, share\unisic\models).
+; Built with NSIS 3 on any OS:
 ;
 ;   makensis -DVERSION=<x.y.z[-suffix]> -DVERSION_NUMERIC=<x.y.z.0>
 ;            -DBUNDLE=<abs path to the zip folder> -DOUTDIR=<abs dir>
@@ -134,6 +135,12 @@ Section "Unisic" SecMain
   File "${BUNDLE}\onnxruntime.dll"
   File "${BUNDLE}\onnxruntime-LICENSE.txt"
   File "${BUNDLE}\onnxruntime-ThirdPartyNotices.txt"
+  ; onnxruntime.dll links the Visual C++ runtime, which a clean Windows lacks; the
+  ; exe has it built in. App-local copies from Microsoft's vc_redist.x64.exe.
+  File "${BUNDLE}\msvcp140.dll"
+  File "${BUNDLE}\msvcp140_1.dll"
+  File "${BUNDLE}\vcruntime140.dll"
+  File "${BUNDLE}\vcruntime140_1.dll"
   File /r "${BUNDLE}\share"
 
   CreateShortcut "$SMPROGRAMS\Unisic.lnk" "$INSTDIR\${EXE}"
@@ -161,6 +168,10 @@ Section "Uninstall"
   Delete "$INSTDIR\onnxruntime.dll"
   Delete "$INSTDIR\onnxruntime-LICENSE.txt"
   Delete "$INSTDIR\onnxruntime-ThirdPartyNotices.txt"
+  Delete "$INSTDIR\msvcp140.dll"
+  Delete "$INSTDIR\msvcp140_1.dll"
+  Delete "$INSTDIR\vcruntime140.dll"
+  Delete "$INSTDIR\vcruntime140_1.dll"
   RMDir /r "$INSTDIR\share\unisic"
   RMDir "$INSTDIR\share"
   Delete "$INSTDIR\uninstall.exe"

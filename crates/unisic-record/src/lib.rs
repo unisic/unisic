@@ -628,8 +628,7 @@ fn sweep(root: &Path) {
         let Some(pid) = name.to_str().and_then(|n| n.strip_prefix("rec-")).and_then(|n| n.split('-').next()?.parse::<u32>().ok()) else {
             continue;
         };
-        // shortcut: liveness is read from /proc, so only Linux sweeps; add a check per platform when recording reaches it.
-        if cfg!(target_os = "linux") && pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists() && !entry.path().join(replay::KEPT_MARKER).exists() {
+        if pid != std::process::id() && !unisic_settings::alive(pid) && !entry.path().join(replay::KEPT_MARKER).exists() {
             let _ = fs::remove_dir_all(entry.path());
         }
     }
@@ -1472,7 +1471,7 @@ mod tests {
         let stale = cache_root().unwrap().join("rec-4194305-0");
         fs::create_dir_all(&stale).unwrap();
         sweep(&cache_root().unwrap());
-        assert!(!stale.exists() || !cfg!(target_os = "linux"));
+        assert!(!stale.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 

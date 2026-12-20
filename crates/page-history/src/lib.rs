@@ -5,8 +5,8 @@
 pub mod actions;
 
 use gpui::{
-    AnchoredPositionMode, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, ExternalDragPayload, FileDragPaths,
-    FocusHandle, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit, Pixels, Point, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div, img,
+    AnchoredPositionMode, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, 
+    FocusHandle, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative,
 };
 use page_capture::{after, files, preview};
@@ -139,17 +139,6 @@ struct MenuItem {
     hint: &'static str,
     separator: bool,
     act: Act,
-}
-
-/// The thumbnail under the pointer while a tile is dragged out to another app.
-struct DragOut(Option<PathBuf>);
-
-impl Render for DragOut {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(120.)).h(px(75.)).rounded(px(6.)).overflow_hidden().bg(rgb(BACKGROUND)).opacity(0.85).children(
-            self.0.clone().map(|thumb| img(thumb).size_full().object_fit(ObjectFit::Cover)),
-        )
-    }
 }
 
 pub struct HistoryPage {
@@ -748,23 +737,17 @@ impl HistoryPage {
             )
             .children(menu_open.map(|(_, at)| div().absolute().top_0().left_0().child(self.menu(e, at, window, cx))));
 
-        let (entry, drag_file, drag_thumb) = (e.clone(), e.file.clone(), e.thumb.clone());
+        let (entry, drag_file, drag_thumb) = (e.clone(), Arc::<Path>::from(e.file.as_path()), e.thumb.as_deref().map(Arc::<Path>::from));
         let thumb = mark(div().id(("thumb", id)), "thumb", row)
             .relative()
             .w_full()
             .h(px(thumb_h))
             .rounded(px(8.))
-            .bg(rgb(BACKGROUND))
+            .bg(card_fill(rgb(BACKGROUND)))
             .border_1()
             .border_color(alpha(ACCENT, if menu_open.is_some() { 0.45 } else { 0.12 }))
             .group_hover("tile", |s| s.border_color(alpha(ACCENT, 0.45)))
-            .when(saved, |d| {
-                // Dragged past the window's edge it becomes a real file drag, for a file
-                // manager or a video editor to take.
-                d.cursor_pointer()
-                    .on_drag(drag_file, move |_: &PathBuf, _, _, cx| cx.new(|_| DragOut(drag_thumb.clone())))
-                    .external_drag_payload(|file: &PathBuf, _, _| Some(ExternalDragPayload::Files(FileDragPaths::new([(file.clone(), false)]))))
-            })
+            .when(saved, |d| drag_out(d.cursor_pointer(), drag_file, drag_thumb))
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.click_tile(row, &entry, ev, window, cx);
@@ -1061,13 +1044,10 @@ fn saved(e: &Capture) -> bool {
     !e.file.as_os_str().is_empty()
 }
 
-// Images get the floating preview; a recording has no still to show, so it opens in
-// the system player.
 fn activate(e: &Capture, cx: &mut App) {
-    if !saved(e) {
-        return;
+    if saved(e) {
+        page_capture::open_capture(&e.file, e.kind == "image", cx);
     }
-    if e.kind == "image" { preview::open(&e.file, cx) } else { cx.open_with_system(&e.file) }
 }
 
 fn copy_one(e: &Capture, cx: &mut App) {
@@ -1257,7 +1237,7 @@ impl Render for HistoryPage {
                     .gap(px(4.))
                     .px(px(11.))
                     .rounded(px(9.))
-                    .bg(rgb(SURFACE))
+                    .bg(control_fill(rgb(SURFACE)))
                     .border_1()
                     .border_color(alpha(ACCENT, 0.32))
                     .child(
@@ -1423,9 +1403,9 @@ fn filter_toggle(id: &'static str, icon_name: &'static str, label: &'static str,
         .text_size(px(FONT_S))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .when(checked, |d| d.bg(rgb(SECONDARY)).text_color(rgb(TEXT_PRIMARY)))
-        .when(!checked, |d| d.bg(rgb(PRIMARY)).text_color(TEXT_SECONDARY))
-        .hover_fade(move |s| if checked { s } else { s.bg(rgb(SURFACE_TOP)) })
+        .when(checked, |d| d.bg(control_fill(rgb(SECONDARY))).text_color(rgb(TEXT_PRIMARY)))
+        .when(!checked, |d| d.bg(control_fill(rgb(PRIMARY))).text_color(TEXT_SECONDARY))
+        .hover_fade(move |s| if checked { s } else { s.bg(control_fill(rgb(SURFACE_TOP))) })
         .child(icon(icon_name, 14.).text_color(if checked { rgb(ACCENT) } else { TEXT_SECONDARY.rgba() }))
         .child(label)
 }

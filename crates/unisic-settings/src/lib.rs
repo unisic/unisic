@@ -27,6 +27,10 @@
 //! * [`themes`] holds the palettes the theme setting names.
 //!
 //! Inside the app the settings are a gpui global: `unisic_kit::settings`.
+mod lock;
+
+/// Whether a process with this pid runs, on any platform.
+pub use lock::alive;
 use serde_json::Map;
 use std::{
     collections::BTreeSet,
@@ -215,6 +219,46 @@ pub fn config_dir() -> PathBuf {
     unisic_log::paths::config_dir()
 }
 
+/// What the original's Settings constructor does to `conf` before anything reads it,
+/// for a file this build opens first: an empty one takes the settings of the old
+/// `Unisic` folder, and the welcome flow is decided once, off for anyone who used the
+/// app before, on for a new one.
+// ponytail: its fold of "app/" and "%General" groups and the themesSeeded flag are
+// left out; no file has them unless an old dev build of the original wrote it and no
+// later original ran since. Add them here if one turns up.
+pub fn adopt_original(conf: &Path) {
+    let keys = || fs::read_to_string(conf).map(|text| ini::read(&text)).unwrap_or_default();
+    // Elsewhere the old folder's name differs only in case, so it is the same folder.
+    #[cfg(target_os = "linux")]
+    if let Some(legacy) = conf.parent().and_then(Path::parent).map(|c| c.join("Unisic").join("unisic.conf"))
+        && legacy.is_file()
+        && keys().is_empty()
+    {
+        let _lock = lock::take(conf);
+        let copied = conf.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::copy(&legacy, conf));
+        if let Err(e) = copied {
+            eprintln!("unisic-gpui: {}: {e}", legacy.display());
+        }
+    }
+    let keys = keys();
+    if keys.contains_key("General/showWelcome") {
+        return;
+    }
+    // Written either way: a new user's first session writes other settings, and the
+    // next start would take them for someone who used the app before. 0.7.4 dev builds
+    // of the original wrote it inverted, as welcomeSeen.
+    let seen = !keys.is_empty() && keys.get("General/welcomeSeen").is_none_or(|v| v != "false");
+    // Straight into the file: a setting equal to its default is never saved.
+    let _lock = lock::take(conf);
+    let written = conf.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
+        let text = fs::read_to_string(conf).or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(String::new()) } else { Err(e) })?;
+        write_private(conf, &ini::set(&text, "showWelcome", &ini::value(&(!seen).into())))
+    });
+    if let Err(e) = written {
+        eprintln!("unisic-gpui: {}: {e}", conf.display());
+    }
+}
+
 /// VideoQuality.h percentFromCrf: old exports carry the raw CRF as `video/quality`.
 pub fn percent_from_crf(crf: i64) -> i64 {
     const WORST: i64 = 40;
@@ -334,11 +378,12 @@ impl Settings {
     /// As QSettings::sync does, only what was set here goes over what the file holds:
     /// another process may have written it since (the original app, `--import-settings`
     /// beside a running app), and its values are in force after a restart.
-    // ponytail: no QLockFile; two apps saving in the same instant can lose one's keys.
     pub fn save(&mut self) -> io::Result<()> {
         if self.locked {
             return Err(io::Error::other(self.problem.clone().unwrap_or_default()));
         }
+        // ponytail: after 3 s of a lock that is not stale, written regardless, as before.
+        let _lock = lock::take(&self.path);
         let mut text = match fs::read_to_string(&self.path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
             read => read?,
@@ -491,10 +536,15 @@ fn parse(text: &str) -> Result<Parsed, String> {
 // for a saved file, so the bytes go to a temporary file that then takes the name.
 fn write_private(path: &Path, text: &str) -> io::Result<()> {
     use io::Write;
+    // A link (a dotfiles checkout) is written through, as QSaveFile does: renaming over
+    // it would put a plain file where the link was.
+    let resolved = fs::canonicalize(path);
+    let path = resolved.as_deref().unwrap_or(path);
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
+    // Per process: the app and its command line may save at the same moment.
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     // The mode applies only to a file made now: a leftover keeps whatever mode it has.
     let _ = fs::remove_file(&tmp);
     let mut options = fs::OpenOptions::new();

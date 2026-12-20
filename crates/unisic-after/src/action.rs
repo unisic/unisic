@@ -69,13 +69,18 @@ pub fn expand(command: &str, input: &Path) -> Result<(PathBuf, Vec<String>, Path
     Ok((program, args, output))
 }
 
-// QStandardPaths::findExecutable: an absolute path as it is, anything else on PATH.
+// QStandardPaths::findExecutable: an absolute path as it is, anything else on PATH. On
+// Windows a name without an extension is also tried as .exe, so "magick" finds magick.exe.
 fn find(exe: &str) -> Option<PathBuf> {
     let path = Path::new(exe);
+    let named = |p: &Path| {
+        let with_exe = (path.extension().is_none() && !std::env::consts::EXE_SUFFIX.is_empty()).then(|| p.with_extension(&std::env::consts::EXE_SUFFIX[1..]));
+        std::iter::once(p.to_path_buf()).chain(with_exe).find(|p| executable(p))
+    };
     if path.is_absolute() {
-        return executable(path).then(|| path.into());
+        return named(path);
     }
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|dir| dir.join(exe)).find(|p| executable(p))
+    std::env::split_paths(&std::env::var_os("PATH")?).find_map(|dir| named(&dir.join(exe)))
 }
 
 fn executable(path: &Path) -> bool {
@@ -208,6 +213,18 @@ mod tests {
         let missing = expand("unisic-no-such-program x", &input).unwrap_err();
         assert_eq!(missing, "the program \"unisic-no-such-program\" was not found. Check the spelling, or install it first.");
         assert!(expand("/etc/hostname", &input).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_program_is_found_without_its_exe_suffix() {
+        let dir = temp("find");
+        let tool = dir.join(format!("tool{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(find(dir.join("tool").to_str().unwrap()), Some(tool));
+        assert_eq!(find(dir.join("tool.png").to_str().unwrap()), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 

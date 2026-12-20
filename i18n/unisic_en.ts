@@ -4189,6 +4189,42 @@
         <translation>Up to 16384 px a side and 64 megapixels in total.</translation>
     </message>
     <message>
+        <source>Rename</source>
+        <translation>Rename</translation>
+    </message>
+    <message>
+        <source>Renamed to %1</source>
+        <translation>Renamed to %1</translation>
+    </message>
+    <message>
+        <source>A file with this name is already there</source>
+        <translation>A file with this name is already there</translation>
+    </message>
+    <message>
+        <source>Could not rename the file</source>
+        <translation>Could not rename the file</translation>
+    </message>
+    <message>
+        <source>Clicking a capture opens</source>
+        <translation>Clicking a capture opens</translation>
+    </message>
+    <message>
+        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
+        <translation>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</translation>
+    </message>
+    <message>
+        <source>System app</source>
+        <translation>System app</translation>
+    </message>
+    <message>
+        <source>Floating preview</source>
+        <translation>Floating preview</translation>
+    </message>
+    <message>
+        <source>Glass windows</source>
+        <translation>Glass windows</translation>
+    </message>
+    <message>
         <location filename="../qml/EditorWindow.qml" line="627"/>
         <source>Cancel</source>
         <translation>Cancel</translation>
@@ -6453,10 +6489,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>Controller: save clip</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux and Windows only.</source>
-        <translation>Game controllers are read on Linux and Windows only.</translation>
-    </message>
-    <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
         <translation>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</translation>
     </message>
@@ -6471,6 +6503,268 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>Custom</source>
+        <translation>Custom</translation>
+    </message>
+    <message>
+        <source>Frosted glass</source>
+        <translation>Frosted glass</translation>
+    </message>
+    <message>
+        <source>Liquid Glass</source>
+        <translation>Liquid Glass</translation>
+    </message>
+    <message>
+        <source>Blur behind</source>
+        <translation>Blur behind</translation>
+    </message>
+    <message>
+        <source>Blurs what shows through the glass. Off, it stays sharp.</source>
+        <translation>Blurs what shows through the glass. Off, it stays sharp.</translation>
+    </message>
+    <message>
+        <source>Glass opacity: %1%</source>
+        <translation>Glass opacity: %1%</translation>
+    </message>
+    <message>
+        <source>How much of the window&apos;s color stays over what shows through.</source>
+        <translation>How much of the window&apos;s color stays over what shows through.</translation>
+    </message>
+    <message>
+        <source>How strong the blur is, the desktop decides; the presets and Custom set how much of the window stays over it.</source>
+        <translation>How strong the blur is, the desktop decides; the presets and Custom set how much of the window stays over it.</translation>
+    </message>
+    <message>
+        <source>Makes window backgrounds see-through. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.</source>
+        <translation>Makes window backgrounds see-through. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.</translation>
+    </message>
+    <message>
+        <source>Makes window backgrounds see-through. Frosted glass takes the strength set in COSMIC&apos;s Appearance settings, where turning it on turns it on here too. Liquid Glass is a clear pane, Custom sets both below.</source>
+        <translation>Makes window backgrounds see-through. Frosted glass takes the strength set in COSMIC&apos;s Appearance settings, where turning it on turns it on here too. Liquid Glass is a clear pane, Custom sets both below.</translation>
+    </message>
+    <message>
+        <source>This desktop does not let apps pause its notifications.</source>
+        <translation>This desktop does not let apps pause its notifications.</translation>
+    </message>
+    <message>
+        <source>Puts the stamp on every new screenshot before it is saved, copied or uploaded.</source>
+        <translation>Puts the stamp on every new screenshot before it is saved, copied or uploaded.</translation>
+    </message>
+    <message>
+        <source>Game controllers cannot be read on this system.</source>
+        <translation>Game controllers cannot be read on this system.</translation>
+    </message>
+    <message>
+        <source>The game&apos;s sound and everything else you hear. The same switch as under Recording.</source>
+        <translation>The game&apos;s sound and everything else you hear. The same switch as under Recording.</translation>
+    </message>
+    <message>
+        <source>Your voice, from the microphone input chosen under Recording.</source>
+        <translation>Your voice, from the microphone input chosen under Recording.</translation>
+    </message>
+    <message>
+        <source>Where saved clips go. Left empty, they go to the recordings folder.</source>
+        <translation>Where saved clips go. Left empty, they go to the recordings folder.</translation>
+    </message>
+    <message>
+        <source>The session is written here while it runs, so pick a big drive rather than the system disk. Left empty, it goes to the clips folder.</source>
+        <translation>The session is written here while it runs, so pick a big drive rather than the system disk. Left empty, it goes to the clips folder.</translation>
+    </message>
+    <message>
+        <source>SteamGridDB API key</source>
+        <translation>SteamGridDB API key</translation>
+    </message>
+    <message>
+        <source>With your own free key, games take their pictures from steamgriddb.com first, which gets each game&apos;s name. Left empty, nothing is sent and pictures come from the game launchers on this computer.</source>
+        <translation>With your own free key, games take their pictures from steamgriddb.com first, which gets each game&apos;s name. Left empty, nothing is sent and pictures come from the game launchers on this computer.</translation>
+    </message>
+    <message>
+        <source>When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</source>
+        <translation>When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</translation>
+    </message>
+    <message>
+        <source>Icons of the drawing tools in the editor and on the capture overlay.</source>
+        <translation>Icons of the drawing tools in the editor and on the capture overlay.</translation>
+    </message>
+    <message>
+        <source>Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.</source>
+        <translation>Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.</translation>
+    </message>
+    <message>
+        <source>Runs the command above after every capture.</source>
+        <translation>Runs the command above after every capture.</translation>
+    </message>
+    <message>
+        <source>Where screenshots are saved.</source>
+        <translation>Where screenshots are saved.</translation>
+    </message>
+    <message>
+        <source>Recordings folder</source>
+        <translation>Recordings folder</translation>
+    </message>
+    <message>
+        <source>Where videos and GIFs are saved.</source>
+        <translation>Where videos and GIFs are saved.</translation>
+    </message>
+    <message>
+        <source>Tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (a counter), %window% and %process% (the window in front).</source>
+        <translation>Tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (a counter), %window% and %process% (the window in front).</translation>
+    </message>
+    <message>
+        <source>Click a button on the preview to hide it from the card.</source>
+        <translation>Click a button on the preview to hide it from the card.</translation>
+    </message>
+    <message>
+        <source>This desktop has no notification service and does not let Unisic draw its own card, so no notification can be shown.</source>
+        <translation>This desktop has no notification service and does not let Unisic draw its own card, so no notification can be shown.</translation>
+    </message>
+    <message>
+        <source>This desktop does not let Unisic draw its own card, so the system&apos;s notifications are used instead.</source>
+        <translation>This desktop does not let Unisic draw its own card, so the system&apos;s notifications are used instead.</translation>
+    </message>
+    <message>
+        <source>Only Unisic&apos;s own card has styles; the system draws its notifications itself.</source>
+        <translation>Only Unisic&apos;s own card has styles; the system draws its notifications itself.</translation>
+    </message>
+    <message>
+        <source>The system places its notifications itself.</source>
+        <translation>The system places its notifications itself.</translation>
+    </message>
+    <message>
+        <source>Volume of the capture and recording sounds. 0 mutes them.</source>
+        <translation>Volume of the capture and recording sounds. 0 mutes them.</translation>
+    </message>
+    <message>
+        <source>Colors of the whole app. System follows your desktop&apos;s light or dark mode and accent color.</source>
+        <translation>Colors of the whole app. System follows your desktop&apos;s light or dark mode and accent color.</translation>
+    </message>
+    <message>
+        <source>Put .json theme files in the themes folder. They show up in the list above and reload while you edit them.</source>
+        <translation>Put .json theme files in the themes folder. They show up in the list above and reload while you edit them.</translation>
+    </message>
+    <message>
+        <source>On: the desktop&apos;s own title bar and borders. Off: Unisic draws its own title bar in the app&apos;s colors.</source>
+        <translation>On: the desktop&apos;s own title bar and borders. Off: Unisic draws its own title bar in the app&apos;s colors.</translation>
+    </message>
+    <message>
+        <source>This desktop cannot blur what is behind a window.</source>
+        <translation>This desktop cannot blur what is behind a window.</translation>
+    </message>
+    <message>
+        <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
+        <translation>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</translation>
+    </message>
+    <message>
+        <source>Hotkey: start or stop a video of the window you pick.</source>
+        <translation>Hotkey: start or stop a video of the window you pick.</translation>
+    </message>
+    <message>
+        <source>Hotkey: start or stop a video of the window in front.</source>
+        <translation>Hotkey: start or stop a video of the window in front.</translation>
+    </message>
+    <message>
+        <source>Hotkey: capture the full screen.</source>
+        <translation>Hotkey: capture the full screen.</translation>
+    </message>
+    <message>
+        <source>Starts Unisic hidden in the tray when you log in, so hotkeys work right away.</source>
+        <translation>Starts Unisic hidden in the tray when you log in, so hotkeys work right away.</translation>
+    </message>
+    <message>
+        <source>Only the latest release version is fetched from GitHub; nothing about you or your system is sent. Where Unisic can update itself, the new version is downloaded in the background and starts on the next launch. An install from a package manager is updated by that package manager.</source>
+        <translation>Only the latest release version is fetched from GitHub; nothing about you or your system is sent. Where Unisic can update itself, the new version is downloaded in the background and starts on the next launch. An install from a package manager is updated by that package manager.</translation>
+    </message>
+    <message>
+        <source>Lists the helper programs and data files Unisic uses and names any that are missing, so you know what to repair.</source>
+        <translation>Lists the helper programs and data files Unisic uses and names any that are missing, so you know what to repair.</translation>
+    </message>
+    <message>
+        <source>Copies your Unisic version, desktop and session, and the tools Unisic found to the clipboard. Nothing is sent anywhere: you paste it into an issue yourself.</source>
+        <translation>Copies your Unisic version, desktop and session, and the tools Unisic found to the clipboard. Nothing is sent anywhere: you paste it into an issue yourself.</translation>
+    </message>
+    <message>
+        <source>Applies to screenshots and recordings. Where the desktop offers only its plain screenshot dialog, the cursor cannot be included.</source>
+        <translation>Applies to screenshots and recordings. Where the desktop offers only its plain screenshot dialog, the cursor cannot be included.</translation>
+    </message>
+    <message>
+        <source>Applies to screenshots and recordings.</source>
+        <translation>Applies to screenshots and recordings.</translation>
+    </message>
+    <message>
+        <source>Taken from the default playback device. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
+        <translation>Taken from the default playback device. Mixed with the microphone when both are enabled. GIFs have no audio.</translation>
+    </message>
+    <message>
+        <source>Needs “Include mouse cursor”. Unisic draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it, so a game that hides the cursor stays cursor-less.</source>
+        <translation>Needs “Include mouse cursor”. Unisic draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it, so a game that hides the cursor stays cursor-less.</translation>
+    </message>
+    <message>
+        <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, Proton games from Heroic, Lutris or Bottles, games using GameMode, and cloud gaming in the GeForce NOW, Steam Link, Moonlight, Boosteroid or Greenlight app, or in a browser app window; it stops when the game closes. It keeps running while you record.</source>
+        <translation>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, Proton games from Heroic, Lutris or Bottles, games using GameMode, and cloud gaming in the GeForce NOW, Steam Link, Moonlight, Boosteroid or Greenlight app, or in a browser app window; it stops when the game closes. It keeps running while you record.</translation>
+    </message>
+    <message>
+        <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam or installed by another launcher, and cloud gaming apps such as GeForce NOW or Moonlight; it stops when the game closes. It keeps running while you record.</source>
+        <translation>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam or installed by another launcher, and cloud gaming apps such as GeForce NOW or Moonlight; it stops when the game closes. It keeps running while you record.</translation>
+    </message>
+    <message>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change applies the next time instant replay starts.</source>
+        <translation>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change applies the next time instant replay starts.</translation>
+    </message>
+    <message>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change applies the next time instant replay starts.</source>
+        <translation>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change applies the next time instant replay starts.</translation>
+    </message>
+    <message>
+        <source>It never takes a click. Instant replay records what is on the screen, so the dot is in your clips too.</source>
+        <translation>It never takes a click. Instant replay records what is on the screen, so the dot is in your clips too.</translation>
+    </message>
+    <message>
+        <source>“System” takes icons from your desktop icon theme; “custom” uses the bundled monochrome set that follows the app theme.</source>
+        <translation>“System” takes icons from your desktop icon theme; “custom” uses the bundled monochrome set that follows the app theme.</translation>
+    </message>
+    <message>
+        <source>If the program is missing or fails, the other actions still run. Example: oxipng -o 4 $input --out $output</source>
+        <translation>If the program is missing or fails, the other actions still run. Example: oxipng -o 4 $input --out $output</translation>
+    </message>
+    <message>
+        <source>On: the capture notification is Unisic&apos;s own always-on-top card, with the position, style and auto-hide options below.
+Off or unsupported: a native desktop notification is shown instead. The capture feedback itself never disappears; use the master switch above to silence everything.</source>
+        <translation>On: the capture notification is Unisic&apos;s own always-on-top card, with the position, style and auto-hide options below.
+Off or unsupported: a native desktop notification is shown instead. The capture feedback itself never disappears; use the master switch above to silence everything.</translation>
+    </message>
+    <message>
+        <source>Applies to the card Unisic draws itself. Native desktop notifications are placed by the system and ignore this.</source>
+        <translation>Applies to the card Unisic draws itself. Native desktop notifications are placed by the system and ignore this.</translation>
+    </message>
+    <message>
+        <source>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way.</source>
+        <translation>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way.</translation>
+    </message>
+    <message>
+        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready. Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
+        <translation>A short cue when a screenshot is taken, when a recording starts and when its file is ready. Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</translation>
+    </message>
+    <message>
+        <source>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
+        <translation>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</translation>
+    </message>
+    <message>
+        <source>First press opens the recording setup for a region; pressing again while recording stops and saves the file. The emergency stop hotkey stops a recording at any time.</source>
+        <translation>First press opens the recording setup for a region; pressing again while recording stops and saves the file. The emergency stop hotkey stops a recording at any time.</translation>
+    </message>
+    <message>
+        <source>While instant replay runs, each press saves the last moments, as long as Replay length, without stopping it.</source>
+        <translation>While instant replay runs, each press saves the last moments, as long as Replay length, without stopping it.</translation>
+    </message>
+    <message>
+        <source>Needs FFmpeg on the PATH.</source>
+        <translation>Needs FFmpeg on the PATH.</translation>
+    </message>
+    <message>
+        <source>File name</source>
+        <translation>File name</translation>
+    </message>
     <message>
         <source>Show clipping in Discord</source>
         <translation>Show clipping in Discord</translation>
@@ -6490,10 +6784,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
     <message>
         <source>With this on, colors, stroke width, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</source>
         <translation>With this on, colors, stroke width, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</translation>
-    </message>
-    <message>
-        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready, played through the system audio (pw-play, paplay or aplay). Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
-        <translation>A short cue when a screenshot is taken, when a recording starts and when its file is ready, played through the system audio (pw-play, paplay or aplay). Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="291"/>
@@ -6755,16 +7045,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>Start at login (minimized to tray)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1409"/>
-        <source>Launches Unisic automatically when you log in.</source>
-        <translation>Launches Unisic automatically when you log in.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1410"/>
-        <source>Creates an XDG autostart entry that starts the app hidden in the tray, so hotkeys work right away without a visible window.</source>
-        <translation>Creates an XDG autostart entry that starts the app hidden in the tray, so hotkeys work right away without a visible window.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3665"/>
         <source>Open file after saving</source>
         <translation>Open file after saving</translation>
@@ -6926,11 +7206,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>After capture</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3366"/>
-        <source>Each enabled action runs immediately when the region is dropped. The editor opens alongside the others without blocking them.</source>
-        <translation>Each enabled action runs immediately when the region is dropped. The editor opens alongside the others without blocking them.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3378"/>
         <source>Copy image to clipboard</source>
         <translation>Copy image to clipboard</translation>
@@ -6939,11 +7214,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <location filename="../qml/pages/SettingsPage.qml" line="3380"/>
         <source>Puts every capture on the clipboard automatically.</source>
         <translation>Puts every capture on the clipboard automatically.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3381"/>
-        <source>On Wayland the copy is mirrored through wl-copy (when installed), which keeps the clipboard content alive reliably even when no Unisic window has focus.</source>
-        <translation>On Wayland the copy is mirrored through wl-copy (when installed), which keeps the clipboard content alive reliably even when no Unisic window has focus.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3371"/>
@@ -7039,11 +7309,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <location filename="../qml/pages/SettingsPage.qml" line="1475"/>
         <source>Checks for a new release shortly after startup and once a day, then installs it in the background.</source>
         <translation>Checks for a new release shortly after startup and once a day, then installs it in the background.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1476"/>
-        <source>Only the latest release version is fetched from the GitHub API - nothing about you or your system is sent. AppImage installs are downloaded and swapped in place automatically; the new version starts on the next launch (or via the tray&apos;s Restart entry). Package installs are updated by the system package manager instead.</source>
-        <translation>Only the latest release version is fetched from the GitHub API - nothing about you or your system is sent. AppImage installs are downloaded and swapped in place automatically; the new version starts on the next launch (or via the tray&apos;s Restart entry). Package installs are updated by the system package manager instead.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1504"/>
@@ -7401,19 +7666,9 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>Adds a text or logo stamp to the captured image before it is saved, copied, uploaded, shown in history or opened in the editor.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1956"/>
-        <source>Applies the selected stamp to every new screenshot.</source>
-        <translation>Applies the selected stamp to every new screenshot.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2036"/>
         <source>Corner, center edge, or middle of the image for the watermark.</source>
         <translation>Corner, center edge, or middle of the image for the watermark.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3869"/>
-        <source>No notification support was detected on this desktop: there is no notification server and the compositor has no layer-shell, so Unisic cannot show any notification.</source>
-        <translation>No notification support was detected on this desktop: there is no notification server and the compositor has no layer-shell, so Unisic cannot show any notification.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3871"/>
@@ -7425,31 +7680,9 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation type="vanished">Show app notifications (stylized)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3881"/>
-        <source>This compositor has no layer-shell support, so Unisic cannot draw its own stylized card. Native desktop notifications are used instead.</source>
-        <translation>This compositor has no layer-shell support, so Unisic cannot draw its own stylized card. Native desktop notifications are used instead.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3882"/>
         <source>Draws capture notifications as Unisic&apos;s own themed card.</source>
         <translation>Draws capture notifications as Unisic&apos;s own themed card.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3883"/>
-        <source>On: the capture notification is Unisic&apos;s stylized always-on-top card (layer-shell), with the position, style and auto-hide options below.
-Off or unsupported: a native desktop notification is shown instead - the capture feedback itself never disappears; use the master switch above to silence everything.</source>
-        <translation>On: the capture notification is Unisic&apos;s stylized always-on-top card (layer-shell), with the position, style and auto-hide options below.
-Off or unsupported: a native desktop notification is shown instead - the capture feedback itself never disappears; use the master switch above to silence everything.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3915"/>
-        <source>The system notification server decides the position here, because this compositor has no card for Unisic to place.</source>
-        <translation>The system notification server decides the position here, because this compositor has no card for Unisic to place.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3919"/>
-        <source>Applies to the card Unisic draws itself (the layer-shell card or the GNOME XWayland card). Native desktop notifications are placed by the system notification server and ignore this.</source>
-        <translation>Applies to the card Unisic draws itself (the layer-shell card or the GNOME XWayland card). Native desktop notifications are placed by the system notification server and ignore this.</translation>
     </message>
     <message>
         <source>Notification auto-hide</source>
@@ -7583,19 +7816,9 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>Runs after every successful upload, using the system default browser.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3894"/>
-        <source>The style only applies to the card Unisic draws itself; a native notification is drawn by the system server.</source>
-        <translation>The style only applies to the card Unisic draws itself; a native notification is drawn by the system server.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4160"/>
         <source>Theme</source>
         <translation>Theme</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4162"/>
-        <source>Color theme for the whole app.</source>
-        <translation>Color theme for the whole app.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4163"/>
@@ -7660,11 +7883,6 @@ Applies to the next capture.</translation>
         <translation>Thumbnail</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4174"/>
-        <source>The System theme follows your desktop&apos;s light/dark mode and accent color.</source>
-        <translation>The System theme follows your desktop&apos;s light/dark mode and accent color.</translation>
-    </message>
-    <message>
         <source>Toolbar icon size: %1 px</source>
         <translation type="vanished">Toolbar icon size: %1 px</translation>
     </message>
@@ -7688,29 +7906,14 @@ Applies to the next capture.</translation>
         <translation>Use system window decoration</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4209"/>
-        <source>Uses the desktop&apos;s normal title bar and borders.</source>
-        <translation>Uses the desktop&apos;s normal title bar and borders.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4210"/>
         <source>When off, Unisic draws its own frameless chrome. Turn this on if window dragging/snapping misbehaves on your compositor.</source>
         <translation>When off, Unisic draws its own frameless chrome. Turn this on if window dragging/snapping misbehaves on your compositor.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4216"/>
-        <source>Off = Unisic draws its own title bar with themed minimize/maximize/close buttons.</source>
-        <translation>Off = Unisic draws its own title bar with themed minimize/maximize/close buttons.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4228"/>
         <source>System tray icon</source>
         <translation>System tray icon</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4232"/>
-        <source>Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.</source>
-        <translation>Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4279"/>
@@ -7743,29 +7946,9 @@ Applies to the next capture.</translation>
         <translation>Reset</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3254"/>
-        <source>Editor tool icons</source>
-        <translation>Editor tool icons</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3258"/>
-        <source>Choose the icon set for the drawing tools only; the main app icons stay fixed.</source>
-        <translation>Choose the icon set for the drawing tools only; the main app icons stay fixed.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3263"/>
         <source>Icon style</source>
         <translation>Icon style</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3265"/>
-        <source>Icon set used by the editor toolbars.</source>
-        <translation>Icon set used by the editor toolbars.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3266"/>
-        <source>“System” takes icons from your desktop icon theme (with Breeze as fallback); “custom” uses the bundled monochrome set that follows the app theme.</source>
-        <translation>“System” takes icons from your desktop icon theme (with Breeze as fallback); “custom” uses the bundled monochrome set that follows the app theme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3269"/>
@@ -7825,11 +8008,6 @@ Applies to the next capture.</translation>
         <translation>“Badge at the top” names the mode in a pill above the screen, which is unmissable but is a strip of chrome over the desktop you are about to capture. “Icon in the middle” draws that mode&apos;s icon large and faded in the center of the screen instead, with your selection cut out of it: the part you are framing over is not drawn, and the rest keeps naming the capture. The colored screen frame and selection handles stay in both.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2901"/>
-        <source>With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game&apos;s name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.</source>
-        <translation>With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game&apos;s name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4399"/>
         <source>System tray menu</source>
         <translation>System tray menu</translation>
@@ -7838,11 +8016,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="4403"/>
         <source>Choose which entries the tray menu shows. Open Unisic and Quit always stay.</source>
         <translation>Choose which entries the tray menu shows. Open Unisic and Quit always stay.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4636"/>
-        <source>Grabs the entire workspace silently (KWin path) or via the portal elsewhere, then runs the normal after-capture pipeline. The “Full screen captures” preference in Capture can narrow it to the screen under the cursor.</source>
-        <translation>Grabs the entire workspace silently (KWin path) or via the portal elsewhere, then runs the normal after-capture pipeline. The “Full screen captures” preference in Capture can narrow it to the screen under the cursor.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4651"/>
@@ -8094,11 +8267,6 @@ Applies to the next capture.</translation>
         <translation>Screenshots folder</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3556"/>
-        <source>Recordings folder (GIF and video)</source>
-        <translation>Recordings folder (GIF and video)</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1782"/>
         <location filename="../qml/pages/SettingsPage.qml" line="5295"/>
         <source>Capture on release</source>
@@ -8173,11 +8341,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="2105"/>
         <source>Windows OCR is built into Windows and reads the languages installed for your Windows account. Tesseract uses its own language packs and the language settings below. When no Windows OCR language is installed, Unisic recognizes with Tesseract instead.</source>
         <translation>Windows OCR is built into Windows and reads the languages installed for your Windows account. Tesseract uses its own language packs and the language settings below. When no Windows OCR language is installed, Unisic recognizes with Tesseract instead.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2105"/>
-        <source>PaddleOCR ships with Unisic and needs no language packs. It reads Latin-script languages and Chinese.</source>
-        <translation>PaddleOCR ships with Unisic and needs no language packs. It reads Latin-script languages and Chinese.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1485"/>
@@ -8285,11 +8448,6 @@ Applies to the next capture.</translation>
         <translation>Copy a text summary of your setup for a bug report.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1661"/>
-        <source>Copies your Unisic and Qt versions, desktop and session, compiled-in features and detected tools to the clipboard. Nothing is sent anywhere - you paste it into an issue yourself.</source>
-        <translation>Copies your Unisic and Qt versions, desktop and session, compiled-in features and detected tools to the clipboard. Nothing is sent anywhere - you paste it into an issue yourself.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1666"/>
         <location filename="../qml/pages/SettingsPage.qml" line="5259"/>
         <source>Copy diagnostics</source>
@@ -8345,11 +8503,6 @@ Applies to the next capture.</translation>
         <translation>The plain Screenshot portal cannot include the cursor on this desktop.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1765"/>
-        <source>KWin ScreenShot2, grim and recording ScreenCast streams support cursor embedding. The plain portal Screenshot API does not expose a cursor mode.</source>
-        <translation>KWin ScreenShot2, grim and recording ScreenCast streams support cursor embedding. The plain portal Screenshot API does not expose a cursor mode.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1769"/>
         <source>Do not disturb while capturing</source>
         <translation>Do not disturb while capturing</translation>
@@ -8358,11 +8511,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="1772"/>
         <source>Temporarily pauses desktop notifications during captures and recordings.</source>
         <translation>Temporarily pauses desktop notifications during captures and recordings.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1773"/>
-        <source>Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.</source>
-        <translation>Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1774"/>
@@ -8505,11 +8653,6 @@ Applies to the next capture.</translation>
         <translation>Preview mode</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1869"/>
-        <source>A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.</source>
-        <translation>A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1809"/>
         <source>Measurement copy format</source>
         <translation>Measurement copy format</translation>
@@ -8637,16 +8780,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="3415"/>
         <source>Command</source>
         <translation>Command</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3417"/>
-        <source>Example: oxipng -o 4 $input --out $output</source>
-        <translation>Example: oxipng -o 4 $input --out $output</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3418"/>
-        <source>If the program is missing or exits with an error, the other save/copy/upload/editor actions still continue.</source>
-        <translation>If the program is missing or exits with an error, the other save/copy/upload/editor actions still continue.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3425"/>
@@ -8845,11 +8978,6 @@ Applies to the next capture.</translation>
         <translation>Overlays in recordings</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2393"/>
-        <source>Needs “Include mouse cursor”. Unisic asks the portal for the cursor as data instead of burnt into the picture, then draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it - a game that hides the cursor stays cursor-less.</source>
-        <translation>Needs “Include mouse cursor”. Unisic asks the portal for the cursor as data instead of burnt into the picture, then draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it - a game that hides the cursor stays cursor-less.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2312"/>
         <source>Audio</source>
         <translation>Audio</translation>
@@ -8963,11 +9091,6 @@ Applies to the next capture.</translation>
         <translation>Open unisic.app/stats</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1637"/>
-        <source>Unisic packages include or require FFmpeg, wl-clipboard and the OCR data packs. If one is missing, the installation is incomplete; the check names what must be repaired.</source>
-        <translation>Unisic packages include or require FFmpeg, wl-clipboard and the OCR data packs. If one is missing, the installation is incomplete; the check names what must be repaired.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1673"/>
         <source>See, filter or copy what Unisic has been doing this run.</source>
         <translation>See, filter or copy what Unisic has been doing this run.</translation>
@@ -8980,11 +9103,6 @@ Applies to the next capture.</translation>
     <message>
         <source>Applies to every capture started while the window is open, and to recordings. The window comes back as soon as the capture ends. Turn this off only when Unisic itself is the subject, for example when taking documentation screenshots.</source>
         <translation type="vanished">Applies to every capture started while the window is open, and to recordings. The window comes back as soon as the capture ends. Turn this off only when Unisic itself is the subject, for example when taking documentation screenshots.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2318"/>
-        <source>Taken from the default playback device through Windows loopback capture. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
-        <translation>Taken from the default playback device through Windows loopback capture. Mixed with the microphone when both are enabled. GIFs have no audio.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2336"/>
@@ -9005,11 +9123,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="2358"/>
         <source>Applications appear here while they play audio and the list updates by itself. A ticked application is remembered by name, so it stays ticked after it restarts, and every stream it has open is recorded. This can be mixed with the microphone or system audio.</source>
         <translation>Applications appear here while they play audio and the list updates by itself. A ticked application is remembered by name, so it stays ticked after it restarts, and every stream it has open is recorded. This can be mixed with the microphone or system audio.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2371"/>
-        <source>Applies to video recordings (MP4/WebM); GIFs have no audio.</source>
-        <translation>Applies to video recordings (MP4/WebM); GIFs have no audio.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2233"/>
@@ -9077,11 +9190,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="3316"/>
         <source>Icon name for %1</source>
         <translation>Icon name for %1</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3605"/>
-        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)</source>
-        <translation>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3621"/>
@@ -9210,16 +9318,6 @@ Applies to the next capture.</translation>
         <translation>Gap between the capture card and the edge of the screen.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3933"/>
-        <source>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way - Wayland gives an app no way to see where those are, so this is the manual knob.</source>
-        <translation>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way - Wayland gives an app no way to see where those are, so this is the manual knob.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3857"/>
-        <source>Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.</source>
-        <translation>Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.</translation>
-    </message>
-    <message>
         <source>On this page</source>
         <translation type="vanished">On this page</translation>
     </message>
@@ -9269,16 +9367,6 @@ Applies to the next capture.</translation>
         <translation>Sound volume: %1 %</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4114"/>
-        <source>Playback volume for the capture and recording sound cues.</source>
-        <translation>Playback volume for the capture and recording sound cues.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4115"/>
-        <source>0 is muted. Applied via the player (pw-play/paplay); aplay has no volume flag and plays at the sample level.</source>
-        <translation>0 is muted. Applied via the player (pw-play/paplay); aplay has no volume flag and plays at the sample level.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4565"/>
         <source>Registered directly with the X server (XGrabKey) for this X11 session. Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
         <translation>Registered directly with the X server (XGrabKey) for this X11 session. Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</translation>
@@ -9307,11 +9395,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="4594"/>
         <source>The emergency stop %1 is taken by another application and cannot be changed here. Free it in that application.</source>
         <translation>The emergency stop %1 is taken by another application and cannot be changed here. Free it in that application.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4708"/>
-        <source>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Alt+Esc is the always-on emergency stop (Windows keeps Ctrl+Esc for the Start menu).</source>
-        <translation>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Alt+Esc is the always-on emergency stop (Windows keeps Ctrl+Esc for the Start menu).</translation>
     </message>
     <message>
         <source>OCR region, Copy last capture, Instant replay, more recording, Measure, Edit and Upload</source>
@@ -9349,8 +9432,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
-        <source>It never takes a click. Instant replay records what is on the screen, so with Whole screen the dot is in your clips too; Game window on KDE Plasma leaves it out.</source>
-        <translation>It never takes a click. Instant replay records what is on the screen, so with Whole screen the dot is in your clips too; Game window on KDE Plasma leaves it out.</translation>
+        <source>It never takes a click. Instant replay records what is on the screen, so the dot can end up in your clips too.</source>
+        <translation>It never takes a click. Instant replay records what is on the screen, so the dot can end up in your clips too.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2968"/>
@@ -9588,11 +9671,6 @@ Applies to the next capture.</translation>
         <translation>Full screen</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4635"/>
-        <source>Hotkey: capture all monitors at once.</source>
-        <translation>Hotkey: capture all monitors at once.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4642"/>
         <source>Region</source>
         <translation>Region</translation>
@@ -9631,11 +9709,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="4706"/>
         <source>Hotkey: toggle video recording.</source>
         <translation>Hotkey: toggle video recording.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4709"/>
-        <source>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Esc is the always-on emergency stop.</source>
-        <translation>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Esc is the always-on emergency stop.</translation>
     </message>
     <message>
         <source>Active window start/stop</source>
@@ -9699,11 +9772,6 @@ Applies to the next capture.</translation>
         <translation>Hotkey: puts the most recent screenshot back on the clipboard.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4681"/>
-        <source>Copies the last screenshot taken in this session, whenever you press it. A dedicated shortcut never collides with the normal Ctrl+C - this replaces the old 2-second Ctrl+C grab, which could steal an ordinary copy right after a capture.</source>
-        <translation>Copies the last screenshot taken in this session, whenever you press it. A dedicated shortcut never collides with the normal Ctrl+C - this replaces the old 2-second Ctrl+C grab, which could steal an ordinary copy right after a capture.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2621"/>
         <location filename="../qml/pages/SettingsPage.qml" line="5277"/>
         <source>Instant replay</source>
@@ -9712,11 +9780,6 @@ Applies to the next capture.</translation>
     <message>
         <source>Starts the rolling replay ring; later presses save the recent segment window.</source>
         <translation type="vanished">Starts the rolling replay ring; later presses save the recent segment window.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4770"/>
-        <source>The first press opens the screen-sharing portal and starts the bounded encoded ring. While it is active, each press saves the latest configured duration without stopping capture.</source>
-        <translation>The first press opens the screen-sharing portal and starts the bounded encoded ring. While it is active, each press saves the latest configured duration without stopping capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4726"/>
@@ -9901,11 +9964,6 @@ Applies to the next capture.</translation>
         <translation type="vanished">Whole screen: the monitor under the pointer. Game window: only the game, even when something covers it.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2671"/>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. On KDE Plasma the recording follows that window; on Windows its area is recorded; elsewhere the whole screen is. A change applies the next time instant replay starts.</source>
-        <translation>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. On KDE Plasma the recording follows that window; on Windows its area is recorded; elsewhere the whole screen is. A change applies the next time instant replay starts.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2843"/>
         <source>Stopping instant replay saves everything it recorded as one session recording, to cut clips from later on the Clips page.</source>
         <translation>Stopping instant replay saves everything it recorded as one session recording, to cut clips from later on the Clips page.</translation>
@@ -9918,11 +9976,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="2853"/>
         <source>Session recordings folder</source>
         <translation>Session recordings folder</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2860"/>
-        <source>Pick a big second drive here: the session is also recorded into this folder while it runs, not onto the system disk.</source>
-        <translation>Pick a big second drive here: the session is also recorded into this folder while it runs, not onto the system disk.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2875"/>
@@ -9939,11 +9992,6 @@ Applies to the next capture.</translation>
         <translation>Start automatically</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2651"/>
-        <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, and on Linux also Proton games from Heroic, Lutris or Bottles, games using GameMode, and cloud gaming in the GeForce NOW, Steam Link, Moonlight, Boosteroid or Greenlight app, or in a browser app window; it stops when the game closes. It keeps running while you record.</source>
-        <translation>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, and on Linux also Proton games from Heroic, Lutris or Bottles, games using GameMode, and cloud gaming in the GeForce NOW, Steam Link, Moonlight, Boosteroid or Greenlight app, or in a browser app window; it stops when the game closes. It keeps running while you record.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2661"/>
         <source>Replay length</source>
         <translation>Replay length</translation>
@@ -9957,16 +10005,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="2705"/>
         <source>What clips include</source>
         <translation>What clips include</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2709"/>
-        <source>System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording &gt; Audio.</source>
-        <translation>System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording &gt; Audio.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2716"/>
-        <source>The game&apos;s sound, and everything else you hear.</source>
-        <translation>The game&apos;s sound, and everything else you hear.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2722"/>
@@ -10228,11 +10266,6 @@ Applies to the next capture.</translation>
         <translation>Whether the trim editor can show a live video preview.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5096"/>
-        <source>Needs the QtMultimedia QML module (qt6-qtmultimedia). Without it the trim editor falls back to a slider-only range picker.</source>
-        <translation>Needs the QtMultimedia QML module (qt6-qtmultimedia). Without it the trim editor falls back to a slider-only range picker.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5111"/>
         <source>Copy log</source>
         <translation>Copy log</translation>
@@ -10334,11 +10367,6 @@ Applies to the next capture.</translation>
         <translation>Watermark</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2893"/>
-        <source>Game pictures from SteamGridDB</source>
-        <translation>Game pictures from SteamGridDB</translation>
-    </message>
-    <message>
         <source>For games that Steam, Heroic and Lutris have no picture of. With your own free SteamGridDB API key, Unisic sends such a game&apos;s name to steamgriddb.com and keeps the picture it finds. Left empty, nothing is sent.</source>
         <translation type="vanished">For games that Steam, Heroic and Lutris have no picture of. With your own free SteamGridDB API key, Unisic sends such a game&apos;s name to steamgriddb.com and keeps the picture it finds. Left empty, nothing is sent.</translation>
     </message>
@@ -10358,11 +10386,6 @@ Applies to the next capture.</translation>
         <translation>Game pictures from Wikipedia</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2927"/>
-        <source>For a game none of the above has a picture of, uses the picture of its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</source>
-        <translation>For a game none of the above has a picture of, uses the picture of its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2928"/>
         <source>A game Wikipedia has no picture of either shows its icon, the one your taskbar shows.</source>
         <translation>A game Wikipedia has no picture of either shows its icon, the one your taskbar shows.</translation>
@@ -10376,11 +10399,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="3777"/>
         <source>WebP is the usual answer: it keeps transparency and is far smaller than PNG. JPEG is smaller still but drops transparency, so a capture with any keeps its original file.</source>
         <translation>WebP is the usual answer: it keeps transparency and is far smaller than PNG. JPEG is smaller still but drops transparency, so a capture with any keeps its original file.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4742"/>
-        <source>Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.</source>
-        <translation>Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5089"/>
@@ -10525,11 +10543,6 @@ Applies to the next capture.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="4179"/>
         <source>Custom themes</source>
         <translation>Custom themes</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4181"/>
-        <source>Drop .json theme files into the themes folder - they appear in the list above and reload live while you edit them.</source>
-        <translation>Drop .json theme files into the themes folder - they appear in the list above and reload live while you edit them.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4182"/>
@@ -12986,8 +12999,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="280"/>
-        <source>Screenshots, screen recording and clips, built for Wayland.</source>
-        <translation>Screenshots, screen recording and clips, built for Wayland.</translation>
+        <source>Screenshots, screen recording and clips.</source>
+        <translation>Screenshots, screen recording and clips.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="289"/>

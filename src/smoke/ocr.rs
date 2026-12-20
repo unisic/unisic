@@ -271,7 +271,8 @@ mod tests {
         assert_eq!(*d.get_pixel(320, 240), Rgba([220, 30, 30, 255]));
         assert_eq!(*d.get_pixel(10, 10), Rgba([128, 128, 128, 255]));
         assert!(d.pixels().any(|p| p[1] > 30 && p[1] < 128), "the edge is antialiased");
-        assert!(proc_mb("VmRSS:").ends_with(" MB"));
+        // Only Linux has /proc: elsewhere the smoke report says n/a.
+        assert_eq!(proc_mb("VmRSS:").ends_with(" MB"), cfg!(target_os = "linux"));
         assert_eq!(proc_mb("NoSuchField:"), "n/a");
     }
 }

@@ -58,8 +58,8 @@ const TOOLS: &[(&str, &[&str])] = &[
     ("grim", &["grim"]),
     ("PipeWire tools", &["pw-record", "pw-dump", "pw-play"]),
 ];
-// RuntimeTools_win.cpp: ffmpeg ships beside the exe and curl in System32; the rest goes
-// through the system's own APIs.
+// RuntimeTools_win.cpp: curl comes in System32, ffmpeg from the user (winget, see
+// CZYTAJ.txt); the rest goes through the system's own APIs.
 #[cfg(windows)]
 const TOOLS: &[(&str, &[&str])] = &[("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]), ("curl", &["curl"])];
 // macOS: ffmpeg from Homebrew; screencapture, curl and zip come with the system.
@@ -79,6 +79,10 @@ pub fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
         (label, missing.is_empty(), detail)
     };
     let mut rows: Vec<_> = TOOLS.iter().copied().map(row).collect();
+    // Windows runs PaddleOCR only, from the bundle: a missing Tesseract pack is no gap there.
+    if cfg!(windows) {
+        return rows;
+    }
     let packs = tessdata();
     let langs = packs.iter().any(|p| p != "osd" && p != "equ");
     rows.push((
@@ -360,7 +364,7 @@ pub fn screencast_portal() -> bool {
 pub fn capable(what: &str) -> bool {
     static CAPS: OnceLock<[bool; 5]> = OnceLock::new();
     let [notifications, layer_shell, border, kwin, portal] = *CAPS.get_or_init(|| {
-        let globals = wayland_globals();
+        let globals = unisic_kit::chrome::wayland_globals();
         let has = |name: &str| globals.as_ref().is_some_and(|g| g.iter().any(|i| i == name));
         let layer_shell = has("zwlr_layer_shell_v1");
         // capRecordBorder: layer-shell, an X11 session, KWin's fullscreen fallback or XWayland.
@@ -388,28 +392,6 @@ pub fn capable(what: &str) -> bool {
         "video-preview" => find("ffmpeg", &std::env::var_os("PATH").unwrap_or_default()).is_some(),
         _ => false,
     }
-}
-
-// The interfaces the compositor offers; None when this is not a Wayland session.
-#[cfg(target_os = "linux")]
-fn wayland_globals() -> Option<Vec<String>> {
-    use wayland_client::{
-        Connection, Dispatch, QueueHandle,
-        globals::{GlobalListContents, registry_queue_init},
-        protocol::wl_registry::{Event, WlRegistry},
-    };
-    struct Nothing;
-    impl Dispatch<WlRegistry, GlobalListContents> for Nothing {
-        fn event(_: &mut Self, _: &WlRegistry, _: Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
-    }
-    let conn = Connection::connect_to_env().ok()?;
-    let (globals, _) = registry_queue_init::<Nothing>(&conn).ok()?;
-    Some(globals.contents().with_list(|list| list.iter().map(|g| g.interface.clone()).collect()))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn wayland_globals() -> Option<Vec<String>> {
-    None
 }
 
 /// InputPermission::probe: the click and key overlays can read the input devices.
@@ -792,23 +774,28 @@ mod tests {
     fn report_names_what_is_missing() {
         let dir = std::env::temp_dir().join(format!("unisic-syscheck-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("ffmpeg"), "#!/bin/sh\necho 'ffmpeg version 9.9 test'\n").unwrap();
-        std::fs::write(dir.join("curl"), "").unwrap();
+        // Windows finds a tool only by its .exe name.
+        let (ffmpeg, curl) = (dir.join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX)), dir.join(format!("curl{}", std::env::consts::EXE_SUFFIX)));
+        std::fs::write(&ffmpeg, "#!/bin/sh\necho 'ffmpeg version 9.9 test'\n").unwrap();
+        std::fs::write(&curl, "").unwrap();
         #[cfg(unix)]
-        std::fs::set_permissions(dir.join("ffmpeg"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&ffmpeg, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         let rows = report(dir.as_os_str());
         assert_eq!(rows[0], ("ffmpeg / ffprobe", false, "Missing from this install: ffprobe.".into()));
         assert!(rows.contains(&("curl", true, "Found.".into())));
+        assert_eq!(rows.iter().any(|row| row.0 == "OCR language pack"), !cfg!(windows));
         let text = diagnostics(dir.as_os_str(), "portal", std::path::Path::new("/cfg/settings.json"), Some("not loaded"), [true, false]);
         assert!(text.contains("\nKWin on bus: yes\nForce blur (Better Blur): not loaded\n\n[Capabilities]\n"), "{text}");
         assert!(text.contains("\nScreenshot cursor: yes\nCursor metadata: no\nVideo playback: "), "{text}");
-        assert!(text.contains("zip: MISSING\n") && text.contains(&format!("curl: {}\n", dir.join("curl").display())), "{text}");
+        // Windows zips with its own code: no zip row there.
+        assert!(text.contains("zip: MISSING\n") != cfg!(windows), "{text}");
+        assert!(text.contains(&format!("curl: {}\n", curl.display())), "{text}");
         assert!(text.contains("\n\n[Log]\nFile: (memory only)\nBuffered lines: ") && text.contains("\nPrevious run: "), "{text}");
         assert!(text.starts_with(&format!("Unisic GPUI {} (build ", env!("CARGO_PKG_VERSION"))), "{text}");
         assert!(text.contains("config: /cfg/settings.json\n\n[Desktop]\n") && text.contains("\nKWin on bus: "), "{text}");
         assert!(text.contains("\n\n[Capabilities]\nRecording (ScreenCast): ") && text.contains("\nGlobal hotkey backend: portal\n\n[External tools]\n"), "{text}");
         #[cfg(unix)]
-        assert!(text.contains(&format!("ffmpeg: {}\n  ffmpeg version 9.9 test\nffprobe: MISSING\n", dir.join("ffmpeg").display())), "{text}");
+        assert!(text.contains(&format!("ffmpeg: {}\n  ffmpeg version 9.9 test\nffprobe: MISSING\n", ffmpeg.display())), "{text}");
         #[cfg(unix)]
         assert!(text.contains("\nVideo playback: yes\n"), "{text}");
         let bare = diagnostics(std::ffi::OsStr::new(""), "portal", std::path::Path::new("/cfg"), None, [false, true]);

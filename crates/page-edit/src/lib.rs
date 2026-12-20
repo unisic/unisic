@@ -348,9 +348,9 @@ fn art_canvas(k: f32) -> Div {
 
 // Zrzut z naniesionymi znakami edytora: pikseloza, ramka z numerem kroku, strzalka.
 fn edit_image_art(k: f32) -> Div {
-    let tertiary = rgb(TERTIARY);
+    let tertiary = card_fill(rgb(TERTIARY));
     art_canvas(k)
-        .child(bx(k, 28., 14., 164., 104., 5., rgb(SECONDARY)))
+        .child(bx(k, 28., 14., 164., 104., 5., card_fill(rgb(SECONDARY))))
         .child(bx(k, 40., 26., 52., 5., 2.5, tertiary))
         .child(bx(k, 40., 38., 76., 44., 3., tertiary))
         .child(bx(k, 124., 38., 56., 5., 2.5, tertiary))
@@ -377,11 +377,12 @@ fn edit_image_art(k: f32) -> Div {
 
 // Tasma filmu z ramka zachowanego zakresu nad osia czasu z dwoma uchwytami.
 fn trim_video_art(k: f32) -> Div {
-    let tertiary = rgb(TERTIARY);
+    let tertiary = card_fill(rgb(TERTIARY));
     let accent = rgb(ACCENT);
-    let dim = alpha(BACKGROUND_DEEP, 0.62);
+    let mut dim = card_fill(rgb(BACKGROUND_DEEP));
+    dim.a *= 0.62;
     art_canvas(k)
-        .child(bx(k, 14., 18., 192., 62., 4., rgb(SECONDARY)))
+        .child(bx(k, 14., 18., 192., 62., 4., card_fill(rgb(SECONDARY))))
         .children((0..12).flat_map(|i| {
             let x = 19. + i as f32 * 16.;
             let hole = alpha(BACKGROUND_DEEP, 0.5);

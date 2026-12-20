@@ -4194,6 +4194,42 @@
         <translation>Не больше 16384 пикс. по стороне и 64 мегапикселей всего.</translation>
     </message>
     <message>
+        <source>Rename</source>
+        <translation>Переименовать</translation>
+    </message>
+    <message>
+        <source>Renamed to %1</source>
+        <translation>Переименовано в %1</translation>
+    </message>
+    <message>
+        <source>A file with this name is already there</source>
+        <translation>Файл с таким именем уже есть</translation>
+    </message>
+    <message>
+        <source>Could not rename the file</source>
+        <translation>Не удалось переименовать файл</translation>
+    </message>
+    <message>
+        <source>Clicking a capture opens</source>
+        <translation>Щелчок по снимку открывает</translation>
+    </message>
+    <message>
+        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
+        <translation>На карточке, в истории и среди последних снимков. Запись открывается в окне обрезки или, вместо плавающего просмотра, в системном проигрывателе.</translation>
+    </message>
+    <message>
+        <source>System app</source>
+        <translation>Системное приложение</translation>
+    </message>
+    <message>
+        <source>Floating preview</source>
+        <translation>Плавающий просмотр</translation>
+    </message>
+    <message>
+        <source>Glass windows</source>
+        <translation>Стеклянные окна</translation>
+    </message>
+    <message>
         <location filename="../qml/EditorWindow.qml" line="627"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
@@ -6460,10 +6496,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Геймпад: сохранить клип</translation>
     </message>
     <message>
-        <source>Game controllers are read on Linux and Windows only.</source>
-        <translation>Геймпады читаются только в Linux и Windows.</translation>
-    </message>
-    <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
         <translation>Сохраняйте клипы с геймпада, даже в игре: удерживайте Home (кнопку Xbox или PS) и нажмите плечевую кнопку.</translation>
     </message>
@@ -6478,6 +6510,268 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 </context>
 <context>
     <name>SettingsPage</name>
+    <message>
+        <source>Custom</source>
+        <translation>Своё</translation>
+    </message>
+    <message>
+        <source>Frosted glass</source>
+        <translation>Матовое стекло</translation>
+    </message>
+    <message>
+        <source>Liquid Glass</source>
+        <translation>Liquid Glass</translation>
+    </message>
+    <message>
+        <source>Blur behind</source>
+        <translation>Размытие фона</translation>
+    </message>
+    <message>
+        <source>Blurs what shows through the glass. Off, it stays sharp.</source>
+        <translation>Размывает то, что видно сквозь стекло. Если выключено, остаётся чётким.</translation>
+    </message>
+    <message>
+        <source>Glass opacity: %1%</source>
+        <translation>Непрозрачность стекла: %1%</translation>
+    </message>
+    <message>
+        <source>How much of the window&apos;s color stays over what shows through.</source>
+        <translation>Сколько цвета окна остаётся поверх того, что просвечивает.</translation>
+    </message>
+    <message>
+        <source>How strong the blur is, the desktop decides; the presets and Custom set how much of the window stays over it.</source>
+        <translation>Силу размытия задаёт рабочий стол; пресеты и «Своё» задают, сколько окна остаётся поверх.</translation>
+    </message>
+    <message>
+        <source>Makes window backgrounds see-through. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.</source>
+        <translation>Делает фон окон прозрачным. Матовое стекло мягкое, Liquid Glass прозрачное, «Своё» настраивается ниже.</translation>
+    </message>
+    <message>
+        <source>Makes window backgrounds see-through. Frosted glass takes the strength set in COSMIC&apos;s Appearance settings, where turning it on turns it on here too. Liquid Glass is a clear pane, Custom sets both below.</source>
+        <translation>Делает фон окон прозрачным. Матовое стекло берёт силу из настроек внешнего вида COSMIC; включённое там, оно включается и здесь. Liquid Glass прозрачное, «Своё» настраивается ниже.</translation>
+    </message>
+    <message>
+        <source>This desktop does not let apps pause its notifications.</source>
+        <translation>Этот рабочий стол не позволяет приложениям приостанавливать уведомления.</translation>
+    </message>
+    <message>
+        <source>Puts the stamp on every new screenshot before it is saved, copied or uploaded.</source>
+        <translation>Ставит штамп на каждый новый снимок до того, как он будет сохранён, скопирован или загружен.</translation>
+    </message>
+    <message>
+        <source>Game controllers cannot be read on this system.</source>
+        <translation>В этой системе геймпады не читаются.</translation>
+    </message>
+    <message>
+        <source>The game&apos;s sound and everything else you hear. The same switch as under Recording.</source>
+        <translation>Звук игры и всё остальное, что вы слышите. Тот же переключатель, что и в разделе «Запись».</translation>
+    </message>
+    <message>
+        <source>Your voice, from the microphone input chosen under Recording.</source>
+        <translation>Ваш голос, с входа микрофона, выбранного в разделе «Запись».</translation>
+    </message>
+    <message>
+        <source>Where saved clips go. Left empty, they go to the recordings folder.</source>
+        <translation>Куда сохраняются клипы. Если пусто, они попадают в папку записей.</translation>
+    </message>
+    <message>
+        <source>The session is written here while it runs, so pick a big drive rather than the system disk. Left empty, it goes to the clips folder.</source>
+        <translation>Сессия пишется сюда, пока идёт, поэтому выберите большой диск, а не системный. Если пусто, она попадает в папку клипов.</translation>
+    </message>
+    <message>
+        <source>SteamGridDB API key</source>
+        <translation>Ключ API SteamGridDB</translation>
+    </message>
+    <message>
+        <source>With your own free key, games take their pictures from steamgriddb.com first, which gets each game&apos;s name. Left empty, nothing is sent and pictures come from the game launchers on this computer.</source>
+        <translation>С вашим бесплатным ключом картинки игр сначала берутся с steamgriddb.com, который получает название каждой игры. Если пусто, ничего не отправляется, а картинки берутся из игровых лаунчеров на этом компьютере.</translation>
+    </message>
+    <message>
+        <source>When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</source>
+        <translation>Если ни в одном другом источнике нет картинки игры, берётся картинка из её статьи в Википедии. Отправляет название игры на en.wikipedia.org.</translation>
+    </message>
+    <message>
+        <source>Icons of the drawing tools in the editor and on the capture overlay.</source>
+        <translation>Значки инструментов рисования в редакторе и на оверлее захвата.</translation>
+    </message>
+    <message>
+        <source>Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.</source>
+        <translation>Запускается после каждого захвата, без оболочки, и останавливается через две минуты. $input — файл захвата, $output — необязательный файл результата.</translation>
+    </message>
+    <message>
+        <source>Runs the command above after every capture.</source>
+        <translation>Выполняет команду выше после каждого захвата.</translation>
+    </message>
+    <message>
+        <source>Where screenshots are saved.</source>
+        <translation>Куда сохраняются снимки экрана.</translation>
+    </message>
+    <message>
+        <source>Recordings folder</source>
+        <translation>Папка записей</translation>
+    </message>
+    <message>
+        <source>Where videos and GIFs are saved.</source>
+        <translation>Куда сохраняются видео и GIF.</translation>
+    </message>
+    <message>
+        <source>Tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (a counter), %window% and %process% (the window in front).</source>
+        <translation>Подстановки: %date%, %time%, %datetime%, %unix%, %rand%, %i% (счётчик), %window% и %process% (активное окно).</translation>
+    </message>
+    <message>
+        <source>Click a button on the preview to hide it from the card.</source>
+        <translation>Нажмите кнопку на превью, чтобы скрыть её с карточки.</translation>
+    </message>
+    <message>
+        <source>This desktop has no notification service and does not let Unisic draw its own card, so no notification can be shown.</source>
+        <translation>На этом рабочем столе нет службы уведомлений, и он не даёт Unisic рисовать свою карточку, поэтому уведомления показать нельзя.</translation>
+    </message>
+    <message>
+        <source>This desktop does not let Unisic draw its own card, so the system&apos;s notifications are used instead.</source>
+        <translation>Этот рабочий стол не даёт Unisic рисовать свою карточку, поэтому вместо неё используются системные уведомления.</translation>
+    </message>
+    <message>
+        <source>Only Unisic&apos;s own card has styles; the system draws its notifications itself.</source>
+        <translation>Стили есть только у собственной карточки Unisic; свои уведомления система рисует сама.</translation>
+    </message>
+    <message>
+        <source>The system places its notifications itself.</source>
+        <translation>Система сама размещает свои уведомления.</translation>
+    </message>
+    <message>
+        <source>Volume of the capture and recording sounds. 0 mutes them.</source>
+        <translation>Громкость звуков захвата и записи. 0 выключает их.</translation>
+    </message>
+    <message>
+        <source>Colors of the whole app. System follows your desktop&apos;s light or dark mode and accent color.</source>
+        <translation>Цвета всего приложения. «Системная» следует светлому или тёмному режиму и акцентному цвету рабочего стола.</translation>
+    </message>
+    <message>
+        <source>Put .json theme files in the themes folder. They show up in the list above and reload while you edit them.</source>
+        <translation>Положите файлы тем .json в папку тем. Они появятся в списке выше и перезагружаются, пока вы их редактируете.</translation>
+    </message>
+    <message>
+        <source>On: the desktop&apos;s own title bar and borders. Off: Unisic draws its own title bar in the app&apos;s colors.</source>
+        <translation>Вкл.: заголовок и рамки рабочего стола. Выкл.: Unisic рисует свой заголовок в цветах приложения.</translation>
+    </message>
+    <message>
+        <source>This desktop cannot blur what is behind a window.</source>
+        <translation>Этот рабочий стол не умеет размывать то, что за окном.</translation>
+    </message>
+    <message>
+        <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
+        <translation>Нажмите на значок, чтобы использовать его в трее. Ваши файлы .png и .svg из папки значков тоже появятся здесь.</translation>
+    </message>
+    <message>
+        <source>Hotkey: start or stop a video of the window you pick.</source>
+        <translation>Горячая клавиша: начать или остановить видео выбранного окна.</translation>
+    </message>
+    <message>
+        <source>Hotkey: start or stop a video of the window in front.</source>
+        <translation>Горячая клавиша: начать или остановить видео активного окна.</translation>
+    </message>
+    <message>
+        <source>Hotkey: capture the full screen.</source>
+        <translation>Горячая клавиша: снимок всего экрана.</translation>
+    </message>
+    <message>
+        <source>Starts Unisic hidden in the tray when you log in, so hotkeys work right away.</source>
+        <translation>Запускает Unisic, скрытым в трее, при входе в систему, чтобы горячие клавиши работали сразу.</translation>
+    </message>
+    <message>
+        <source>Only the latest release version is fetched from GitHub; nothing about you or your system is sent. Where Unisic can update itself, the new version is downloaded in the background and starts on the next launch. An install from a package manager is updated by that package manager.</source>
+        <translation>С GitHub запрашивается только номер последней версии; ничего о вас или вашей системе не отправляется. Там, где Unisic может обновляться сам, новая версия скачивается в фоне и запускается при следующем старте. Установку из менеджера пакетов обновляет этот менеджер.</translation>
+    </message>
+    <message>
+        <source>Lists the helper programs and data files Unisic uses and names any that are missing, so you know what to repair.</source>
+        <translation>Перечисляет вспомогательные программы и файлы данных, которые использует Unisic, и называет отсутствующие, чтобы было ясно, что чинить.</translation>
+    </message>
+    <message>
+        <source>Copies your Unisic version, desktop and session, and the tools Unisic found to the clipboard. Nothing is sent anywhere: you paste it into an issue yourself.</source>
+        <translation>Копирует в буфер обмена версию Unisic, рабочий стол и сеанс, а также найденные Unisic инструменты. Ничего никуда не отправляется: вы сами вставляете это в issue.</translation>
+    </message>
+    <message>
+        <source>Applies to screenshots and recordings. Where the desktop offers only its plain screenshot dialog, the cursor cannot be included.</source>
+        <translation>Относится к снимкам и записям. Там, где рабочий стол даёт только простой диалог снимка экрана, курсор включить нельзя.</translation>
+    </message>
+    <message>
+        <source>Applies to screenshots and recordings.</source>
+        <translation>Относится к снимкам и записям.</translation>
+    </message>
+    <message>
+        <source>Taken from the default playback device. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
+        <translation>Берётся с устройства воспроизведения по умолчанию. Смешивается с микрофоном, когда включены оба. У GIF нет звука.</translation>
+    </message>
+    <message>
+        <source>Needs “Include mouse cursor”. Unisic draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it, so a game that hides the cursor stays cursor-less.</source>
+        <translation>Нужен параметр «Включать курсор мыши». Unisic сам рисует указатель, чёткий и с ореолом. Указатель скрыт всякий раз, когда его скрывает рабочий стол, поэтому игра, прячущая курсор, остаётся без него.</translation>
+    </message>
+    <message>
+        <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, Proton games from Heroic, Lutris or Bottles, games using GameMode, and cloud gaming in the GeForce NOW, Steam Link, Moonlight, Boosteroid or Greenlight app, or in a browser app window; it stops when the game closes. It keeps running while you record.</source>
+        <translation>При запуске Unisic: с запуска, пока вы его не остановите. Пока запущена игра: игры, запущенные через Steam, игры Proton из Heroic, Lutris или Bottles, игры с GameMode и облачный гейминг в приложении GeForce NOW, Steam Link, Moonlight, Boosteroid или Greenlight либо в окне приложения браузера; останавливается, когда игра закрывается. Продолжает работать, пока вы записываете.</translation>
+    </message>
+    <message>
+        <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam or installed by another launcher, and cloud gaming apps such as GeForce NOW or Moonlight; it stops when the game closes. It keeps running while you record.</source>
+        <translation>При запуске Unisic: с запуска, пока вы его не остановите. Пока запущена игра: игры, запущенные через Steam или установленные другим лаунчером, и приложения облачного гейминга, такие как GeForce NOW или Moonlight; останавливается, когда игра закрывается. Продолжает работать, пока вы записываете.</translation>
+    </message>
+    <message>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change applies the next time instant replay starts.</source>
+        <translation>«Окно игры» находит окно запущенной игры или берёт активное окно, если игра не обнаружена. Запись следует за этим окном, если рабочий стол это позволяет, иначе записывается весь экран. Изменение вступит в силу при следующем запуске мгновенного повтора.</translation>
+    </message>
+    <message>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change applies the next time instant replay starts.</source>
+        <translation>«Окно игры» находит окно запущенной игры или берёт активное окно, если игра не обнаружена, и записывает область экрана, которую занимает это окно. Изменение вступает в силу при следующем запуске мгновенного повтора.</translation>
+    </message>
+    <message>
+        <source>It never takes a click. Instant replay records what is on the screen, so the dot is in your clips too.</source>
+        <translation>Она никогда не перехватывает клики. Мгновенный повтор записывает то, что на экране, поэтому точка попадает и в клипы.</translation>
+    </message>
+    <message>
+        <source>“System” takes icons from your desktop icon theme; “custom” uses the bundled monochrome set that follows the app theme.</source>
+        <translation>«Системные» берут значки из темы значков рабочего стола; «свои» используют встроенный монохромный набор, который следует теме приложения.</translation>
+    </message>
+    <message>
+        <source>If the program is missing or fails, the other actions still run. Example: oxipng -o 4 $input --out $output</source>
+        <translation>Если программы нет или она завершится с ошибкой, остальные действия всё равно выполнятся. Пример: oxipng -o 4 $input --out $output</translation>
+    </message>
+    <message>
+        <source>On: the capture notification is Unisic&apos;s own always-on-top card, with the position, style and auto-hide options below.
+Off or unsupported: a native desktop notification is shown instead. The capture feedback itself never disappears; use the master switch above to silence everything.</source>
+        <translation>Вкл.: уведомление о захвате — собственная карточка Unisic поверх всех окон, с параметрами положения, стиля и автоскрытия ниже.
+Выкл. или не поддерживается: вместо неё показывается обычное уведомление рабочего стола. Сообщение о захвате никогда не пропадает; чтобы заглушить всё, используйте главный переключатель выше.</translation>
+    </message>
+    <message>
+        <source>Applies to the card Unisic draws itself. Native desktop notifications are placed by the system and ignore this.</source>
+        <translation>Относится к карточке, которую Unisic рисует сам. Обычные уведомления рабочего стола размещает система, и они это игнорируют.</translation>
+    </message>
+    <message>
+        <source>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way.</source>
+        <translation>Unisic уже держит карточку в стороне от панелей, которые резервируют себе место. Увеличьте значение, если док или панель всё равно мешают.</translation>
+    </message>
+    <message>
+        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready. Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
+        <translation>Короткий сигнал при снимке экрана, при начале записи и когда её файл готов. Включение возвращает каждому беззвучному сигналу звук по умолчанию; сами сигналы хранятся в файле настроек.</translation>
+    </message>
+    <message>
+        <source>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
+        <translation>Снимает весь экран, затем выполняет действия после захвата. «Снимки всего экрана» в разделе «Захват» могут ограничить это экраном под курсором.</translation>
+    </message>
+    <message>
+        <source>First press opens the recording setup for a region; pressing again while recording stops and saves the file. The emergency stop hotkey stops a recording at any time.</source>
+        <translation>Первое нажатие открывает настройку записи области; повторное нажатие во время записи останавливает её и сохраняет файл. Горячая клавиша аварийной остановки останавливает запись в любой момент.</translation>
+    </message>
+    <message>
+        <source>While instant replay runs, each press saves the last moments, as long as Replay length, without stopping it.</source>
+        <translation>Пока работает мгновенный повтор, каждое нажатие сохраняет последние моменты длиной в «Длительность повтора», не останавливая его.</translation>
+    </message>
+    <message>
+        <source>Needs FFmpeg on the PATH.</source>
+        <translation>Нужен FFmpeg в PATH.</translation>
+    </message>
+    <message>
+        <source>File name</source>
+        <translation>Имя файла</translation>
+    </message>
     <message>
         <source>Show clipping in Discord</source>
         <translation>Показывать запись клипов в Discord</translation>
@@ -6497,10 +6791,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <source>With this on, colors, stroke width, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</source>
         <translation>Если включено, цвета, толщина линии, шрифт, переключатели обводки и фона текста и заливка фигур, изменённые в редакторе или на оверлее захвата, не перезаписывают сохранённые значения по умолчанию: следующий сеанс снова начинается с заданных в Настройки, Редактор.</translation>
-    </message>
-    <message>
-        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready, played through the system audio (pw-play, paplay or aplay). Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
-        <translation>Короткий звук, когда сделан снимок экрана, когда начинается запись и когда её файл готов, воспроизводится через системный звук (pw-play, paplay или aplay). При включении каждый отключённый звук получает звук по умолчанию; сами звуки хранятся в файле настроек.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="291"/>
@@ -6762,16 +7052,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Запускать при входе в систему (свёрнутым в трей)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1409"/>
-        <source>Launches Unisic automatically when you log in.</source>
-        <translation>Запускает Unisic автоматически при входе в систему.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1410"/>
-        <source>Creates an XDG autostart entry that starts the app hidden in the tray, so hotkeys work right away without a visible window.</source>
-        <translation>Создаёт запись автозапуска XDG, которая стартует приложение скрытым в трее, чтобы горячие клавиши работали сразу, без видимого окна.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3665"/>
         <source>Open file after saving</source>
         <translation>Открывать файл после сохранения</translation>
@@ -6933,11 +7213,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>После снимка</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3366"/>
-        <source>Each enabled action runs immediately when the region is dropped. The editor opens alongside the others without blocking them.</source>
-        <translation>Каждое включённое действие выполняется сразу, как только область отпущена. Редактор открывается вместе с остальными, не блокируя их.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3378"/>
         <source>Copy image to clipboard</source>
         <translation>Копировать изображение в буфер обмена</translation>
@@ -6946,11 +7221,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location filename="../qml/pages/SettingsPage.qml" line="3380"/>
         <source>Puts every capture on the clipboard automatically.</source>
         <translation>Автоматически кладёт каждый снимок в буфер обмена.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3381"/>
-        <source>On Wayland the copy is mirrored through wl-copy (when installed), which keeps the clipboard content alive reliably even when no Unisic window has focus.</source>
-        <translation>В Wayland копия дублируется через wl-copy (если он установлен), что надёжно сохраняет содержимое буфера обмена даже без фокуса на окне Unisic.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3371"/>
@@ -7046,11 +7316,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <location filename="../qml/pages/SettingsPage.qml" line="1475"/>
         <source>Checks for a new release shortly after startup and once a day, then installs it in the background.</source>
         <translation>Проверяет наличие новой версии вскоре после запуска и раз в сутки, затем устанавливает её в фоне.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1476"/>
-        <source>Only the latest release version is fetched from the GitHub API - nothing about you or your system is sent. AppImage installs are downloaded and swapped in place automatically; the new version starts on the next launch (or via the tray&apos;s Restart entry). Package installs are updated by the system package manager instead.</source>
-        <translation>Из API GitHub запрашивается только номер последней версии - ничего о вас или вашей системе не отправляется. Установки AppImage скачиваются и подменяются на месте автоматически; новая версия запускается при следующем старте (или через пункт «Перезапустить» в трее). Пакетные установки обновляет системный менеджер пакетов.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1504"/>
@@ -7408,19 +7673,9 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Добавляет текстовый или графический штамп на снимок до того, как он будет сохранён, скопирован, отправлен, показан в истории или открыт в редакторе.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1956"/>
-        <source>Applies the selected stamp to every new screenshot.</source>
-        <translation>Применяет выбранный штамп к каждому новому снимку экрана.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2036"/>
         <source>Corner, center edge, or middle of the image for the watermark.</source>
         <translation>Угол, середина края или центр изображения для водяного знака.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3869"/>
-        <source>No notification support was detected on this desktop: there is no notification server and the compositor has no layer-shell, so Unisic cannot show any notification.</source>
-        <translation>На этом рабочем столе не найдено поддержки уведомлений: нет сервера уведомлений, а у композитора нет layer-shell, поэтому Unisic не может показать ни одного уведомления.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3871"/>
@@ -7432,31 +7687,9 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation type="vanished">Показывать уведомления приложения (стилизованные)</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3881"/>
-        <source>This compositor has no layer-shell support, so Unisic cannot draw its own stylized card. Native desktop notifications are used instead.</source>
-        <translation>У этого композитора нет поддержки layer-shell, поэтому Unisic не может рисовать свою стилизованную карточку. Вместо неё используются системные уведомления.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3882"/>
         <source>Draws capture notifications as Unisic&apos;s own themed card.</source>
         <translation>Рисует уведомления о снимках как собственную оформленную карточку Unisic.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3883"/>
-        <source>On: the capture notification is Unisic&apos;s stylized always-on-top card (layer-shell), with the position, style and auto-hide options below.
-Off or unsupported: a native desktop notification is shown instead - the capture feedback itself never disappears; use the master switch above to silence everything.</source>
-        <translation>Включено: уведомление о снимке - это собственная стилизованная карточка Unisic поверх всех окон (layer-shell), с параметрами положения, стиля и автоскрытия ниже.
-Выключено или не поддерживается: показывается системное уведомление рабочего стола - сам отклик о снимке никогда не пропадает; чтобы отключить всё, используйте общий выключатель выше.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3915"/>
-        <source>The system notification server decides the position here, because this compositor has no card for Unisic to place.</source>
-        <translation>Положение здесь определяет системный сервер уведомлений, потому что у этого композитора нет карточки, которую Unisic мог бы разместить.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3919"/>
-        <source>Applies to the card Unisic draws itself (the layer-shell card or the GNOME XWayland card). Native desktop notifications are placed by the system notification server and ignore this.</source>
-        <translation>Относится к карточке, которую Unisic рисует сам (карточка layer-shell или карточка GNOME XWayland). Системные уведомления размещает сервер уведомлений, и он это значение не учитывает.</translation>
     </message>
     <message>
         <source>Notification auto-hide</source>
@@ -7590,19 +7823,9 @@ Off or unsupported: a native desktop notification is shown instead - the capture
         <translation>Выполняется после каждой успешной отправки, в системном браузере по умолчанию.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3894"/>
-        <source>The style only applies to the card Unisic draws itself; a native notification is drawn by the system server.</source>
-        <translation>Стиль относится только к карточке, которую Unisic рисует сам; системное уведомление рисует сервер уведомлений.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4160"/>
         <source>Theme</source>
         <translation>Тема</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4162"/>
-        <source>Color theme for the whole app.</source>
-        <translation>Цветовая тема всего приложения.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4163"/>
@@ -7667,11 +7890,6 @@ Applies to the next capture.</source>
         <translation>Миниатюра</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4174"/>
-        <source>The System theme follows your desktop&apos;s light/dark mode and accent color.</source>
-        <translation>Тема «Система» следует за светлым или тёмным режимом вашего рабочего стола и его цветом акцента.</translation>
-    </message>
-    <message>
         <source>Toolbar icon size: %1 px</source>
         <translation type="vanished">Размер значков панели: %1 px</translation>
     </message>
@@ -7695,29 +7913,14 @@ Applies to the next capture.</source>
         <translation>Использовать системное оформление окна</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4209"/>
-        <source>Uses the desktop&apos;s normal title bar and borders.</source>
-        <translation>Использует обычные заголовок и рамки рабочего стола.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4210"/>
         <source>When off, Unisic draws its own frameless chrome. Turn this on if window dragging/snapping misbehaves on your compositor.</source>
         <translation>Когда выключено, Unisic рисует своё безрамочное оформление. Включите, если перетаскивание или прилипание окон работает неправильно в вашем композиторе.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4216"/>
-        <source>Off = Unisic draws its own title bar with themed minimize/maximize/close buttons.</source>
-        <translation>Выключено = Unisic рисует свой заголовок с оформленными кнопками свернуть, развернуть и закрыть.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4228"/>
         <source>System tray icon</source>
         <translation>Значок в системном трее</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4232"/>
-        <source>Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.</source>
-        <translation>Щёлкните по значку, чтобы использовать его в системном трее. Положите свои файлы .png/.svg в папку значков, и они появятся здесь автоматически.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4279"/>
@@ -7750,29 +7953,9 @@ Applies to the next capture.</source>
         <translation>Сбросить</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3254"/>
-        <source>Editor tool icons</source>
-        <translation>Значки инструментов редактора</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3258"/>
-        <source>Choose the icon set for the drawing tools only; the main app icons stay fixed.</source>
-        <translation>Выберите набор значков только для инструментов рисования; основные значки приложения остаются прежними.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3263"/>
         <source>Icon style</source>
         <translation>Стиль значков</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3265"/>
-        <source>Icon set used by the editor toolbars.</source>
-        <translation>Набор значков для панелей редактора.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3266"/>
-        <source>“System” takes icons from your desktop icon theme (with Breeze as fallback); “custom” uses the bundled monochrome set that follows the app theme.</source>
-        <translation>«Система» берёт значки из темы значков вашего рабочего стола (с Breeze как запасным вариантом); «свои» - это встроенный монохромный набор, следующий за темой приложения.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3269"/>
@@ -7832,11 +8015,6 @@ Applies to the next capture.</source>
         <translation>«Значок вверху» подписывает режим в плашке над экраном - этого не пропустить, но это полоса интерфейса поверх рабочего стола, который вы собираетесь снять. «Иконка по центру» вместо этого рисует иконку режима крупно и приглушённо в центре экрана, вырезая в ней ваше выделение: часть поверх кадрируемой области не рисуется, а остальное продолжает называть съёмку. Цветная рамка экрана и маркеры выделения остаются в обоих вариантах.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2901"/>
-        <source>With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game&apos;s name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.</source>
-        <translation>С вашим собственным бесплатным ключом API SteamGridDB каждая игра, в которую вы играете, сначала берёт картинку с steamgriddb.com: Unisic отправляет туда название игры и сохраняет найденную картинку. Если поле пустое, ничего не отправляется, а картинки берутся из Steam, Heroic и Lutris на вашем диске.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4399"/>
         <source>System tray menu</source>
         <translation>Меню в системном трее</translation>
@@ -7845,11 +8023,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="4403"/>
         <source>Choose which entries the tray menu shows. Open Unisic and Quit always stay.</source>
         <translation>Выберите, какие пункты показывает меню в трее. «Открыть Unisic» и «Выход» остаются всегда.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4636"/>
-        <source>Grabs the entire workspace silently (KWin path) or via the portal elsewhere, then runs the normal after-capture pipeline. The “Full screen captures” preference in Capture can narrow it to the screen under the cursor.</source>
-        <translation>Снимает всё рабочее пространство тихо (путь KWin) или через портал в остальных случаях, затем запускает обычный конвейер после снимка. Параметр «Снимки всего экрана» в разделе «Снимок» может сузить это до экрана под курсором.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4651"/>
@@ -8101,11 +8274,6 @@ Applies to the next capture.</source>
         <translation>Папка снимков</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3556"/>
-        <source>Recordings folder (GIF and video)</source>
-        <translation>Папка записей (GIF и видео)</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1782"/>
         <location filename="../qml/pages/SettingsPage.qml" line="5295"/>
         <source>Capture on release</source>
@@ -8180,11 +8348,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="2105"/>
         <source>Windows OCR is built into Windows and reads the languages installed for your Windows account. Tesseract uses its own language packs and the language settings below. When no Windows OCR language is installed, Unisic recognizes with Tesseract instead.</source>
         <translation>Windows OCR встроен в Windows и распознаёт языки, установленные для вашей учётной записи Windows. Tesseract использует собственные языковые пакеты и настройки языка ниже. Если ни один язык Windows OCR не установлен, Unisic распознаёт текст с помощью Tesseract.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2105"/>
-        <source>PaddleOCR ships with Unisic and needs no language packs. It reads Latin-script languages and Chinese.</source>
-        <translation>PaddleOCR входит в состав Unisic и не требует языковых пакетов. Распознаёт языки на латинице и китайский.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1485"/>
@@ -8292,11 +8455,6 @@ Applies to the next capture.</source>
         <translation>Скопировать текстовую сводку о вашей настройке для сообщения об ошибке.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1661"/>
-        <source>Copies your Unisic and Qt versions, desktop and session, compiled-in features and detected tools to the clipboard. Nothing is sent anywhere - you paste it into an issue yourself.</source>
-        <translation>Копирует в буфер обмена версии Unisic и Qt, рабочий стол и сеанс, встроенные возможности и найденные инструменты. Никуда ничего не отправляется - вы сами вставляете это в задачу.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1666"/>
         <location filename="../qml/pages/SettingsPage.qml" line="5259"/>
         <source>Copy diagnostics</source>
@@ -8352,11 +8510,6 @@ Applies to the next capture.</source>
         <translation>Обычный портал Screenshot не умеет включать курсор на этом рабочем столе.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1765"/>
-        <source>KWin ScreenShot2, grim and recording ScreenCast streams support cursor embedding. The plain portal Screenshot API does not expose a cursor mode.</source>
-        <translation>KWin ScreenShot2, grim и потоки записи ScreenCast умеют встраивать курсор. Обычный портальный API Screenshot режима курсора не предоставляет.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1769"/>
         <source>Do not disturb while capturing</source>
         <translation>Не беспокоить во время снимка</translation>
@@ -8365,11 +8518,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="1772"/>
         <source>Temporarily pauses desktop notifications during captures and recordings.</source>
         <translation>Временно приостанавливает уведомления рабочего стола на время снимков и записей.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1773"/>
-        <source>Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.</source>
-        <translation>Доступно в KDE Plasma; этот рабочий стол не предоставляет совместимого запрета уведомлений.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1774"/>
@@ -8512,11 +8660,6 @@ Applies to the next capture.</source>
         <translation>Режим предпросмотра</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1869"/>
-        <source>A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.</source>
-        <translation>Макет экрана, а не снимок: каждая настройка этой карточки рисуется здесь по мере изменения. Смените режим, чтобы увидеть слой, когда горячая клавиша запускает измерение или запись вместо снимка экрана.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1809"/>
         <source>Measurement copy format</source>
         <translation>Формат копирования измерений</translation>
@@ -8644,16 +8787,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="3415"/>
         <source>Command</source>
         <translation>Команда</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3417"/>
-        <source>Example: oxipng -o 4 $input --out $output</source>
-        <translation>Пример: oxipng -o 4 $input --out $output</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3418"/>
-        <source>If the program is missing or exits with an error, the other save/copy/upload/editor actions still continue.</source>
-        <translation>Если программы нет или она завершается с ошибкой, остальные действия (сохранение, копирование, отправка, редактор) всё равно продолжаются.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3425"/>
@@ -8852,11 +8985,6 @@ Applies to the next capture.</source>
         <translation>Наложения в записях</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2393"/>
-        <source>Needs “Include mouse cursor”. Unisic asks the portal for the cursor as data instead of burnt into the picture, then draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it - a game that hides the cursor stays cursor-less.</source>
-        <translation>Требуется «Включать курсор мыши». Unisic запрашивает у портала курсор как данные, а не впечатанным в изображение, и рисует указатель сам - чётким и с ореолом. Указатель скрыт всегда, когда его скрывает рабочий стол: игра, прячущая курсор, останется без курсора.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2312"/>
         <source>Audio</source>
         <translation>Звук</translation>
@@ -8970,11 +9098,6 @@ Applies to the next capture.</source>
         <translation>Открыть unisic.app/stats</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="1637"/>
-        <source>Unisic packages include or require FFmpeg, wl-clipboard and the OCR data packs. If one is missing, the installation is incomplete; the check names what must be repaired.</source>
-        <translation>Пакеты Unisic включают или требуют FFmpeg, wl-clipboard и пакеты данных OCR. Если чего-то не хватает, установка неполна; проверка укажет, что нужно исправить.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1673"/>
         <source>See, filter or copy what Unisic has been doing this run.</source>
         <translation>Посмотрите, отфильтруйте или скопируйте, что Unisic делал за этот запуск.</translation>
@@ -8987,11 +9110,6 @@ Applies to the next capture.</source>
     <message>
         <source>Applies to every capture started while the window is open, and to recordings. The window comes back as soon as the capture ends. Turn this off only when Unisic itself is the subject, for example when taking documentation screenshots.</source>
         <translation type="vanished">Действует для любого снимка, начатого при открытом окне, и для записей. Окно возвращается сразу после окончания снимка. Выключайте это, только когда сам Unisic и есть объект съёмки, например при подготовке снимков для документации.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2318"/>
-        <source>Taken from the default playback device through Windows loopback capture. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
-        <translation>Берётся с устройства воспроизведения по умолчанию через loopback-захват Windows. Смешивается с микрофоном, если включены оба. В GIF звука нет.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2336"/>
@@ -9012,11 +9130,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="2358"/>
         <source>Applications appear here while they play audio and the list updates by itself. A ticked application is remembered by name, so it stays ticked after it restarts, and every stream it has open is recorded. This can be mixed with the microphone or system audio.</source>
         <translation>Приложения появляются здесь, пока воспроизводят звук, а список обновляется сам. Отмеченное приложение запоминается по имени, поэтому остаётся отмеченным после перезапуска, и записывается каждый открытый им поток. Можно смешивать с микрофоном или системным звуком.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2371"/>
-        <source>Applies to video recordings (MP4/WebM); GIFs have no audio.</source>
-        <translation>Относится к видеозаписям (MP4/WebM); в GIF звука нет.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2233"/>
@@ -9084,11 +9197,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="3316"/>
         <source>Icon name for %1</source>
         <translation>Имя значка для %1</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3605"/>
-        <source>Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)</source>
-        <translation>Шаблон имени файла. Доступные подстановки: %date%, %time%, %datetime%, %unix%, %rand%, %i% (счётчик), %window%, %process% (окно на переднем плане)</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3621"/>
@@ -9217,16 +9325,6 @@ Applies to the next capture.</source>
         <translation>Зазор между карточкой снимка и краем экрана.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3933"/>
-        <source>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way - Wayland gives an app no way to see where those are, so this is the manual knob.</source>
-        <translation>Unisic и так держит карточку в стороне от панелей, которые резервируют себе место. Увеличьте это значение, если док или панель всё равно мешают: Wayland не даёт приложению никакой возможности узнать, где они, поэтому здесь остаётся ручная регулировка.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="3857"/>
-        <source>Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.</source>
-        <translation>Скройте кнопки, которые никогда не нажимаете; остальные разойдутся по освободившемуся месту. Кнопка всё равно появляется только тогда, когда снимок может её обеспечить: ссылка отправки, поддержка OCR, сохранённый файл.</translation>
-    </message>
-    <message>
         <source>On this page</source>
         <translation type="vanished">На этой странице</translation>
     </message>
@@ -9276,16 +9374,6 @@ Applies to the next capture.</source>
         <translation>Громкость звука: %1 %</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4114"/>
-        <source>Playback volume for the capture and recording sound cues.</source>
-        <translation>Громкость воспроизведения звуковых сигналов снимка и записи.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4115"/>
-        <source>0 is muted. Applied via the player (pw-play/paplay); aplay has no volume flag and plays at the sample level.</source>
-        <translation>0 - без звука. Применяется через проигрыватель (pw-play/paplay); у aplay нет параметра громкости, и он играет на уровне самого файла.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4565"/>
         <source>Registered directly with the X server (XGrabKey) for this X11 session. Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
         <translation>Регистрируются напрямую в X-сервере (XGrabKey) для этого сеанса X11. У каждого действия может быть несколько сочетаний: запишите одно, затем маленькой плашкой добавьте запасные (до 4). Убрать сочетание можно его крестиком.</translation>
@@ -9314,11 +9402,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="4594"/>
         <source>The emergency stop %1 is taken by another application and cannot be changed here. Free it in that application.</source>
         <translation>Аварийная остановка %1 занята другим приложением, и её нельзя изменить здесь. Освободите её в том приложении.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4708"/>
-        <source>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Alt+Esc is the always-on emergency stop (Windows keeps Ctrl+Esc for the Start menu).</source>
-        <translation>Первое нажатие открывает подготовку записи области; повторное нажатие во время записи останавливает её и завершает файл. Ctrl+Alt+Esc - всегда доступная аварийная остановка (Windows оставляет Ctrl+Esc за меню «Пуск»).</translation>
     </message>
     <message>
         <source>OCR region, Copy last capture, Instant replay, more recording, Measure, Edit and Upload</source>
@@ -9356,8 +9439,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
-        <source>It never takes a click. Instant replay records what is on the screen, so with Whole screen the dot is in your clips too; Game window on KDE Plasma leaves it out.</source>
-        <translation>Она никогда не перехватывает щелчки. Мгновенный повтор записывает то, что на экране, поэтому при «Весь экран» точка попадает и в клипы; «Окно игры» в KDE Plasma её не включает.</translation>
+        <source>It never takes a click. Instant replay records what is on the screen, so the dot can end up in your clips too.</source>
+        <translation>Она никогда не перехватывает клики. Мгновенный повтор записывает то, что на экране, поэтому точка может попасть и в ваши клипы.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2968"/>
@@ -9595,11 +9678,6 @@ Applies to the next capture.</source>
         <translation>Весь экран</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4635"/>
-        <source>Hotkey: capture all monitors at once.</source>
-        <translation>Горячая клавиша: снять все мониторы сразу.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4642"/>
         <source>Region</source>
         <translation>Область</translation>
@@ -9638,11 +9716,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="4706"/>
         <source>Hotkey: toggle video recording.</source>
         <translation>Горячая клавиша: включить или выключить запись видео.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4709"/>
-        <source>First press opens the recording setup for a region; pressing again while recording stops and finalizes the file. Ctrl+Esc is the always-on emergency stop.</source>
-        <translation>Первое нажатие открывает подготовку записи области; повторное нажатие во время записи останавливает её и завершает файл. Ctrl+Esc - всегда доступная аварийная остановка.</translation>
     </message>
     <message>
         <source>Active window start/stop</source>
@@ -9706,11 +9779,6 @@ Applies to the next capture.</source>
         <translation>Горячая клавиша: возвращает последний снимок в буфер обмена.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4681"/>
-        <source>Copies the last screenshot taken in this session, whenever you press it. A dedicated shortcut never collides with the normal Ctrl+C - this replaces the old 2-second Ctrl+C grab, which could steal an ordinary copy right after a capture.</source>
-        <translation>Копирует последний снимок, сделанный в этом сеансе, в любой момент по нажатию. Отдельное сочетание никогда не конфликтует с обычным Ctrl+C - это заменило прежний двухсекундный перехват Ctrl+C, который мог украсть обычное копирование сразу после снимка.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2621"/>
         <location filename="../qml/pages/SettingsPage.qml" line="5277"/>
         <source>Instant replay</source>
@@ -9719,11 +9787,6 @@ Applies to the next capture.</source>
     <message>
         <source>Starts the rolling replay ring; later presses save the recent segment window.</source>
         <translation type="vanished">Запускает кольцо повтора; следующие нажатия сохраняют окно последних отрезков.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4770"/>
-        <source>The first press opens the screen-sharing portal and starts the bounded encoded ring. While it is active, each press saves the latest configured duration without stopping capture.</source>
-        <translation>Первое нажатие открывает портал демонстрации экрана и запускает ограниченное кольцо с кодированием. Пока оно активно, каждое нажатие сохраняет последнюю заданную длительность, не останавливая захват.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4726"/>
@@ -9908,11 +9971,6 @@ Applies to the next capture.</source>
         <translation type="vanished">Весь экран: монитор под указателем. Окно игры: только игра, даже если её что-то закрывает.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2671"/>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. On KDE Plasma the recording follows that window; on Windows its area is recorded; elsewhere the whole screen is. A change applies the next time instant replay starts.</source>
-        <translation>«Окно игры» находит окно запущенной игры, а если игра не обнаружена, берёт окно на переднем плане. В KDE Plasma запись следует за этим окном; в Windows записывается его область; в остальных случаях весь экран. Изменение применяется при следующем запуске мгновенного повтора.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2843"/>
         <source>Stopping instant replay saves everything it recorded as one session recording, to cut clips from later on the Clips page.</source>
         <translation>Остановка мгновенного повтора сохраняет всё записанное как одну запись сеанса, из которой потом можно нарезать клипы на странице «Клипы».</translation>
@@ -9925,11 +9983,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="2853"/>
         <source>Session recordings folder</source>
         <translation>Папка записей сеансов</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2860"/>
-        <source>Pick a big second drive here: the session is also recorded into this folder while it runs, not onto the system disk.</source>
-        <translation>Выберите здесь большой второй диск: сеанс и во время записи пишется в эту папку, а не на системный диск.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2875"/>
@@ -9946,11 +9999,6 @@ Applies to the next capture.</source>
         <translation>Запускать автоматически</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2651"/>
-        <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, and on Linux also Proton games from Heroic, Lutris or Bottles, games using GameMode, and cloud gaming in the GeForce NOW, Steam Link, Moonlight, Boosteroid or Greenlight app, or in a browser app window; it stops when the game closes. It keeps running while you record.</source>
-        <translation>При запуске Unisic: с запуска, пока вы его не остановите. Пока запущена игра: игры, запущенные Steam, а в Linux также игры с Proton из Heroic, Lutris или Bottles, игры с GameMode и облачный гейминг в приложении GeForce NOW, Steam Link, Moonlight, Boosteroid или Greenlight либо в окне приложения браузера; останавливается при закрытии игры. Он продолжает работать во время записи.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2661"/>
         <source>Replay length</source>
         <translation>Длина повтора</translation>
@@ -9964,16 +10012,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="2705"/>
         <source>What clips include</source>
         <translation>Что попадает в клипы</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2709"/>
-        <source>System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording &gt; Audio.</source>
-        <translation>Системный звук включается тем же переключателем, что и для записей; переключатель микрофона отдельный. Сам микрофон выбирается в «Запись &gt; Звук».</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2716"/>
-        <source>The game&apos;s sound, and everything else you hear.</source>
-        <translation>Звук игры и всё остальное, что вы слышите.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2722"/>
@@ -10235,11 +10273,6 @@ Applies to the next capture.</source>
         <translation>Может ли окно обрезки показывать живой предпросмотр видео.</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="5096"/>
-        <source>Needs the QtMultimedia QML module (qt6-qtmultimedia). Without it the trim editor falls back to a slider-only range picker.</source>
-        <translation>Требуется модуль QML QtMultimedia (qt6-qtmultimedia). Без него окно обрезки переходит к выбору диапазона одними ползунками.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5111"/>
         <source>Copy log</source>
         <translation>Копировать журнал</translation>
@@ -10346,11 +10379,6 @@ Applies to the next capture.</source>
         <translation>Водяной знак</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2893"/>
-        <source>Game pictures from SteamGridDB</source>
-        <translation>Картинки игр из SteamGridDB</translation>
-    </message>
-    <message>
         <source>For games that Steam, Heroic and Lutris have no picture of. With your own free SteamGridDB API key, Unisic sends such a game&apos;s name to steamgriddb.com and keeps the picture it finds. Left empty, nothing is sent.</source>
         <translation type="vanished">Для игр, картинки которых нет у Steam, Heroic и Lutris. С вашим собственным бесплатным ключом API SteamGridDB Unisic отправляет название такой игры на steamgriddb.com и сохраняет найденную картинку. Если поле пустое, ничего не отправляется.</translation>
     </message>
@@ -10370,11 +10398,6 @@ Applies to the next capture.</source>
         <translation>Картинки игр из Википедии</translation>
     </message>
     <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="2927"/>
-        <source>For a game none of the above has a picture of, uses the picture of its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</source>
-        <translation>Для игры, картинки которой нет ни в одном из источников выше, используется картинка из её статьи в Википедии. Отправляет название игры на en.wikipedia.org.</translation>
-    </message>
-    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2928"/>
         <source>A game Wikipedia has no picture of either shows its icon, the one your taskbar shows.</source>
         <translation>Игра, картинки которой нет и в Википедии, показывает свой значок, тот же, что на панели задач.</translation>
@@ -10388,11 +10411,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="3777"/>
         <source>WebP is the usual answer: it keeps transparency and is far smaller than PNG. JPEG is smaller still but drops transparency, so a capture with any keeps its original file.</source>
         <translation>Обычно лучше всего WebP: он сохраняет прозрачность и намного меньше PNG. JPEG ещё меньше, но теряет прозрачность, поэтому снимок с прозрачностью остаётся в исходном файле.</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4742"/>
-        <source>Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.</source>
-        <translation>Горячая клавиша: начать или остановить видео одного окна: выбранного вами, а в Windows области окна на переднем плане.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5089"/>
@@ -10537,11 +10555,6 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="4179"/>
         <source>Custom themes</source>
         <translation>Свои темы</translation>
-    </message>
-    <message>
-        <location filename="../qml/pages/SettingsPage.qml" line="4181"/>
-        <source>Drop .json theme files into the themes folder - they appear in the list above and reload live while you edit them.</source>
-        <translation>Положите файлы тем .json в папку тем - они появятся в списке выше и будут перезагружаться вживую, пока вы их правите.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4182"/>
@@ -12994,8 +13007,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="280"/>
-        <source>Screenshots, screen recording and clips, built for Wayland.</source>
-        <translation>Снимки экрана, запись экрана и клипы, созданные для Wayland.</translation>
+        <source>Screenshots, screen recording and clips.</source>
+        <translation>Снимки экрана, запись экрана и клипы.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="289"/>

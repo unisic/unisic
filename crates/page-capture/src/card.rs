@@ -66,9 +66,12 @@ struct Card {
     order: String,
     /// Auto-hide: the whole time and what is left of it; None stays until closed.
     hide: Option<(Duration, Duration)>,
+    /// gpui's hit test on the card: see `inside`.
     hovered: bool,
     /// When the pointer left the card.
     exited: Option<Instant>,
+    /// When the countdown last went down a tick; None while it waits.
+    drained: Option<Instant>,
     /// From a press on the thumbnail until its release, or the end of its drag out.
     dragging: bool,
     /// Ticks left of the checkmark on Copy, and on Copy link.
@@ -236,7 +239,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         crate::through::no_frame(window);
         cx.new(|cx: &mut Context<Card>| {
             ticking(dev, window, cx);
-            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, dragging: false, copied: 0, linked: 0, sent, menu: None, popup: None, can_pick, remote: None }
+            Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, drained: None, dragging: false, copied: 0, linked: 0, sent, menu: None, popup: None, can_pick, remote: None }
         })
     };
     // CardSurface_win.cpp: the pointer's screen, and its work area so the taskbar stays
@@ -382,6 +385,7 @@ fn show_in_helper(capture: &Capture, history: &Entity<Vec<Entry>>, options: &Opt
             hide: None,
             hovered: false,
             exited: None,
+            drained: None,
             dragging: false,
             copied: 0,
             linked: 0,
@@ -441,6 +445,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
                 hide,
                 hovered: false,
                 exited: None,
+                drained: None,
                 dragging: false,
                 copied: 0,
                 linked: 0,
@@ -489,7 +494,7 @@ pub fn notify(mut capture: Capture, history: Entity<Vec<Entry>>, options: &Optio
             if capture.save(&history, cx)
                 && let Some(file) = &capture.file
             {
-                cx.open_with_system(file);
+                crate::open_capture(file, capture.entry.as_ref().is_none_or(|e| e.kind == "image"), cx);
             }
         }
         "copy" => {
@@ -661,24 +666,36 @@ impl Card {
         }
         match token {
             "dismiss" => false,
-            "preview" => {
-                self.preview(cx);
-                true
-            }
+            "preview" => !self.open(cx),
             _ => !TOKENS.iter().any(|(id, name)| *name == token && self.act(id, cx)),
         }
     }
 
-    /// The floating preview of a still, on a click on its thumbnail.
-    fn preview(&mut self, cx: &mut Context<Self>) {
-        if self.kind() != "image" {
-            return;
-        }
+    /// A click on the picture: what clickOpens asks for (see `crate::open_capture`), the
+    /// editor as the Edit button opens it. True when the card is done.
+    fn open(&mut self, cx: &mut Context<Self>) -> bool {
         if self.remote.is_some() {
-            return say("preview");
+            // The token keeps its old name: the helper and the app may be of two builds.
+            say("preview");
+            return false;
         }
-        if let Some((file, own)) = self.file_for_handover() {
-            crate::preview::open_with(&file, own, cx);
+        let image = self.kind() == "image";
+        match unisic_kit::settings::text(cx, "clickOpens").as_str() {
+            "preview" if image => {
+                if let Some((file, own)) = self.file_for_handover() {
+                    crate::preview::open_with(&file, own, cx);
+                }
+                false
+            }
+            "system" | "preview" => {
+                if self.capture.save(&self.history, cx)
+                    && let Some(file) = &self.capture.file
+                {
+                    cx.open_with_system(file);
+                }
+                false
+            }
+            _ => self.act(if image { "edit" } else { "trim" }, cx),
         }
     }
 
@@ -690,15 +707,20 @@ impl Card {
         {
             return self.close(window, cx);
         }
-        if self.hovered && !has_pointer(window) {
-            self.hovered = false;
+        // The pointer left the window while gpui's hit test still calls the card hovered.
+        let inside = self.inside(window);
+        if inside {
+            self.exited = None;
+        } else if self.hovered && self.exited.is_none() {
             self.exited = Some(Instant::now());
         }
-        let waits = waits(self.hovered, self.exited, self.dragging, self.held(cx), Instant::now());
+        let waits = waits(inside, self.exited, self.dragging, self.held(cx), Instant::now());
+        self.drained = None;
         if let Some((_, left)) = &mut self.hide
             && !waits
         {
             *left = left.saturating_sub(TICK);
+            self.drained = Some(Instant::now());
             if left.is_zero() {
                 return self.close(window, cx);
             }
@@ -707,6 +729,13 @@ impl Card {
     }
 
     /// The server menu is up, or the upload runs: the card must not leave before its link.
+    /// gpui keeps the last pointer spot after MouseExited, so its hit test still calls the card
+    /// hovered and sends no new hover when the pointer comes back: only a window that has the
+    /// pointer counts, asked each time rather than stored.
+    fn inside(&self, window: &Window) -> bool {
+        self.hovered && has_pointer(window)
+    }
+
     fn held(&self, cx: &App) -> bool {
         self.menu.is_some() || matches!(self.upload_status(cx), Some(Status::Uploading(_)))
     }
@@ -1034,22 +1063,26 @@ impl Render for Card {
                 .child(elide_middle(window, &line, width, FONT_S, FontWeight::NORMAL, None))
         };
         let secondary: gpui::Hsla = TEXT_SECONDARY.into();
-        // A recording has no floating preview: its thumbnail only drags the file out.
         let still = self.kind() == "image";
+        // A recording has no floating preview: a click sends it elsewhere (see `open`).
+        let previews = still && unisic_kit::settings::text(cx, "clickOpens") == "preview";
+        let opens = still || self.capture.file.is_some() || self.remote.is_some();
         let picture = |radius: f32| img(self.thumb.clone()).size_full().rounded(px(radius)).object_fit(ObjectFit::Cover);
-        // DragThumb: a click opens the floating preview, a drag past the card's edge
+        // DragThumb: a click opens what clickOpens names, a drag past the card's edge
         // hands the file to another app.
         let drag_thumb = |cx: &mut Context<Self>| {
             let ghost = self.thumb.clone();
+            let picture = unisic_kit::kit::DragPicture::default();
+            let slot = picture.clone();
             let card = cx.entity();
             div()
                 .id("thumb")
                 .absolute()
                 .inset_0()
-                .when(still || self.capture.file.is_some(), |d| d.cursor_pointer())
+                .when(opens, |d| d.cursor_pointer())
                 .role(gpui::Role::Button)
                 .aria_label(tr("Capture thumbnail"))
-                .aria_description(if still {
+                .aria_description(if previews {
                     tr("Opens the floating preview. Drag it to another app to hand over the file.")
                 } else {
                     tr("Drag it to another app to hand over the file.")
@@ -1061,17 +1094,29 @@ impl Render for Card {
                         cx.notify();
                     }),
                 )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.preview(cx)))
-                .on_drag((), move |_: &(), _, _, cx| cx.new(|_| Ghost(ghost.clone())))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    if this.open(cx) {
+                        this.close(window, cx);
+                    }
+                }))
+                .on_drag((), move |_: &(), _, _, cx| {
+                    let thumb = ghost.clone();
+                    slot.load(cx, move || {
+                        let size = thumb.size(0);
+                        unisic_kit::kit::drag_picture(size.width.0 as u32, size.height.0 as u32, thumb.as_bytes(0)?, true)
+                    });
+                    cx.new(|_| Ghost(ghost.clone()))
+                })
                 .external_drag_payload(move |_: &(), _, cx| {
                     let card = card.read(cx);
                     if card.kind() != "image" && card.capture.file.is_none() {
                         return None;
                     }
                     let (file, _) = card.file_for_handover()?;
-                    Some(gpui::ExternalDragPayload::Files(gpui::FileDragPaths::new([(file, false)])))
+                    Some(picture.files(file))
                 })
         };
+        let glyph = unisic_kit::settings::click_glyph(cx);
         let thumb = |width: f32, radius: f32, cx: &mut Context<Self>| {
             div()
                 .relative()
@@ -1085,7 +1130,7 @@ impl Render for Card {
                 .when(still, |d| {
                     d.child(
                         div().absolute().inset_0().rounded(px(radius)).bg(alpha(MEDIA_BASE, 0.32)).flex().items_center().justify_center().child(
-                            icon("fullscreen", 22f32.min((if width < 40. { 36f32 } else { 100. } * 0.4).round())).text_color(rgb(MEDIA_TEXT)),
+                            icon(glyph, 22f32.min((if width < 40. { 36f32 } else { 100. } * 0.4).round())).text_color(rgb(MEDIA_TEXT)),
                         ),
                     )
                 })
@@ -1134,10 +1179,14 @@ impl Render for Card {
                         .h_full()
                         .flex()
                         .items_center()
-                        .when(still, |d| d.cursor_pointer())
+                        .when(opens, |d| d.cursor_pointer())
                         .role(gpui::Role::Button)
-                        .aria_label(tr("Open the floating preview"))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.preview(cx)))
+                        .aria_label(if previews { tr("Open the floating preview") } else { trc("DesktopNotifier", "Open") })
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    if this.open(cx) {
+                        this.close(window, cx);
+                    }
+                }))
                         .child(div().ml(px(4.)).size(px(8.)).flex_none().rounded_full().bg(rgb(if uploading { DANGER } else { ACCENT })))
                         .child(div().w(px(8.)).flex_none())
                         .child(status(w - 12. - 12. - 8. - 6. - 20., secondary, window))
@@ -1159,7 +1208,7 @@ impl Render for Card {
                         .absolute()
                         .inset_0()
                         .rounded(px(RADIUS_L - 1.))
-                        .bg(alpha(MEDIA_BASE, if self.hovered { 0.45 } else { 0.36 }))
+                        .bg(alpha(MEDIA_BASE, if self.inside(window) { 0.45 } else { 0.36 }))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1216,8 +1265,13 @@ impl Render for Card {
             Some(Status::Uploading(Some(done))) => Some(done),
             _ => None,
         };
-        let paused = waits(self.hovered, self.exited, self.dragging, self.held(cx), Instant::now());
-        let drain = progress.or(self.hide.map(|(all, left)| left.as_secs_f32() / all.as_secs_f32()));
+        let paused = waits(self.inside(window), self.exited, self.dragging, self.held(cx), Instant::now());
+        // Between ticks the bar follows the clock, a frame at a time, so it slides rather than steps.
+        let since = self.drained.filter(|_| !paused).map(|t| t.elapsed().min(TICK));
+        let drain = progress.or(self.hide.map(|(all, left)| left.saturating_sub(since.unwrap_or_default()).as_secs_f32() / all.as_secs_f32()));
+        if progress.is_none() && since.is_some() {
+            window.request_animation_frame();
+        }
         // shortcut: with no popup (macOS), the servers are listed over the card; more than fit scroll.
         let menu = self.menu.clone().filter(|_| self.popup.is_none()).map(|servers| {
             div()
@@ -1272,24 +1326,28 @@ impl Render for Card {
             .shadow(drop_shadow(SHADOW, 4., 14.))
             .line_height(gpui::relative(1.36))
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.close_menu(cx)))
-            // gpui keeps the last pointer spot after MouseExited, so the next frame's hit test
-            // calls the card hovered again: only a window that has the pointer counts.
-            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-                this.hovered = *hovered && has_pointer(window);
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                this.hovered = *hovered;
                 this.exited = (!*hovered).then(Instant::now);
                 cx.notify();
             }))
             .child(body)
             .when(corner_close, |d| d.child(div().absolute().top(px(3.)).right(px(3.)).child(close(24., 12., cx))))
             .children(drain.map(|drain| {
-                div()
-                    .absolute()
-                    .bottom(px(2.))
-                    .left(px(7.))
-                    .h(px(2.))
-                    .w(px((w - 16.) * drain))
-                    .rounded(px(1.))
-                    .bg(alpha(ACCENT, if paused { 0.9 } else { 0.5 }))
+                // The bottom border of a card-shaped layer, over the card's own border: it runs
+                // along the edge and bends with both corners. A clip cut to the drain's width
+                // shortens it, so its shape never changes.
+                div().absolute().top(px(-1.)).bottom(px(-1.)).left(px(-1.)).w(px(w * drain)).overflow_hidden().child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left_0()
+                        .w(px(w))
+                        .rounded_b(px(RADIUS_L))
+                        .border_b(px(3.))
+                        .border_color(alpha(ACCENT, if paused { 0.9 } else { 0.5 })),
+                )
             }))
             .children(menu);
         // The drag out leaves the window: its end comes as the platform's FileDropEvent::Ended.
@@ -1412,6 +1470,7 @@ mod tests {
             hide: Some((Duration::from_secs(6), Duration::from_secs(6))),
             hovered: false,
             exited: None,
+            drained: None,
             dragging: false,
             copied: 0,
             linked: 0,
@@ -1467,6 +1526,7 @@ mod tests {
             hide: Some((TICK * 3, TICK * 3)),
             hovered: false,
             exited: None,
+            drained: None,
             dragging: false,
             copied: 0,
             linked: 0,

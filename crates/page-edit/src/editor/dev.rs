@@ -7,9 +7,9 @@
 //! image pixels. An entry is either a stroke as in UNISIC_GPUI_REGION_DRAW
 //! (`rect #ff0000 4 10,10 200,120`, `edit shift 30,30`, `text 5,5 "hi"`), or one of:
 //! `crop x,y x,y` (drags the crop out and applies it), `turn left|right|fliph|flipv`,
-//! `resize [WxH]` (with no size its dialog), `insert <file> [x,y]`, `zoom <factor>|fit|in|out|toggle`, `pan dx,dy`,
+//! `resize [WxH]` (with no size its dialog), `rename` (as a click on the file's name), `insert <file> [x,y]`, `zoom <factor>|fit|in|out|toggle`, `pan dx,dy`,
 //! `undo`, `redo`, `layout panels|top|bottom|floating`, `save` (as Ctrl+S: a file being
-//! edited then asks, and `key enter` answers), `saveas <file>`, `copy`, `paste`,
+//! edited then asks, and `key enter` answers), `saveas <file>`, `format png|jpg|webp|gif` (Save as that type), `copy`, `paste`,
 //! `colors [fill]` (opens the colour popup), `hsv h,s,v`, `alpha 0..1`, `key <keystroke>` (`ctrl-shift-s`,
 //! `escape`, `a`), `menu save|more|arrange|shape` (opens that menu), `close`, `back`,
 //! `pastetext <words>` (as Ctrl+V with that text on the clipboard), `quick <name>` (the
@@ -142,6 +142,7 @@ impl Editor {
                 };
                 self.command(Command::Turn(turn), window, cx);
             }
+            ("rename", []) => self.start_rename(window, cx),
             ("resize", []) => self.command(Command::Resize, window, cx),
             ("resize", [size]) => {
                 let (w, h) = size.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or("WxH")?;
@@ -170,6 +171,10 @@ impl Editor {
             ("layout", [id]) => self.layout = Layout::ALL.into_iter().find(|l| l.id() == *id).ok_or("no such layout")?,
             ("save", []) => self.command(Command::Save, window, cx),
             ("saveas", [file]) => self.save_to(file.into(), cx),
+            ("format", [ext]) => {
+                let ext = ["png", "jpg", "webp", "gif"].into_iter().find(|e| e == ext).ok_or("png, jpg, webp or gif")?;
+                self.command(Command::SaveFormat(ext), window, cx)
+            }
             ("copy", []) => self.command(Command::Copy, window, cx),
             ("paste", []) => self.command(Command::Paste, window, cx),
             ("colors", []) => self.act(Action::MoreColors, cx),

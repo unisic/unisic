@@ -155,8 +155,6 @@ enum Bind {
     Value(&'static str),
     // Combo: the option's index.
     Index(&'static str),
-    // Note: the file name the template gives right now.
-    FileName,
     // Combo: the theme list, read from the themes folder.
     Theme,
     // Combo: "Use active destination" and the upload destinations, by name.
@@ -187,7 +185,6 @@ impl Bind {
             Bind::Dest(n) | Bind::Gated(_, n, _) => Some(n),
             Bind::Both(ns) => ns.first().copied(),
             Bind::Sounds => Some(CUES[0]),
-            Bind::FileName => Some("filenameTemplate"),
             Bind::Flag(n) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Color(n) => Some(n),
         }
@@ -310,6 +307,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         "mic-monitor" => cfg!(windows) || audio::on_path("ffmpeg"),
         "window-source" => cfg!(any(windows, target_os = "macos")) || *WINDOWS.get_or_init(dialogs::screencast_portal),
         "system-audio" => !cfg!(target_os = "macos"),
+        "glass" => unisic_kit::chrome::glass_supported(),
         "recording" => cfg!(any(windows, target_os = "macos")) || dialogs::x11_session() || *WINDOWS.get_or_init(dialogs::screencast_portal),
         // App.capScreenshotCursor; a dev build keeps the switch on anyway.
         "cursor" => *CURSOR.get_or_init(|| unisic_capture::next_backend().1),
@@ -416,6 +414,14 @@ pub const KEYS_BLOCKED: &str = "Reading key presses needs access to input device
 // InputPermission::fixHint.
 pub const INPUT_FIX: &str = "sudo usermod -aG input $USER";
 const PAD_SWITCH: &str = "Use a game controller";
+const OCR_GROUP: &str = "Text recognition (OCR)";
+// Texts that differ by system, [elsewhere, Windows]; the test reads both.
+const DND_OFF: [&str; 2] = ["This desktop does not let apps pause its notifications.", "Unavailable: this Windows does not expose the Focus Assist setting it needs."];
+const WINDOW_VIDEO: [&str; 2] = ["Hotkey: start or stop a video of the window you pick.", "Hotkey: start or stop a video of the window in front."];
+
+const fn os(texts: [&'static str; 2]) -> &'static str {
+    if cfg!(windows) { texts[1] } else { texts[0] }
+}
 
 // The game controller switch's line while pads are read: which are connected, or why none is.
 fn pad_status(label: &str, cx: &gpui::App) -> Option<String> {
@@ -476,10 +482,6 @@ const fn note(text: &'static str) -> Row {
 // A line in the danger colour, there only while something is wrong.
 const fn warning(text: &'static str, shown: &'static str) -> Row {
     row("", text, "", Ctl::Warn).shown(shown)
-}
-
-const fn caption(text: &'static str) -> Row {
-    row("", text, "", Ctl::Note(TEXT_SECONDARY))
 }
 
 impl Row {
@@ -638,7 +640,7 @@ fn tray_icon_presets() -> Vec<String> {
 
 // SettingsPage.iconLabel: the file's name without its extension.
 fn icon_label(path: &str) -> String {
-    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = path.rsplit(std::path::is_separator).next().unwrap_or(path);
     match name.rsplit_once('.') {
         Some((stem, ext)) if TRAY_ICON_TYPES.contains(&ext.to_lowercase().as_str()) => stem.to_owned(),
         _ => name.to_owned(),
@@ -714,7 +716,7 @@ fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str
             for (i, r) in group_rows(grp, keys_shown(cx)).filter(|(_, r)| holds(r.shown, s)) {
                 let card = !matches!(
                     r.ctl,
-                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark | Ctl::PathRow(..) | Ctl::Labeled(..) | Ctl::Stack(..)
+                    Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark | Ctl::Labeled(..) | Ctl::Stack(..)
                 );
                 let label = crate::t(r.label);
                 if card && !label.is_empty() && label.to_lowercase().contains(&q) {
@@ -1024,14 +1026,12 @@ impl SettingsPage {
             let checked = selected.contains(&app.id);
             let text = if app.streams > 1 { arg(tr("%1 (%2 streams)"), &[&app.label, &app.streams]) } else { app.label.clone() };
             // Not playing audio right now.
-            let chip = filter_chip(("app-audio", key * 1000 + i), text, checked).when(app.streams == 0, |d| d.opacity(0.6));
+            let chip = chip(("app-audio", key * 1000 + i), text, checked).when(app.streams == 0, |d| d.opacity(0.6));
             if !can {
                 return disabled(chip, 0.5).into_any_element();
             }
             let id = app.id;
-            chip.cursor_pointer()
-                .hover_fade(move |d| if checked { d } else { d.bg(rgb(SURFACE_HI)) })
-                .on_click(move |_, _, cx| {
+            chip.on_click(move |_, _, cx| {
                     settings::update(cx, |s| {
                         let mut apps = s.record_app_audio_apps();
                         match apps.iter().position(|a| *a == id) {
@@ -1048,16 +1048,39 @@ impl SettingsPage {
 
 
     // App.exportSettingsDialog: ask where, then write.
-    // The Editor tools row: a chip per tool, lit while the tool is shown.
+    // The Editor tools row: a tile per tool, five to a line, lit while the tool is shown.
     fn tools(&self, cx: &mut Context<Self>) -> Div {
         let hidden = settings::get(cx).hidden_tools();
-        div().w_full().flex().flex_wrap().gap(px(SPACING_S)).children(TOOLS.iter().enumerate().map(|(i, &(label, id))| {
-            let checked = !listed(&hidden, id);
-            let chip = filter_chip(("tool", i), t(label), checked).cursor_pointer().hover_fade(move |d| if checked { d } else { d.bg(rgb(SURFACE_HI)) }).on_click(move |_, _, cx| {
-                let hidden = toggled(&settings::get(cx).hidden_tools(), id);
-                set(cx, "hiddenTools", hidden);
-            });
-            mark(div().child(chip), format!("hiddenTools.{id}"))
+        // The cells' own padding is the gap.
+        div().w_full().flex().flex_wrap().children(TOOLS.iter().enumerate().map(|(i, &(label, id))| {
+            let shown = !listed(&hidden, id);
+            let glyph = unisic_tools::TOOLS.iter().find(|s| s.id == id).map_or("", |s| s.icon);
+            let fg = if shown { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY.rgba() };
+            let tile = div()
+                .id(("tool", i))
+                .role(gpui::Role::CheckBox)
+                .aria_label(t(label))
+                .aria_toggled(if shown { gpui::Toggled::True } else { gpui::Toggled::False })
+                .h(px(64.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .px(px(SPACING_S))
+                .rounded(px(RADIUS_M))
+                .border_1()
+                .cursor_pointer()
+                .map(|d| if shown { d.bg(ACCENT_12).border_color(ACCENT_32) } else { d.border_color(DIVIDER) })
+                .child(div().when(!shown, |d| d.opacity(0.45)).child(icon(glyph, 20.).text_color(if shown { rgb(ACCENT) } else { fg })))
+                .child(div().max_w_full().truncate().text_size(px(FONT_S)).font_weight(FontWeight::MEDIUM).text_color(fg).when(!shown, |d| d.opacity(0.6)).child(t(label)))
+                .hover_fade(move |d| d.bg(if shown { ACCENT_18 } else { ACCENT_10 }))
+                .pressed(0.03)
+                .on_click(move |_, _, cx| {
+                    let hidden = toggled(&settings::get(cx).hidden_tools(), id);
+                    set(cx, "hiddenTools", hidden);
+                });
+            mark(div().w(relative(0.2)).p(px(3.)).child(tile), format!("hiddenTools.{id}"))
         }))
     }
 
@@ -1147,7 +1170,7 @@ impl SettingsPage {
                     .p(px(1.))
                     .rounded(px(RADIUS_M))
                     .overflow_hidden()
-                    .bg(rgb(SURFACE))
+                    .bg(card_fill(rgb(SURFACE)))
                     .border_1()
                     .border_color(DIVIDER)
                     .children(picture),
@@ -1283,7 +1306,7 @@ impl SettingsPage {
             .gap(px(10.))
             .pl(px(12.))
             .rounded(px(RADIUS_S))
-            .when(active, |d| d.bg(rgb(SECONDARY)))
+            .when(active, |d| d.bg(control_fill(rgb(SECONDARY))))
             // The kit SidebarItem's hover, not the original's surfaceTop: on the light theme
             // that one is the white this window already has.
             .hover_fade(move |d| if active { d } else { d.bg(alpha(TERTIARY, 0.45)) })
@@ -1500,10 +1523,6 @@ impl SettingsPage {
                 return previews::clip_osd(&look, &corner, window).into_any_element();
             }
             Ctl::Banner(text, icon_name) => return banner(key, r, text, icon_name).into_any_element(),
-            Ctl::Note(color) if matches!(r.bind, Bind::FileName) => {
-                let name = arg(tr("Preview: %1"), &[&settings::get(cx).next_file_name()]);
-                return small_text(name, color.rgba()).font_family(FONT_MONO).into_any_element();
-            }
             Ctl::Note(color) => return small_text(t(r.label), color.rgba()).into_any_element(),
             Ctl::Smoke => return smoke_test(key, &self.smoke_scroll).into_any_element(),
             Ctl::Background => return mark(self.background_removal(cx), "backgroundRemoval".to_owned()).into_any_element(),
@@ -1522,35 +1541,6 @@ impl SettingsPage {
             Ctl::Warn => return small_text(t(r.label), rgb(DANGER)).into_any_element(),
             Ctl::Updates => return mark(self.updates(cx), "updates".into()).into_any_element(),
             Ctl::Rejected => return mark(small_text(self.rejected.join("\n"), rgb(DANGER)), "theme-errors".into()).into_any_element(),
-            Ctl::PathRow(shown, placeholder, label) => {
-                return div()
-                    .flex()
-                    .items_center()
-                    .gap(px(SPACING_M))
-                    .child(
-                        self.field(("path", key), shown, path_placeholder(r.bind, placeholder, settings::get(cx)), r.bind, cx)
-                            .masked(r.bind.setting() == Some("steamGridDbKey"))
-                            .w_full()
-                            .flex_1(),
-                    )
-                    .child(button(("button", key), t(label), "", Variant::Tonal, false).w(px(110.)).on_click(move |_, _, cx| {
-                        let s = settings::get(cx);
-                        let or = |a: String, b: String| if a.trim().is_empty() { b } else { a };
-                        // App.openDirectory: the folder a save would go to, made if nothing was saved yet.
-                        let dir = match r.bind.setting() {
-                            Some("steamGridDbKey") => return cx.open_url("https://www.steamgriddb.com/profile/preferences/api"),
-                            Some("videoSaveDirectory") => s.video_save_directory(),
-                            Some("clipSaveDirectory") => or(s.clip_save_directory(), s.video_save_directory()),
-                            Some("clipSessionDirectory") => or(s.clip_session_directory(), or(s.clip_save_directory(), s.video_save_directory())),
-                            _ => s.save_directory(),
-                        };
-                        match std::fs::create_dir_all(&dir) {
-                            Ok(()) => cx.open_with_system(Path::new(&dir)),
-                            Err(why) => eprintln!("unisic-gpui: {dir}: {why}"),
-                        }
-                    }))
-                    .into_any_element();
-            }
             Ctl::Bare(c) => {
                 return div()
                     .flex()
@@ -1629,12 +1619,9 @@ impl SettingsPage {
             (_, Bind::Mic) if !audio::input_list_available() => tr("Requires the pw-dump helper to list input devices.").into(),
             (Ctl::AppAudio, _) if !audio::application_list_available() => audio::application_list_missing().into(),
             _ if warn => hint_text.clone().into(),
-            _ if r.label == "Do not disturb while capturing" && !probe("dnd", s) => {
-                if cfg!(windows) {
-                    tr("Unavailable: this Windows does not expose the Focus Assist setting it needs.").into()
-                } else {
-                    tr("Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor.").into()
-                }
+            (_, Bind::Text("filenameTemplate")) => arg(tr("Preview: %1"), &[&s.next_file_name()]).into(),
+            _ if r.label == "Glass windows" && themes::on_desktop("COSMIC") => {
+                tr("Makes window backgrounds see-through. Frosted glass takes the strength set in COSMIC's Appearance settings, where turning it on turns it on here too. Liquid Glass is a clear pane, Custom sets both below.").into()
             }
             _ if r.label == "Include mouse cursor" && !probe("cursor", s) => tr("The plain Screenshot portal cannot include the cursor on this desktop.").into(),
             _ if r.label == "Highlight the cursor" && !probe("cursor-metadata", s) => {
@@ -1814,11 +1801,11 @@ impl SettingsPage {
             })
             // searchHit: an accent frame on a lighter card, over a problem's danger frame.
             .ease_to(("row-found", key), f32::from(u8::from(found)), ANIM_MED, LINEAR, move |d, t| {
-                let (bg, border): (Rgba, Rgba) = if problem { (alpha(DANGER, 0.08).into(), rgb(DANGER)) } else { (rgb(SURFACE), ACCENT_10.into()) };
+                let (bg, border): (Rgba, Rgba) = if problem { (alpha(DANGER, 0.08).into(), rgb(DANGER)) } else { (card_fill(rgb(SURFACE)), rim(ACCENT_10)) };
                 if t > 0. { d.bg(unisic_kit::anim::mix(bg, rgb(SURFACE_HI), t)).border_color(unisic_kit::anim::mix(border, rgb(ACCENT), t)) } else { d }
             })
             .ease_to(("row-problem", key), f32::from(u8::from(problem)), ANIM_MED, LINEAR, |d, t| {
-                d.bg(unisic_kit::anim::mix(rgb(SURFACE), alpha(DANGER, 0.08), t)).border_color(unisic_kit::anim::mix(ACCENT_10, rgb(DANGER), t))
+                d.bg(unisic_kit::anim::mix(card_fill(rgb(SURFACE)), alpha(DANGER, 0.08), t)).border_color(unisic_kit::anim::mix(rim(ACCENT_10), rgb(DANGER), t))
             })
             .into_any_element()
     }
@@ -2181,7 +2168,7 @@ impl SettingsPage {
                 .items_center()
                 .justify_center()
                 .rounded(px(RADIUS_M))
-                .bg(if sel { ACCENT_18.rgba() } else { rgb(SURFACE_HI) })
+                .bg(if sel { ACCENT_18.rgba() } else { control_fill(rgb(SURFACE_HI)) })
                 .border(px(if sel { 2. } else { 1. }))
                 .border_color(if sel { rgb(ACCENT) } else { DIVIDER.rgba() })
                 .cursor_pointer()
@@ -2339,8 +2326,8 @@ impl SettingsPage {
                         .rounded(px(14.))
                         .border_1()
                         .border_color(DIVIDER)
-                        .bg(rgb(SURFACE))
-                        .hover_fade(|d| d.bg(rgb(SURFACE_HI)))
+                        .bg(control_fill(rgb(SURFACE)))
+                        .hover_fade(|d| d.bg(control_fill(rgb(SURFACE_HI))))
                         .text_size(px(FONT_S))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(TEXT_SECONDARY)
@@ -2584,6 +2571,34 @@ impl SettingsPage {
                     .on_change(move |r, _, cx| set(cx, n, lo + (r * (hi - lo) as f32).round() as i32))
                     .into_any_element()
             }
+            Ctl::PathRow(shown, placeholder, label) => div()
+                .w(px(ctl_width(ctl)))
+                .flex()
+                .items_center()
+                .gap(px(SPACING_M))
+                .child(
+                    self.field(("path", key), shown, path_placeholder(bind, placeholder, s), bind, cx)
+                        .masked(bind.setting() == Some("steamGridDbKey"))
+                        .w_full()
+                        .flex_1(),
+                )
+                .child(button(("button", key), t(label), "", Variant::Tonal, false).w(px(110.)).on_click(move |_, _, cx| {
+                    let s = settings::get(cx);
+                    let or = |a: String, b: String| if a.trim().is_empty() { b } else { a };
+                    // App.openDirectory: the folder a save would go to, made if nothing was saved yet.
+                    let dir = match bind.setting() {
+                        Some("steamGridDbKey") => return cx.open_url("https://www.steamgriddb.com/profile/preferences/api"),
+                        Some("videoSaveDirectory") => s.video_save_directory(),
+                        Some("clipSaveDirectory") => or(s.clip_save_directory(), s.video_save_directory()),
+                        Some("clipSessionDirectory") => or(s.clip_session_directory(), or(s.clip_save_directory(), s.video_save_directory())),
+                        _ => s.save_directory(),
+                    };
+                    match std::fs::create_dir_all(&dir) {
+                        Ok(()) => cx.open_with_system(Path::new(&dir)),
+                        Err(why) => eprintln!("unisic-gpui: {dir}: {why}"),
+                    }
+                }))
+                .into_any_element(),
             Ctl::Field(shown, placeholder, w) => {
                 let field = self.field(("field", key), shown, t(placeholder), bind, cx).inert(!live).map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() });
                 if !matches!(bind, Bind::Text("filenameTemplate")) {
@@ -2682,10 +2697,10 @@ impl SettingsPage {
                         .items_center()
                         .gap(px(SPACING_M))
                         .rounded(px(RADIUS_M))
-                        .bg(rgb(SURFACE))
+                        .bg(card_fill(rgb(SURFACE)))
                         .border_1()
-                        .border_color(ACCENT_10)
-                        .hover_fade(|d| d.bg(rgb(SURFACE_TOP)))
+                        .border_color(rim(ACCENT_10))
+                        .hover_fade(|d| d.bg(card_fill(rgb(SURFACE_TOP))))
                         .cursor_pointer()
                         .child(
                             div()
@@ -2889,6 +2904,8 @@ fn shown(g: &Group, cx: &gpui::App) -> bool {
     let has = |f: fn(&Ctl) -> bool| g.rows.iter().any(|r| f(&r.ctl));
     if g.title == NO_HOTKEYS {
         binder::unavailable(cx)
+    } else if g.title == OCR_GROUP {
+        OCR_ENGINES.len() > 1
     } else if g.title == BG_REMOVAL {
         background::available()
     } else if has(|c| matches!(c, Ctl::Task(_))) {
@@ -2956,6 +2973,7 @@ fn ctl_width(ctl: Ctl) -> f32 {
     match ctl {
         Ctl::Switch(_) | Ctl::Shell(_) => 50.,
         Ctl::Combo(_, _, w) | Ctl::Slider(_, w) | Ctl::Field(_, _, w) => w,
+        Ctl::PathRow(..) => 420.,
         Ctl::Button(t, i, _, w) => (t.len() as f32 * 7. + 28. + if i.is_empty() { 0. } else { 23. }).max(w),
         Ctl::Icons(n) => n.len() as f32 * (34. + SPACING_S) - SPACING_S,
         // The halo's row has "More colors" after the dots; the width is only compared with half a card.
@@ -2971,24 +2989,6 @@ fn ctl_width(ctl: Ctl) -> f32 {
 // such a tile is empty and choosing it is refused; add decoders if anyone uses them.
 const TRAY_ICON_TYPES: [&str; 8] = ["png", "svg", "svgz", "xpm", "ico", "jpg", "jpeg", "webp"];
 const TRAY_ICONS: [&str; 4] = ["tray/logo-lens", "tray/logo-mark", "tray/recording-screen", "tray/recording"];
-
-// UFilterChip: lit while checked.
-fn filter_chip(id: impl Into<gpui::ElementId>, text: impl Into<SharedString>, checked: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(28.))
-        .px(px(12.))
-        .flex()
-        .items_center()
-        .rounded(px(14.))
-        .border_1()
-        .border_color(if checked { rgb(ACCENT) } else { DIVIDER.rgba() })
-        .bg(rgb(if checked { ACCENT } else { SURFACE }))
-        .text_size(px(FONT_S))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if checked { rgb(TEXT_ON_ACCENT) } else { TEXT_SECONDARY.rgba() })
-        .child(text.into())
-}
 
 fn small_text(text: impl Into<SharedString>, color: Rgba) -> Div {
     div().w_full().text_size(px(FONT_S)).text_color(color).child(text.into())
@@ -3013,7 +3013,7 @@ const CAPTURE: &[Group] = &[
                 "Temporarily pauses desktop notifications during captures and recordings.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("doNotDisturbWhileCapturing")).needs("?dnd|?dev").hint("Available on KDE Plasma; this desktop does not expose the compatible notification inhibitor."),
+            .more().set(Bind::Flag("doNotDisturbWhileCapturing")).needs("?dnd|?dev").hint(os(DND_OFF)),
             row(
                 "line-click",
                 "Capture on release",
@@ -3042,9 +3042,6 @@ const CAPTURE: &[Group] = &[
         rows: &[
             row("", "", "", Ctl::OverlayPreview),
             row("", "Preview mode", "", Ctl::Labeled(PREVIEW_MODES, 0, 200.)),
-            note(
-                "A mock screen, not a capture: every setting in this card is drawn here as you change it. Switch the mode to see what the overlay looks like when a hotkey starts a measurement or a recording instead of a screenshot.",
-            ),
             row(
                 "line-layout",
                 "Toolbar position",
@@ -3064,13 +3061,10 @@ const CAPTURE: &[Group] = &[
     Group {
         title: "Watermark",
         rows: &[
-            note(
-                "Adds a text or logo stamp to screenshots before they are saved, copied, uploaded, shown in history or opened in the editor, and to recordings, GIFs and clips while they are recorded.",
-            ),
             row(
                 "line-stamp",
                 "Stamp screenshots",
-                "Applies the selected stamp to every new screenshot.",
+                "Puts the stamp on every new screenshot before it is saved, copied or uploaded.",
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("watermarkEnabled")),
@@ -3114,7 +3108,7 @@ const CAPTURE: &[Group] = &[
         ],
     },
     Group {
-        title: "Text recognition (OCR)",
+        title: OCR_GROUP,
         rows: &[
             row(
                 "line-text-scan",
@@ -3166,10 +3160,9 @@ const GENERAL: &[Group] = &[
             row(
                 "line-power",
                 "Start at login (minimized to tray)",
-                "Launches Unisic automatically when you log in.",
+                "Starts Unisic hidden in the tray when you log in, so hotkeys work right away.",
                 Ctl::Shell(ShellOpt::Autostart),
-            )
-            .more(),
+            ),
         ],
     },
     Group {
@@ -3342,7 +3335,6 @@ const RECORDING: &[Group] = &[
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("separateAudioTracks")),
-            note("Applies to video recordings (MP4/WebM); GIFs have no audio."),
         ],
     },
     Group {
@@ -3417,7 +3409,7 @@ const CLIPS: &[Group] = &[
                 "Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.",
                 Ctl::Switch(true),
             )
-            .set(Bind::Flag("gamepadEnabled")).needs("?gamepad").hint("Game controllers are read on Linux and Windows only."),
+            .set(Bind::Flag("gamepadEnabled")).needs("?gamepad").hint("Game controllers cannot be read on this system."),
             row(
                 "line-save",
                 "Controller: save clip",
@@ -3432,9 +3424,8 @@ const CLIPS: &[Group] = &[
     Group {
         title: "What clips include",
         rows: &[
-            note("System audio is the same switch as for recordings; the microphone switch is separate. The microphone itself is chosen under Recording > Audio."),
-            row("line-volume", "Record system audio", "The game's sound, and everything else you hear.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")).needs("?system-audio").hint("macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone."),
-            row("line-mic", "Record microphone", "Your voice.", Ctl::Switch(false)).set(Bind::Flag("clipMicrophone")),
+            row("line-volume", "Record system audio", "The game's sound and everything else you hear. The same switch as under Recording.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")).needs("?system-audio").hint("macOS lets no app read its sound output: install a loopback device such as BlackHole and pick it as the microphone."),
+            row("line-mic", "Record microphone", "Your voice, from the microphone input chosen under Recording.", Ctl::Switch(false)).set(Bind::Flag("clipMicrophone")),
             row(
                 "line-volume",
                 "System audio volume: 100 %",
@@ -3466,8 +3457,7 @@ const CLIPS: &[Group] = &[
     Group {
         title: "Saving",
         rows: &[
-            caption("Clips folder"),
-            row("", "", "", Ctl::PathRow("", "", "Open")).set(Bind::Text("clipSaveDirectory")),
+            row("line-folder", "Clips folder", "Where saved clips go. Left empty, they go to the recordings folder.", Ctl::PathRow("", "", "Open")).set(Bind::Text("clipSaveDirectory")),
             row(
                 "line-upload",
                 "Upload clips right away",
@@ -3482,18 +3472,24 @@ const CLIPS: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("clipKeepSession")),
-            caption("Session recordings folder").shown("clipKeepSession"),
-            note("Pick a big second drive here: the session is also recorded into this folder while it runs, not onto the system disk.").shown("clipKeepSession"),
-            row("", "", "", Ctl::PathRow("", "", "Open")).set(Bind::Text("clipSessionDirectory")).shown("clipKeepSession"),
-            caption("Game pictures from SteamGridDB"),
-            note(
-                "With your own free SteamGridDB API key, every game you play takes its picture from steamgriddb.com first: Unisic sends the game's name there and keeps the picture it finds. Left empty, nothing is sent, and pictures come from Steam, Heroic and Lutris on your disk.",
-            ),
-            row("", "", "", Ctl::PathRow("", "API key", "Get a key")).set(Bind::Text("steamGridDbKey")),
+            row(
+                "line-folder",
+                "Session recordings folder",
+                "The session is written here while it runs, so pick a big drive rather than the system disk. Left empty, it goes to the clips folder.",
+                Ctl::PathRow("", "", "Open"),
+            )
+            .set(Bind::Text("clipSessionDirectory")).shown("clipKeepSession"),
+            row(
+                "line-image",
+                "SteamGridDB API key",
+                "With your own free key, games take their pictures from steamgriddb.com first, which gets each game's name. Left empty, nothing is sent and pictures come from the game launchers on this computer.",
+                Ctl::PathRow("", "API key", "Get a key"),
+            )
+            .set(Bind::Text("steamGridDbKey")),
             row(
                 "line-image",
                 "Game pictures from Wikipedia",
-                "For a game none of the above has a picture of, uses the picture of its Wikipedia article. Sends the game's name to en.wikipedia.org.",
+                "When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game's name to en.wikipedia.org.",
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("gameArtWikipedia")),
@@ -3578,6 +3574,7 @@ const EDITOR: &[Group] = &[
         title: "Editor tools",
         rows: &[
             row("line-pen", "Shown tools", "Click a tool to hide it from the editor and the capture overlay.", Ctl::Tools),
+            row("line-pencil", "Icon style", "Icons of the drawing tools in the editor and on the capture overlay.", Ctl::Combo(ICON_STYLE, 0, 220.)).more().set(Bind::Ids("editorIconStyle", &["custom", "system"])),
         ],
     },
     Group {
@@ -3587,22 +3584,12 @@ const EDITOR: &[Group] = &[
             row("", "", "", Ctl::Background),
         ],
     },
-    Group {
-        title: "Editor tool icons",
-        rows: &[
-            note("Choose the icon set for the drawing tools only; the main app icons stay fixed."),
-            row("line-pencil", "Icon style", "Icon set used by the editor toolbars.", Ctl::Combo(ICON_STYLE, 0, 220.)).more().set(Bind::Ids("editorIconStyle", &["custom", "system"])),
-        ],
-    },
 ];
 
 const AFTER_CAPTURE: &[Group] = &[
     Group {
         title: "Each capture",
         rows: &[
-            note(
-                "Each enabled action runs immediately when the region is dropped. The editor opens alongside the others without blocking them.",
-            ),
             row(
                 "line-save",
                 "Save to disk automatically",
@@ -3616,7 +3603,7 @@ const AFTER_CAPTURE: &[Group] = &[
                 "Puts every capture on the clipboard automatically.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("copyToClipboard")),
+            .set(Bind::Flag("copyToClipboard")),
             row(
                 "line-upload",
                 "Upload to the server",
@@ -3630,18 +3617,14 @@ const AFTER_CAPTURE: &[Group] = &[
     Group {
         title: "Run a program",
         rows: &[
-            note(
-                "Run one program after each capture. Use $input for the capture file and $output for an optional result file. Commands are launched directly, without a shell, and stopped after two minutes.",
-            )
-            .adv(),
             row(
                 "line-terminal",
                 "Command",
-                "Example: oxipng -o 4 $input --out $output",
+                "Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.",
                 Ctl::Field("", "program $input $output", 420.),
             )
             .more().set(Bind::Text("externalActionCommand")).adv(),
-            row("line-bolt", "Run after capture", "", Ctl::Switch(false)).set(Bind::Flag("externalActionEnabled")).live("externalActionCommand").adv(),
+            row("line-bolt", "Run after capture", "Runs the command above after every capture.", Ctl::Switch(false)).set(Bind::Flag("externalActionEnabled")).live("externalActionCommand").adv(),
         ],
     },
     Group {
@@ -3680,10 +3663,8 @@ const AFTER_CAPTURE: &[Group] = &[
     Group {
         title: "Storage & file naming",
         rows: &[
-            caption("Screenshots folder"),
-            row("", "", "", Ctl::PathRow("~/Pictures/Unisic", "", "Open")).set(Bind::Text("saveDirectory")),
-            caption("Recordings folder (GIF and video)"),
-            row("", "", "", Ctl::PathRow("~/Videos/Unisic", "", "Open")).set(Bind::Text("videoSaveDirectory")),
+            row("line-folder", "Screenshots folder", "Where screenshots are saved.", Ctl::PathRow("~/Pictures/Unisic", "", "Open")).set(Bind::Text("saveDirectory")),
+            row("line-film", "Recordings folder", "Where videos and GIFs are saved.", Ctl::PathRow("~/Videos/Unisic", "", "Open")).set(Bind::Text("videoSaveDirectory")),
             row(
                 "line-image",
                 "Image format",
@@ -3698,17 +3679,7 @@ const AFTER_CAPTURE: &[Group] = &[
                 Ctl::Slider((90. - 10.) / 90., 200.),
             )
             .more().set(Bind::Level("imageQuality")),
-            row(
-                "",
-                "",
-                "",
-                Ctl::Stack(&[
-                    note("Filename template. Available tokens: %date%, %time%, %datetime%, %unix%, %rand%, %i% (counter), %window%, %process% (the window in front)"),
-                    row("", "", "", Ctl::Bare(&Ctl::Field("Unisic_%date%_%time%", "", 0.))).set(Bind::Text("filenameTemplate")),
-                    row("", "Preview: Unisic_2025-06-01_12-00-00.png", "", Ctl::Note(ACCENT_FULL)).set(Bind::FileName),
-                ], 4.),
-            )
-            .adv(),
+            row("line-text", "File name", "", Ctl::Field("Unisic_%date%_%time%", "", 420.)).more().set(Bind::Text("filenameTemplate")).adv(),
             row(
                 "line-folder",
                 "Open file after saving",
@@ -3716,6 +3687,13 @@ const AFTER_CAPTURE: &[Group] = &[
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("openAfterSave")),
+            row(
+                "line-image",
+                "Clicking a capture opens",
+                "On the card, in History and among the recent captures. A recording goes to the trim window, or to the system's player in place of the floating preview.",
+                Ctl::Combo(CLICK_OPENS, 0, 180.),
+            )
+            .set(Bind::Ids("clickOpens", &["editor", "system", "preview"])),
             row(
                 "line-folder",
                 "Ask where to save",
@@ -3768,32 +3746,30 @@ const NOTIFICATIONS: &[Group] = &[
         title: "Notifications",
         rows: &[
             row("", "", "", Ctl::NotifPreview).shown("showCapturePopup,?custom-card"),
-            note(
-                "Hide the buttons you never press; the rest spread out over the freed room. A button still only appears when the capture can back it - an upload link, OCR support, a saved file.",
-            ).shown("showCapturePopup,?custom-card"),
+            note("Click a button on the preview to hide it from the card.").shown("showCapturePopup,?custom-card"),
             row("line-bell", "Show notifications", "Master switch for all app notifications.", Ctl::Switch(true))
-            .more().set(Bind::Flag("showNotifications")).needs("?notifier").hint("No notification support was detected on this desktop: there is no notification server and the compositor has no layer-shell, so Unisic cannot show any notification."),
+            .more().set(Bind::Flag("showNotifications")).needs("?notifier").hint("This desktop has no notification service and does not let Unisic draw its own card, so no notification can be shown."),
             row(
                 "line-card",
                 "Show Unisic's own card",
                 "Draws capture notifications as Unisic's own themed card.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("showCapturePopup")).needs("showNotifications,?custom-card").hint("This compositor has no layer-shell support, so Unisic cannot draw its own stylized card. Native desktop notifications are used instead."),
+            .more().set(Bind::Flag("showCapturePopup")).needs("showNotifications,?custom-card").hint("This desktop does not let Unisic draw its own card, so the system's notifications are used instead."),
             row(
                 "line-palette",
                 "Notification style",
                 "How the capture card looks, from full card to tiny pill.",
                 Ctl::Combo(CARD, 0, 180.),
             )
-            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showCapturePopup").needs("?custom-card").hint("The style only applies to the card Unisic draws itself; a native notification is drawn by the system server."),
+            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showCapturePopup").needs("?custom-card").hint("Only Unisic's own card has styles; the system draws its notifications itself."),
             row(
                 "line-position",
                 "Notification position",
                 "Screen corner where the capture card appears.",
                 Ctl::Combo(POPUP_POS, 5, 180.),
             )
-            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup").needs("?custom-card").hint("The system notification server decides the position here, because this compositor has no card for Unisic to place."),
+            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup").needs("?custom-card").hint("The system places its notifications itself."),
             row(
                 "line-ruler",
                 "Distance from the screen edge",
@@ -3825,10 +3801,10 @@ const NOTIFICATIONS: &[Group] = &[
             row(
                 "line-volume",
                 "Sound volume: 75 %",
-                "Playback volume for the capture and recording sound cues.",
+                "Volume of the capture and recording sounds. 0 mutes them.",
                 Ctl::Slider(0.75, 200.),
             )
-            .more().set(Bind::Level("soundVolume")).needs("captureSound!=off|recordingSound!=off|recordStartSound!=off"),
+            .set(Bind::Level("soundVolume")).needs("captureSound!=off|recordingSound!=off|recordStartSound!=off"),
         ],
     },
 ];
@@ -3838,12 +3814,11 @@ const APPEARANCE: &[Group] = &[
     Group {
         title: "Appearance",
         rows: &[
-            row("line-palette", "Theme", "Color theme for the whole app.", Ctl::Combo(THEME, 0, 220.)).more().set(Bind::Theme),
-            note("The System theme follows your desktop's light/dark mode and accent color."),
+            row("line-palette", "Theme", "Colors of the whole app. System follows your desktop's light or dark mode and accent color.", Ctl::Combo(THEME, 0, 220.)).more().set(Bind::Theme),
             row(
                 "line-folder",
                 "Custom themes",
-                "Drop .json theme files into the themes folder - they appear in the list above and reload live while you edit them.",
+                "Put .json theme files in the themes folder. They show up in the list above and reload while you edit them.",
                 Ctl::Pair(
                     &Ctl::Button("Open themes folder", "", Variant::Tonal, 0.),
                     &Ctl::Button("Reload", "", Variant::Tonal, 0.),
@@ -3859,11 +3834,26 @@ const APPEARANCE: &[Group] = &[
             row(
                 "line-window",
                 "Use system window decoration",
-                "Uses the desktop's normal title bar and borders.",
+                "On: the desktop's own title bar and borders. Off: Unisic draws its own title bar in the app's colors.",
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("useSystemDecoration")),
-            note("Off = Unisic draws its own title bar with themed minimize/maximize/close buttons."),
+            row(
+                "line-window",
+                "Glass windows",
+                "Makes window backgrounds see-through. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.",
+                Ctl::Combo(GLASS, 0, 200.),
+            )
+            .more().set(Bind::Gated("windowGlass", "glassStyle", &["frosted", "liquid", "custom"])).needs("?glass").hint("This desktop cannot blur what is behind a window."),
+            row(
+                "line-opacity",
+                "Glass opacity: 62%",
+                "How much of the window's color stays over what shows through.",
+                Ctl::Slider((62. - 20.) / 75., 200.),
+            )
+            .set(Bind::Level("glassOpacity")).needs("?glass").shown("windowGlass,glassStyle=custom"),
+            row("line-blur", "Blur behind", "Blurs what shows through the glass. Off, it stays sharp.", Ctl::Switch(true))
+                .set(Bind::Flag("glassBlur")).needs("?glass").shown("windowGlass,glassStyle=custom"),
         ],
     },
     Group {
@@ -3874,9 +3864,7 @@ const APPEARANCE: &[Group] = &[
             "",
             Ctl::Stack(
                 &[
-                    note(
-                        "Click an icon to use it in the system tray. Drop your own .png/.svg files into the icons folder and they appear here automatically.",
-                    ),
+                    note("Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too."),
                     row("", "", "", Ctl::Tiles),
                     row("", "", "", Ctl::Bare(&Ctl::Pair(&Ctl::Button("Open folder with icons", "folder-open", Variant::Tonal, 0.), &Ctl::Button("Reset", "", Variant::Ghost, 0.)))),
                 ],
@@ -4000,7 +3988,7 @@ fn smoke_test(key: usize, scroll: &ScrollHandle) -> Div {
                     .track_scroll(scroll)
                     .p(px(8.))
                     .rounded(px(RADIUS_M))
-                    .bg(rgb(PRIMARY))
+                    .bg(card_fill(rgb(PRIMARY)))
                     .border_1()
                     .border_color(DIVIDER)
                     .overflow_y_scroll()
@@ -4022,7 +4010,7 @@ const HOTKEYS: &[Group] = &[
     Group {
         title: "Screenshots",
         rows: &[
-            row("line-monitor", "Full screen", "Hotkey: capture all monitors at once.", Ctl::Keys(Action::CaptureFullscreen)).more(),
+            row("line-monitor", "Full screen", "Hotkey: capture the full screen.", Ctl::Keys(Action::CaptureFullscreen)).more(),
             row("line-rect", "Region", "Hotkey: capture a selected region.", Ctl::Keys(Action::CaptureRegion)).more(),
             row(
                 "line-scroll",
@@ -4044,8 +4032,7 @@ const HOTKEYS: &[Group] = &[
                 "Copy last capture",
                 "Hotkey: puts the most recent screenshot back on the clipboard.",
                 Ctl::Keys(Action::CopyLast),
-            )
-            .more(),
+            ),
             row(
                 "line-ruler",
                 "Measure",
@@ -4074,7 +4061,7 @@ const HOTKEYS: &[Group] = &[
             row(
                 "line-window",
                 "Video of a window",
-                "Hotkey: start or stop a video of one window: the one you pick, or on Windows the area of the window in front.",
+                os(WINDOW_VIDEO),
                 Ctl::Keys(Action::RecordWindow),
             )
             .needs("?window-source").hint("Recording one window needs the desktop's window picker, which this session does not have."),
@@ -4191,6 +4178,7 @@ const INDICATOR: &[&str] = &["Off", "Pill", "Compact", "Dot", "Tinted"];
 const FRAME: &[&str] = &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"];
 const CLIP_SIZE: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 const LAYOUT: &[&str] = &["Panels", "Top bar", "Bottom bar", "Floating"];
+const GLASS: &[&str] = &["Off", "Frosted glass", "Liquid Glass", "Custom"];
 const STROKE: &[&str] = &["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "10 px", "12 px", "16 px", "20 px", "24 px", "32 px", "48 px", "64 px"];
 const TEXT_SIZE: &[&str] = &["8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "22 px", "24 px", "28 px", "32 px", "40 px", "48 px", "56 px", "64 px", "72 px", "96 px", "144 px"];
 const ICON_STYLE: &[&str] = &["Custom (bundled)", "System (desktop theme)"];
@@ -4223,6 +4211,7 @@ const CUES: [&str; 3] = ["captureSound", "recordingSound", "recordStartSound"];
 const FORMAT: &[&str] = &["png", "jpg", "webp", "gif"];
 const UPLOAD_FORMAT: &[&str] = &["Same as the saved file", "PNG", "JPEG", "WebP", "GIF"];
 const CARD: &[&str] = &["Casual", "Compact", "Small", "Minimal", "Thumbnail"];
+const CLICK_OPENS: &[&str] = &["Editor", "System app", "Floating preview"];
 const POPUP_POS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right"];
 const EDGE: &[&str] = &["0 px", "8 px", "16 px", "24 px", "48 px", "64 px", "96 px"];
 const HIDE_AFTER: &[&str] = &["0 s", "3 s", "5 s", "8 s", "10 s", "15 s", "30 s", "60 s"];
@@ -4271,6 +4260,7 @@ mod tests {
         let own = include_str!("../../../i18n/port-only.txt");
         let mut texts: Vec<&'static str> = TABS.iter().map(|t| t.0).collect();
         texts.extend(PANES.iter().flat_map(|pane| pane.iter()).map(|grp| grp.title));
+        texts.extend(DND_OFF.iter().chain(&WINDOW_VIDEO));
         let mut missing = vec![];
         let mut same = |text: &str, ours: &str, theirs: &str| {
             let source = text.replace(ours, theirs);
@@ -4287,7 +4277,6 @@ mod tests {
             same(r.hint, INPUT_GROUP, "%1");
             match (r.bind, r.ctl) {
                 (Bind::Level(_), _) => same(&numbered(r.label).unwrap(), "", ""),
-                (_, Ctl::Note(_)) if r.label.starts_with("Preview: ") => {}
                 // Sizes and rates: the original writes them as they are, with no qsTr.
                 (Bind::Value(_) | Bind::Num(_), _) => texts.push(r.label),
                 _ => {
@@ -4339,7 +4328,7 @@ mod tests {
                 Bind::Both(ns) => ns.iter().all(|n| matches!(kind(n), Kind::Bool(_))),
                 Bind::Sounds => CUES.iter().all(|n| matches!(kind(n), Kind::Str(_))),
                 Bind::Text(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
-                Bind::Theme | Bind::FileName | Bind::Mic | Bind::Dest(_) => true,
+                Bind::Theme | Bind::Mic | Bind::Dest(_) => true,
             };
             assert!(ok, "{}", r.label);
             bound += 1;
@@ -4881,6 +4870,13 @@ mod tests {
     #[test]
     fn the_ocr_rows_follow_the_engine_that_runs() {
         let mut s = Settings::defaults();
+        // Windows has PaddleOCR only: every id runs it and no Tesseract row shows.
+        if cfg!(windows) {
+            s.set_ocr_engine("easyocr");
+            assert_eq!(ocr_engine(&s), "paddle");
+            assert!(!holds("?ocr-tesseract", &s));
+            return;
+        }
         let paddle = unisic_ocr::paddle_usable().is_ok();
         assert_eq!(ocr_engine(&s), if paddle { "paddle" } else { "tesseract" });
         assert_eq!(holds("?ocr-tesseract", &s), !paddle);

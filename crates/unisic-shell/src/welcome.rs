@@ -248,7 +248,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
         0 => {
             add(div().flex().justify_center().child(img("unisic.svg").size(px(96.)).grayscale(cfg!(debug_assertions))));
             add(title(trc("UWelcome", TITLES[0]), 30.).text_center());
-            add(div().text_size(px(FONT_L)).text_color(TEXT_SECONDARY).text_center().child(tr("Screenshots, screen recording and clips, built for Wayland.")));
+            add(div().text_size(px(FONT_L)).text_color(TEXT_SECONDARY).text_center().child(tr("Screenshots, screen recording and clips.")));
             add(div().pt(px(SPACING_S)).text_center().text_color(TEXT_TERTIARY).child(
                 tr("Unisic already works with the settings it ships with. The next few steps just let you make it yours - skip them and the defaults stay, or change everything later in Settings."),
             ));
@@ -537,7 +537,7 @@ mod tests {
     #[test]
     fn the_clips_step_is_translated() {
         let plain = [
-            "Screenshots, screen recording and clips, built for Wayland.",
+            "Screenshots, screen recording and clips.",
             "Instant replay keeps the last moments of the screen in the background, so you can save a clip after something happened.",
             "Start automatically",
             "Save clip (instant replay)",

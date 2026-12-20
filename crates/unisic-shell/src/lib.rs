@@ -482,6 +482,8 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     cx.observe_global::<settings::Store>(follow_settings).detach();
     show_tray_icon(cx);
     #[cfg(target_os = "macos")]
+    tray::dock_icon();
+    #[cfg(target_os = "macos")]
     if desktop_enabled("tray") {
         tray::dock(&cx.global::<Shell>().options.tray_hidden.clone(), supported, cx);
     }

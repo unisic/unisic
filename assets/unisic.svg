@@ -1,33 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+<!-- Unisic app icon: selection corners closing on a lens. The flattened copy of
+     the layered resources/icons/AppIcon.icon (Icon Composer, macOS Liquid Glass):
+     same parts, the tile inset like a freedesktop/Windows icon. After editing,
+     regenerate the .ico, unisic-256.png and the MSIX PNGs with
+     packaging/windows/make-icon.py. -->
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#433D8B"/>
-      <stop offset="1" stop-color="#2E236C"/>
+      <stop offset="1" stop-color="#17153B"/>
+    </linearGradient>
+    <linearGradient id="corners" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DCC6E8"/>
+      <stop offset="1" stop-color="#B597C6"/>
     </linearGradient>
     <linearGradient id="ring" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#E2CFEE"/>
+      <stop offset="0" stop-color="#EDE0F4"/>
       <stop offset="1" stop-color="#C8ACD6"/>
     </linearGradient>
-    <radialGradient id="lens" cx="0.5" cy="0.4" r="0.75">
-      <stop offset="0" stop-color="#2E236C"/>
+    <linearGradient id="lens" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#433D8B"/>
       <stop offset="1" stop-color="#17153B"/>
-    </radialGradient>
+    </linearGradient>
   </defs>
-  <!-- rounded app tile -->
-  <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#bg)"/>
-  <rect x="8" y="8" width="112" height="112" rx="30" fill="none" stroke="#C8ACD6" stroke-opacity="0.28" stroke-width="2"/>
-  <!-- top sheen -->
-  <path d="M 38 8 h 52 a 30 30 0 0 1 30 30 v 8 H 8 v -8 a 30 30 0 0 1 30 -30 z" fill="#FFFFFF" opacity="0.06"/>
-  <!-- shutter/lens -->
-  <circle cx="64" cy="64" r="30" fill="url(#ring)"/>
-  <circle cx="64" cy="64" r="21" fill="url(#lens)"/>
-  <circle cx="55" cy="55" r="6.5" fill="#FFFFFF" opacity="0.75"/>
-  <!-- selection-corner marks -->
-  <g stroke="#C8ACD6" stroke-width="6" stroke-linecap="round" fill="none">
-    <path d="M 24 38 v -8 a 6 6 0 0 1 6 -6 h 8"/>
-    <path d="M 104 38 v -8 a 6 6 0 0 0 -6 -6 h -8"/>
-    <path d="M 24 90 v 8 a 6 6 0 0 0 6 6 h 8"/>
-    <path d="M 104 90 v 8 a 6 6 0 0 1 -6 6 h -8"/>
+  <rect x="64" y="64" width="896" height="896" rx="216" fill="url(#tile)"/>
+  <g transform="translate(512 512) scale(.875) translate(-512 -512)">
+    <g transform="translate(512 512) scale(.93) translate(-512 -512)" fill="none" stroke="url(#corners)" stroke-width="92" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M172 350V246A74 74 0 0 1 246 172H350"/>
+      <path d="M852 350V246A74 74 0 0 0 778 172H674"/>
+      <path d="M172 674V778A74 74 0 0 0 246 852H350"/>
+      <path d="M852 674V778A74 74 0 0 1 778 852H674"/>
+    </g>
+    <circle cx="512" cy="512" r="258" fill="url(#ring)"/>
+    <circle cx="512" cy="512" r="186" fill="url(#lens)"/>
+    <circle cx="446" cy="446" r="44" fill="#FFFFFF" fill-opacity="0.9"/>
   </g>
 </svg>

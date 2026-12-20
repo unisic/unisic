@@ -203,6 +203,19 @@ pub(crate) fn dock(hidden: &[Action], supported: &[Action], cx: &mut gpui::App) 
     crate::send(crate::Event::Tray(true));
 }
 
+/// The Dock icon: a binary started outside an app bundle has the Terminal's blank one.
+#[cfg(target_os = "macos")]
+pub(crate) fn dock_icon() {
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        use objc2::AllocAnyThread as _;
+        let data = objc2_foundation::NSData::with_bytes(include_bytes!("../../../resources/unisic.png"));
+        if let Some(icon) = objc2_app_kit::NSImage::initWithData(objc2_app_kit::NSImage::alloc(), &data) {
+            // SAFETY: on the main thread (mtm), with a live image.
+            unsafe { objc2_app_kit::NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&icon)) };
+        }
+    }
+}
+
 /// The enabled row a native menu reports by `id`, a submenu's rows included; 0 is no choice.
 #[cfg(any(windows, test))]
 fn picked(rows: &[Item], id: i32) -> Option<&Item> {
@@ -237,8 +250,8 @@ mod draw {
     /// StatusNotifierItem's ARGB32 in network byte order. Empty is the app logo, and so
     /// is a file that does not load. One of the app's own monochrome icons is tinted to
     /// stand out on the panel; a file of the user's is shown as it is. `gray` (a dev
-    /// build) drops the color, so it is told apart from the release beside it; the
-    /// recording dot stays red.
+    /// build) drops the logo's color, so it is told apart from the release beside it;
+    /// a picture the user chose keeps its own, and the recording dot stays red.
     pub(super) fn icons(path: &str, dark: bool, badged: bool, gray: bool, sides: &[u32]) -> Vec<Pixmap> {
         use resvg::{tiny_skia as sk, usvg};
         let bundled = match path.strip_prefix(":/resources/icons/tray/") {
@@ -257,10 +270,8 @@ mod draw {
             None => None,
         };
         let raster = (tree.is_none() && !is_svg).then(file).flatten().and_then(|bytes| image::load_from_memory(&bytes).ok());
-        let tree = match (&tree, &raster) {
-            (None, None) => vector(include_bytes!("../../../assets/unisic.svg")),
-            _ => tree,
-        };
+        let logo = tree.is_none() && raster.is_none();
+        let tree = if logo { vector(include_bytes!("../../../assets/unisic.svg")) } else { tree };
         // Near-white on a dark panel, near-black on a light one.
         let tint: Option<[u8; 3]> = bundled.map(|_| if dark { [0xEC; 3] } else { [0x2B; 3] });
         sides
@@ -293,7 +304,7 @@ mod draw {
                     argb
                 };
                 let mut argb = argb;
-                if gray {
+                if gray && logo {
                     for p in argb.chunks_exact_mut(4) {
                         // qGray's weights, as the original's dev tray icon.
                         let g = ((p[1] as u32 * 11 + p[2] as u32 * 16 + p[3] as u32 * 5) / 32) as u8;
@@ -698,6 +709,8 @@ mod linux {
         let file = std::env::temp_dir().join(format!("unisic-tray-{}.svg", std::process::id()));
         std::fs::write(&file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#ff0000"/></svg>"##).unwrap();
         let wide = icons(&file.to_string_lossy(), true, false);
+        // A dev build grays only the logo: the user's picture keeps its color.
+        assert_eq!(draw::icons(&file.to_string_lossy(), true, false, true, &[64]), wide);
         let _ = std::fs::remove_file(&file);
         // Its own colour, fitted and centred: the top rows of the square stay clear.
         let px = |x: usize, y: usize| wide[0].2[(y * 64 + x) * 4..][..4].to_vec();

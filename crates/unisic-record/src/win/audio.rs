@@ -541,6 +541,8 @@ impl Writer {
                 }
                 self.writing = false;
                 self.inflight.clear();
+                // The room a stall took goes back.
+                self.inflight.shrink_to(self.pending.cap / crate::audio::STALL_SECONDS);
             }
             if self.pending.bytes.is_empty() {
                 return;
@@ -597,7 +599,7 @@ unsafe fn pump(s: &Shared, st: &mut Stream, mut format: Format) {
     let mut out = Writer {
         pipe: handle(s.pipe),
         ov: Box::new(OVERLAPPED { hEvent: event, ..Default::default() }),
-        pending: Pending::new(rate as usize * frame_bytes * 2),
+        pending: Pending::new(rate as usize * frame_bytes * crate::audio::STALL_SECONDS),
         inflight: Vec::new(),
         writing: false,
         broken: false,

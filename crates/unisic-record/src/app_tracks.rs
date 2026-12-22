@@ -32,8 +32,8 @@ const SLACK: usize = RATE / 5;
 const CAP: usize = RATE;
 /// Streams read at once over all slots: a browser can open dozens.
 const MAX_SOURCES: usize = 32;
-/// Unwritten bytes a slot keeps while the encoder does not read: one second.
-const MAX_PENDING: usize = RATE * 4;
+/// Unwritten bytes a slot keeps while the encoder does not read.
+const MAX_PENDING: usize = RATE * 4 * audio::STALL_SECONDS;
 
 /// Interleaved s16 stereo samples of one stream.
 #[derive(Default)]
@@ -206,13 +206,37 @@ pub(crate) fn push(buf: &Mutex<Buf>, samples: impl Iterator<Item = i16>) {
 enum Fifo {
     /// Not opened yet: the encoder has not opened it for reading.
     Waiting,
-    Open { file: File, began: Instant, written: usize, pending: Vec<u8> },
+    Open { file: File, began: Instant, queue: Queue },
     /// The encoder went away.
     Closed,
 }
 
+/// What a slot still owes its FIFO.
+#[derive(Default)]
+struct Queue {
+    bytes: Vec<u8>,
+    /// Frames the clock has asked for, and those of them that were queued.
+    asked: usize,
+    queued: usize,
+}
+
+impl Queue {
+    /// Queues `mix`, the frames due since the last call. What a full queue has no room for is
+    /// dropped, and silence takes its place later, so what follows stays with the picture.
+    fn add(&mut self, mix: &[i16]) {
+        let gap = self.asked - self.queued;
+        let room = MAX_PENDING.saturating_sub(self.bytes.len()) / 4;
+        let silence = gap.min(room);
+        let frames = if silence == gap { (mix.len() / 2).min(room - silence) } else { 0 };
+        self.bytes.resize(self.bytes.len() + silence * 4, 0);
+        self.bytes.extend(mix[..frames * 2].iter().flat_map(|s| s.to_le_bytes()));
+        self.queued += silence + frames;
+        self.asked += mix.len() / 2;
+    }
+}
+
 /// Writes each slot's mix into its FIFO, as much as the clock says is due since the FIFO
-/// opened. Never blocks on the encoder: what it does not take waits, up to a second.
+/// opened. Never blocks on the encoder: what it does not take waits, up to MAX_PENDING.
 fn write(paths: &[PathBuf], state: &Mutex<State>, stop: &AtomicBool) {
     let mut fifos: Vec<Fifo> = paths.iter().map(|_| Fifo::Waiting).collect();
     let mut mix = Vec::<i16>::new();
@@ -222,20 +246,23 @@ fn write(paths: &[PathBuf], state: &Mutex<State>, stop: &AtomicBool) {
             if let Fifo::Waiting = fifo {
                 // ENXIO until the encoder opens its end.
                 if let Ok(file) = OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&paths[i]) {
-                    *fifo = Fifo::Open { file, began: Instant::now(), written: 0, pending: Vec::new() };
+                    *fifo = Fifo::Open { file, began: Instant::now(), queue: Queue::default() };
                 }
             }
-            let Fifo::Open { file, began, written, pending } = fifo else { continue };
-            let due = (began.elapsed().as_micros() as usize * RATE / 1_000_000).saturating_sub(*written);
-            *written += due;
+            let Fifo::Open { file, began, queue } = fifo else { continue };
+            let due = (began.elapsed().as_micros() as usize * RATE / 1_000_000).saturating_sub(queue.asked);
             mix.clear();
             mix.resize(due * 2, 0);
             playing |= take(&mut state.lock().unwrap().slots[i], &mut mix);
-            if pending.len() < MAX_PENDING {
-                pending.extend(mix.iter().flat_map(|s| s.to_le_bytes()));
-            }
-            match file.write(pending) {
-                Ok(n) => drop(pending.drain(..n)),
+            queue.add(&mix);
+            match file.write(&queue.bytes) {
+                Ok(n) => {
+                    queue.bytes.drain(..n);
+                    // The room a stall took goes back.
+                    if queue.bytes.is_empty() {
+                        queue.bytes.shrink_to(RATE * 4);
+                    }
+                }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {}
                 Err(_) => *fifo = Fifo::Closed,
             }
@@ -339,6 +366,23 @@ mod tests {
         let mut mix = vec![0i16; 4];
         assert!(!take(&mut slot, &mut mix));
         assert_eq!(mix, [0; 4]);
+    }
+
+    #[test]
+    fn a_slot_keeps_its_place_after_a_long_stall() {
+        let cap = MAX_PENDING / 4;
+        let mut queue = Queue::default();
+        // The encoder reads nothing: the queue fills, and the last 100 frames find no room.
+        queue.add(&vec![1; cap * 2]);
+        queue.add(&[2; 200]);
+        assert_eq!((queue.bytes.len(), queue.asked - queue.queued), (MAX_PENDING, 100));
+        // It reads again: 100 frames of silence, then the new sound at its own time.
+        queue.bytes.clear();
+        queue.add(&[3; 20]);
+        assert_eq!(queue.bytes.len(), 110 * 4);
+        assert!(queue.bytes[..400].iter().all(|b| *b == 0));
+        assert_eq!(queue.bytes[400..402], 3i16.to_le_bytes());
+        assert_eq!((queue.asked, queue.queued), (cap + 110, cap + 110));
     }
 
     #[test]

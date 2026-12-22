@@ -138,11 +138,14 @@ impl Drop for Gdi {
     }
 }
 
+const DXGI_WAIT: Duration = Duration::from_secs(1);
+
 enum Opened {
     Yes(Dxgi),
     /// The output is there but refused duplication (secure desktop, a mode change in flight).
     NotNow,
-    /// No single output holds the area in a form duplication serves: GDI takes the recording.
+    /// No single output holds the area in a form duplication serves. At the start GDI takes the
+    /// whole recording; later it can be a game's display mode, and is tried again.
     Never,
 }
 
@@ -342,8 +345,12 @@ pub struct Grab {
     rect: Rect,
     gdi: Option<Gdi>,
     dxgi: Option<Dxgi>,
+    /// Duplication served this area, or may once the desktop is back.
     dxgi_possible: bool,
     dxgi_retry_at: Instant,
+    /// The wait after a refusal that names no passing cause, doubled each time: a game's own
+    /// display mode can end in a minute or last for hours, and every try costs a D3D device.
+    dxgi_wait: Duration,
     /// Duplication starts with no image and a static desktop never presents, so each time
     /// it (re)opens, one GDI grab supplies the current picture.
     seeded: bool,
@@ -387,6 +394,7 @@ impl Grab {
             dxgi,
             dxgi_possible,
             dxgi_retry_at: Instant::now(),
+            dxgi_wait: DXGI_WAIT,
             seeded: false,
             back: Vec::new(),
             extent: None,
@@ -420,12 +428,24 @@ impl FrameSource for Grab {
         let [x, y, w, h] = self.rect;
 
         if self.dxgi.is_none() && self.dxgi_possible && now >= self.dxgi_retry_at {
+            let mut wait = DXGI_WAIT;
             match Dxgi::open(self.rect) {
-                Opened::Yes(d) => self.dxgi = Some(d),
+                Opened::Yes(d) => {
+                    if self.dxgi_wait > DXGI_WAIT {
+                        unisic_log::info("recording: desktop duplication is back");
+                    }
+                    (self.dxgi, self.dxgi_wait) = (Some(d), DXGI_WAIT);
+                }
                 Opened::NotNow => {}
-                Opened::Never => self.dxgi_possible = false,
+                Opened::Never => {
+                    if self.dxgi_wait == DXGI_WAIT {
+                        unisic_log::warn("recording: desktop duplication was lost, GDI takes over until it is back");
+                    }
+                    self.dxgi_wait = (self.dxgi_wait * 2).min(Duration::from_secs(64));
+                    wait = self.dxgi_wait;
+                }
             }
-            self.dxgi_retry_at = now + Duration::from_secs(1);
+            self.dxgi_retry_at = now + wait;
             self.seeded = false;
         }
 

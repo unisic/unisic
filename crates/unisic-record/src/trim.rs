@@ -420,10 +420,6 @@ pub fn clip_graph(segments: &[(f64, f64)], tail: &str, gains: &[f64], regions: &
     (parts.join(";"), args)
 }
 
-fn audio_codec(webm: bool) -> Vec<String> {
-    strings(if webm { &["-c:a", "libopus", "-b:a", "128k"] } else { &["-c:a", "aac", "-b:a", "192k"] })
-}
-
 /// Per-track maps for edited volumes: a muted track is not mapped, and -filter:a:N counts
 /// the kept tracks, not the source's.
 pub fn audio_edit_args(webm: bool, gains: &[f64], regions: &[Vec<Region>], offset: f64) -> Vec<String> {
@@ -436,7 +432,7 @@ pub fn audio_edit_args(webm: bool, gains: &[f64], regions: &[Vec<Region>], offse
         kept += 1;
     }
     if kept > 0 {
-        args.extend(audio_codec(webm));
+        args.extend(strings(audio::encoder_args(webm)));
     }
     args
 }
@@ -461,7 +457,7 @@ pub fn audio_remix_args(webm: bool, gains: &[f64], regions: &[Vec<Region>], offs
             args.extend(title_args(n + 1, title));
         }
     }
-    args.extend(audio_codec(webm));
+    args.extend(strings(audio::encoder_args(webm)));
     args
 }
 
@@ -599,7 +595,7 @@ impl Export {
             args.extend(codec);
             if !audio.is_empty() {
                 args.extend(audio);
-                args.extend(audio_codec(webm));
+                args.extend(strings(audio::encoder_args(webm)));
             }
         }
         args.push(output);
@@ -706,7 +702,7 @@ mod tests {
 
     #[test]
     fn audio_edits_map_only_kept_tracks() {
-        assert_eq!(audio_edit_args(false, &[1., -1., 0.25], &[], 0.).join(" "), "-map 0:a:0 -map 0:a:2 -filter:a:1 volume=0.250 -c:a aac -b:a 192k");
+        assert_eq!(audio_edit_args(false, &[1., -1., 0.25], &[], 0.).join(" "), "-map 0:a:0 -map 0:a:2 -filter:a:1 volume=0.250 -c:a aac -aac_coder fast -b:a 192k");
         assert!(audio_edit_args(true, &[-1.], &[], 0.).is_empty());
         assert_eq!(
             audio_remix_args(true, &[1., 1., 2.], &[], 0., 0, &["Mix".into(), "".into(), "Mic".into()], "Mix").join(" "),

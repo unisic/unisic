@@ -792,6 +792,14 @@ fn must_write(changed: bool, wall: Duration, last_pts: Option<u64>) -> bool {
     changed || last_pts.is_none_or(|last| wall.as_millis() as u64 >= last + KEEPALIVE_MS)
 }
 
+/// Says who held the picture up: ffmpeg stops reading the sound while no picture comes, so a
+/// long hold is heard in the file.
+fn log_hold(who: &str, held: Duration) {
+    if held >= Duration::from_secs(1) {
+        unisic_log::warn(&format!("recording: {who} held the picture up for {} ms", held.as_millis()));
+    }
+}
+
 /// Sleeps until the next tick. Whole ticks missed under backpressure are dropped, not made
 /// up: the timestamps carry the time.
 fn pace(next: &mut Instant, period: Duration, dropped: &mut u64) {
@@ -1015,7 +1023,10 @@ fn run(
         let mut fresh_now = frames == 0;
         // The first frame is the one the wait above already took; a paused recording repeats the last.
         if frames > 0 && !paused {
-            match source.latest(&mut incoming) {
+            let asked = Instant::now();
+            let got = source.latest(&mut incoming);
+            log_hold(source.name(), asked.elapsed());
+            match got {
                 // GifRecorder::sampleFrame: the intermediate has one size, so a resized
                 // window holds the last good picture until it has that size again.
                 Ok(true) if (incoming.width, incoming.height, incoming.format) == (width, height, format) && incoming.data.len() == frame_bytes => {
@@ -1090,7 +1101,12 @@ fn run(
         // Strictly rising: two frames on one millisecond would collapse into one.
         let pts = (wall.as_millis() as u64).max(last_pts.map_or(0, |p| p + 1));
         let picture = if draw { &painted } else { &frame.data };
+        let asked = Instant::now();
         let written = feed(&mut stdin, &mkv::frame_header(pts, frame_bytes), shared, stall).and_then(|all| Ok(all && feed(&mut stdin, picture, shared, stall)?));
+        // The first write waits for ffmpeg to come up.
+        if frames > 0 {
+            log_hold("the encoder", asked.elapsed());
+        }
         match written {
             Ok(true) => {}
             // The loop's head ends it: an abort drops the recording, a stop keeps what was encoded.

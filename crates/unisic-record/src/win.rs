@@ -258,8 +258,7 @@ pub(crate) fn place(at: i64, written: i64, tolerance: i64, frames: i64) -> (Opti
 }
 
 /// Raw PCM waiting for the pipe. With the write in flight it is bounded at `cap` bytes
-/// (two seconds of audio); past that ffmpeg has stopped reading, and new audio is dropped
-/// instead of queued.
+/// (`audio::STALL_SECONDS` of audio); past that new audio is dropped instead of queued.
 pub(crate) struct Pending {
     pub bytes: Vec<u8>,
     pub cap: usize,
@@ -274,6 +273,8 @@ impl Pending {
     /// Queues up to `frames` frames of `data` (silence when None) beside `inflight` bytes
     /// being written, and returns how many fit.
     pub fn append(&mut self, data: Option<&[u8]>, frames: i64, frame_bytes: usize, inflight: usize) -> i64 {
+        // Once per stall: the queue ran empty since the last one.
+        self.warned &= !self.bytes.is_empty() || inflight > 0;
         let room = (self.cap.saturating_sub(self.bytes.len() + inflight) / frame_bytes) as i64;
         let n = frames.clamp(0, room);
         if n < frames && !self.warned {
@@ -346,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pipe_queue_holds_two_seconds_and_drops_the_rest() {
+    fn the_pipe_queue_holds_its_cap_and_drops_the_rest() {
         let mut pending = Pending::new(48000 * 4 * 2);
         assert_eq!(pending.append(None, 48000, 4, 0), 48000);
         assert_eq!(pending.append(Some(&[7; 400]), 100, 4, 0), 100);
@@ -355,6 +356,11 @@ mod tests {
         assert_eq!(pending.append(None, 48000, 4, 40000 * 4), 7900);
         assert_eq!(pending.append(None, 10, 4, 40000 * 4), 0);
         assert_eq!(pending.append(None, -5, 4, 0), 0);
+        // One message per stall.
+        assert!(pending.warned);
+        pending.bytes.clear();
+        assert_eq!(pending.append(None, 10, 4, 0), 10);
+        assert!(!pending.warned);
     }
 
     #[test]

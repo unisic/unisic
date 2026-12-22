@@ -228,8 +228,9 @@ impl Ring {
     /// Joins `names` (files in `dir`) into a new MP4 in `out_dir`: the picture is copied,
     /// only the sound is encoded.
     fn export(&self, dir: &Path, names: &[String], out_dir: &Path, stem: String, cancel: &AtomicBool) -> Result<PathBuf, String> {
-        // Bare names: ffmpeg resolves them beside the list.
-        let concat: String = names.iter().map(|name| format!("file '{name}'\n")).collect();
+        // Bare names: ffmpeg resolves them beside the list. The segments' headers say all a copy
+        // needs, and without the short probe ffmpeg reads into each one, one after another.
+        let concat: String = names.iter().map(|name| format!("file '{name}'\noption probesize 32\n")).collect();
         let list = dir.join("concat.txt");
         fs::write(&list, concat).map_err(|_| tr("Could not prepare the replay export").to_string())?;
 

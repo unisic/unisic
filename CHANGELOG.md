@@ -56,6 +56,7 @@ the toggled language. Keep the newest version at the top.
 - **Right-click menu in the editor**: a right click on a mark opens its menu (duplicate, order, delete) with the Select tool too, not only with a drawing tool. Beside the marks it copies the picture, as before.
 - **Quieter and smaller in memory**: in the tray Unisic wakes the processor about once in seven seconds instead of twice a second (Linux). Opening the tray menu no longer reads every font on the system for its icons, which took 30 MB and a tenth of a second (Linux, Windows), and pictures are handed back to the system as soon as they are done with: after 40 captures in a row with notifications Unisic holds 40 MB instead of 125 (Linux).
 - **Faster previews, lighter editor**: a History preview is made four to ten times faster, the editor shares the picture with the capture instead of copying it, and undo lets its oldest steps go once the pictures it holds pass 256 MB, as in the original Unisic.
+- **Clips save sooner**: a clip with a track per application needs about half the processor time to save (one minute with nine tracks: 3.9 s before, 1.6 s now on the same computer), which shows most while a game is running. The picture is still copied unchanged; the sound of saved recordings is encoded faster too, at the same bitrate.
 
 **Fixed**
 - **Global hotkeys**: a slow portal is waited for, a dead one no longer holds the shortcut, and a set it refused is bound again at the next start.
@@ -113,6 +114,7 @@ the toggled language. Keep the newest version at the top.
 - **Shortcuts on macOS** answer Ctrl as well as Command (undo, copy, save and the rest), so they work from a PC through a remote desktop such as RustDesk; Command+C and Command+V also work in a text being typed on the picture.
 - **macOS windows**: the on-screen pill and the capture card no longer have a dark frame around them, and the main window hides for a capture instead of staying as an empty glass pane in it.
 - **A recording outlives its encoder**: when ffmpeg stops working in the middle of a recording, what it had written becomes the file, instead of the whole recording being lost.
+- **Sound lost while a game starts**: when a game switches the display mode the picture can stop for a few seconds, and sound past the first one or two seconds was dropped. Up to ten seconds are kept now, a track that still loses some stays in step with the picture, screen capture on Windows goes back to the fast way once the game allows it instead of staying on the slow one, and the activity log says what held the recording up.
 
 ### Polski
 **Nowe**
@@ -163,6 +165,7 @@ the toggled language. Keep the newest version at the top.
 - **Menu prawego przycisku w edytorze**: prawy klik na elemencie otwiera jego menu (duplikowanie, kolejność, usuwanie) także z narzędziem Zaznacz, nie tylko z narzędziem do rysowania. Obok elementów kopiuje obraz, jak dotąd.
 - **Ciszej i mniej pamięci**: w zasobniku Unisic budzi procesor mniej więcej raz na siedem sekund zamiast dwa razy na sekundę (Linux). Otwarcie menu zasobnika nie czyta już dla ikon wszystkich czcionek w systemie, co zajmowało 30 MB i jedną dziesiątą sekundy (Linux, Windows), a obrazy wracają do systemu, gdy tylko przestają być potrzebne: po 40 zrzutach z rzędu z powiadomieniami Unisic trzyma 40 MB zamiast 125 (Linux).
 - **Szybsze podglądy, lżejszy edytor**: podgląd w Historii powstaje od czterech do dziesięciu razy szybciej, edytor dzieli obraz ze zrzutem zamiast go kopiować, a cofanie oddaje najstarsze kroki, gdy trzymane przez nie obrazy przekroczą 256 MB, jak w oryginalnym Unisic.
+- **Szybszy zapis klipów**: klip z osobną ścieżką dla każdej aplikacji potrzebuje przy zapisie około połowy czasu procesora (minuta z dziewięcioma ścieżkami: przedtem 3,9 s, teraz 1,6 s na tym samym komputerze), co widać najbardziej, gdy działa gra. Obraz nadal jest kopiowany bez zmian; dźwięk zapisywanych nagrań też koduje się szybciej, z tą samą przepływnością.
 
 **Naprawione**
 - **Globalne skróty**: na wolny portal aplikacja czeka, martwy nie blokuje skrótu, a zestaw, którego odmówił, jest wiązany ponownie przy następnym starcie.
@@ -220,3 +223,4 @@ the toggled language. Keep the newest version at the top.
 - **Skróty na macOS** reagują na Ctrl tak samo jak na Command (cofnij, kopiuj, zapisz i reszta), więc działają z PC przez zdalny pulpit, np. RustDesk; Command+C i Command+V działają też w tekście wpisywanym na obrazie.
 - **Okna na macOS**: pigułka na ekranie i karta zrzutu nie mają już ciemnej ramki, a główne okno chowa się na czas zrzutu, zamiast zostawać w nim jako puste szkło.
 - **Nagranie przeżywa awarię kodera**: gdy ffmpeg przestanie działać w trakcie nagrywania, plik powstaje z tego, co zdążył zapisać, zamiast przepaść w całości.
+- **Dźwięk gubiony przy starcie gry**: gdy gra przełącza tryb ekranu, obraz może stanąć na kilka sekund, a dźwięk po pierwszej lub drugiej sekundzie przepadał. Teraz zachowuje się do dziesięciu sekund, ścieżka, która mimo to coś straci, zostaje zgrana z obrazem, przechwytywanie ekranu w Windows wraca do szybkiego sposobu, gdy gra na to pozwoli, zamiast zostać przy wolnym, a dziennik działania mówi, co wstrzymało nagrywanie.

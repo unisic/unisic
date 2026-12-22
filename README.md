@@ -234,6 +234,13 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 - **Clips of several lengths.** The original saves one length. The port has four more
   hotkeys (`clip-1` to `clip-4`), each with a length of its own, and the ring keeps as
   much as the longest one with keys needs; the ring is on disk, so this costs no memory.
+- **Clips have a size limit.** The original encodes the ring at constant quality with no
+  maximum. The port caps the bitrate by size, frame rate and the Video quality percent
+  (at 50% and 60 fps 16 Mbit/s for 1080p and 25 for 1440p, half as much again for the
+  software encoder; none at 100%). A hard scene of a 1440p game, captured at 33 fps with
+  NVENC, went from 44 to 14 Mbit/s. The picture there is measurably softer (VMAF 92
+  instead of 99); a higher percent buys it back. Recordings keep constant quality without
+  a cap.
 - **A silent microphone is named.** When a recording or the ring starts with the
   microphone on, half a second of the input is read in the background; if it sends only
   digital silence (a dead jack, a muted or unplugged input) a toast says so, instead of

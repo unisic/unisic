@@ -574,6 +574,7 @@ impl Trim {
         }
         let tracks = self.tracks();
         let first = kept[0].start;
+        let quality_percent = settings::int(cx, "videoQualityPercent").max(0) as u32;
         let export = Export {
             path: self.path.clone(),
             segments: kept.iter().map(|p| (p.start, p.end)).collect(),
@@ -591,7 +592,8 @@ impl Trim {
             size: (self.probe.width, self.probe.height),
             short_side: SIZES[self.edit.short_side].0,
             name: self.name.trim().to_string(),
-            quality_percent: settings::int(cx, "videoQualityPercent").max(0) as u32,
+            quality_percent,
+            max_kbps: self.probe.ceiling_kbps(&self.path, quality_percent),
             gif_quality: unisic_kit::low_spec::effective(cx, "gifQuality").max(0) as u32,
             encoder: settings::text(cx, "videoEncoder"),
         };

@@ -905,9 +905,11 @@ fn run(
     args.extend(sound.inputs.iter().cloned());
     args.extend(if replay {
         let hw = replay::hardware_encoder(&options.video_encoder, (width, height));
+        // x264 at its fastest preset needs half as much again for the same picture (a 1440p game: VMAF 92 both).
+        let ceiling = ffmpeg::ceiling_kbps((width, height), fps.into(), options.video_quality_percent).map(|c| if hw.is_empty() { c * 3 / 2 } else { c });
         // Which one runs is the first question when a ring misbehaves.
-        eprintln!("unisic-record: instant replay encodes with {}", if hw.is_empty() { "software" } else { hw });
-        replay::video_args(options.video_quality_percent, hw)
+        eprintln!("unisic-record: instant replay encodes with {}, {}", if hw.is_empty() { "software" } else { hw }, ceiling.map_or("no ceiling".into(), |c| format!("at most {c} kbit/s")));
+        ffmpeg::with_ceiling(replay::video_args(options.video_quality_percent, hw), ceiling)
     } else if let Some(asked) = &once {
         // No answer yet, or a frame it does not take: software, not a recording that starts late.
         let hw = asked.recv_timeout(Duration::from_secs(1)).ok().filter(|id| ffmpeg::hw_fits(id, (width, height))).unwrap_or("");

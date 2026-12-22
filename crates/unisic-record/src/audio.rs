@@ -542,10 +542,10 @@ fn lay(mut plan: Plan, inputs: Vec<Input>, separate_tracks: bool, shortest_buf: 
     plan
 }
 
-/// The sound encoder of a finished file. AAC's default coder takes about twice the CPU of
-/// `fast` over the ten tracks of a clip, for no better sound at this bitrate.
+/// The sound encoder of a finished file. AAC keeps its default coder: `fast` takes half the
+/// CPU, but clips a lone tone above half of full scale (a beep, a bass note).
 pub(crate) fn encoder_args(webm: bool) -> &'static [&'static str] {
-    if webm { &["-c:a", "libopus", "-b:a", "128k"] } else { &["-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k"] }
+    if webm { &["-c:a", "libopus", "-b:a", "128k"] } else { &["-c:a", "aac", "-b:a", "192k"] }
 }
 
 /// The audio options of the shareable encode: every track, re-encoded, and its name
@@ -692,7 +692,7 @@ mod tests {
         assert!(finals[4..].iter().all(Option::is_none));
         assert_eq!(
             final_args(false, &finals).join(" "),
-            "-map 0:a:0 -map 0:a:1 -map 0:a:2 -map 0:a:3 -c:a aac -aac_coder fast -b:a 192k -metadata:s:a:0 title=Mix -metadata:s:a:0 handler_name=Mix \
+            "-map 0:a:0 -map 0:a:1 -map 0:a:2 -map 0:a:3 -c:a aac -b:a 192k -metadata:s:a:0 title=Mix -metadata:s:a:0 handler_name=Mix \
              -metadata:s:a:1 title=Microphone -metadata:s:a:1 handler_name=Microphone -metadata:s:a:2 title=The Witcher 3 -metadata:s:a:2 handler_name=The Witcher 3 \
              -metadata:s:a:3 title=Discord -metadata:s:a:3 handler_name=Discord"
         );
@@ -723,7 +723,7 @@ mod tests {
         assert_eq!(final_args(true, &[]).join(" "), "-map 0:a? -c:a libopus -b:a 128k");
         assert_eq!(
             final_args(false, &[Some("Mix".into()), Some(String::new()), Some("Mic".into())]).join(" "),
-            "-map 0:a? -c:a aac -aac_coder fast -b:a 192k -metadata:s:a:0 title=Mix -metadata:s:a:0 handler_name=Mix -metadata:s:a:2 title=Mic -metadata:s:a:2 handler_name=Mic"
+            "-map 0:a? -c:a aac -b:a 192k -metadata:s:a:0 title=Mix -metadata:s:a:0 handler_name=Mix -metadata:s:a:2 title=Mic -metadata:s:a:2 handler_name=Mic"
         );
     }
 }

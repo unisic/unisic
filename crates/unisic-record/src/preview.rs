@@ -499,9 +499,7 @@ mod tests {
                 assert!((seen - level).abs() < 0.1, "{ext} {segments:?} at {at}: picture {seen:.3}, not {level:.3}");
                 if sound {
                     let heard = f64::from(peaks[(at / length * 100.) as usize]) / 0.8;
-                    // atempo's overlaps take up to a tenth off a pure tone.
-                    let near = if speed == 1. { 0.08 } else { 0.15 };
-                    assert!((heard - level).abs() < near, "{segments:?} at {at}: sound {heard:.3}, not {level:.3}");
+                    assert!((heard - level).abs() < 0.08, "{segments:?} at {at}: sound {heard:.3}, not {level:.3}");
                 }
             }
             let thumbnail = crate::poster(&out, ends.0).unwrap();

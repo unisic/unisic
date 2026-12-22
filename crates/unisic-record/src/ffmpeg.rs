@@ -287,6 +287,55 @@ pub fn crf_from_percent(percent: u32) -> u32 {
     40 - (percent.min(100) * 40 + 50) / 100
 }
 
+/// The most a clip may take, in kbit/s. Constant quality alone gives a game whatever it
+/// asks for: 150 to 190 MB for 30 s at 1440p. 16 Mbit/s for 1080p60 at the default quality,
+/// less than proportional to the pixels a second, and double for every 6 CRF steps, as an
+/// encoder spends it. None at the top quality, which is asked for whatever it costs.
+pub fn ceiling_kbps((w, h): (u32, u32), fps: f64, quality_percent: u32) -> Option<u32> {
+    let crf = crf_from_percent(quality_percent);
+    let rate = f64::from(w) * f64::from(h) * fps / (1920. * 1080. * 60.);
+    (crf > 0 && rate > 0.).then(|| (16_000. * rate.powf(0.75) * 2f64.powf((20. - f64::from(crf)) / 6.)).max(500.) as u32)
+}
+
+/// `args` (flags and values in pairs) held under `kbps`. NVENC and x264 cap their constant
+/// quality; the others ignore a maximum beside a fixed quantizer, so they get a variable
+/// bitrate that never goes finer than that quantizer: a still screen stays as small as it was.
+fn capped(args: &[String], kbps: u32) -> Vec<String> {
+    // Its bitrate is fixed, and under this ceiling already.
+    if args.iter().any(|a| a == "libopenh264") {
+        return args.to_vec();
+    }
+    let (mut out, mut floor) = (Vec::new(), None);
+    for pair in args.chunks(2) {
+        match pair[0].as_str() {
+            "-qp" | "-q:v" | "-qp_i" | "-qp_p" | "-qp_b" => floor = pair.get(1),
+            "-rc" if pair[1] == "cqp" => out.extend(strings(&["-rc", "vbr_peak"])),
+            _ => out.extend_from_slice(pair),
+        }
+    }
+    if let Some(floor) = floor {
+        // Under the maximum, or Quick Sync takes the pair for a constant bitrate.
+        out.extend(strings(&["-b:v", &format!("{}k", kbps * 9 / 10), "-qmin", floor]));
+        if args.iter().any(|a| a == "h264_vaapi") {
+            out.extend(strings(&["-rc_mode", "VBR"]));
+        }
+    }
+    out.extend(strings(&["-maxrate", &format!("{kbps}k"), "-bufsize", &format!("{}k", kbps * 2)]));
+    out
+}
+
+/// `args` held under `kbps`, or as they are when this computer's encoder refuses that mode:
+/// a large clip is better than none.
+pub fn with_ceiling(args: Vec<String>, kbps: Option<u32>) -> Vec<String> {
+    let Some(kbps) = kbps else { return args };
+    // Asked with one fixed ceiling: whether the mode exists does not depend on the number.
+    if args.iter().any(|a| HARDWARE.iter().any(|id| a == hw_codec(id))) && !encodes(&capped(&args, 8000)) {
+        eprintln!("unisic-record: the encoder takes no bitrate ceiling, encoding without one");
+        return args;
+    }
+    capped(&args, kbps)
+}
+
 /// GIF pass 1, the palette. `quality`: 0 fast/small, 1 balanced, 2 best.
 pub fn gif_palette_gen(fps: u32, quality: u32) -> String {
     format!("fps={fps},palettegen=stats_mode={}", if quality >= 2 { "diff" } else { "full" })
@@ -360,42 +409,45 @@ pub fn hw_fits(id: &str, (w, h): (u32, u32)) -> bool {
 }
 
 /// FfmpegUtil::hardwareEncoderWorks: a listed encoder really encodes three frames here.
-/// A listing proves nothing (no such GPU, a driver mismatch, the session limit). Asked
-/// once per run; up to 8 s the first time, so never from the UI thread.
+/// A listing proves nothing (no such GPU, a driver mismatch, the session limit).
 pub fn hw_works(id: &str) -> bool {
+    let input = match id {
+        "vaapi" => vec!["-vaapi_device", VAAPI_DEVICE, "-vf", "format=nv12,hwupload"],
+        "qsv" => vec!["-vf", "format=nv12"],
+        _ => vec!["-pix_fmt", "yuv420p"],
+    };
+    hw_available(id) && encodes(&strings(&[&input[..], &["-c:v", hw_codec(id)]].concat()))
+}
+
+/// Whether ffmpeg encodes three frames with `args`. Asked once per run; up to 8 s the
+/// first time, so never from the UI thread.
+fn encodes(args: &[String]) -> bool {
     static CACHE: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
-    if let Some(known) = CACHE.lock().unwrap().get_or_insert_default().get(id) {
+    let key = args.join(" ");
+    if let Some(known) = CACHE.lock().unwrap().get_or_insert_default().get(&key) {
         return *known;
     }
     // Probed outside the lock: two at once only find the same answer twice.
-    let works = hw_available(id) && probe_hw(id);
-    CACHE.lock().unwrap().get_or_insert_default().insert(id.to_string(), works);
+    let works = probe_encode(args);
+    if !works {
+        eprintln!("unisic-record: ffmpeg does not encode here with {key}");
+    }
+    CACHE.lock().unwrap().get_or_insert_default().insert(key, works);
     works
 }
 
-fn probe_hw(id: &str) -> bool {
+fn probe_encode(args: &[String]) -> bool {
     let Ok(ffmpeg) = find() else { return false };
-    let source = ["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=0.1"];
     let mut command = Command::new(ffmpeg);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-    command.args(["-hide_banner", "-loglevel", "error", "-y"]);
-    match id {
-        "vaapi" => command.args(["-vaapi_device", VAAPI_DEVICE]).args(source).args(["-vf", "format=nv12,hwupload"]),
-        "qsv" => command.args(source).args(["-vf", "format=nv12"]),
-        _ => command.args(source).args(["-pix_fmt", "yuv420p"]),
-    };
-    command.args(["-c:v", hw_codec(id), "-f", "null", "-"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=0.1"]);
+    command.args(args).args(["-f", "null", "-"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let Ok(mut child) = command.spawn() else { return false };
     let began = Instant::now();
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                if !status.success() {
-                    eprintln!("unisic-record: hardware encoder {id} is listed but does not encode here");
-                }
-                return status.success();
-            }
+            Ok(Some(status)) => return status.success(),
             Ok(None) if began.elapsed() < Duration::from_secs(8) => std::thread::sleep(Duration::from_millis(20)),
             _ => {
                 let _ = child.kill();
@@ -547,6 +599,31 @@ mod tests {
     #[test]
     fn crf_scale_matches_the_original() {
         assert_eq!([0, 25, 50, 75, 100].map(crf_from_percent), [40, 30, 20, 10, 0]);
+    }
+
+    #[test]
+    fn every_encoder_is_held_under_the_ceiling() {
+        let hd = (1920, 1080);
+        assert_eq!((ceiling_kbps(hd, 60., 50), ceiling_kbps(hd, 60., 65)), (Some(16_000), Some(32_000)));
+        assert_eq!([(hd, 30.), ((2560, 1440), 60.), ((3840, 2160), 60.)].map(|(size, fps)| ceiling_kbps(size, fps, 50).unwrap() / 100), [95, 246, 452]);
+        assert_eq!((ceiling_kbps(hd, 60., 100), ceiling_kbps((0, 0), 60., 50), ceiling_kbps((64, 48), 30., 0)), (None, None, Some(500)));
+        for hw in HARDWARE.into_iter().chain([""]) {
+            let args = crate::replay::video_args(50, hw);
+            let joined = capped(&args, 9000).join(" ");
+            if joined.contains("libopenh264") {
+                continue;
+            }
+            assert!(joined.ends_with("-maxrate 9000k -bufsize 18000k"), "{joined}");
+            // A fixed quantizer would win over the maximum; it stays as the floor.
+            assert!(["-qp", "cqp", "-q:v"].iter().all(|fixed| !joined.contains(fixed)), "{joined}");
+            assert_eq!(joined.contains("-b:v 8100k -qmin 20"), matches!(hw, "vaapi" | "amf" | "qsv"), "{joined}");
+            if find().is_ok() && (hw.is_empty() || hw_works(hw)) {
+                assert!(probe_encode(&with_ceiling(args, Some(9000))), "{hw}");
+            }
+        }
+        // A driver without the mode keeps the arguments that worked.
+        let refused = strings(&["-c:v", "h264_nvenc", "-no-such-option", "1"]);
+        assert_eq!((with_ceiling(refused.clone(), Some(9000)), with_ceiling(refused.clone(), None)), (refused.clone(), refused));
     }
 
     #[test]

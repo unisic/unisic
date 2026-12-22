@@ -21,6 +21,16 @@ pub struct Probe {
     pub height: u32,
 }
 
+impl Probe {
+    /// The most an export of `path` may take: a clip's ceiling, or what the file itself
+    /// takes when that is more, as a recording can. An export never grows a clip back.
+    pub fn ceiling_kbps(&self, path: &Path, quality_percent: u32) -> Option<u32> {
+        let ceiling = ffmpeg::ceiling_kbps((self.width, self.height), 1. / self.frame_duration.max(1. / 240.), quality_percent)?;
+        let own = fs::metadata(path).map_or(0., |m| m.len() as f64 * 8. / 1000. / self.duration.max(0.1));
+        Some(ceiling.max(own as u32))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Track {
     pub label: String,
@@ -587,6 +597,8 @@ pub struct Export {
     /// The clip's title, which becomes the file name; empty for "<source>-trimmed".
     pub name: String,
     pub quality_percent: u32,
+    /// The most the picture may take, from `Probe::ceiling_kbps`.
+    pub max_kbps: Option<u32>,
     pub gif_quality: u32,
     /// Settings::videoEncoder. Only an explicit hardware encoder that this ffmpeg has is
     /// used; "auto" and the rest encode in software, as the original's trim does.
@@ -694,7 +706,7 @@ impl Export {
             strings(&["-c:v", "libvpx-vp9", "-crf", &crf, "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p", "-row-mt", "1"])
         } else {
             // Past its own filter arguments: the tail above is this export's filter.
-            ffmpeg::video_args(false, self.quality_percent, encoder).split_off(if vaapi { 4 } else { 2 })
+            ffmpeg::with_ceiling(ffmpeg::video_args(false, self.quality_percent, encoder), self.max_kbps).split_off(if vaapi { 4 } else { 2 })
         };
         if !graph {
             args.extend(strings(&["-vf", &tail]));
@@ -846,7 +858,7 @@ mod tests {
 
     #[test]
     fn audio_edits_map_only_kept_tracks() {
-        assert_eq!(audio_edit_args(false, &[1., -1., 0.25], &[], 0.).join(" "), "-map 0:a:0 -map 0:a:2 -filter:a:1 volume=0.250 -c:a aac -aac_coder fast -b:a 192k");
+        assert_eq!(audio_edit_args(false, &[1., -1., 0.25], &[], 0.).join(" "), "-map 0:a:0 -map 0:a:2 -filter:a:1 volume=0.250 -c:a aac -b:a 192k");
         assert!(audio_edit_args(true, &[-1.], &[], 0.).is_empty());
         assert_eq!(
             audio_remix_args(true, &[1., 1., 2.], &[], 0., 0, &["Mix".into(), "".into(), "Mic".into()], "Mix").join(" "),

@@ -214,6 +214,8 @@ pub struct Item {
     pub fill: bool,
     /// An arrow's head.
     pub head: Head,
+    /// How far a bent arrow's middle is off the middle between its ends; [0, 0] is straight.
+    pub bend: Point,
     /// Degrees clockwise about the middle of its box. Only what `can_rotate` accepts holds
     /// one: the effect marks sample the image through an axis-aligned box.
     pub angle: f32,
@@ -291,7 +293,25 @@ pub fn resized_box([l, t, r, b]: [f32; 4], handle: usize, d: Point, mods: Mods) 
 
 impl Item {
     pub fn new(shape: Shape, color: Color, width: f32) -> Item {
-        Item { shape, color, width, size: SIZE, fill: false, head: Head::Filled, angle: 0., fill_color: FILL_COLOR, style: TextStyle::default(), redact: None }
+        Item { shape, color, width, size: SIZE, fill: false, head: Head::Filled, bend: [0., 0.], angle: 0., fill_color: FILL_COLOR, style: TextStyle::default(), redact: None }
+    }
+
+    /// A bent arrow's curve, a quadratic: tail, control point, tip.
+    pub(crate) fn curve(&self) -> Option<[Point; 3]> {
+        match self.shape {
+            Shape::Arrow(a, b) if self.bend != [0., 0.] => Some([a, [0, 1].map(|i| (a[i] + b[i]) / 2. + 2. * self.bend[i]), b]),
+            _ => None,
+        }
+    }
+
+    /// Makes an arrow bent by less than `near` straight.
+    pub fn straighten(&mut self, near: f32) {
+        if let Shape::Arrow(a, b) = self.shape {
+            let (d, bend) = ([b[0] - a[0], b[1] - a[1]], self.bend);
+            if (d[0] * bend[1] - d[1] * bend[0]).abs() < near * dist(a, b) {
+                self.bend = [0., 0.];
+            }
+        }
     }
 
     pub fn can_rotate(&self) -> bool {
@@ -379,7 +399,7 @@ impl Item {
         match &self.shape {
             Shape::Magnify { src: None, .. } => true,
             Shape::Text { text, .. } => text.trim().is_empty(),
-            shape => shape.clone().corners_mut().is_some_and(|(a, b)| dist(*a, *b) < 3.),
+            shape => self.curve().is_none() && shape.clone().corners_mut().is_some_and(|(a, b)| dist(*a, *b) < 3.),
         }
     }
 
@@ -388,6 +408,14 @@ impl Item {
         let span = |points: &[Point]| {
             points.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |[l, t, r, b], p| [l.min(p[0]), t.min(p[1]), r.max(p[0]), b.max(p[1])])
         };
+        if let Some(curve @ [a, c, b]) = self.curve() {
+            // Where the curve turns back along an axis, if it does between its ends.
+            let turn = |i: usize| {
+                let t = (a[i] - c[i]) / (a[i] - 2. * c[i] + b[i]);
+                if t > 0. && t < 1. { on_curve(curve, t, t) } else { a }
+            };
+            return span(&[a, b, turn(0), turn(1)]);
+        }
         match &self.shape {
             Shape::Pen(points) | Shape::Highlight(points) => span(points),
             Shape::Step { at, .. } => {
@@ -470,6 +498,10 @@ impl Item {
             let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (len * len)).clamp(0., 1.);
             dist(p, [a[0] + t * d[0], a[1] + t * d[1]]) <= tol
         };
+        if let Some(curve) = self.curve() {
+            let at = |i: u8| on_curve(curve, i as f32 / 32., i as f32 / 32.);
+            return (0..32).any(|i| on(at(i), at(i + 1)));
+        }
         let [l, t, r, b] = self.bounds();
         let inside = |grow: f32| p[0] >= l - grow && p[0] <= r + grow && p[1] >= t - grow && p[1] <= b + grow;
         match &self.shape {
@@ -546,12 +578,13 @@ impl Item {
         [[l, t], [r, t], [r, b], [l, b]].map(|p| self.turned(p, false)).iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |[l, t, r, b], p| [l.min(p[0]), t.min(p[1]), r.max(p[0]), b.max(p[1])])
     }
 
-    /// The points the selected mark is resized by: a line's two ends, a box's corners and
-    /// sides row by row, none for the marks that only move (pen, highlight, text, step).
+    /// The points the selected mark is resized by: a line's two ends and the middle an arrow
+    /// is bent by, a box's corners and sides row by row, none for the marks that only move (pen, highlight, text, step).
     pub fn handles(&self) -> Vec<Point> {
         let [l, t, r, b] = self.bounds();
         let (cx, cy) = ((l + r) / 2., (t + b) / 2.);
         match self.shape.clone().corners_mut() {
+            Some((a, b)) if matches!(self.shape, Shape::Arrow(..)) => vec![*a, *b, [0, 1].map(|i| (a[i] + b[i]) / 2. + self.bend[i])],
             Some((a, b)) if self.is_line() => vec![*a, *b],
             Some(_) => [[l, t], [cx, t], [r, t], [l, cy], [r, cy], [l, b], [cx, b], [r, b]].map(|p| self.turned(p, false)).to_vec(),
             None => Vec::new(),
@@ -591,13 +624,19 @@ impl Item {
 
     /// The mark (as it was at the press) with handle `handle` dragged by `d`. A line's end:
     /// Shift snaps it to the grid and 45 degrees about the other end, Alt mirrors the other
-    /// end about the middle. A box: Shift keeps its ratio, Alt grows it about its middle,
+    /// end about the middle, and an arrow's bend turns and stretches along; its middle bends
+    /// it. A box: Shift keeps its ratio, Alt grows it about its middle,
     /// Ctrl on a picture crops instead of scaling. A box dragged through itself flips.
     pub fn resized(&self, handle: usize, d: Point, mods: Mods) -> Item {
         let mut item = self.clone();
         let (line, [l, t, r, b], angle) = (self.is_line(), self.bounds(), self.angle);
         let Some((a, c)) = item.shape.corners_mut() else { return item };
         if line {
+            if handle == 2 {
+                item.bend = [item.bend[0] + d[0], item.bend[1] + d[1]];
+                return item;
+            }
+            let chord = [c[0] - a[0], c[1] - a[1]];
             let (first, mid) = (handle == 0, [(a[0] + c[0]) / 2., (a[1] + c[1]) / 2.]);
             let end = if first { *a } else { *c };
             let pivot = if mods.alt { mid } else if first { *c } else { *a };
@@ -605,6 +644,7 @@ impl Item {
             let moved = if mods.shift { constrain(Snap::Angle, pivot, moved) } else { moved };
             let other = if mods.alt { [2. * mid[0] - moved[0], 2. * mid[1] - moved[1]] } else { pivot };
             (*a, *c) = if first { (moved, other) } else { (other, moved) };
+            item.bend = carried(item.bend, chord, [c[0] - a[0], c[1] - a[1]]);
             return item;
         }
         if handle > 7 {
@@ -691,6 +731,7 @@ impl Item {
         if let Some((a, b)) = item.shape.corners_mut() {
             map(a);
             map(b);
+            item.bend = [item.bend[0] * k[0], item.bend[1] * k[1]];
             return item;
         }
         match &mut item.shape {
@@ -1103,6 +1144,44 @@ pub fn arrow_parts(tail: Point, tip: Point, width: f32) -> (Option<(Point, Point
     (shaft, triangle)
 }
 
+/// `arrow_parts` for a bent arrow: the shaft as a curve of its own, then the heads at the tip
+/// and (with `both`) at the tail, each pointing along the stretch of curve it covers.
+pub(crate) fn bent_arrow_parts(curve: [Point; 3], width: f32, both: bool) -> (Option<[Point; 3]>, [Option<[Point; 3]>; 2]) {
+    let [tail, control, tip] = curve;
+    // How far along `c` the head at its end begins; None for a curve all under that head.
+    let neck = |c: [Point; 3]| {
+        let clear = |t: f32| dist(on_curve(c, t, t), c[2]) >= arrow_head_len(width) * 0.82;
+        let mut from = (0..64u8).rev().map(|i| i as f32 / 64.).find(|&t| clear(t))?;
+        let mut to = from + 1. / 64.;
+        for _ in 0..12 {
+            let mid = (from + to) / 2.;
+            *(if clear(mid) { &mut from } else { &mut to }) = mid;
+        }
+        Some(from)
+    };
+    let end = neck(curve);
+    let start = if both { neck([tip, control, tail]).map(|t| 1. - t) } else { Some(0.) };
+    let shaft = start.zip(end).filter(|(s, e)| s < e).map(|(s, e)| [(s, s), (s, e), (e, e)].map(|(u, v)| on_curve(curve, u, v)));
+    let head = |neck: Option<f32>, back: Point, at: Point| arrow_parts(neck.map_or(back, |t| on_curve(curve, t, t)), at, width).1;
+    (shaft, [head(end, tail, tip), if both { head(start, tip, tail) } else { None }])
+}
+
+/// The point of a quadratic at `u` when `u == v`, else the control point of its part from
+/// `u` to `v`.
+fn on_curve([a, c, b]: [Point; 3], u: f32, v: f32) -> Point {
+    [0, 1].map(|i| (1. - u) * (1. - v) * a[i] + (u * (1. - v) + v * (1. - u)) * c[i] + u * v * b[i])
+}
+
+/// `v` turned and stretched the way `from` is into `to`.
+fn carried(v: Point, from: Point, to: Point) -> Point {
+    let square = from[0] * from[0] + from[1] * from[1];
+    if square < 1. {
+        return v;
+    }
+    let (k, s) = ((to[0] * from[0] + to[1] * from[1]) / square, (to[1] * from[0] - to[0] * from[1]) / square);
+    [v[0] * k - v[1] * s, v[0] * s + v[1] * k]
+}
+
 /// calloutPath's tail under the bubble `[l, t, r, b]`: right end of its base, tip, left end.
 /// None for a bubble too small to have one.
 pub fn callout_tail([l, t, r, b]: [f32; 4]) -> Option<[Point; 3]> {
@@ -1129,6 +1208,41 @@ fn dist(a: Point, b: Point) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_arrow_bends_through_its_middle_handle() {
+        let near = |a: Point, b: Point| dist(a, b) < 0.01;
+        let none = Mods::default();
+        let straight = Item::new(Shape::Arrow([0., 0.], [100., 0.]), DEFAULT_COLOR, 4.);
+        let bent = straight.resized(2, [10., 40.], none);
+        assert_eq!((bent.shape.clone(), bent.handles()), (straight.shape.clone(), vec![[0., 0.], [100., 0.], [60., 40.]]));
+        assert!(near(on_curve(bent.curve().unwrap(), 0.5, 0.5), [60., 40.]), "the curve runs through the handle");
+        // Hit along the curve and no longer along the line between the ends.
+        assert!(bent.hit([60., 40.]) && !bent.hit([50., 0.]) && straight.hit([50., 0.]));
+        // The box is the curve's own: every point of it inside, each side touched.
+        let points: Vec<Point> = (0..=1000).map(|i| on_curve(bent.curve().unwrap(), i as f32 / 1000., i as f32 / 1000.)).collect();
+        let most = points.iter().fold(f32::MIN, |m, p| m.max(p[1]));
+        let [l, t, r, b] = bent.bounds();
+        assert!((l, t, r) == (0., 0., 100.) && (b - most).abs() < 0.01, "{:?} {most}", bent.bounds());
+        // An end takes the bend with it: a quarter turn at the same length, then twice as long.
+        assert!(near(bent.resized(1, [-100., 100.], none).bend, [-40., 10.]));
+        assert!(near(bent.resized(1, [100., 0.], none).bend, [20., 80.]));
+        // Moved and stretched in a selection's box, it stays the same curve.
+        let (from, to) = (bent.bounds(), [10., 10., 60., 210.]);
+        assert!(bent.fitted(from, to).bounds().iter().zip(to).all(|(a, b)| (a - b).abs() < 0.01));
+        let mut item = bent.clone();
+        item.move_by([5., 5.]);
+        assert_eq!(item.handles()[2], [65., 45.]);
+        // Near the line it is straight again; with its ends together there is no line.
+        item.straighten(39.);
+        assert_eq!(item.bend, [10., 40.]);
+        item.straighten(41.);
+        assert_eq!(item.bend, [0., 0.]);
+        let mut ring = Item { bend: [0., 30.], ..Item::new(Shape::Arrow([5., 5.], [5., 5.]), DEFAULT_COLOR, 4.) };
+        ring.straighten(5.);
+        assert!(ring.curve().is_some() && !ring.is_tiny() && ring.bounds().iter().all(|v| v.is_finite()));
+        assert_eq!(Item::new(Shape::Line([0., 0.], [100., 0.]), DEFAULT_COLOR, 4.).handles().len(), 2);
+    }
 
     #[test]
     fn a_callouts_words_lay_out_line_by_line_in_the_middle_of_the_bubble() {
@@ -1180,7 +1294,7 @@ mod tests {
         assert_eq!(rect.bounds(), [0., 125., 120., 205.]);
 
         let mut arrow = Item::new(Shape::Arrow([100., 100.], [20., 30.]), DEFAULT_COLOR, 4.);
-        assert_eq!(arrow.handles(), [[100., 100.], [20., 30.]]);
+        assert_eq!(arrow.handles(), [[100., 100.], [20., 30.], [60., 65.]]);
         arrow.resize(1, [50., 60.]);
         assert_eq!(arrow.shape, Shape::Arrow([100., 100.], [50., 60.]), "the tip moves, the arrow keeps its direction");
 

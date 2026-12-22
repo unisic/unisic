@@ -1477,7 +1477,13 @@ impl Drawing {
         }
         let items: Vec<&Item> = self.selected.iter().filter_map(|&i| marks.items().get(i)).collect();
         if let [item] = items[..] {
-            let handles: Vec<_> = item.handles().into_iter().enumerate().collect();
+            let mut handles: Vec<_> = item.handles().into_iter().enumerate().collect();
+            // A short arrow has no room for the handle that bends it: its middle moves it.
+            if let [(_, a), (_, b), (_, middle)] = handles[..]
+                && dist(a, middle).max(dist(b, middle)) < self.px(SIDE * 1.5)
+            {
+                handles.pop();
+            }
             if !handles.is_empty() {
                 return Some(Frame { item: item.clone(), around: None, handles });
             }
@@ -1513,7 +1519,7 @@ impl Drawing {
         // shorter side, so its middle still moves it.
         let [l, t, r, b] = frame.item.bounds();
         let q = frame.item.turned(p, true);
-        let corners = frame.handles.len() > 2;
+        let corners = frame.handles.len() > 3;
         let inside = (corners || frame.around.is_some()) && q[0] > l && q[0] < r && q[1] > t && q[1] < b;
         // With only the two ends of a flat stroke shown, a quarter of its length.
         let side = if corners { (r - l).min(b - t) } else { (r - l).max(b - t) };
@@ -1552,8 +1558,10 @@ impl Drawing {
             Hold::Rotate => Some(Over::Grip),
             Hold::Handle(h) => {
                 let handles = item.handles();
-                if let [a, b] = handles[..] {
-                    return Some(Over::Handle((b[1] - a[1]).atan2(b[0] - a[0]).to_degrees()));
+                if let [a, b] | [a, b, _] = handles[..] {
+                    // An end drags along the line, an arrow's middle across it.
+                    let across = if h == 2 { 90. } else { 0. };
+                    return Some(Over::Handle((b[1] - a[1]).atan2(b[0] - a[0]).to_degrees() + across));
                 }
                 // A corner drags along its diagonal whatever the box's shape, an edge across it.
                 let axis = match h {
@@ -1784,7 +1792,13 @@ impl Drawing {
                 match grab.hold {
                     Hold::Handle(h) => {
                         item = match grab.around {
-                            None => original.resized(h, d, mods),
+                            None => {
+                                let mut item = original.resized(h, d, mods);
+                                if h == 2 && !mods.ctrl {
+                                    item.straighten(near);
+                                }
+                                item
+                            }
                             Some((frame, ratio)) => original.fitted(frame, resized_box(frame, h, d, Mods { shift: mods.shift || ratio, ..mods })),
                         }
                     }
@@ -2291,6 +2305,51 @@ mod tests {
         boxes.iter().for_each(|&[l, t, r, btm]| _ = marks.add(Item::new(Shape::Rect([l, t], [r, btm]), DEFAULT_COLOR, 4.)));
         d.pick(&mut marks, Tool::Edit);
         (d, marks, b)
+    }
+
+    #[test]
+    fn an_arrows_middle_handle_bends_it_and_a_short_one_moves_by_its_middle() {
+        let (mut d, mut marks, b) = editing(&[]);
+        let m = Mods::default();
+        let drag = |d: &mut Drawing, marks: &mut Annotations, from: Point, to: Point, mods: Mods| {
+            d.press(marks, b, from, mods, |_| None);
+            d.move_to(marks, b, to, true, mods);
+            d.release(marks, b, to, mods);
+        };
+        d.pick(&mut marks, Tool::Arrow);
+        drag(&mut d, &mut marks, [20., 200.], [220., 204.], m);
+        // A click with the same tool selects it, and its middle has a handle.
+        drag(&mut d, &mut marks, [70., 201.], [70., 201.], m);
+        assert_eq!(d.chrome(&marks).unwrap().handles, [[20., 200.], [220., 204.], [120., 202.]]);
+        assert!(matches!(d.over(&marks, [120., 211.]), Some(Over::Handle(deg)) if (deg - 91.).abs() < 1.), "across the arrow");
+        assert!(matches!(d.over(&marks, [220., 204.]), Some(Over::Handle(deg)) if (deg - 1.).abs() < 1.), "along it");
+        drag(&mut d, &mut marks, [120., 202.], [120., 122.], m);
+        assert_eq!((marks.items().len(), marks.items()[0].bend), (1, [0., -80.]));
+        assert_eq!(d.chrome(&marks).unwrap().handles[2], [120., 122.]);
+        // One undo step, and near the line it is exactly straight again unless Ctrl is held.
+        d.history(&mut marks, Annotations::undo);
+        assert_eq!(marks.items()[0].bend, [0., 0.]);
+        d.history(&mut marks, Annotations::redo);
+        d.pick(&mut marks, Tool::Edit);
+        d.select(&mut marks, Some(0));
+        drag(&mut d, &mut marks, [120., 122.], [130., 199.], Mods { ctrl: true, ..m });
+        assert_eq!(marks.items()[0].bend, [10., -3.]);
+        drag(&mut d, &mut marks, [130., 199.], [125., 204.], m);
+        assert_eq!(marks.items()[0].bend, [0., 0.]);
+        // Off its handles it moves, bend and all.
+        drag(&mut d, &mut marks, [120., 202.], [120., 122.], m);
+        d.select(&mut marks, None);
+        let on = [70., 141.75];
+        assert!(marks.items()[0].hit(on));
+        drag(&mut d, &mut marks, on, [on[0] + 7., on[1] + 90.], m);
+        assert_eq!((marks.items()[0].bend, marks.items()[0].handles()[0][0]), ([0., -80.], 27.));
+        // Too short on the screen for a third handle: its middle takes it along.
+        let short = Item::new(Shape::Arrow([300., 50.], [360., 50.]), DEFAULT_COLOR, 4.);
+        marks.add(short);
+        d.select(&mut marks, Some(1));
+        assert_eq!(d.chrome(&marks).unwrap().handles.len(), 2);
+        drag(&mut d, &mut marks, [330., 50.], [330., 91.], m);
+        assert_eq!((marks.items()[1].bend, marks.items()[1].handles()[0]), ([0., 0.], [300., 91.]));
     }
 
     #[test]

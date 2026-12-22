@@ -2,7 +2,7 @@
 
 mod effects;
 
-use crate::{Color, Item, Point, Shape, arrow_head_len, arrow_parts, callout_tail_height, step_leader, step_radius, text};
+use crate::{Color, Item, Point, Shape, arrow_head_len, arrow_parts, bent_arrow_parts, callout_tail_height, step_leader, step_radius, text};
 use resvg::tiny_skia::{self as sk, BlendMode, FillRule, LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 /// Draws `items` antialiased onto `rgba` (straight alpha, `width` x `height`), whose
@@ -64,19 +64,22 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
         Shape::Line(a, b) => stroke(pixmap, polyline(&[*a, *b]), &paint, &round, at),
         Shape::Arrow(tail, tip) => {
             let both = item.head.both();
-            let (shaft, head) = arrow_parts(*tail, *tip, w);
-            let (back_shaft, back) = if both { arrow_parts(*tip, *tail, w) } else { (None, None) };
-            // With a head at each end the shaft stops short of both, and needs room for the two.
-            let shaft = match (shaft, back_shaft) {
-                (Some((_, end)), Some((_, start))) if crate::dist(*tail, *tip) > arrow_head_len(w) * 1.8 => Some((start, end)),
-                (shaft, _) if !both => shaft,
-                _ => None,
+            let (shaft, heads) = if let Some(curve) = item.curve() {
+                let (shaft, heads) = bent_arrow_parts(curve, w, both);
+                (shaft.and_then(curved), heads)
+            } else {
+                let (shaft, head) = arrow_parts(*tail, *tip, w);
+                let (back_shaft, back) = if both { arrow_parts(*tip, *tail, w) } else { (None, None) };
+                // With a head at each end the shaft stops short of both, and needs room for the two.
+                let shaft = match (shaft, back_shaft) {
+                    (Some((_, end)), Some((_, start))) if crate::dist(*tail, *tip) > arrow_head_len(w) * 1.8 => Some((start, end)),
+                    (shaft, _) if !both => shaft,
+                    _ => None,
+                };
+                (shaft.and_then(|(a, b)| polyline(&[a, b])), [head, back])
             };
-            if let Some((a, b)) = shaft {
-                let flat = Stroke { line_cap: LineCap::Butt, ..round.clone() };
-                stroke(pixmap, polyline(&[a, b]), &paint, &flat, at);
-            }
-            for h in [head, back].into_iter().flatten() {
+            stroke(pixmap, shaft, &paint, &Stroke { line_cap: LineCap::Butt, ..round.clone() }, at);
+            for h in heads.into_iter().flatten() {
                 if item.head.open() {
                     stroke(pixmap, polyline(&[h[1], h[0], h[2]]), &paint, &round, at);
                 } else {
@@ -236,6 +239,13 @@ fn fill(pixmap: &mut PixmapMut, path: Option<sk::Path>, paint: &Paint, at: Trans
     if let Some(path) = path {
         pixmap.fill_path(&path, paint, FillRule::Winding, at, None);
     }
+}
+
+fn curved([from, control, to]: [Point; 3]) -> Option<sk::Path> {
+    let mut path = PathBuilder::new();
+    path.move_to(from[0], from[1]);
+    path.quad_to(control[0], control[1], to[0], to[1]);
+    path.finish()
 }
 
 fn polyline(points: &[Point]) -> Option<sk::Path> {
@@ -438,6 +448,31 @@ mod tests {
         short.head = Head::Both;
         let short = drawn(&[short], [0., 0.]);
         assert_eq!((px(&short, 43, 60), px(&short, 67, 60), px(&short, 55, 70)), (DEFAULT_COLOR, DEFAULT_COLOR, [255; 4]));
+    }
+
+    #[test]
+    fn a_bent_arrow_is_drawn_along_its_curve() {
+        for head in [Head::Filled, Head::Open, Head::Both, Head::BothOpen] {
+            let mut a = item(Shape::Arrow([20., 90.], [100., 90.]), 4.);
+            (a.head, a.bend) = (head, [0., -50.]);
+            let img = drawn(&[a], [0., 0.]);
+            // Ink at its top, none on the line between its ends.
+            assert_eq!((px(&img, 60, 40), px(&img, 60, 90)), (DEFAULT_COLOR, [255; 4]), "{head:?}");
+        }
+        // The head follows the curve down into the tip, not the line across.
+        let mut a = item(Shape::Arrow([20., 90.], [100., 90.]), 4.);
+        a.bend = [0., -50.];
+        let img = drawn(&[a.clone()], [0., 0.]);
+        assert_eq!((px(&img, 97, 82), px(&img, 86, 90)), (DEFAULT_COLOR, [255; 4]));
+        // Whatever the bend, the ink stays in the box the live layer is cut to.
+        for (width, bend, head) in [(12., [0., -60.], Head::Both), (20., [70., 30.], Head::Filled), (3., [-90., 5.], Head::BothOpen), (12., [0., 4.], Head::Both)] {
+            let a = Item { bend, head, ..item(Shape::Arrow([200., 200.], [260., 230.]), width) };
+            let [l, t, r, b] = a.ink_bounds().unwrap();
+            let mut img = vec![255; 500 * 500 * 4];
+            composite(&mut img, 500, 500, [0., 0.], [&a]);
+            let ink: Vec<(f32, f32)> = (0..500 * 500).filter(|i| img[i * 4..i * 4 + 4] != [255; 4]).map(|i| ((i % 500) as f32, (i / 500) as f32)).collect();
+            assert!(!ink.is_empty() && ink.iter().all(|&(x, y)| x >= l && x < r && y >= t && y < b), "{width} {bend:?}");
+        }
     }
 
     #[test]

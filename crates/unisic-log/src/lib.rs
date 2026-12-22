@@ -5,6 +5,7 @@
 //! - `install()` once, in the window process: opens the file and takes in
 //!   everything written to stderr, so every crate's `eprintln!` is a log line without
 //!   knowing about this crate. Such lines are level W.
+//! - `error` for a failure the user should hear about: level C, and `on_error` is told.
 //! - `info`, `warn`, `record` for a line of a chosen level.
 //! - `recent`, `revision`, `buffered`, `file_path`, `dir` for the log viewer and diagnostics.
 //! - `set_quit_reason` before a quit, `mark_clean_exit` on quit.
@@ -18,7 +19,7 @@ use std::{
     fs::File,
     io::{Seek, Write},
     path::{Path, PathBuf},
-    sync::{LazyLock, Mutex, PoisonError},
+    sync::{LazyLock, Mutex, OnceLock, PoisonError},
 };
 
 /// The version this copy reports, with the stamp of a test build in it (build.rs).
@@ -31,6 +32,8 @@ const MAX_LINE_CHARS: usize = 1000;
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MARKER: &str = "<redacted>";
 const CRASH_FILE: &str = "last-crash.log";
+/// What a stderr line starts with to be level C. A child process writes it to the same stderr.
+const ERROR: &str = "unisic error: ";
 
 pub mod paths;
 
@@ -177,6 +180,40 @@ pub fn record(level: char, tag: &str, text: &str) {
     let text = redacted(text);
     let stamp = jiff::Zoned::now().strftime("%H:%M:%S%.3f").to_string();
     log().record(&stamp, level, tag, &text);
+    if is_error(level) {
+        tell(&text);
+    }
+}
+
+fn is_error(level: char) -> bool {
+    matches!(level, 'C' | 'F')
+}
+
+type Listener = Box<dyn Fn(&str) + Send + Sync>;
+static ON_ERROR: OnceLock<Listener> = OnceLock::new();
+
+// With the log unlocked: the listener may read it.
+fn tell(text: &str) {
+    if let Some(listener) = ON_ERROR.get() {
+        listener(text.lines().next().unwrap_or_default());
+    }
+}
+
+/// `listener` gets the first line of every error from now on, on whichever thread logged it,
+/// and the newest one logged before this call. One listener for the life of the process.
+pub fn on_error(listener: impl Fn(&str) + Send + Sync + 'static) {
+    let _ = ON_ERROR.set(Box::new(listener));
+    let early = log().ring.iter().rev().find(|line| line.chars().nth(13).is_some_and(is_error)).cloned();
+    if let Some(line) = early {
+        tell(line.get(15..).unwrap_or_default());
+    }
+}
+
+/// A failure that cost the user something they asked for: a file not written, a feature
+/// that stopped. Not for the network, a wrong setting, or a fallback that worked: the user
+/// is told that the log has an error and asked to send it.
+pub fn error(text: impl std::fmt::Display) {
+    eprintln!("{ERROR}{text}");
 }
 
 fn redacted(text: &str) -> String {
@@ -253,6 +290,11 @@ pub fn install() {
         if let Ok(mut log) = LOG.try_lock() {
             let stamp = jiff::Zoned::now().strftime("%H:%M:%S%.3f").to_string();
             log.record(&stamp, 'F', "", &redacted(&format!("panic on thread {thread}: {message}{at}\n{frames}")));
+            drop(log);
+            // A panic on the main thread ends the app: the next start tells about it.
+            if thread != "main" {
+                tell(&redacted(&message));
+            }
         }
         // gpui runs the whole app on the main thread: a panic there ends it, unless caught.
         if thread == "main" {
@@ -472,6 +514,13 @@ fn capture_stderr() {
     pass_on(from, real);
 }
 
+fn level_of(line: &[u8]) -> (char, std::borrow::Cow<'_, str>) {
+    match line.strip_prefix(ERROR.as_bytes()) {
+        Some(rest) => ('C', String::from_utf8_lossy(rest)),
+        None => ('W', String::from_utf8_lossy(line)),
+    }
+}
+
 fn pass_on(mut from: File, mut real: Option<File>) {
     use std::io::Read;
     let _ = std::thread::Builder::new().name("log-stderr".into()).spawn(move || {
@@ -488,7 +537,8 @@ fn pass_on(mut from: File, mut real: Option<File>) {
                 if b != b'\n' {
                     line.push(b);
                 } else if !line.is_empty() {
-                    warn(&String::from_utf8_lossy(&line));
+                    let (level, text) = level_of(&line);
+                    record(level, "", &text);
                     line.clear();
                 }
             }
@@ -547,6 +597,21 @@ mod tests {
         log.record("00:00:02.000", 'W', "", &"x".repeat(1200));
         let last = log.ring.back().unwrap();
         assert!(last.ends_with("x ...[truncated]") && last.len() == 15 + 1000 + 15, "{}", last.len());
+    }
+
+    #[test]
+    fn an_error_is_told_apart_from_other_stderr_lines_and_reaches_the_listener() {
+        assert_eq!(level_of(format!("{ERROR}no space left").as_bytes()), ('C', "no space left".into()));
+        assert_eq!(level_of(b"unisic-record: nvenc is not there"), ('W', "unisic-record: nvenc is not there".into()));
+        let heard = std::sync::Arc::new(Mutex::new(Vec::new()));
+        record('C', "", "before anyone listened");
+        let to = heard.clone();
+        // It reads the log, as the app's does: `tell` with the log locked would hang here.
+        on_error(move |text| to.lock().unwrap().push((text.to_string(), buffered() > 0)));
+        record('W', "", "a warning");
+        record('C', "", "first line\nsecond line");
+        let heard: Vec<_> = heard.lock().unwrap().iter().map(|(text, read)| (text.clone(), *read)).collect();
+        assert_eq!(heard, [("before anyone listened".into(), true), ("first line".to_string(), true)]);
     }
 
     #[test]

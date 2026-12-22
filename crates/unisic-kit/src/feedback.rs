@@ -1,7 +1,7 @@
 // The toast of unisic/qml/Main.qml and UHoverTip: transient words over the window.
 use crate::theme::*;
 use gpui::{
-    AnyView, App, AppContext as _, Context, Div, FontWeight, Global, Render, SharedString, Window, div, prelude::*, px,
+    AnyView, App, AppContext as _, Context, FontWeight, Global, Render, SharedString, Window, div, prelude::*, px,
 };
 use std::{rc::Rc, time::Duration};
 
@@ -56,10 +56,11 @@ pub fn show_toast(cx: &mut App, text: impl Into<SharedString>, important: bool) 
 }
 
 /// The toast, for the window's root to draw over everything; None while there is none.
-pub fn toast_layer(window: &Window, cx: &App) -> Option<Div> {
+pub fn toast_layer(window: &Window, cx: &App) -> Option<gpui::Deferred> {
     let text = cx.try_global::<Toast>().map(|t| t.text.clone()).filter(|t| !t.is_empty())?;
     let room = f32::from(window.viewport_size().width) - 80.;
-    Some(
+    // Deferred with the highest priority there is: over an open dialog and its menus too.
+    let layer =
         div().absolute().left_0().right_0().bottom(px(SPACING_L)).flex().justify_center().child(
             div()
                 .id("toast")
@@ -82,8 +83,8 @@ pub fn toast_layer(window: &Window, cx: &App) -> Option<Div> {
                 .text_center()
                 .line_clamp(3)
                 .child(text),
-        ),
-    )
+        );
+    Some(gpui::deferred(layer).with_priority(3))
 }
 
 struct Tip(SharedString);

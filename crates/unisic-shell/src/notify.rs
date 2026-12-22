@@ -5,7 +5,6 @@
 // Assist set to alarms only while a capture runs (win below).
 
 use crate::Shell;
-#[cfg(target_os = "linux")]
 use crate::{Action, dispatch};
 #[cfg(target_os = "linux")]
 use gpui::AppContext as _;
@@ -23,6 +22,27 @@ pub struct Capture {
     pub name: String,
     /// capturePopupDurationSec; 0 keeps it up.
     pub secs: u32,
+}
+
+/// What a click on a message does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Click {
+    /// QSystemTrayIcon::messageClicked brings the window up.
+    Show,
+    /// Restarts into the installed update.
+    Restart,
+    /// Brings the window up with the activity log open.
+    Log,
+}
+
+pub(crate) fn clicked(click: Click, cx: &mut App) {
+    if click == Click::Restart {
+        return crate::update::clicked(cx);
+    }
+    dispatch(Action::Show, cx);
+    if click == Click::Log {
+        crate::dialogs::show(crate::dialogs::Dialog::Log, cx);
+    }
 }
 
 /// One of ours that is up: what its buttons do, and what goes when it closes.
@@ -48,6 +68,8 @@ struct Notes {
     busy: bool,
     /// The question of an installed update, until a recording to a file is over.
     question: Option<String>,
+    /// That the log has an error, until a recording to a file is over.
+    error: Option<String>,
     recording: bool,
 }
 
@@ -144,7 +166,7 @@ pub fn show_capture(capture: Capture, act: impl FnMut(&str, &mut App) + 'static,
         // balloon brings the window up. An empty text would take the balloon down.
         let _ = act;
         let text = if capture.name.is_empty() { tr("Screenshot").into() } else { capture.name };
-        send(trc("DesktopNotifier", "Capture ready").into(), text, "dialog-information", false, cx);
+        send(trc("DesktopNotifier", "Capture ready").into(), text, "dialog-information", Click::Show, cx);
         closed();
     }
 }
@@ -153,7 +175,27 @@ pub fn show_capture(capture: Capture, act: impl FnMut(&str, &mut App) + 'static,
 /// out as the tray's message once nothing records (or the replay ring would film it).
 pub fn problem(text: String, cx: &mut App) {
     cx.default_global::<Notes>().held = Some(text);
-    flush(cx);
+    flush_soon(cx);
+}
+
+/// Tells that the log has an error; a click opens it. Waits for a recording to a file as
+/// `ask_restart` does. Not a toast even with the main window open. False with notifications off.
+pub(crate) fn error(text: String, cx: &mut App) -> bool {
+    let on = unisic_kit::settings::get(cx).show_notifications();
+    if on {
+        cx.default_global::<Notes>().error = Some(text);
+        flush_soon(cx);
+    }
+    on
+}
+
+/// One failure is often both a problem and an error in the log: the wait makes them one message.
+fn flush_soon(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+        cx.update(flush);
+    })
+    .detach();
 }
 
 /// The one time an installed update asks to be restarted into; a click does it. Waits for
@@ -174,17 +216,28 @@ pub(crate) fn set_busy(now: &crate::tray::Dynamic, cx: &mut App) {
 
 fn flush(cx: &mut App) {
     let has_tray = cx.try_global::<Shell>().is_some_and(|s| s.tray.is_some());
-    let notes = cx.default_global::<Notes>();
-    if !has_tray {
-        return;
-    }
-    let problem = if notes.busy { None } else { notes.held.take() };
-    let question = if notes.recording { None } else { notes.question.take() };
-    if let Some(text) = problem {
-        send("Unisic".into(), text, "dialog-warning", false, cx);
+    let (warning, question) = cx.default_global::<Notes>().due(has_tray);
+    if let Some((text, click)) = warning {
+        send("Unisic".into(), text, "dialog-warning", click, cx);
     }
     if let Some(text) = question {
-        send("Unisic".into(), text, "dialog-information", true, cx);
+        send("Unisic".into(), text, "dialog-information", Click::Restart, cx);
+    }
+}
+
+impl Notes {
+    /// Takes out what may go up now: the problem and the error as one, and the question.
+    fn due(&mut self, has_tray: bool) -> (Option<(String, Click)>, Option<String>) {
+        let problem = if self.busy || !has_tray { None } else { self.held.take() };
+        let question = if self.recording || !has_tray { None } else { self.question.take() };
+        // Only on Windows is a message the tray icon's own.
+        let error = if self.recording || (cfg!(windows) && !has_tray) { None } else { self.error.take() };
+        let warning = match (problem, error) {
+            (Some(problem), Some(error)) => Some((format!("{problem}\n{error}"), Click::Log)),
+            (Some(problem), None) => Some((problem, Click::Show)),
+            (None, error) => error.map(|error| (error, Click::Log)),
+        };
+        (warning, question)
     }
 }
 
@@ -194,21 +247,18 @@ fn flush(cx: &mut App) {
 pub(crate) fn news(title: String, text: String, cx: &mut App) {
     let has_tray = cx.try_global::<Shell>().is_some_and(|s| s.tray.is_some());
     if has_tray && !cx.default_global::<Notes>().busy && unisic_kit::settings::get(cx).show_notifications() {
-        send(title, text, "dialog-information", false, cx);
+        send(title, text, "dialog-information", Click::Show, cx);
     }
 }
 
-/// `restart`: a click restarts into the installed update in place of showing the window.
-fn send(title: String, text: String, icon: &'static str, restart: bool, cx: &mut App) {
+fn send(title: String, text: String, icon: &'static str, click: Click, cx: &mut App) {
     #[cfg(target_os = "linux")]
     {
         let sent = cx.background_spawn(async move { linux::notify(linux::message_args(&title, &text, icon)) });
         cx.spawn(async move |cx| {
             if let Some(id) = sent.await {
                 cx.update(|cx| {
-                    // QSystemTrayIcon::messageClicked brings the window up.
-                    let act = move |_: &str, cx: &mut App| if restart { crate::update::clicked(cx) } else { dispatch(Action::Show, cx) };
-                    let up = Up { act: Box::new(act), closed: Box::new(|| {}), capture: false };
+                    let up = Up { act: Box::new(move |_, cx| clicked(click, cx)), closed: Box::new(|| {}), capture: false };
                     cx.default_global::<Notes>().went_up(id, up);
                 });
             }
@@ -217,12 +267,12 @@ fn send(title: String, text: String, icon: &'static str, restart: bool, cx: &mut
     }
     #[cfg(windows)]
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
-        tray.message(&title, &text, icon == "dialog-warning", restart);
+        tray.message(&title, &text, icon == "dialog-warning", click);
     }
     // Shows as Script Editor's: an app's own needs UNUserNotificationCenter and a signed bundle.
     #[cfg(target_os = "macos")]
     {
-        let _ = (icon, restart);
+        let _ = (icon, click);
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         let script = format!("display notification {} with title {}", quote(&text), quote(&title));
         cx.background_executor().spawn(async move {
@@ -232,7 +282,7 @@ fn send(title: String, text: String, icon: &'static str, restart: bool, cx: &mut
         .detach();
     }
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
-    let _ = (title, text, icon, restart, cx);
+    let _ = (title, text, icon, click, cx);
 }
 
 /// The server's Inhibited flag (fullscreen app, Do Not Disturb, screen sharing), honoured
@@ -676,6 +726,23 @@ mod tests {
         assert!(fresh.honoured());
         fresh.set(false);
         assert!(!fresh.honoured());
+    }
+
+    #[test]
+    fn an_error_joins_its_problem_and_waits_for_a_recording_but_not_for_the_replay() {
+        let mut notes = Notes { busy: true, recording: true, held: Some("Not saved".into()), error: Some("See the log".into()), ..Default::default() };
+        assert_eq!(notes.due(true), (None, None));
+        (notes.busy, notes.recording) = (false, false);
+        assert_eq!(notes.due(true).0, Some(("Not saved\nSee the log".into(), Click::Log)));
+        assert_eq!(notes.due(true), (None, None));
+        // The replay ring runs all day.
+        notes = Notes { busy: true, held: Some("Not saved".into()), error: Some("See the log".into()), ..Default::default() };
+        assert_eq!(notes.due(true).0, Some(("See the log".into(), Click::Log)));
+        notes.busy = false;
+        assert_eq!(notes.due(false).0, None);
+        assert_eq!(notes.due(true).0, Some(("Not saved".into(), Click::Show)));
+        notes.error = Some("See the log".into());
+        assert_eq!(notes.due(false).0.is_some(), !cfg!(windows));
     }
 
     #[cfg(target_os = "linux")]

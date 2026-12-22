@@ -6540,6 +6540,18 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Режим для слабых компьютеров ограничивает это до: %1.</translation>
     </message>
     <message>
+        <source>An error was found in the log. You can send it to us: Settings › General › Activity log.</source>
+        <translation>В журнале найдена ошибка. Её можно отправить нам: «Настройки › Общие › Журнал работы».</translation>
+    </message>
+    <message>
+        <source>Report to us</source>
+        <translation>Сообщить нам</translation>
+    </message>
+    <message>
+        <source>Report copied. Paste it into the form that opened.</source>
+        <translation>Отчёт скопирован. Вставьте его в открывшуюся форму.</translation>
+    </message>
+    <message>
         <source>The mode for weaker computers turns glass off.</source>
         <translation>Режим для слабых компьютеров отключает стекло.</translation>
     </message>
@@ -12835,7 +12847,7 @@ Applies to the next capture.</source>
     <message>
         <location filename="../qml/components/ULogViewer.qml" line="202"/>
         <source>Live</source>
-        <translation>В реальном времени</translation>
+        <translation>Онлайн</translation>
     </message>
     <message>
         <location filename="../qml/components/ULogViewer.qml" line="202"/>

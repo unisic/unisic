@@ -635,7 +635,7 @@ impl Store {
                 // would keep another copy; the list as it was is kept first.
                 let aside = self.dir.join(format!("history.json.broken-{}", jiff::Timestamp::now().as_second()));
                 let _ = fs::write(&aside, &raw);
-                eprintln!("unisic-gpui: {} history entries unreadable, list kept as {}", total - entries.len(), aside.display());
+                unisic_log::error(format_args!("{} history entries unreadable, list kept as {}", total - entries.len(), aside.display()));
             }
             for e in &mut entries {
                 if e.time == jiff::Timestamp::UNIX_EPOCH {
@@ -662,7 +662,7 @@ impl Store {
             // Set aside rather than overwritten with a list that has lost every entry.
             let aside = self.dir.join(format!("history.json.broken-{}", jiff::Timestamp::now().as_second()));
             fs::rename(self.json(), &aside)?;
-            eprintln!("unisic-gpui: history.json unreadable: {e}");
+            unisic_log::error(format_args!("history.json unreadable: {e}"));
             problem(arg(tr("Your capture history was damaged. It was kept as %1 and a new history started."), &[&aside.display()]));
             Ok(Vec::new())
         })

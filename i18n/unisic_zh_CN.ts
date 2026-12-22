@@ -6266,6 +6266,18 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>低配电脑模式将其限制为：%1。</translation>
     </message>
     <message>
+        <source>An error was found in the log. You can send it to us: Settings › General › Activity log.</source>
+        <translation>日志中发现错误。你可以将它发送给我们：设置 › 通用 › 活动日志。</translation>
+    </message>
+    <message>
+        <source>Report to us</source>
+        <translation>向我们报告</translation>
+    </message>
+    <message>
+        <source>Report copied. Paste it into the form that opened.</source>
+        <translation>报告已复制。请粘贴到打开的表单中。</translation>
+    </message>
+    <message>
         <source>The mode for weaker computers turns glass off.</source>
         <translation>低配电脑模式会关闭玻璃效果。</translation>
     </message>

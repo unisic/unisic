@@ -335,7 +335,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
                 dismiss(cx);
                 cx.default_global::<Shown>().0 = Some(window.into());
             }),
-            Err(e) => eprintln!("unisic-gpui: the capture card: {}", e.map(|e| e.to_string()).unwrap_or_default()),
+            Err(e) => unisic_log::error(format_args!("the capture card: {}", e.map(|e| e.to_string()).unwrap_or_default())),
         }
     })
     .detach();

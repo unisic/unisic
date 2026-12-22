@@ -22,7 +22,12 @@ pub(crate) struct LogView {
 
 /// Warning, critical or fatal: the level is the char after "HH:MM:SS.mmm ".
 fn is_problem(line: &str) -> bool {
-    matches!(line.as_bytes().get(13), Some(b'W' | b'C' | b'F'))
+    is_error(line) || line.as_bytes().get(13) == Some(&b'W')
+}
+
+/// Critical or fatal, what a notification went out for.
+pub(crate) fn is_error(line: &str) -> bool {
+    matches!(line.as_bytes().get(13), Some(b'C' | b'F'))
 }
 
 fn shown<'a>(lines: &'a [SharedString], query: &str, problems_only: bool) -> Vec<&'a SharedString> {
@@ -181,6 +186,7 @@ impl Render for LogView {
                     .flex()
                     .flex_none()
                     .gap(px(SPACING_S))
+                    .child(button("log-report", tr("Report to us"), "document-send", Variant::Ghost, true).on_click(|_, _, cx| crate::errors::send(cx)))
                     .child(button("log-show-file", tr("Show log file"), "folder-open", Variant::Ghost, true).on_click(|_, _, cx| show_log_file(cx)))
                     .child({
                         let b = button("log-copy", tr("Copy shown lines"), "edit-copy", Variant::Tonal, true);

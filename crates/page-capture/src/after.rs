@@ -245,7 +245,7 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
     } else if let Some(chosen) = chosen {
         save::save_chosen(image, chosen, &options.format, options.quality)
             .inspect_err(|e| {
-                eprintln!("unisic-gpui: save to {}: {e}", chosen.display());
+                unisic_log::error(format_args!("save to {}: {e}", chosen.display()));
                 said.push((arg(tr("Could not save to %1"), &[&chosen.display()]), true))
             })
             .ok()
@@ -264,7 +264,7 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
         };
         named
             .inspect_err(|e| {
-                eprintln!("unisic-gpui: save to {}: {e}", dir.display());
+                unisic_log::error(format_args!("save to {}: {e}", dir.display()));
                 said.push((arg(tr("Could not save to %1. Check the save folder in Settings"), &[&folder.display()]), true))
             })
             .ok()

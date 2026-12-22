@@ -6540,6 +6540,18 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <translation>Tryb dla słabszych komputerów ogranicza to do: %1.</translation>
     </message>
     <message>
+        <source>An error was found in the log. You can send it to us: Settings › General › Activity log.</source>
+        <translation>W dzienniku znaleziono błąd. Możesz go do nas wysłać: Ustawienia › Ogólne › Dziennik działania.</translation>
+    </message>
+    <message>
+        <source>Report to us</source>
+        <translation>Zgłoś nam</translation>
+    </message>
+    <message>
+        <source>Report copied. Paste it into the form that opened.</source>
+        <translation>Zgłoszenie skopiowane. Wklej je do formularza, który się otworzył.</translation>
+    </message>
+    <message>
         <source>The mode for weaker computers turns glass off.</source>
         <translation>Tryb dla słabszych komputerów wyłącza szkło.</translation>
     </message>

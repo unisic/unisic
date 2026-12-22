@@ -6533,6 +6533,18 @@ Le catture con stella (preferite) nella selezione vengono mantenute - rimuovi pr
         <translation>La modalità per computer meno potenti lo limita a: %1.</translation>
     </message>
     <message>
+        <source>An error was found in the log. You can send it to us: Settings › General › Activity log.</source>
+        <translation>È stato trovato un errore nel registro. Puoi inviarcelo: Impostazioni › Generale › Registro attività.</translation>
+    </message>
+    <message>
+        <source>Report to us</source>
+        <translation>Segnalacelo</translation>
+    </message>
+    <message>
+        <source>Report copied. Paste it into the form that opened.</source>
+        <translation>Segnalazione copiata. Incollala nel modulo che si è aperto.</translation>
+    </message>
+    <message>
         <source>The mode for weaker computers turns glass off.</source>
         <translation>La modalità per computer meno potenti disattiva il vetro.</translation>
     </message>

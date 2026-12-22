@@ -200,6 +200,13 @@ fn stem(kind: &str, game: &str) -> String {
     stem
 }
 
+/// An export the user stopped is no error; any other failure is, and it lost them the clip.
+fn failed(what: &str, e: &str, cancel: &AtomicBool) {
+    if !cancel.load(Relaxed) {
+        unisic_log::error(format_args!("{what}: {e}"));
+    }
+}
+
 impl Ring {
     /// The whole session, when the ring that keeps it has ended: every segment joined into
     /// one MP4 in the sessions folder. None when nothing was recorded. A failed export
@@ -210,7 +217,7 @@ impl Ring {
             return Ok(None);
         }
         self.export(&self.dir, &segments, out_dir, stem("Session", game), cancel).map(Some).map_err(|e| {
-            eprintln!("unisic-record: session export failed: {e}");
+            failed("session export", &e, cancel);
             match keep_failed(&self.dir) {
                 Some(kept) => arg(tr("Session not saved. Its recording is kept in %1"), &[&kept.display()]),
                 None => e,
@@ -281,11 +288,12 @@ impl Ring {
             let name = format!("{i:04}.mkv");
             let copied = fs::copy(source, snapshot.0.join(&name)).is_ok();
             if !copied || before.is_none() || stamp(source) != *before {
+                failed("saving a clip", &format!("{} changed while it was copied, or could not be read", source.display()), cancel);
                 return Err(tr("Could not snapshot the replay segments").into());
             }
             names.push(name);
         }
-        self.export(&snapshot.0, &names, &self.out_dir, stem("Replay", game), cancel)
+        self.export(&snapshot.0, &names, &self.out_dir, stem("Replay", game), cancel).inspect_err(|e| failed("saving a clip", e, cancel))
     }
 }
 

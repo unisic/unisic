@@ -1018,7 +1018,7 @@ fn open_window(start: Page, cx: &mut App) {
             main.opening = false;
             match window {
                 Ok(window) => (main.window, main.parked) = (Some(window), false),
-                Err(e) => eprintln!("unisic-gpui: main window: {e}"),
+                Err(e) => unisic_log::error(format_args!("main window: {e}")),
             }
             cx.activate(true);
         });
@@ -1198,6 +1198,9 @@ fn main() {
         }
         Start::Primary(guard) => guard,
     };
+    // Only here, in the window process: a batch mode's stderr is its output. Before the
+    // settings and the history are read, so that what is wrong with them is in the log.
+    unisic_log::install();
     let _panic = unisic_log::PanicGuard;
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
     std::thread::spawn(install_desktop_file);

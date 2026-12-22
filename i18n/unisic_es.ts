@@ -6533,6 +6533,18 @@ Las capturas destacadas (favoritas) de la selección se conservan: quítales la 
         <translation>El modo para equipos menos potentes lo limita a: %1.</translation>
     </message>
     <message>
+        <source>An error was found in the log. You can send it to us: Settings › General › Activity log.</source>
+        <translation>Se encontró un error en el registro. Puedes enviárnoslo: Ajustes › General › Registro de actividad.</translation>
+    </message>
+    <message>
+        <source>Report to us</source>
+        <translation>Enviar informe</translation>
+    </message>
+    <message>
+        <source>Report copied. Paste it into the form that opened.</source>
+        <translation>Informe copiado. Pégalo en el formulario que se ha abierto.</translation>
+    </message>
+    <message>
         <source>The mode for weaker computers turns glass off.</source>
         <translation>El modo para equipos menos potentes desactiva el cristal.</translation>
     </message>

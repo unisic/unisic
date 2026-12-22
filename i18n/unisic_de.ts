@@ -6533,6 +6533,18 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
         <translation>Der Modus für schwächere Computer begrenzt dies auf: %1.</translation>
     </message>
     <message>
+        <source>An error was found in the log. You can send it to us: Settings › General › Activity log.</source>
+        <translation>Im Protokoll wurde ein Fehler gefunden. Du kannst ihn uns senden: Einstellungen › Allgemein › Aktivitätsprotokoll.</translation>
+    </message>
+    <message>
+        <source>Report to us</source>
+        <translation>Uns melden</translation>
+    </message>
+    <message>
+        <source>Report copied. Paste it into the form that opened.</source>
+        <translation>Bericht kopiert. Füge ihn in das geöffnete Formular ein.</translation>
+    </message>
+    <message>
         <source>The mode for weaker computers turns glass off.</source>
         <translation>Der Modus für schwächere Computer schaltet das Glas aus.</translation>
     </message>

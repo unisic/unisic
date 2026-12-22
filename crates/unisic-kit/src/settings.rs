@@ -66,7 +66,7 @@ pub fn init_with(cx: &mut App, settings: Settings) {
     cx.on_app_quit(|cx| {
         let saved = cx.global_mut::<Store>().settings.save();
         if let Err(e) = saved {
-            eprintln!("unisic-gpui: settings were not saved: {e}");
+            unisic_log::error(format_args!("settings were not saved: {e}"));
         }
         async {}
     })
@@ -168,7 +168,7 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings) -> bool) -> bool {
             // shortcut: the write is on the UI thread, a few kB once per run of
             // changes; move it to the background executor if the file grows.
             if let Err(e) = cx.global_mut::<Store>().settings.save() {
-                eprintln!("unisic-gpui: settings were not saved: {e}");
+                unisic_log::error(format_args!("settings were not saved: {e}"));
             }
             // The page shows whether settings persist.
             cx.refresh_windows();

@@ -656,7 +656,7 @@ fn strings(args: &[&str]) -> Vec<String> {
 /// GifRecorder's failures: the user reads `said`, the log keeps what the program printed.
 fn logged(said: &'static str) -> impl Fn(String) -> String {
     move |e| {
-        eprintln!("unisic-record: {e}");
+        unisic_log::error(e);
         said.into()
     }
 }
@@ -757,11 +757,11 @@ fn drain(mut child: ffmpeg::Child, temp: &Path, stall: Duration, shared: &Shared
     drop(child);
     match ended {
         Err((e, _)) if size() > 0 => {
-            eprintln!("unisic-gpui: {e}; converting what it wrote");
+            unisic_log::error(format_args!("{e}; converting what it wrote"));
             Ok(Some(()))
         }
         Err((e, said)) => {
-            eprintln!("unisic-record: {e}");
+            unisic_log::error(e);
             Err(said)
         }
         Ok(()) => Ok(Some(())),
@@ -841,6 +841,7 @@ fn run(
             return Ok(None);
         }
         if waiting.elapsed() > Duration::from_secs(15) {
+            unisic_log::error(format_args!("{} sent no frame in 15 s", source.name()));
             return Err(arg(tr("%1 sent no frame in 15 s"), &[&source.name()]));
         }
         thread::sleep(Duration::from_millis(5));
@@ -940,7 +941,7 @@ fn run(
     let died = |encoder: &mut ffmpeg::Child, e: std::io::Error| {
         // Its pipe breaks a moment before it can be reaped with its exit code.
         let ended = (0..100).find_map(|_| encoder.poll().or_else(|| { thread::sleep(Duration::from_millis(10)); None }));
-        eprintln!("unisic-record: writing to ffmpeg: {e}; {}", ended.and_then(Result::err).unwrap_or_default());
+        unisic_log::error(format_args!("writing to ffmpeg: {e}; {}", ended.and_then(Result::err).unwrap_or_default()));
         encoder.code().map_or_else(|| tr("Recording encoder crashed").into(), |code| arg(tr("Recording encoder stopped unexpectedly (code %1)"), &[&code]))
     };
     if let Err(e) = stdin.write_all(&mkv::header(width, height, format.fourcc(), fps)) {
@@ -1095,7 +1096,7 @@ fn run(
             // The loop's head ends it: an abort drops the recording, a stop keeps what was encoded.
             Ok(false) => {
                 if !shared.aborted() {
-                    eprintln!("unisic-gpui: the encoder took nothing for {} ms after the stop; killing it and converting what it wrote", stall.as_millis());
+                    unisic_log::error(format_args!("the encoder took nothing for {} ms after the stop; killing it and converting what it wrote", stall.as_millis()));
                     encoder.kill();
                 }
                 continue;

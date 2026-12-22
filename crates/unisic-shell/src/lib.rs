@@ -13,6 +13,7 @@ pub mod autostart;
 pub mod binder;
 pub mod dialogs;
 pub mod discord;
+mod errors;
 pub mod forceblur;
 pub mod gamepad;
 pub mod hotkeys;
@@ -244,6 +245,9 @@ pub enum Event {
     Scheme(bool),
     /// The tray's update entry.
     Update,
+    /// A click on a message of the tray icon.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Message(notify::Click),
     /// A unisic://theme/<id> link: the Settings page asks whether to install it.
     Theme(String),
 }
@@ -470,8 +474,6 @@ fn follow_theme_files(cx: &mut App) {
 /// brings every action to `handler` on the app thread.
 /// `supported` is what `handler` can really do: the tray menu disables the rest.
 pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, &mut App) + 'static) {
-    // Only here, in the window process: a batch mode's stderr is its output.
-    unisic_log::install();
     cx.on_app_quit(|_| async { unisic_log::mark_clean_exit() }).detach();
     // Explorer keeps the icon of a process that went without taking it back.
     #[cfg(windows)]
@@ -502,6 +504,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         tray::dock(&cx.global::<Shell>().options.tray_hidden.clone(), supported, cx);
     }
     notify::start(cx);
+    errors::start(cx);
     follow_theme_files(cx);
     dialogs::first_run(cx);
     binder::arm_reassert(cx);
@@ -534,6 +537,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                     dispatch(Action::CaptureMonitor, cx);
                 }
                 Event::Update => update::clicked(cx),
+                Event::Message(click) => notify::clicked(click, cx),
                 Event::Theme(id) => cx.set_global(unisic_kit::kit::ThemeLink(Some(id))),
                 Event::Scheme(dark) => {
                     cx.global_mut::<Shell>().dark = Some(dark);

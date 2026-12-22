@@ -6533,6 +6533,18 @@ Les captures en favori (étoilées) de la sélection sont conservées - retirez 
         <translation>Le mode pour ordinateurs moins puissants limite ce réglage à : %1.</translation>
     </message>
     <message>
+        <source>An error was found in the log. You can send it to us: Settings › General › Activity log.</source>
+        <translation>Une erreur a été trouvée dans le journal. Vous pouvez nous l&apos;envoyer : Réglages › Général › Journal d&apos;activité.</translation>
+    </message>
+    <message>
+        <source>Report to us</source>
+        <translation>Nous le signaler</translation>
+    </message>
+    <message>
+        <source>Report copied. Paste it into the form that opened.</source>
+        <translation>Rapport copié. Collez-le dans le formulaire qui s&apos;est ouvert.</translation>
+    </message>
+    <message>
         <source>The mode for weaker computers turns glass off.</source>
         <translation>Le mode pour ordinateurs moins puissants désactive le verre.</translation>
     </message>

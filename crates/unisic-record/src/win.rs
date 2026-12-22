@@ -278,7 +278,7 @@ impl Pending {
         let n = frames.clamp(0, room);
         if n < frames && !self.warned {
             self.warned = true;
-            eprintln!("unisic-record: ffmpeg is not reading the audio pipe, dropping audio");
+            unisic_log::error("ffmpeg is not reading the audio pipe, dropping audio");
         }
         let bytes = n as usize * frame_bytes;
         match data {

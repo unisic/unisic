@@ -489,7 +489,7 @@ impl Drop for Settings {
         if self.dirty()
             && let Err(e) = self.save()
         {
-            eprintln!("settings were not saved: {e}");
+            unisic_log::error(format_args!("settings were not saved: {e}"));
         }
     }
 }

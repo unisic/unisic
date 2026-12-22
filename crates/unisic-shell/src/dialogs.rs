@@ -187,10 +187,13 @@ fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path, 
     out += &format!("\n[Log]\nFile: {file}\nBuffered lines: {}\nPrevious run: {previous}\n", unisic_log::buffered());
     let tail = unisic_log::previous_tail(40);
     if !tail.is_empty() {
-        out += &format!("\n[Previous run log, last lines]\n{tail}\n");
+        out += &format!("{PREVIOUS_LOG}{tail}\n");
     }
     out
 }
+
+/// Starts the last part of the diagnostics.
+pub(crate) const PREVIOUS_LOG: &str = "\n[Previous run log, last lines]\n";
 
 // ffmpegVersionLine: "ffmpeg version 7.1 ...", or None when it fails or takes over 1.5 s.
 fn first_line(exe: &std::path::Path) -> Option<String> {
@@ -239,7 +242,7 @@ pub fn copy_diagnostics(with_log: bool, cx: &mut App) {
 
 /// `diagnostics_text` as the part that asks the bus and ffmpeg, to run off the app's
 /// thread: only what needs the app is read here.
-fn gather_diagnostics(cx: Option<&App>) -> impl FnOnce() -> String + Send + 'static {
+pub(crate) fn gather_diagnostics(cx: Option<&App>) -> impl FnOnce() -> String + Send + 'static {
     let backend = cx.map_or("(none)", crate::hotkeys::backend_name);
     let config = cx.map_or_else(|| unisic_settings::config_dir().join("unisic.conf"), |cx| unisic_kit::settings::get(cx).path().to_owned());
     move || {
@@ -294,8 +297,8 @@ pub fn window_closed(cx: &mut App) {
 }
 
 /// Main.qml's first-run timer: the Welcome tour on a fresh config, else the System
-/// check once if something is missing, else the crash notice once per crash. Not on a
-/// start hidden in the tray, and not on a dev run (UNISIC_GPUI_DIALOG=first-run asks
+/// check once if something is missing, else the crash notice once per crash, the only one
+/// for a start hidden in the tray. Not on a dev run (UNISIC_GPUI_DIALOG=first-run asks
 /// for it there).
 pub(crate) fn first_run(cx: &mut App) {
     let asked = std::env::var("UNISIC_GPUI_DIALOG").is_ok_and(|v| v == "first-run");
@@ -306,17 +309,16 @@ pub(crate) fn first_run(cx: &mut App) {
         cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
         cx.update(|cx| {
             let shell = cx.global::<Shell>();
-            if cx.windows().is_empty() || shell.dialog.is_some() {
-            } else if shell.show_welcome {
+            let hidden = cx.windows().is_empty();
+            if !hidden && shell.dialog.is_some() {
+            } else if !hidden && shell.show_welcome {
                 open(Dialog::Welcome, true, cx);
-            } else if !shell.system_check_seen && has_warnings() {
+            } else if !hidden && !shell.system_check_seen && has_warnings() {
                 open(Dialog::SystemCheck, true, cx);
             } else {
                 let key = unisic_log::previous_run_key();
-                // A toast, not a dialog: the run is over and there is nothing to decide.
-                if !key.is_empty() && unisic_kit::settings::get(cx).crash_notice_seen() != key {
-                    let text = tr("Unisic did not shut down properly last time. Settings \u{203A} General \u{203A} Activity log has the report.");
-                    unisic_kit::feedback::show_toast(cx, text, true);
+                let text = tr("Unisic did not shut down properly last time. Settings \u{203A} General \u{203A} Activity log has the report.");
+                if !key.is_empty() && unisic_kit::settings::get(cx).crash_notice_seen() != key && crate::notify::error(text.into(), cx) {
                     unisic_kit::settings::update(cx, |s| s.set_crash_notice_seen(&key));
                 }
             }

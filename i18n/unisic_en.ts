@@ -6533,6 +6533,18 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>Limited to %1 by the mode for weaker computers.</translation>
     </message>
     <message>
+        <source>An error was found in the log. You can send it to us: Settings › General › Activity log.</source>
+        <translation>An error was found in the log. You can send it to us: Settings › General › Activity log.</translation>
+    </message>
+    <message>
+        <source>Report to us</source>
+        <translation>Report to us</translation>
+    </message>
+    <message>
+        <source>Report copied. Paste it into the form that opened.</source>
+        <translation>Report copied. Paste it into the form that opened.</translation>
+    </message>
+    <message>
         <source>The mode for weaker computers turns glass off.</source>
         <translation>The mode for weaker computers turns glass off.</translation>
     </message>

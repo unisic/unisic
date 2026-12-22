@@ -310,7 +310,7 @@ fn open_with(
                 return;
             }
             for e in failed {
-                eprintln!("unisic-gpui: region overlay: {e}");
+                unisic_log::error(format_args!("region overlay: {e}"));
             }
             dev_hooks(&session, cx);
         });

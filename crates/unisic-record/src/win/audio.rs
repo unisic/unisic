@@ -782,7 +782,7 @@ impl Capture {
             shared.pipe = create_pipe(&url);
         }
         if shared.pipe == -1 {
-            eprintln!("unisic-record: could not create the audio pipe: {}", std::io::Error::last_os_error());
+            unisic_log::error(format_args!("could not create the audio pipe: {}", std::io::Error::last_os_error()));
             return Err(setup.into());
         }
         let shared = Arc::new(shared);
@@ -803,7 +803,7 @@ impl Capture {
                 // The thread holds its own share of `shared` and exits once the call returns.
                 // SAFETY: the event is alive while `shared` is.
                 let _ = unsafe { SetEvent(handle(shared.stop)) };
-                eprintln!("unisic-record: the Windows audio service did not answer");
+                unisic_log::error("the Windows audio service did not answer");
                 return Err(unisic_i18n::tr("The Windows audio service is not responding").into());
             }
         };

@@ -7,6 +7,7 @@ edition.workspace = true
 gpui.workspace = true
 unisic-settings = { path = "../unisic-settings" }
 unisic-i18n = { path = "../unisic-i18n" }
+unisic-log = { path = "../unisic-log" }
 # The desktop theme's icons for the tool chips, drawn to pixels; gpui and unisic-record
 # already build both with these features, so nothing new is compiled.
 image = { version = "0.25.10", default-features = false, features = ["png"] }

@@ -218,6 +218,8 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   louder or quieter (0 to 200%; dragging the part up or down and the arrow keys do too).
   The preview plays it and the saved copy has it, with the mix rebuilt from the edited
   tracks. A clip recorded into one track says so there, with the switch that splits it.
+- **A crop drawn by hand in the trim window.** The original crops to 16:9, 9:16 or 1:1. The
+  port also has a Custom frame, dragged by its corners and edges or moved whole.
 - **Glass windows.** Frosted glass, Liquid Glass or a custom opacity and blur behind every
   window of the app, on Windows, macOS, KWin, COSMIC and other Wayland compositors that
   blur. The original's windows are always solid.
@@ -490,9 +492,9 @@ records that process's biggest window, not the active one), `UNISIC_GPUI_TRIM=<f
 `UNISIC_GPUI_REPLAY="x,y,w,h[:start,save@<s>,stop@<s>,<setting>=<value>@<s>]"` (instant
 replay records that rectangle of the first screen, and the steps run at those seconds
 after start; a setting step changes it as its control would) and
-`UNISIC_GPUI_TRIM_DO="seek:2,s,delete,aspect:3,size:2,crop:0.2,gain:0.5,region:1:1:2:0,lossless,name:x,undo,redo,save,close,state"`
+`UNISIC_GPUI_TRIM_DO="seek:2,s,delete,aspect:3,size:2,crop:0.2,frame:40:20:200:160,gain:0.5,region:1:1:2:0,lossless,name:x,undo,redo,save,close,state"`
 (drives it, a step every 400 ms; `region:track:from:to:level` sets a part of a track and
-selects it, level 0 cuts it out; any other word is a key such as `space`, `i`, `o`).
+selects it, level 0 cuts it out; `frame:x:y:w:h` is the crop drawn by hand; any other word is a key such as `space`, `i`, `o`).
 
 A run with `UNISIC_GPUI_DATA` or `UNISIC_GPUI_PAGE` set stays off the desktop: no
 instance socket, hotkeys, tray, autostart upkeep or portal screenshot grant (a run with

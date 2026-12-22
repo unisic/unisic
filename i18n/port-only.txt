@@ -48,3 +48,9 @@ macOS lets no app read its sound output: install a loopback device such as Black
 Some upload servers could not be read and were left out. The file was kept as %1.
 This copy's folder is read-only - it can't update itself from here.
 could not unpack the new version
+Crop freely (C)
+Crop freely, or stop cropping
+Crop, left edge
+Crop, right edge
+Crop, top edge
+Crop, bottom edge

@@ -4,7 +4,7 @@
 mod edit;
 
 use crate::session;
-use edit::{ASPECTS, Edit, MIN_REGION, SIZES};
+use edit::{ASPECTS, CUSTOM, Edit, MIN_REGION, SIZES};
 use gpui::{
     App, Bounds, Context, CursorStyle, FocusHandle, FontWeight, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ObjectFit, Pixels, Point, Render, RenderImage, ScrollEvent, TitlebarOptions, Window, WindowBounds,
@@ -64,6 +64,7 @@ const SHORTCUTS: &[(&[&str], &str)] = &[
     (&["Del"], "Remove or restore the part under the playhead"),
     (&["↑", "↓"], "Raise or lower the selected part of a track"),
     (&["R"], "Loop the selection"),
+    (&["C"], "Crop freely, or stop cropping"),
     (&["F"], "Open this frame in the editor"),
     (&["+"], "Zoom in on the timeline"),
     (&["-"], "Zoom out"),
@@ -137,6 +138,8 @@ enum Drag {
     Handle { start: bool },
     Playhead,
     Crop { press: f32, pos: f64 },
+    /// A handle of the crop's frame, by the side it sits on, or (0, 0) for the frame itself.
+    Frame { grab: (i8, i8), press: Point<Pixels>, before: [u32; 4] },
     /// Pressed on a lane outside its parts: draws a cut part once the pointer has gone 4 px.
     Paint { track: usize, anchor: f64, press_x: f32, before: Vec<Region> },
     /// Pressed inside a part: its level follows the pointer, 100 px for 100%.
@@ -208,7 +211,7 @@ impl Trim {
         // TrimWindow.qml: the frame and the size start from Settings' clipAspect and clipShortSide.
         let mut edit = Edit::new(probe.duration);
         let (aspect, short) = (settings::text(cx, "clipAspect"), settings::int(cx, "clipShortSide"));
-        edit.aspect = ASPECTS.iter().position(|a| a.0 == aspect).unwrap_or(0);
+        edit.aspect = ASPECTS[..CUSTOM].iter().position(|a| a.0 == aspect).unwrap_or(0);
         edit.short_side = SIZES.iter().position(|s| s.0 as i32 == short).unwrap_or(0);
         let player = Player::new(&path, (probe.width, probe.height), probe.frame_duration, (1280, 720));
         player.seek(0.);
@@ -372,8 +375,27 @@ impl Trim {
         self.edit.start.max(self.edit.end - self.frame() / 2.)
     }
 
+    /// The picture's size in px.
+    fn size(&self) -> (u32, u32) {
+        (self.probe.width, self.probe.height)
+    }
+
     fn crop(&self) -> Option<[u32; 4]> {
-        trim::crop_rect(ASPECTS[self.edit.aspect].0, self.probe.width, self.probe.height, self.edit.crop_pos)
+        self.edit.crop(self.size())
+    }
+
+    fn toggle_crop(&mut self) {
+        if self.edit.aspect == CUSTOM {
+            self.edit.aspect = 0;
+        } else {
+            self.edit.free_crop(self.size());
+        }
+    }
+
+    /// Takes the crop's frame `before` by its side `grab`; a fixed aspect becomes a custom one.
+    fn drag_frame(&mut self, before: [u32; 4], grab: (i8, i8), by: (f64, f64)) {
+        self.edit.custom = Some(edit::resized(before, grab, by, self.size()));
+        self.edit.aspect = CUSTOM;
     }
 
     /// A stream copy cannot join parts, crop or scale.
@@ -755,6 +777,7 @@ impl Trim {
             ("up", _) => self.nudge_region(0.05),
             ("down", _) => self.nudge_region(-0.05),
             ("escape", _) => self.selected = None,
+            ("c", _) => self.toggle_crop(),
             ("f", _) => self.grab_frame(cx),
             ("<", _) | (",", true) => self.set_speed(self.speed.saturating_sub(1)),
             (">", _) | (".", true) => self.set_speed(self.speed + 1),
@@ -776,6 +799,13 @@ impl Trim {
             "aspect" => self.edit.aspect = (number as usize).min(ASPECTS.len() - 1),
             "size" => self.edit.short_side = (number as usize).min(SIZES.len() - 1),
             "crop" => self.edit.crop_pos = number.clamp(0., 1.),
+            // frame:x:y:width:height
+            "frame" => {
+                let v: Vec<u32> = value.split(':').filter_map(|n| n.parse().ok()).collect();
+                if let [x, y, w, h] = v[..] {
+                    self.drag_frame([x, y, w, h], (0, 0), (0., 0.));
+                }
+            }
             "lossless" => self.set_lossless(true, cx),
             "gain" => self.edit.gains.iter_mut().for_each(|g| *g = number),
             // region:track:from:to:level
@@ -824,7 +854,7 @@ impl Trim {
     fn picture_rect(&self, window: &Window) -> [f32; 4] {
         let (w, h) = (f32::from(window.viewport_size().width), f32::from(window.viewport_size().height));
         let (bw, bh) = ((w - INSPECTOR_W - 40.).max(1.), (h - TOP_H - self.dock_h() - 40.).max(1.));
-        let (sw, sh) = (self.probe.width.max(1) as f32, self.probe.height.max(1) as f32);
+        let (sw, sh) = (self.size().0.max(1) as f32, self.size().1.max(1) as f32);
         let fit = (bw / sw).min(bh / sh);
         [20. + (bw - sw * fit) / 2., TOP_H + 20. + (bh - sh * fit) / 2., sw * fit, sh * fit]
     }
@@ -930,11 +960,17 @@ impl Trim {
                     r.to = t.max(r.from + MIN_REGION).min(after);
                 }
             }
+            // A click that moves nothing keeps a fixed aspect.
+            Drag::Frame { press, .. } if at == press && self.edit.aspect != CUSTOM => return,
+            Drag::Frame { grab, press, before } => {
+                let scale = f64::from(self.size().0) / f64::from(self.picture_rect(window)[2]);
+                self.drag_frame(before, grab, (f64::from(at.x - press.x) * scale, f64::from(at.y - press.y) * scale));
+            }
             Drag::Crop { press, pos } => {
                 let [_, _, pw, ph] = self.picture_rect(window);
                 let Some([_, _, cw, ch]) = self.crop() else { return };
-                let fit = pw / self.probe.width.max(1) as f32;
-                let horizontal = cw < self.probe.width;
+                let fit = pw / self.size().0.max(1) as f32;
+                let horizontal = cw < self.size().0;
                 let slack = if horizontal { pw - cw as f32 * fit } else { ph - ch as f32 * fit };
                 if slack > 0. {
                     self.edit.crop_pos = (pos + f64::from(((if horizontal { x } else { y }) - press) / slack)).clamp(0., 1.);
@@ -1143,13 +1179,73 @@ impl Trim {
     fn preview(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let [px_, py, pw, ph] = self.picture_rect(window);
         let (bx, by) = (20., TOP_H + 20.);
-        let fit = pw / self.probe.width.max(1) as f32;
+        let fit = pw / self.size().0.max(1) as f32;
         let shade = alpha(MEDIA_BASE, 0.7);
-        let crop = self.crop().map(|[cx_, cy, cw, ch]| {
+        let crop = self.edit.frame(self.size()).map(|before @ [cx_, cy, cw, ch]| {
             let (fx, fy, fw, fh) = (cx_ as f32 * fit, cy as f32 * fit, cw as f32 * fit, ch as f32 * fit);
-            let horizontal = cw < self.probe.width;
+            let (custom, horizontal) = (self.edit.aspect == CUSTOM, cw < self.size().0);
             let bar = |x: f32, y: f32, w: f32, h: f32| div().absolute().left(px(x)).top(px(y)).w(px(w.max(0.))).h(px(h.max(0.))).bg(shade);
-            let dragging = matches!(self.drag, Some(Drag::Crop { .. }));
+            let dragging = matches!(self.drag, Some(Drag::Crop { .. } | Drag::Frame { grab: (0, 0), .. }));
+            // Within a quarter of a small frame, so its middle still moves it.
+            let reach = (fw.min(fh) / 4.).min(9.);
+            // The corners after the edges: they win where the two meet.
+            let handles = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)].map(|grab: (i8, i8)| {
+                let along = |g: i8, from: f32, length: f32| match g {
+                    0 => (from, length),
+                    g => (from + if g > 0 { length } else { 0. } - reach, reach * 2.),
+                };
+                let ((x, w), (y, h)) = (along(grab.0, fx, fw), along(grab.1, fy, fh));
+                let mark = |g: i8, length: f32| (length - 8.) * f32::from(g + 1) / 2.;
+                let label = match grab {
+                    (-1, 0) => tr("Crop, left edge"),
+                    (1, 0) => tr("Crop, right edge"),
+                    (0, -1) => tr("Crop, top edge"),
+                    (0, 1) => tr("Crop, bottom edge"),
+                    _ => "",
+                };
+                let zone = div()
+                    .id(("crop-handle", ((grab.0 + 1) * 3 + grab.1 + 1) as usize))
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(w))
+                    .h(px(h))
+                    .cursor(match grab {
+                        (0, _) => CursorStyle::ResizeUpDown,
+                        (_, 0) => CursorStyle::ResizeLeftRight,
+                        (a, b) if a == b => CursorStyle::ResizeUpLeftDownRight,
+                        _ => CursorStyle::ResizeUpRightDownLeft,
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                            // The frame under the handle would take the press for itself.
+                            cx.stop_propagation();
+                            this.press(Drag::Frame { grab, press: e.position, before }, e.position, window, cx);
+                        }),
+                    );
+                let zone = if label.is_empty() {
+                    zone
+                } else {
+                    let at = if grab.0 != 0 { cx_ + if grab.0 > 0 { cw } else { 0 } } else { cy + if grab.1 > 0 { ch } else { 0 } };
+                    let step = |by: f64| {
+                        let this = cx.weak_entity();
+                        move |_: Option<&gpui::accesskit::ActionData>, _: &mut Window, cx: &mut App| {
+                            let _ = this.update(cx, |this, cx| {
+                                this.drag_frame(before, grab, (by, by));
+                                cx.notify();
+                            });
+                        }
+                    };
+                    zone.role(gpui::Role::Slider)
+                        .aria_label(label)
+                        .aria_numeric_value(f64::from(at))
+                        .on_a11y_action(gpui::AccessibleAction::Increment, step(10.))
+                        .on_a11y_action(gpui::AccessibleAction::Decrement, step(-10.))
+                };
+                (zone, div().absolute().left(px(fx + mark(grab.0, fw))).top(px(fy + mark(grab.1, fh))).size(px(8.)).bg(rgb(ACCENT)))
+            });
+            let (zones, marks): (Vec<_>, Vec<_>) = handles.into_iter().unzip();
             div()
                 .absolute()
                 .left(px(px_ - bx))
@@ -1175,10 +1271,13 @@ impl Trim {
                             MouseButton::Left,
                             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                                 let press = f32::from(if horizontal { e.position.x } else { e.position.y });
-                                this.press(Drag::Crop { press, pos: this.edit.crop_pos }, e.position, window, cx);
+                                let drag = if custom { Drag::Frame { grab: (0, 0), press: e.position, before } } else { Drag::Crop { press, pos: this.edit.crop_pos } };
+                                this.press(drag, e.position, window, cx);
                             }),
                         ),
                 )
+                .children(marks)
+                .children(zones)
         });
         let edge = match self.drag {
             Some(Drag::Handle { start: false }) => Some(arg(tr("Last frame · %1"), &[&fmt(self.edit.end)])),
@@ -1243,6 +1342,7 @@ impl Trim {
                     .gap(px(8.))
                     .child(self.tool("line-minus", 16., (30., 30.), tr("Zoom out (-)"), self.view_len < self.duration(), false, cx, |t, _, _| t.zoom_around(t.playhead, 0.5)))
                     .child(self.tool("line-plus", 16., (30., 30.), tr("Zoom in on the timeline (+, mouse wheel)"), self.view_len > self.duration().min(1.), false, cx, |t, _, _| t.zoom_around(t.playhead, 2.)))
+                    .child(self.tool("line-crop", 16., (30., 30.), tr("Crop freely (C)"), self.size().0 > 0 && self.size().1 > 0, edit.aspect == CUSTOM, cx, |t, _, _| t.toggle_crop()))
                     .child(self.tool("line-cut", 16., (30., 30.), tr("Split at the playhead (S)"), can_split, false, cx, |t, _, _| t.edit.split_at(t.playhead)))
                     .child(self.tool(if restores { "line-undo" } else { "line-trash" }, 16., (30., 30.), if restores { tr("Restore this part (Del)") } else { tr("Remove this part (Del)") }, can_drop, false, cx, |t, _, _| t.edit.toggle_drop_at(t.playhead)))
                     .child(self.tool("line-mark-in", 16., (30., 30.), tr("Set start (I)"), true, false, cx, |t, _, _| t.set_start(t.playhead)))
@@ -1449,11 +1549,15 @@ impl Trim {
         let name = name.on_change(move |text, _, cx| {
             let _ = me.update(cx, |this, _| this.name = text.to_string());
         });
-        let aspect = combo_box("aspect", &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"], self.edit.aspect)
+        let aspect = combo_box("aspect", &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1", "Custom"], self.edit.aspect)
             .label(|_, l| tr(l))
             .w(px(170.))
             .on_select(cx.listener(|this, &ix: &usize, _, cx| {
-                this.edit.aspect = ix;
+                if ix == CUSTOM {
+                    this.edit.free_crop(this.size());
+                } else {
+                    this.edit.aspect = ix;
+                }
                 cx.notify();
             }));
         let sizes = combo_box("size", &["As recorded", "1080p", "720p", "480p"], self.edit.short_side).label(|_, l| tr(l)).w(px(170.)).on_select(cx.listener(|this, &ix: &usize, _, cx| {
@@ -1472,10 +1576,16 @@ impl Trim {
             });
             div().id((id.0, i + 1000)).role(gpui::Role::Slider).aria_label(name).aria_numeric_value(ratio).child(slider)
         };
-        let across = self.crop().is_some_and(|[_, _, cw, _]| cw < self.probe.width);
+        let across = self.crop().is_some_and(|[_, _, cw, _]| cw < self.size().0);
         let frame = if across { tr("Frame position, left to right") } else { tr("Frame position, top to bottom") };
         let position = slide(("crop-pos", 0), frame.into(), self.edit.crop_pos, 150., |this, _, ratio| this.edit.crop_pos = (ratio * 100.).round() / 100., cx);
-        let position = kit::inspector_row(trc("TrimWindow", "Position"), "", position);
+        // A crop drawn by hand is moved in the picture: it has two axes, not one.
+        let custom = self.edit.custom.filter(|_| self.edit.aspect == CUSTOM);
+        let position = match custom {
+            Some([x, y, ..]) => kit::inspector_row(trc("TrimWindow", "Position"), "", kit::txt(12.).font_family(FONT_MONO).child(format!("{x}, {y}"))),
+            None => kit::inspector_row(trc("TrimWindow", "Position"), "", position),
+        };
+        let cropped = custom.or(self.crop()).map_or(String::new(), |[_, _, w, h]| format!("{} × {}", w & !1, h & !1));
         let plain = self.plain_cut();
         let lossless_sub = if self.gif {
             tr("A GIF is always re-rendered, so the cut lands on the exact frame.")
@@ -1601,8 +1711,8 @@ impl Trim {
             .child(rows(
                 section(tr("Frame")),
                 vec![
-                    kit::inspector_row(tr("Aspect"), "", if has_size { aspect.into_any_element() } else { kit::disabled(div().child(aspect.inert(true)), 1.).into_any_element() }).into_any_element(),
-                    if self.crop().is_some() { position.into_any_element() } else { kit::disabled(position, 0.5).into_any_element() },
+                    kit::inspector_row(tr("Aspect"), cropped, if has_size { aspect.into_any_element() } else { kit::disabled(div().child(aspect.inert(true)), 1.).into_any_element() }).into_any_element(),
+                    if custom.is_some() || self.crop().is_some() { position.into_any_element() } else { kit::disabled(position, 0.5).into_any_element() },
                     kit::inspector_row(trc("TrimWindow", "Size"), "", sizes).into_any_element(),
                 ],
             ))
@@ -1889,8 +1999,9 @@ mod tests {
 
     #[test]
     fn the_tables_are_in_the_catalogues() {
+        let port_only = include_str!("../../../i18n/port-only.txt");
         for (_, text) in SHORTCUTS {
-            assert!(unisic_i18n::known("TrimWindow", "", text), "{text}");
+            assert!(unisic_i18n::known("TrimWindow", "", text) || port_only.lines().any(|l| l == *text), "{text}");
         }
         for text in ASPECTS.iter().map(|a| a.1).chain([SIZES[0].1]) {
             assert!(unisic_i18n::known("", "", text) && !unisic_i18n::needs_context(text), "{text}");
@@ -1921,6 +2032,42 @@ mod tests {
             cx.update(|window, cx| view.update(cx, |t, cx| t.key(&stroke, window, cx)));
             assert_eq!(view.read_with(cx, |t, _| t.help), open, "after {key}");
         }
+    }
+
+    #[gpui::test]
+    fn the_crop_is_drawn_with_the_pointer(cx: &mut gpui::TestAppContext) {
+        let probe = Probe { duration: 10., frame_duration: 0., width: 1920, height: 1080 };
+        let none = std::env::temp_dir().join(format!("unisic-trim-crop-{}.mp4", std::process::id()));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        cx.run_until_parked();
+        let [x, y, w, h] = cx.update(|window, cx| view.read(cx).picture_rect(window));
+        // Drags from one point of the picture to another, both as shares of it.
+        let drag = |cx: &mut gpui::VisualTestContext, from: (f32, f32), to: (f32, f32)| {
+            cx.run_until_parked();
+            let at = |(a, b): (f32, f32)| point(px(x + a * w), px(y + b * h));
+            cx.simulate_mouse_down(at(from), MouseButton::Left, Default::default());
+            cx.simulate_mouse_move(at(to), MouseButton::Left, Default::default());
+            cx.simulate_mouse_up(at(to), MouseButton::Left, Default::default());
+            view.read_with(cx, |t, _| (t.edit.aspect, t.crop()))
+        };
+        let near = |got: Option<[u32; 4]>, want: [u32; 4]| got.is_some_and(|got| got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 4));
+
+        cx.update(|window, cx| view.update(cx, |t, cx| t.key(&Keystroke::parse("c").unwrap(), window, cx)));
+        assert_eq!(view.read_with(cx, |t, _| (t.edit.frame(t.size()), t.crop())), (Some([0, 0, 1920, 1080]), None));
+        let (aspect, crop) = drag(cx, (0.998, 0.998), (0.5, 0.5));
+        assert!(aspect == CUSTOM && near(crop, [0, 0, 960, 540]), "a corner: {crop:?}");
+        let (_, crop) = drag(cx, (0.25, 0.25), (0.5, 0.5));
+        assert!(near(crop, [480, 270, 960, 540]), "all of it: {crop:?}");
+        let (_, crop) = drag(cx, (0.25, 0.4), (0.5, 0.9));
+        assert!(near(crop, [960, 270, 480, 540]), "the left edge: {crop:?}");
+        // A fixed aspect: a click on its handle keeps it, a drag goes on by hand.
+        view.update(cx, |t, _| t.edit.aspect = 3);
+        let corner = (1499. / 1920., 0.998);
+        assert_eq!(drag(cx, corner, corner), (3, Some([420, 0, 1080, 1080])));
+        let (aspect, crop) = drag(cx, corner, (1499. / 1920., 0.5));
+        assert!(aspect == CUSTOM && near(crop, [420, 0, 1080, 540]), "{aspect} {crop:?}");
+        view.update(cx, |t, _| t.toggle_crop());
+        assert_eq!(view.read_with(cx, |t, _| t.crop()), None);
     }
 
     #[gpui::test]
@@ -2000,11 +2147,20 @@ mod tests {
     fn a_screen_reader_hears_the_playhead_the_handles_and_the_inspector(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-a11y-{}.mp4", std::process::id()));
-        let (_view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
         cx.simulate_accessibility_activation();
         cx.run_until_parked();
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
         for name in ["Playhead", "0.0 of 10.0 seconds. Arrow keys scrub", "Trim start", "Trim end", "Press O to move it", "Clip name", "Frame position, top to bottom"] {
+            assert!(tree.contains(name), "{name} missing from {tree}");
+        }
+        view.update(cx, |t, cx| {
+            t.toggle_crop();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
+        for name in ["Crop, left edge", "Crop, right edge", "Crop, top edge", "Crop, bottom edge"] {
             assert!(tree.contains(name), "{name} missing from {tree}");
         }
     }

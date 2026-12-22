@@ -37,10 +37,13 @@ impl NestedKwin {
         let file = dir.join("display");
         let session = format!("sh -c 'echo $DISPLAY > {}; exec sleep 60'", file.display());
         // Its lock screen can start locked, and a locked server drops what XTEST sends.
-        let kwin = Command::new("dbus-run-session")
-            .args(["--", "kwin_wayland", "--no-lockscreen", "--virtual", "--xwayland", "--width", "640", "--height", "480"])
+        // Services its bus activates inherit this environment, not KWin's: with no display
+        // xdg-desktop-portal-kde aborted, and each abort became a crash notification on the
+        // user's desktop. A core limit of 1 keeps any other crash in here from the handler.
+        let kwin = Command::new("prlimit")
+            .args(["--core=1:1", "dbus-run-session", "--", "kwin_wayland", "--no-lockscreen", "--virtual", "--xwayland", "--width", "640", "--height", "480"])
             .args(["--output-count", &outputs.to_string(), "--socket", &id, "--exit-with-session", &session])
-            .env_remove("WAYLAND_DISPLAY")
+            .env("WAYLAND_DISPLAY", &id)
             .env_remove("DISPLAY")
             .env("XDG_CONFIG_HOME", &dir)
             .env("XDG_RUNTIME_DIR", &run)

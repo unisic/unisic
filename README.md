@@ -220,6 +220,8 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   tracks. A clip recorded into one track says so there, with the switch that splits it.
 - **A crop drawn by hand in the trim window.** The original crops to 16:9, 9:16 or 1:1. The
   port also has a Custom frame, dragged by its corners and edges or moved whole.
+- **Rotation, mirroring and colors in the trim window.** Quarter turns, both flips, brightness,
+  contrast and saturation, the same in the preview, the saved frame and the export.
 - **Glass windows.** Frosted glass, Liquid Glass or a custom opacity and blur behind every
   window of the app, on Windows, macOS, KWin, COSMIC and other Wayland compositors that
   blur. The original's windows are always solid.
@@ -494,7 +496,7 @@ replay records that rectangle of the first screen, and the steps run at those se
 after start; a setting step changes it as its control would) and
 `UNISIC_GPUI_TRIM_DO="seek:2,s,delete,aspect:3,size:2,crop:0.2,frame:40:20:200:160,gain:0.5,region:1:1:2:0,lossless,name:x,undo,redo,save,close,state"`
 (drives it, a step every 400 ms; `region:track:from:to:level` sets a part of a track and
-selects it, level 0 cuts it out; `frame:x:y:w:h` is the crop drawn by hand; any other word is a key such as `space`, `i`, `o`).
+selects it, level 0 cuts it out; `frame:x:y:w:h` is the crop drawn by hand; `turn:left` and `turn:right`, `flip:horizontal` and `flip:vertical`, `look:brightness:contrast:saturation` (each -100 to 100) change the picture; any other word is a key such as `space`, `i`, `o`).
 
 A run with `UNISIC_GPUI_DATA` or `UNISIC_GPUI_PAGE` set stays off the desktop: no
 instance socket, hotkeys, tray, autostart upkeep or portal screenshot grant (a run with

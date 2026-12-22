@@ -1,7 +1,7 @@
 //! What the trim window edits: the selection, the cuts inside it, the frame and the track
 //! volumes. Plain data, so undo is a list of copies and the rules are tested without a window.
 
-use unisic_record::trim::{self, Region};
+use unisic_record::trim::{self, Look, Region};
 
 /// A region narrower than this, in seconds, is dropped: nothing a hand can aim at.
 pub const MIN_REGION: f64 = 0.05;
@@ -30,6 +30,7 @@ pub struct Edit {
     /// first one. Kept while another aspect is on, and made even only by `crop`.
     pub custom: Option<[u32; 4]>,
     pub short_side: usize,
+    pub look: Look,
     /// One volume factor per audio track (1 = untouched) and whether it is left out.
     pub gains: Vec<f64>,
     pub muted: Vec<bool>,
@@ -48,7 +49,7 @@ pub struct Part {
 
 impl Edit {
     pub fn new(duration: f64) -> Self {
-        Self { start: 0., end: duration, splits: Vec::new(), dropped: Vec::new(), aspect: 0, crop_pos: 0.5, custom: None, short_side: 0, gains: Vec::new(), muted: Vec::new(), regions: Vec::new() }
+        Self { start: 0., end: duration, splits: Vec::new(), dropped: Vec::new(), aspect: 0, crop_pos: 0.5, custom: None, short_side: 0, look: Look::default(), gains: Vec::new(), muted: Vec::new(), regions: Vec::new() }
     }
 
     pub fn parts(&self) -> Vec<Part> {
@@ -127,6 +128,21 @@ impl Edit {
             self.custom = self.frame(size).or(self.custom).or(Some([0, 0, size.0, size.1]));
             self.aspect = CUSTOM;
         }
+    }
+
+    /// Turns the picture of `w` x `h` px a quarter, and the crop drawn by hand with it.
+    pub fn turn(&mut self, clockwise: bool, (w, h): (u32, u32)) {
+        self.look.turn(clockwise);
+        self.custom = self.custom.map(|[x, y, cw, ch]| if clockwise { [h - y - ch, x, ch, cw] } else { [y, w - x - cw, ch, cw] });
+    }
+
+    /// Mirrors the picture top to bottom or left to right: the crop stays on what it showed.
+    pub fn flip(&mut self, vertical: bool, (w, h): (u32, u32)) {
+        if self.aspect != CUSTOM && self.frame((w, h)).is_some_and(|[_, _, cw, _]| (cw < w) != vertical) {
+            self.crop_pos = 1. - self.crop_pos;
+        }
+        self.look.flip(vertical);
+        self.custom = self.custom.map(|[x, y, cw, ch]| if vertical { [x, h - y - ch, cw, ch] } else { [w - x - cw, y, cw, ch] });
     }
 
     /// One gain per track for the export, -1 for a track left out.
@@ -225,6 +241,34 @@ mod tests {
         let square = e.frame(size);
         e.free_crop(size);
         assert_eq!((e.aspect, e.custom), (CUSTOM, square));
+    }
+
+    #[test]
+    fn a_crop_turns_and_flips_with_the_picture() {
+        let mut e = Edit::new(1.);
+        (e.aspect, e.custom, e.crop_pos) = (CUSTOM, Some([100, 200, 300, 400]), 0.25);
+        let (before, size) = (e.clone(), (1920, 1080));
+        e.turn(true, size);
+        assert_eq!((e.look.size(size), e.custom), ((1080, 1920), Some([480, 100, 400, 300])));
+        e.turn(false, (1080, 1920));
+        assert_eq!(e, before);
+        for n in 0..4 {
+            e.turn(true, if n % 2 == 0 { size } else { (1080, 1920) });
+        }
+        assert_eq!(e, before, "a full turn");
+        e.flip(false, size);
+        assert_eq!(e.custom, Some([1520, 200, 300, 400]));
+        e.flip(true, size);
+        assert_eq!(e.custom, Some([1520, 480, 300, 400]));
+        e.turn(true, size);
+        e.turn(true, (1080, 1920));
+        assert_eq!(e, before, "both flips and half a turn");
+        // A square slides across a wide picture: only a flip left to right moves it.
+        e.aspect = 3;
+        e.flip(true, size);
+        assert_eq!(e.crop_pos, 0.25);
+        e.flip(false, size);
+        assert_eq!(e.crop_pos, 0.75);
     }
 
     #[test]

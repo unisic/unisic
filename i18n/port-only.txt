@@ -54,3 +54,9 @@ Crop, left edge
 Crop, right edge
 Crop, top edge
 Crop, bottom edge
+Rotate and flip
+Colors
+Brightness
+Contrast
+Saturation
+A turned picture and changed colors are re-encoded, so this is off.

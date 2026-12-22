@@ -2,7 +2,7 @@
 //! one at a seek or a paced run of them while playing, and while playing its tracks at
 //! their gains, mixed here and played by pw-play (or paplay), by WASAPI on Windows.
 
-use crate::trim::{self, Region};
+use crate::trim::{self, Look, Region};
 use crate::ffmpeg;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// A decoded frame: BGRA, `Player::size` pixels, and the time in the file it shows.
+/// A decoded frame: BGRA, its size in px and the time in the file it shows.
 pub struct Frame {
     pub at: f64,
+    pub size: (u32, u32),
     pub data: Vec<u8>,
 }
 
@@ -137,7 +138,10 @@ impl Speaker {
 
 pub struct Player {
     path: PathBuf,
+    /// The frames' size before any turn.
     size: (u32, u32),
+    /// Turns and colors the frames from the next seek or play on.
+    pub look: Look,
     rate: f64,
     shared: Arc<Shared>,
 }
@@ -153,11 +157,7 @@ impl Player {
     /// `frame_duration` 0 (unknown) plays at 30 fps. Frames come no larger than `max`.
     pub fn new(path: &Path, src: (u32, u32), frame_duration: f64, max: (u32, u32)) -> Self {
         let rate = if frame_duration > 0.0001 { 1. / frame_duration } else { 30. };
-        Self { path: path.into(), size: fit(src, max), rate, shared: Arc::default() }
-    }
-
-    pub fn size(&self) -> (u32, u32) {
-        self.size
+        Self { path: path.into(), size: fit(src, max), look: Look::default(), rate, shared: Arc::default() }
     }
 
     pub fn playing(&self) -> bool {
@@ -252,6 +252,11 @@ impl Player {
     fn start(&self, t: f64, speed: Option<f64>) {
         let generation = self.shared.generation.load(Relaxed);
         let (shared, path, (w, h), rate) = (self.shared.clone(), self.path.clone(), self.size, self.rate);
+        // Scaled before the turn and the colors, which then have fewer pixels to go through.
+        let (size, mut filter) = (self.look.size(self.size), format!("fps={rate:.6},scale={w}:{h}"));
+        if self.look != Look::default() {
+            filter += &format!(",{}", self.look.around(""));
+        }
         thread::spawn(move || {
             let current = || shared.generation.load(Relaxed) == generation;
             let seek = format!("{:.3}", t.max(0.));
@@ -259,7 +264,7 @@ impl Player {
             // A GIF cannot be seeked on the input side: -ss there yields the whole file.
             let mut args: Vec<String> = if trim::is_gif(&path) { vec!["-i".into(), input, "-ss".into(), seek] } else { vec!["-ss".into(), seek, "-i".into(), input] };
             // A constant rate, so frame n of the pipe is n / rate past the seek.
-            args.extend(["-vf".into(), format!("fps={rate:.6},scale={w}:{h}")]);
+            args.extend(["-vf".into(), filter]);
             if speed.is_none() {
                 args.extend(["-frames:v".into(), "1".into()]);
             }
@@ -284,7 +289,7 @@ impl Player {
                         break;
                     }
                 }
-                *shared.frame.lock().unwrap() = Some(Frame { at: t + offset, data });
+                *shared.frame.lock().unwrap() = Some(Frame { at: t + offset, size, data });
                 n += 1;
             }
             drop(child); // killed and reaped here, whatever it was doing
@@ -392,7 +397,6 @@ mod tests {
             .status();
         assert!(made.is_ok_and(|s| s.success()));
         let player = Player::new(&file, (320, 240), 1. / 30., (160, 160));
-        assert_eq!(player.size(), (160, 120));
         let wait = |until: &mut dyn FnMut() -> bool| {
             let began = Instant::now();
             while !until() && began.elapsed() < Duration::from_secs(10) {
@@ -402,7 +406,7 @@ mod tests {
         player.seek(0.5);
         wait(&mut || player.shared.frame.lock().unwrap().is_some());
         let frame = player.take().expect("a frame at the seek");
-        assert_eq!((frame.at, frame.data.len()), (0.5, 160 * 120 * 4));
+        assert_eq!((frame.at, frame.size, frame.data.len()), (0.5, (160, 120), 160 * 120 * 4));
         assert!(!player.playing());
 
         // 0.4 s of file at double speed: about 0.2 s, and the last frame is the file's last.
@@ -424,6 +428,88 @@ mod tests {
         thread::sleep(Duration::from_millis(150));
         player.pause();
         assert!(!player.playing());
+        let _ = std::fs::remove_file(&file);
+    }
+
+    /// The preview's picture at `t`: its size and its pixels as BGRA.
+    fn still(file: &Path, src: (u32, u32), look: Look, t: f64) -> ((u32, u32), Vec<[u8; 4]>) {
+        let mut player = Player::new(file, src, 1. / 30., (1280, 720));
+        player.look = look;
+        player.seek(t);
+        let began = Instant::now();
+        loop {
+            if let Some(frame) = player.take() {
+                return (frame.size, frame.data.as_chunks::<4>().0.to_vec());
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "no frame of {file:?}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The mean difference of two pictures' channels, 0 to 255.
+    fn apart(a: &[[u8; 4]], b: &[[u8; 4]]) -> f64 {
+        assert_eq!(a.len(), b.len());
+        a.iter().zip(b).flat_map(|(a, b)| (0..3).map(|c| f64::from(a[c].abs_diff(b[c])))).sum::<f64>() / (a.len() * 3) as f64
+    }
+
+    #[test]
+    fn a_turned_colored_and_cropped_picture_is_saved_as_previewed() {
+        if ffmpeg::find().is_err() {
+            return eprintln!("no ffmpeg, skipped");
+        }
+        let (w, h) = (160usize, 120usize);
+        let file = std::env::temp_dir().join(format!("unisic-look-test-{}.mp4", std::process::id()));
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=30:duration=1", "-pix_fmt", "yuv420p"])
+            .arg(&file)
+            .status();
+        assert!(made.is_ok_and(|s| s.success()));
+        let save = |look: Look, crop: Option<[u32; 4]>| {
+            let export = trim::Export { path: file.clone(), segments: vec![(0.5, 0.7)], look, crop, size: (w as u32, h as u32), quality_percent: 100, ..Default::default() };
+            let out = trim::Temp(export.output(&[]).unwrap());
+            export.run(&out.0, &|_| (), &AtomicBool::new(false)).unwrap();
+            let probe = trim::probe(&out.0).unwrap();
+            still(&out.0, (probe.width, probe.height), Look::default(), 0.)
+        };
+        // Each pair of a turn and a flip once, done to the pixels by hand as well.
+        let recorded = still(&file, (w as u32, h as u32), Look::default(), 0.5);
+        for (flip, turns) in (0..8).map(|n| (n / 4, n % 4)) {
+            let (mut look, ((mut w, mut h), mut px)) = (Look::default(), recorded.clone());
+            for _ in 0..turns {
+                look.turn(true);
+                px = (0..w).flat_map(|y| (0..h).map(move |x| ((h - 1 - x) * w + y) as usize)).map(|i| px[i]).collect();
+                (w, h) = (h, w);
+            }
+            if flip == 1 {
+                // The turned picture is what gets mirrored.
+                look.flip(turns % 2 == 1);
+                let source = |x, y| if turns % 2 == 1 { (h - 1 - y) * w + x } else { y * w + w - 1 - x };
+                px = (0..h).flat_map(|y| (0..w).map(move |x| source(x, y) as usize)).map(|i| px[i]).collect();
+            }
+            let seen = still(&file, (160, 120), look, 0.5);
+            assert_eq!((seen.0, look.size((160, 120))), ((w, h), (w, h)));
+            assert!(apart(&seen.1, &px) < 2., "{look:?} is {} off", apart(&seen.1, &px));
+            let saved = save(look, None);
+            assert_eq!(saved.0, (w, h));
+            assert!(apart(&saved.1, &px) < 6., "{look:?} saved {} off", apart(&saved.1, &px));
+            // The crop counts from the turned picture's corner.
+            let ([x0, y0, cw, ch], (_, cut)) = ([20, 30, 80, 60], save(look, Some([20, 30, 80, 60])));
+            let part: Vec<_> = (0..ch).flat_map(|y| (0..cw).map(move |x| ((y0 + y) * w + x0 + x) as usize)).map(|i| px[i]).collect();
+            assert!(apart(&cut, &part) < 8., "{look:?} cropped {} off", apart(&cut, &part));
+        }
+        assert!(apart(&recorded.1, &recorded.1.iter().rev().copied().collect::<Vec<_>>()) > 40., "the picture has no symmetry to hide a wrong turn");
+
+        let look = Look { brightness: 15, contrast: 30, saturation: -40, ..Look::default() };
+        let (seen, saved) = (still(&file, (160, 120), look, 0.5).1, save(look, None).1);
+        assert!(apart(&seen, &saved) < 6., "colors {} off", apart(&seen, &saved));
+        assert!(apart(&seen, &recorded.1) > 15.);
+        // Gray, and with no contrast one flat tone the brightness sets.
+        let gray = still(&file, (160, 120), Look { saturation: -100, ..Look::default() }, 0.5).1;
+        assert!(gray.iter().all(|p| p[0].abs_diff(p[1]) <= 2 && p[1].abs_diff(p[2]) <= 2));
+        for (brightness, tone) in [(-100, 0u8), (0, 128), (100, 255)] {
+            let flat = still(&file, (160, 120), Look { brightness, contrast: -100, saturation: -100, ..Look::default() }, 0.5).1;
+            assert!(flat.iter().all(|p| p[0].abs_diff(tone) <= 2), "{brightness}: {:?}", flat[0]);
+        }
         let _ = std::fs::remove_file(&file);
     }
 }

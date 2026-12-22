@@ -197,15 +197,16 @@ pub fn filmstrip(path: &Path, duration: f64, tiles: u32, height: u32) -> Result<
     if strip.0.exists() { Ok((strip, tiles)) } else { Err("no filmstrip".into()) }
 }
 
-/// The frame at `t` at full size, as PNG.
-pub fn frame_png(path: &Path, t: f64) -> Result<Vec<u8>, String> {
+/// The frame at `t` at full size and with its `look`, as PNG.
+pub fn frame_png(path: &Path, t: f64, look: Look) -> Result<Vec<u8>, String> {
+    let filter = look.around("null");
     let mut command = Command::new(ffmpeg::find()?);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     let out = command
         .args(["-nostats", "-loglevel", "error", "-ss", &format!("{:.3}", t.max(0.)), "-i"])
         .arg(path)
-        .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
+        .args(["-vf", &filter, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
@@ -230,6 +231,64 @@ pub fn crop_rect(aspect: &str, w: u32, h: u32, pos: f64) -> Option<[u32; 4]> {
         return None;
     }
     Some([(f64::from(w - cw) * pos).round() as u32 & !1, (f64::from(h - ch) * pos).round() as u32 & !1, cw, ch])
+}
+
+/// How the picture is turned and colored. The default leaves it as recorded.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Look {
+    /// Mirrored left to right, before the turns.
+    pub mirror: bool,
+    /// Quarter turns clockwise, 0 to 3.
+    pub turns: u8,
+    /// Each -100 to 100, 0 as recorded.
+    pub brightness: i32,
+    pub contrast: i32,
+    pub saturation: i32,
+}
+
+impl Look {
+    pub fn turn(&mut self, clockwise: bool) {
+        self.turns = (self.turns + if clockwise { 1 } else { 3 }) % 4;
+    }
+
+    /// Mirrors the picture as it is seen now: top to bottom, or left to right.
+    pub fn flip(&mut self, vertical: bool) {
+        self.turns = (if vertical { 6 } else { 4 } - self.turns) % 4;
+        self.mirror = !self.mirror;
+    }
+
+    /// The size a picture of `size` has once turned.
+    pub fn size(&self, (w, h): (u32, u32)) -> (u32, u32) {
+        if self.turns % 2 == 1 { (h, w) } else { (w, h) }
+    }
+
+    /// The filter chain `inner` run on the turned picture, then the colors. `inner` itself
+    /// when nothing is changed.
+    pub fn around(&self, inner: &str) -> String {
+        let turned = match (self.mirror, self.turns) {
+            (false, 0) => "",
+            (true, 0) => "hflip",
+            (false, 1) => "transpose=1",
+            (false, 2) => "hflip,vflip",
+            (false, _) => "transpose=2",
+            (true, 1) => "transpose=3",
+            (true, 2) => "vflip",
+            (true, _) => "transpose=0",
+        };
+        // lutyuv knows the range of the picture (limited or full, 8 or 10 bits) and cuts the
+        // result off to whole numbers, so half a step is added.
+        let mut colors = Vec::new();
+        if self.brightness != 0 || self.contrast != 0 {
+            let (k, b) = (1. + f64::from(self.contrast) / 100., f64::from(self.brightness) / 200.);
+            colors.push(format!("y='clip((val-(minval+maxval)/2)*{k:.2}+(minval+maxval)/2+(maxval-minval)*{b:.3}+0.5,minval,maxval)'"));
+        }
+        if self.saturation != 0 {
+            let k = 1. + f64::from(self.saturation) / 100.;
+            colors.extend(["u", "v"].map(|c| format!("{c}='clip((val-ceil((minval+maxval)/2))*{k:.2}+ceil((minval+maxval)/2)+0.5,minval,maxval)'")));
+        }
+        let colors = if colors.is_empty() { String::new() } else { format!("lutyuv={}", colors.join(":")) };
+        [turned, inner, &colors].into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(",")
+    }
 }
 
 pub const EVEN_CROP: &str = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
@@ -467,7 +526,7 @@ pub struct Export {
     /// Kept spans in seconds, ascending.
     pub segments: Vec<(f64, f64)>,
     /// Stream copy; the start must already sit on a keyframe. Only honoured for one
-    /// span with no crop or scale, since a copy can do neither nor join.
+    /// span with no crop, scale or look, since a copy can do none of them nor join.
     pub lossless: bool,
     /// One per audio track, below 0 = dropped. Empty or all 1: the sound is untouched.
     pub gains: Vec<f64>,
@@ -477,7 +536,10 @@ pub struct Export {
     pub titles: Vec<String>,
     /// Played this many times as fast; 1 as recorded.
     pub speed: f64,
+    pub look: Look,
+    /// In px of the turned picture.
     pub crop: Option<[u32; 4]>,
+    /// The file's own size, before any turn.
     pub size: (u32, u32),
     pub short_side: u32,
     /// The clip's title, which becomes the file name; empty for "<source>-trimmed".
@@ -531,7 +593,8 @@ impl Export {
     fn steps(&self, output: &Path, palette: &Path) -> Vec<Vec<String>> {
         let spans = self.spans();
         let (first, last) = (spans[0], spans[spans.len() - 1]);
-        let (mut tail, out) = video_tail(self.size, self.crop, self.short_side);
+        let (tail, out) = video_tail(self.look.size(self.size), self.crop, self.short_side);
+        let mut tail = self.look.around(&tail);
         let reframed = tail != EVEN_CROP;
         let (input, output) = (self.path.to_string_lossy().into_owned(), output.to_string_lossy().into_owned());
         if is_gif(&self.path) {
@@ -683,6 +746,22 @@ mod tests {
         assert_eq!(video_tail((640, 360), None, 720), (EVEN_CROP.into(), (640, 360)));
     }
 
+    #[test]
+    fn turns_and_flips_undo_each_other() {
+        let mut look = Look::default();
+        assert_eq!((look.around(""), look.around(EVEN_CROP)), (String::new(), EVEN_CROP.into()), "as recorded adds no filter");
+        for steps in [[true; 4], [true, false, true, false]] {
+            steps.iter().for_each(|&s| look.turn(s));
+            assert_eq!(look, Look::default());
+        }
+        (0..2).for_each(|_| look.flip(false));
+        (0..2).for_each(|_| look.flip(true));
+        assert_eq!(look, Look::default());
+        look.flip(true);
+        look.flip(false);
+        assert_eq!(look.around("null"), "hflip,vflip,null", "both flips are half a turn");
+    }
+
     // The expected strings are those of the original's ClipGraphTest.
     #[test]
     fn graph_joins_parts_and_rebuilds_the_mix() {
@@ -766,7 +845,7 @@ mod tests {
         let (strip, tiles) = filmstrip(&source.0, p.duration, 8, 32).unwrap();
         let strip_size = probe_size(&strip.0);
         assert_eq!((tiles, strip_size.1, strip_size.0 / tiles), (8, 32, 43), "{strip_size:?}");
-        assert_eq!(&frame_png(&source.0, 1.).unwrap()[..4], b"\x89PNG");
+        assert_eq!(&frame_png(&source.0, 1., Look::default()).unwrap()[..4], b"\x89PNG");
 
         let (out, cut) = export(&source, |_| ());
         assert!(out.0.file_name().unwrap().to_string_lossy().ends_with("-trimmed.mp4"));

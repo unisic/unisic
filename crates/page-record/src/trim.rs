@@ -26,7 +26,7 @@ use unisic_kit::{
 };
 use unisic_i18n::{arg, tr, trc};
 use unisic_record::preview::Player;
-use unisic_record::trim::{self, Export, Probe, Region, Temp, Track};
+use unisic_record::trim::{self, Export, Look, Probe, Region, Temp, Track};
 
 const TOP_H: f32 = 44.;
 const INSPECTOR_W: f32 = 320.;
@@ -375,9 +375,9 @@ impl Trim {
         self.edit.start.max(self.edit.end - self.frame() / 2.)
     }
 
-    /// The picture's size in px.
+    /// The picture's size in px, as it is turned.
     fn size(&self) -> (u32, u32) {
-        (self.probe.width, self.probe.height)
+        self.edit.look.size((self.probe.width, self.probe.height))
     }
 
     fn crop(&self) -> Option<[u32; 4]> {
@@ -398,10 +398,10 @@ impl Trim {
         self.edit.aspect = CUSTOM;
     }
 
-    /// A stream copy cannot join parts, crop or scale.
+    /// A stream copy cannot join parts, crop, scale, turn or color.
     fn plain_cut(&self) -> bool {
         let short = SIZES[self.edit.short_side].0;
-        self.edit.kept().len() == 1 && self.crop().is_none() && (short == 0 || self.probe.width.min(self.probe.height) <= short)
+        self.edit.kept().len() == 1 && self.edit.look == Look::default() && self.crop().is_none() && (short == 0 || self.probe.width.min(self.probe.height) <= short)
     }
 
     fn keys(&self) -> Option<&[f64]> {
@@ -574,6 +574,7 @@ impl Trim {
             titles: tracks.iter().map(|t| t.label.clone()).collect(),
             // The speed picked for playback is the clip's speed.
             speed,
+            look: self.edit.look,
             crop: self.crop(),
             size: (self.probe.width, self.probe.height),
             short_side: SIZES[self.edit.short_side].0,
@@ -640,9 +641,9 @@ impl Trim {
         // shown frame's start so rounding cannot pick a neighbour.
         let frame = self.frame();
         let t = (((self.playhead / frame + 0.001).floor() - 0.5) * frame).max(0.);
-        let file = self.path.clone();
+        let (file, look) = (self.path.clone(), self.edit.look);
         cx.spawn(async move |_, cx| {
-            let png = cx.background_spawn(async move { trim::frame_png(&file, t) }).await;
+            let png = cx.background_spawn(async move { trim::frame_png(&file, t, look) }).await;
             let picture = png.and_then(|png| image::load_from_memory(&png).map_err(|e| e.to_string()));
             cx.update(|cx| match picture {
                 Ok(picture) => page_edit::editor::open_in_editor(picture.to_rgba8(), None, cx),
@@ -659,11 +660,10 @@ impl Trim {
         let mut changed = false;
         let playing = self.player.playing();
         if let Some(frame) = self.player.take() {
-            let (w, h) = self.player.size();
-            if let Some(picture) = RgbaImage::from_raw(w, h, frame.data) {
-                if let Some(old) = self.picture.replace(Arc::new(RenderImage::new([Frame::new(picture)]))) {
-                    let _ = window.drop_image(old);
-                }
+            if let Some(picture) = RgbaImage::from_raw(frame.size.0, frame.size.1, frame.data)
+                && let Some(old) = self.picture.replace(Arc::new(RenderImage::new([Frame::new(picture)])))
+            {
+                let _ = window.drop_image(old);
             }
             // While a handle is dragged the playhead is where the pointer put it.
             if playing && self.drag.is_none() {
@@ -685,6 +685,13 @@ impl Trim {
         if let Some(t) = self.pending_seek.filter(|_| self.last_seek.elapsed() >= Duration::from_millis(45)) {
             self.pending_seek = None;
             self.player.seek(t.clamp(0., self.duration()));
+            self.last_seek = Instant::now();
+        }
+        // Playing takes a new start of the sound too, so a dragged slider restarts it less often.
+        let pace = Duration::from_millis(if self.player.playing() { 300 } else { 45 });
+        if self.edit.look != self.player.look && self.last_seek.elapsed() >= pace {
+            self.player.look = self.edit.look;
+            if self.player.playing() { self.player.play(self.playhead, SPEEDS[self.speed]) } else { self.player.seek(self.playhead) }
             self.last_seek = Instant::now();
         }
         if self.edit != self.seen {
@@ -806,6 +813,15 @@ impl Trim {
                     self.drag_frame([x, y, w, h], (0, 0), (0., 0.));
                 }
             }
+            "turn" => self.edit.turn(value != "left", self.size()),
+            "flip" => self.edit.flip(value == "vertical", self.size()),
+            // look:brightness:contrast:saturation
+            "look" => {
+                let v: Vec<i32> = value.split(':').filter_map(|n| n.parse().ok()).collect();
+                if let [brightness, contrast, saturation] = v[..] {
+                    self.edit.look = Look { brightness, contrast, saturation, ..self.edit.look };
+                }
+            }
             "lossless" => self.set_lossless(true, cx),
             "gain" => self.edit.gains.iter_mut().for_each(|g| *g = number),
             // region:track:from:to:level
@@ -823,11 +839,13 @@ impl Trim {
             "redo" => self.redo(),
             "close" => self.close(window, cx),
             "state" => eprintln!(
-                "trim: {:.2}..{:.2} parts {:?} regions {:?} playhead {:.2} playing {} history {}/{} edited {} picture {} strip {} tracks {}",
+                "trim: {:.2}..{:.2} parts {:?} regions {:?} crop {:?} {:?} playhead {:.2} playing {} history {}/{} edited {} picture {} strip {} tracks {}",
                 self.edit.start,
                 self.edit.end,
                 self.edit.parts().iter().map(|p| (p.start, p.end, p.kept)).collect::<Vec<_>>(),
                 self.edit.regions.iter().map(|r| r.iter().map(|r| (r.from, r.to, r.level)).collect::<Vec<_>>()).collect::<Vec<_>>(),
+                self.crop(),
+                self.edit.look,
                 self.playhead,
                 self.player.playing(),
                 self.index,
@@ -1576,6 +1594,7 @@ impl Trim {
             });
             div().id((id.0, i + 1000)).role(gpui::Role::Slider).aria_label(name).aria_numeric_value(ratio).child(slider)
         };
+        let has_size = self.probe.width > 0;
         let across = self.crop().is_some_and(|[_, _, cw, _]| cw < self.size().0);
         let frame = if across { tr("Frame position, left to right") } else { tr("Frame position, top to bottom") };
         let position = slide(("crop-pos", 0), frame.into(), self.edit.crop_pos, 150., |this, _, ratio| this.edit.crop_pos = (ratio * 100.).round() / 100., cx);
@@ -1586,9 +1605,53 @@ impl Trim {
             None => kit::inspector_row(trc("TrimWindow", "Position"), "", position),
         };
         let cropped = custom.or(self.crop()).map_or(String::new(), |[_, _, w, h]| format!("{} × {}", w & !1, h & !1));
+        let turns = div()
+            .flex()
+            .gap(px(4.))
+            .child(self.tool("object-rotate-left", 16., (30., 30.), tr("Rotate left"), has_size, false, cx, |t, _, _| t.edit.turn(false, t.size())))
+            .child(self.tool("object-rotate-right", 16., (30., 30.), tr("Rotate right"), has_size, false, cx, |t, _, _| t.edit.turn(true, t.size())))
+            .child(self.tool("object-flip-horizontal", 16., (30., 30.), tr("Flip horizontally"), has_size, false, cx, |t, _, _| t.edit.flip(false, t.size())))
+            .child(self.tool("object-flip-vertical", 16., (30., 30.), tr("Flip vertically"), has_size, false, cx, |t, _, _| t.edit.flip(true, t.size())));
+        // One of the picture's -100..100 values, which holds on to 0 when it gets near.
+        let number = |v: i32| kit::txt(12.).w(px(40.)).flex().justify_end().font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(if v > 0 { format!("+{v}") } else { v.to_string() });
+        let look = self.edit.look;
+        let mut colors: Vec<gpui::AnyElement> = [(tr("Brightness"), look.brightness), (tr("Contrast"), look.contrast), (tr("Saturation"), look.saturation)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, value))| {
+                let slider = slide(
+                    ("look", i),
+                    name.into(),
+                    f64::from(value + 100) / 200.,
+                    GAIN_W,
+                    |this, i, ratio| {
+                        let v = (ratio * 200. - 100.).round() as i32;
+                        let look = &mut this.edit.look;
+                        *[&mut look.brightness, &mut look.contrast, &mut look.saturation][i] = if v.abs() < 4 { 0 } else { v };
+                    },
+                    cx,
+                );
+                let row = div().w_full().flex().items_center().gap(px(8.)).child(slider).child(number(value));
+                div().w_full().flex().flex_col().gap(px(6.)).child(kit::inspector_row(name, "", div())).child(row).into_any_element()
+            })
+            .collect();
+        let neutral = Look { brightness: 0, contrast: 0, saturation: 0, ..look };
+        let reset = kit::button("look-reset", tr("Reset"), "", kit::Variant::Tonal, true);
+        colors.push(if look == neutral {
+            kit::disabled(reset, 0.4).into_any_element()
+        } else {
+            reset
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.edit.look = neutral;
+                    cx.notify();
+                }))
+                .into_any_element()
+        });
         let plain = self.plain_cut();
         let lossless_sub = if self.gif {
             tr("A GIF is always re-rendered, so the cut lands on the exact frame.")
+        } else if look != Look::default() {
+            tr("A turned picture and changed colors are re-encoded, so this is off.")
         } else if !plain {
             tr("Removed parts, a frame or a size are re-encoded, so this is off.")
         } else if !self.lossless {
@@ -1694,7 +1757,6 @@ impl Trim {
                     .child(kit::txt(14.).font_weight(FontWeight::SEMIBOLD).child(tr("Selection")))
                     .child(kit::txt(FONT_S).text_color(TEXT_SECONDARY).child(arg(tr("%1 of %2"), &[&fmt(self.edit.kept_length()), &fmt(self.duration())]))),
             );
-        let has_size = self.probe.width > 0;
         div()
             .id("inspector")
             .absolute()
@@ -1714,8 +1776,10 @@ impl Trim {
                     kit::inspector_row(tr("Aspect"), cropped, if has_size { aspect.into_any_element() } else { kit::disabled(div().child(aspect.inert(true)), 1.).into_any_element() }).into_any_element(),
                     if custom.is_some() || self.crop().is_some() { position.into_any_element() } else { kit::disabled(position, 0.5).into_any_element() },
                     kit::inspector_row(trc("TrimWindow", "Size"), "", sizes).into_any_element(),
+                    kit::inspector_row(tr("Rotate and flip"), "", turns).into_any_element(),
                 ],
             ))
+            .child(rows(section(tr("Colors")), colors))
             .child(rows(
                 section(tr("Range")),
                 vec![kit::inspector_row(trc("TrimWindow", "Start"), "", time(self.edit.start)).into_any_element(), kit::inspector_row(tr("End"), "", time(self.edit.end)).into_any_element()],
@@ -2071,6 +2135,29 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_turned_picture_reaches_the_preview_and_comes_back(cx: &mut gpui::TestAppContext) {
+        let probe = Probe { duration: 10., frame_duration: 0., width: 1920, height: 1080 };
+        let none = std::env::temp_dir().join(format!("unisic-trim-look-{}.mp4", std::process::id()));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            view.update(cx, |t, cx| {
+                assert!(t.plain_cut());
+                let past = Instant::now() - Duration::from_secs(1);
+                t.edit.turn(true, t.size());
+                t.edit.look.contrast = 20;
+                t.last_seek = past;
+                t.tick(window, cx);
+                assert!(t.size() == (1080, 1920) && t.player.look == t.edit.look && !t.plain_cut());
+                t.undo();
+                t.last_seek = past;
+                t.tick(window, cx);
+                assert!(t.size() == (1920, 1080) && t.player.look == Look::default() && t.plain_cut());
+            })
+        });
+    }
+
+    #[gpui::test]
     fn any_number_of_tracks_draws(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-lanes-{}.mp4", std::process::id()));
@@ -2151,7 +2238,7 @@ mod tests {
         cx.simulate_accessibility_activation();
         cx.run_until_parked();
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
-        for name in ["Playhead", "0.0 of 10.0 seconds. Arrow keys scrub", "Trim start", "Trim end", "Press O to move it", "Clip name", "Frame position, top to bottom"] {
+        for name in ["Playhead", "0.0 of 10.0 seconds. Arrow keys scrub", "Trim start", "Trim end", "Press O to move it", "Clip name", "Frame position, top to bottom", "Rotate left", "Flip vertically", "Brightness", "Saturation"] {
             assert!(tree.contains(name), "{name} missing from {tree}");
         }
         view.update(cx, |t, cx| {

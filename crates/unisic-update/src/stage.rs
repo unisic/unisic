@@ -451,7 +451,7 @@ pub fn restart_command(exe: &Path, tray_only: bool, systemd_run: Option<&Path>) 
 /// Starts the replacement process. False when nothing started: the app then stays up.
 pub fn restart(install: &Install, tray_only: bool) -> bool {
     let exe = install.restart_exe();
-    let spawn = |systemd_run: Option<&Path>| {
+    let command = |systemd_run: Option<&Path>| {
         let (program, args) = restart_command(&exe, tray_only, systemd_run);
         let mut cmd = Command::new(program);
         // Without the staged-copy markers, or the new bootstrap would not redirect.
@@ -460,10 +460,16 @@ pub fn restart(install: &Install, tray_only: bool) -> bool {
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         #[cfg(windows)]
         cmd.env(RESTART_WAIT_PID, std::process::id().to_string());
-        cmd.spawn().is_ok()
+        cmd
     };
     let systemd_run = if cfg!(windows) { None } else { crate::find_program("systemd-run") };
-    (systemd_run.is_some() && spawn(systemd_run.as_deref())) || spawn(None)
+    started(systemd_run.map(|run| command(Some(&run))), command(None))
+}
+
+/// systemd-run is back as soon as the unit runs, and fails where no user manager
+/// answers: the shell then starts the app without a unit.
+fn started(unit: Option<Command>, mut shell: Command) -> bool {
+    unit.is_some_and(|mut run| run.status().is_ok_and(|status| status.success())) || shell.spawn().is_ok()
 }
 
 /// System32\tar.exe is bsdtar: it reads zip, refuses entries that climb out with "..",
@@ -1036,6 +1042,29 @@ pub(crate) mod tests {
         let exe = Path::new("/home/u/apps/unisic gpui");
         assert_eq!(text(restart_command(exe, false, Some(Path::new("/usr/bin/systemd-run")))), "/usr/bin/systemd-run --user|--collect|--quiet|--|/bin/sh|-c|sleep 1; exec \"$0\"|/home/u/apps/unisic gpui");
         assert_eq!(text(restart_command(exe, true, None)), "/bin/sh -c|sleep 1; exec \"$0\" --tray-only|/home/u/apps/unisic gpui");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_starts_the_app_only_when_systemd_run_could_not() {
+        let dir = scratch("restart-fallback");
+        let sh = |script: &str| {
+            let mut cmd = Command::new("/bin/sh");
+            cmd.args(["-c", script]).current_dir(&dir);
+            cmd
+        };
+        assert!(started(Some(sh("exit 0")), sh("touch twice")));
+        assert!(started(Some(sh("exit 1")), sh("touch failed")));
+        assert!(started(Some(Command::new("/nowhere/systemd-run")), sh("touch missing")));
+        assert!(!started(None, Command::new("/nowhere/sh")));
+        let there = |name: &str| dir.join(name).exists();
+        for _ in 0..200 {
+            if there("failed") && there("missing") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(there("failed") && there("missing") && !there("twice"));
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

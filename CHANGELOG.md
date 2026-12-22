@@ -52,12 +52,16 @@ the toggled language. Keep the newest version at the top.
 - **A sound for each event**: Settings, Notifications has Capture sound, Recording sound and Recording start sound again instead of one switch for all three. Each takes a bundled cue, a sound file of your own or Off, and has a preview button.
 - **Notification screen**: Settings, Notifications picks where the capture card appears, on the screen under the cursor (as before) or always on the primary one.
 - **Right-click menu in the editor**: a right click on a mark opens its menu (duplicate, order, delete) with the Select tool too, not only with a drawing tool. Beside the marks it copies the picture, as before.
+- **Quieter and smaller in memory**: in the tray Unisic wakes the processor about once in seven seconds instead of twice a second (Linux). Opening the tray menu no longer reads every font on the system for its icons, which took 30 MB and a tenth of a second (Linux, Windows), and pictures are handed back to the system as soon as they are done with: after 40 captures in a row with notifications Unisic holds 40 MB instead of 125 (Linux).
+- **Faster previews, lighter editor**: a History preview is made four to ten times faster, the editor shares the picture with the capture instead of copying it, and undo lets its oldest steps go once the pictures it holds pass 256 MB, as in the original Unisic.
 
 **Fixed**
 - **Global hotkeys**: a slow portal is waited for, a dead one no longer holds the shortcut, and a set it refused is bound again at the next start.
 - **Screenshots through the portal** give up after 30 seconds instead of waiting forever, and a timeout no longer opens the portal dialog.
 - **Emergency stop of a recording**: Ctrl+Escape, its default chord, is bound again on every system; the name "Escape" was not read as the Esc key.
 - **System sound of recordings and clips apart**: turning Record system audio off for recordings turned it off for clips too. Each has its own switch now; the volume stays shared.
+- **Frames missing from recordings**: with system audio and separate application tracks on, the defaults, a recording or a clip could keep only a third of its frames, as the silent tracks held the picture back. It keeps the frame rate you picked now (Linux).
+- **Editor closing without asking**: after more than 100 changes, undoing them all let the editor close without asking about the ones that could no longer be undone.
 - **X11 with several monitors**: each monitor gets its own capture overlay, and the card and the recording dot come up on the right monitor, beside the panel instead of over it. The overlay no longer opens with a title bar on a slow start.
 - **Emoji in text**: emoji in a text mark are also drawn on macOS and on Linux distributions whose emoji font is made of pictures; there was nothing in their place before
 - **Clips a second short**: a clip of 15 s, or of any odd number of seconds, was saved with a second missing.
@@ -151,12 +155,16 @@ the toggled language. Keep the newest version at the top.
 - **Osobny dźwięk dla każdego zdarzenia**: Ustawienia, Powiadomienia mają znów Dźwięk przechwytywania, Dźwięk nagrywania i Dźwięk startu nagrywania zamiast jednego przełącznika dla wszystkich trzech. Każdy to wbudowany dźwięk, własny plik albo cisza, z przyciskiem podglądu.
 - **Ekran powiadomienia**: w Ustawienia, Powiadomienia wybierasz, gdzie pojawia się karta zrzutu: na ekranie pod kursorem (jak dotąd) albo zawsze na głównym.
 - **Menu prawego przycisku w edytorze**: prawy klik na elemencie otwiera jego menu (duplikowanie, kolejność, usuwanie) także z narzędziem Zaznacz, nie tylko z narzędziem do rysowania. Obok elementów kopiuje obraz, jak dotąd.
+- **Ciszej i mniej pamięci**: w zasobniku Unisic budzi procesor mniej więcej raz na siedem sekund zamiast dwa razy na sekundę (Linux). Otwarcie menu zasobnika nie czyta już dla ikon wszystkich czcionek w systemie, co zajmowało 30 MB i jedną dziesiątą sekundy (Linux, Windows), a obrazy wracają do systemu, gdy tylko przestają być potrzebne: po 40 zrzutach z rzędu z powiadomieniami Unisic trzyma 40 MB zamiast 125 (Linux).
+- **Szybsze podglądy, lżejszy edytor**: podgląd w Historii powstaje od czterech do dziesięciu razy szybciej, edytor dzieli obraz ze zrzutem zamiast go kopiować, a cofanie oddaje najstarsze kroki, gdy trzymane przez nie obrazy przekroczą 256 MB, jak w oryginalnym Unisic.
 
 **Naprawione**
 - **Globalne skróty**: na wolny portal aplikacja czeka, martwy nie blokuje skrótu, a zestaw, którego odmówił, jest wiązany ponownie przy następnym starcie.
 - **Zrzuty przez portal** poddają się po 30 sekundach zamiast czekać bez końca, a przekroczony czas nie otwiera już okna portalu.
 - **Awaryjne zatrzymanie nagrania**: Ctrl+Escape, domyślny skrót, znów działa na każdym systemie; nazwa „Escape” nie była czytana jako klawisz Esc.
 - **Dźwięk systemowy osobno dla nagrań i klipów**: wyłączenie Nagrywaj dźwięk systemowy dla nagrań wyłączało go też w klipach. Teraz każde ma własny przełącznik, a głośność zostaje wspólna.
+- **Klatki ginące z nagrań**: z domyślnie włączonym dźwiękiem systemowym i osobnymi ścieżkami aplikacji nagranie albo klip mogły zachować tylko jedną trzecią klatek, bo ciche ścieżki wstrzymywały obraz. Teraz trzymają wybraną liczbę klatek na sekundę (Linux).
+- **Edytor zamykany bez pytania**: po ponad 100 zmianach cofnięcie wszystkich pozwalało zamknąć edytor bez pytania o te, których nie dało się już cofnąć.
 - **X11 z kilkoma monitorami**: każdy monitor ma własną nakładkę przechwytywania, a karta i kropka nagrywania pojawiają się na właściwym monitorze, obok panelu zamiast na nim. Nakładka nie otwiera się już z paskiem tytułu przy wolnym starcie.
 - **Emoji w tekście**: emoji w adnotacji tekstowej zapisują się też na macOS i w dystrybucjach Linuksa z czcionką emoji złożoną z obrazków; wcześniej w ich miejscu nie było nic
 - **Klipy krótsze o sekundę**: klip 15 s, albo o innej nieparzystej liczbie sekund, zapisywał się bez jednej sekundy.

@@ -358,22 +358,47 @@ Where this side lost:
   level 2. Re-measured on a 2326x1310 screenshot the C++ app saved at 3.91 MB, the port
   now writes 3.63 MB (was 4.32 MB), in 85 ms instead of 21 ms. The 50-capture benchmark
   itself was not re-run.
-- **Stopping a recording takes about 0.3 s longer** the first time in a run: the hardware
-  encoders are probed then and cached. Opening the window from the tray is
-  about 60 ms slower.
+- **Stopping a recording took about 0.3 s longer** the first time in a run, as the hardware
+  encoders were probed then. Fixed since: they are probed while the first recording runs.
+  Opening the window from the tray was about 60 ms slower.
 
-Binary size: `opt-level = 3` is already the release default and shrinks nothing. Of the
-79 MB as built, 20.5 MB are symbol names (`.symtab`, `.strtab`), which `strip = true`
-removes (59 MB). The code itself (`.text`) is 41.4 MB; `lto = "fat"` with
-`codegen-units = 1` should bring the stripped binary to roughly 45-52 MB (an estimate, not
-measured: LTO drops unused code across crates, but at `opt-level = 3` it also inlines
-more), at the cost of a several times slower build. `opt-level = "s"` or `"z"` would save
-more, around 30-40%, but slows the hot paths (frame copies, annotation drawing); those
-crates could keep level 3 per package, as the dev profile already does. `panic = "abort"`
-would drop part of the 7.4 MB of unwind tables but changes behaviour: `catch_unwind`
-stops catching. Even then the binary stays larger than the C++ app's 24 MB, because the UI
-stack is linked in; with the shared libraries counted the port is about 64 MB against
-about 164 MB.
+### The port before and after the optimization of 2026-12-22
+
+The port alone, release builds of 4bf56a54 and of the optimized tree, in the same kind of
+sandbox. Another machine than above, so the two tables do not compare: Core i5-13400F,
+31 GB RAM, GeForce RTX 4060 Ti, Fedora KDE Plasma.
+
+| Measurement | Before | After |
+|---|---|---|
+| Frame rate of a 1080p30 recording with the default audio | 10 | 30 |
+| Idle tray: CPU / wakeups per second | 0.004% / 2.2 | 0.001% / 0.15 |
+| Idle with the window open: CPU / wakeups per second (1) | 0.08% / 21 | 0.01% / 4.5 |
+| Idle with the window open: USS | 144 MB | 123 MB |
+| Tray menu asked for: answer / USS after it | 138 ms / 61 MB | 3 ms / 30 MB |
+| 40 captures in a row, USS after them / 10 s later | 176 / 143 MB | 133 / 124 MB |
+| The same with notifications | 362 / 125 MB | 102 / 39 MB |
+| Editor opened and closed for 16 captures | 133 / 133 MB | 86 / 39 MB |
+| History thumbnail of a 1080p / 4K capture | 30 / 53 ms | 7 / 5 ms |
+| CPU time to the window's first frame | 0.53 s | 0.45 s |
+
+(1) Four of the 4.5 are a thread of NVIDIA's own driver.
+
+The time to a first frame (about 0.3 s), a window or an overlay opened from the tray and a
+capture to its file (about 0.1 s) stayed within the spread of the runs. The recording lost
+its frames because each silent application track took 100 ms to open and the picture waited
+for all of them. The memory went to a fixed 1 MB `M_MMAP_THRESHOLD`, as in the C++ app, to
+one picture shared by the capture, its file, the clipboard and the editor, and to at most
+eight capture notifications on screen (Linux).
+
+Binary size: `opt-level = 3` is already the release default and shrinks nothing. The
+optimized build is 92 MB, 71 MB of it without symbol names. Measured on 4bf56a54 (91 MB),
+`lto = "fat"` with `codegen-units = 1` gives 63 MB (55 MB stripped, 18 MB instead of 22 as a
+zstd download), but builds about three times longer and none of the timings above changed;
+`lto = "thin"` grew it to 93 MB. So LTO stays off. `strip` stays off too: the crash log
+names its functions from the symbols. `opt-level = "s"` or `"z"` would save more, but slows
+the hot paths (frame copies, annotation drawing). `panic = "abort"` is out: the text
+recognition and the X11 recorder rely on `catch_unwind`. Even then the binary stays larger
+than the C++ app's 24 MB, because the UI stack is linked in.
 
 ## Gaps and plans
 

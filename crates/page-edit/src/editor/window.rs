@@ -260,7 +260,7 @@ impl Editor {
         let base = image.into();
         Editor {
             orientations: vec![(Arc::downgrade(&base), ops::Orientation::default())],
-            marks: Marks::on(base),
+            marks: Marks::on(base).weighed(|b| b.as_raw().len(), Arc::ptr_eq),
             rings: Default::default(),
             drawing,
             clip: Vec::new(),
@@ -323,7 +323,7 @@ impl Editor {
 
     /// dirty: there is work no save, copy or upload has taken out.
     pub fn edited(&self) -> bool {
-        self.marks.can_undo() && self.marks.changes() != self.clean
+        self.marks.touched() && self.marks.changes() != self.clean
     }
 
     /// Shows the session the marks, and takes what it said about an export.
@@ -918,7 +918,7 @@ impl Editor {
     /// save, copy or upload it never asks again, as in the original.
     pub fn may_close(&mut self) -> bool {
         self.commit_text();
-        if self.marks.can_undo() && !self.exported && self.dialog != Some(Dialog::Discard) {
+        if self.marks.touched() && !self.exported && self.dialog != Some(Dialog::Discard) {
             self.dialog = Some(Dialog::Discard);
             return false;
         }
@@ -1403,6 +1403,24 @@ mod tests {
             })
         });
         assert!(*kept == before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn undo_holds_eight_big_pictures_not_a_hundred(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-edit-weight-{}", std::process::id()));
+        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
+        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(4000, 3000), None, window, cx));
+        cx.update(|_, cx| {
+            view.update(cx, |e, _| {
+                // 48 MB each: nine are over the 256 MB.
+                let pictures: Vec<_> = (0..12).map(|_| Arc::new(RgbaImage::new(4000, 3000))).collect();
+                pictures.iter().for_each(|p| e.marks.rebase(p.clone(), Vec::new()));
+                assert_eq!(pictures.iter().filter(|p| Arc::strong_count(p) > 1).count(), 9);
+                while e.marks.undo() {}
+                assert!(e.edited(), "the picture it opened with is out of reach, so closing asks");
+            })
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 

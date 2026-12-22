@@ -33,7 +33,7 @@ pub const STEP_DRAG: f32 = 4.;
 pub const GRIP_DISTANCE: f32 = 32.;
 /// Undo depth (pushUndo).
 const HISTORY: usize = 100;
-/// What the distinct bases of the undo stack may weigh together, past its first 8 entries.
+/// What the distinct bases of the undo stack may weigh together, but for its last 8 entries.
 const HISTORY_BYTES: usize = 256 << 20;
 /// Changes of one property of one mark within this long are one undo step.
 const COALESCE: std::time::Duration = std::time::Duration::from_millis(900);
@@ -759,17 +759,22 @@ pub struct Annotations<B = ()> {
     run: Option<(u32, usize, std::time::Instant)>,
     /// A base's size in bytes and whether two are the same one, for the memory cap.
     weigh: Option<Weigh<B>>,
+    /// The oldest steps the last one pushed out of a full history, kept until the next one
+    /// for `revert`.
+    let_go: Vec<(Vec<Item>, u32, B)>,
+    /// How many steps a full history let go of.
+    trimmed: usize,
 }
 
 type Weigh<B> = (fn(&B) -> usize, fn(&B, &B) -> bool);
 
 impl<B: Clone> Annotations<B> {
     pub fn on(base: B) -> Self {
-        Annotations { items: Vec::new(), steps: 0, base, undo: Vec::new(), redo: Vec::new(), cut: Vec::new(), changes: 0, run: None, weigh: None }
+        Annotations { items: Vec::new(), steps: 0, base, undo: Vec::new(), redo: Vec::new(), cut: Vec::new(), changes: 0, run: None, weigh: None, let_go: Vec::new(), trimmed: 0 }
     }
 
-    /// Caps the history's memory: past its first 8 entries the oldest go while the distinct
-    /// bases among neighbours weigh over 256 MiB.
+    /// Caps the history's memory: but for the last 8, the oldest entries go while that frees a
+    /// base and the distinct bases among neighbors weigh over 256 MiB.
     pub fn weighed(mut self, bytes: fn(&B) -> usize, same: fn(&B, &B) -> bool) -> Self {
         self.weigh = Some((bytes, same));
         self
@@ -786,6 +791,8 @@ impl<B: Clone> Annotations<B> {
     /// A new base with the items that go on it, as one undo step.
     pub fn rebase(&mut self, base: B, items: Vec<Item>) {
         self.push_undo();
+        // Never called off, so the pictures it pushed out need not wait for the next step.
+        self.let_go.clear();
         (self.base, self.items) = (base, items);
     }
 
@@ -853,19 +860,14 @@ impl<B: Clone> Annotations<B> {
         self.run = None;
     }
 
-    /// Takes the last undo step back without redoing it: a cancelled callout edit.
-    pub fn drop_undo(&mut self) {
-        if self.undo.pop().is_some() {
-            self.changes += 1;
-        }
-    }
-
-    /// Puts back what the last undo step holds, and what that step took from redo: a drag
-    /// called off.
+    /// Puts back what the last undo step holds, and what that step took from redo and from a
+    /// full history: a drag called off.
     pub fn revert(&mut self) {
         if let Some(s) = self.undo.pop() {
             (self.items, self.steps, self.base) = s;
             self.redo = std::mem::take(&mut self.cut);
+            self.trimmed -= self.let_go.len();
+            self.undo.splice(0..0, self.let_go.drain(..));
             self.run = None;
             self.changes += 1;
         }
@@ -1030,9 +1032,16 @@ impl<B: Clone> Annotations<B> {
         !self.redo.is_empty()
     }
 
+    /// Differs from what it began as, for all undo can tell: an empty history that let steps
+    /// go does not lead back to the start.
+    pub fn touched(&self) -> bool {
+        self.trimmed > 0 || self.can_undo()
+    }
+
     fn push_undo(&mut self) {
+        self.let_go.clear();
         if self.undo.len() == HISTORY {
-            self.undo.remove(0);
+            self.let_go.push(self.undo.remove(0));
         }
         self.undo.push((self.items.clone(), self.steps, self.base.clone()));
         if let Some((bytes, same)) = self.weigh {
@@ -1040,10 +1049,13 @@ impl<B: Clone> Annotations<B> {
                 let distinct = undo.iter().enumerate().filter(|(i, s)| *i == 0 || !same(&undo[i - 1].2, &s.2));
                 distinct.map(|(_, s)| bytes(&s.2)).sum::<usize>()
             };
-            while self.undo.len() > 8 && weight(&self.undo) > HISTORY_BYTES {
-                self.undo.remove(0);
+            // A base the last 8 share is held either way: its older steps cost nothing.
+            let frees = |undo: &[(Vec<Item>, u32, B)]| undo.len() > 8 && !same(&undo[0].2, &undo[undo.len() - 8].2);
+            while frees(&self.undo) && weight(&self.undo) > HISTORY_BYTES {
+                self.let_go.push(self.undo.remove(0));
             }
         }
+        self.trimmed += self.let_go.len();
         self.cut = std::mem::take(&mut self.redo);
         self.run = None;
         self.changes += 1;
@@ -1476,9 +1488,6 @@ mod tests {
         assert!(marks.undo() && marks.items()[0].width == 9.);
         assert!(marks.undo() && marks.items()[0].width == 4. && marks.items()[0].bounds()[0] == 3.);
         assert!(marks.undo() && marks.items()[0].bounds()[0] == 0.);
-        // A cancelled edit takes its step back.
-        marks.edit_all(true)[0].width = 1.;
-        marks.drop_undo();
         assert!(marks.undo() && marks.is_empty() && !marks.can_undo());
     }
 
@@ -1490,16 +1499,38 @@ mod tests {
             marks.add(line([0., 0.], [10., 0.]));
         }
         assert_eq!(marks.undo.len(), 10);
-        // A third distinct base is over the cap: the oldest entries go, down to 8 at most.
-        marks.rebase(1, Vec::new());
-        marks.rebase(2, Vec::new());
-        assert_eq!(marks.undo.len(), 12);
-        marks.rebase(3, Vec::new());
-        assert_eq!((marks.undo.len(), marks.undo[0].2), (8, 0));
+        // A third distinct base is over the cap, but the last 8 steps hold all three: letting
+        // the older ones go would free nothing, nor does a drag called off cost a step.
+        for base in 1..4 {
+            marks.rebase(base, Vec::new());
+        }
+        marks.add(line([0., 0.], [10., 0.]));
+        marks.edit(0, true);
+        marks.revert();
+        assert_eq!((marks.undo.len(), marks.trimmed), (14, 0));
+        // Once they do not, the oldest entries go, down to 8.
         for base in 4..40 {
             marks.rebase(base, Vec::new());
         }
-        assert_eq!(marks.undo.len(), 8);
+        assert_eq!((marks.undo.len(), marks.let_go.len()), (8, 0));
+        // A drag that would let 50 marks on an old base go puts them back when called off.
+        for _ in 0..50 {
+            marks.add(line([0., 0.], [10., 0.]));
+        }
+        for base in 40..45 {
+            marks.rebase(base, Vec::new());
+        }
+        for _ in 0..3 {
+            marks.add(line([0., 0.], [10., 0.]));
+        }
+        let kept = (marks.undo.len(), marks.trimmed);
+        assert!(kept.0 > 50);
+        marks.edit(0, true);
+        assert!(marks.undo.len() <= 9);
+        marks.revert();
+        assert_eq!((marks.undo.len(), marks.trimmed), kept);
+        while marks.undo() {}
+        assert!(*marks.base() == 39 && marks.touched(), "the first of the kept is not the picture it began with");
     }
 
     #[test]

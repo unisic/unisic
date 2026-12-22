@@ -299,17 +299,22 @@ mod tests {
         paths.iter().for_each(|path| crate::make_fifo(path).unwrap());
         let state = Mutex::new(State { slots: paths.iter().map(|_| Slot::default()).collect(), readers: Vec::new() });
         let stop = AtomicBool::new(false);
-        let took = thread::scope(|scope| {
+        // As ffmpeg does: each open waits for the writer. On a thread nothing joins, as one the
+        // writer never answers would hang the test.
+        let (done, opened) = std::sync::mpsc::channel();
+        let (began, slots) = (Instant::now(), paths.clone());
+        thread::spawn(move || {
+            let ends: Vec<File> = slots.iter().map(|path| File::open(path).unwrap()).collect();
+            let _ = done.send((began.elapsed(), ends));
+        });
+        let opened = thread::scope(|scope| {
             scope.spawn(|| write(&paths, &state, &stop));
-            let began = Instant::now();
-            // As ffmpeg does: each open waits for the writer.
-            let ends: Vec<File> = paths.iter().map(|path| File::open(path).unwrap()).collect();
-            let took = began.elapsed();
+            let opened = opened.recv_timeout(Duration::from_secs(5));
             stop.store(true, Relaxed);
-            drop(ends);
-            took
+            opened
         });
         std::fs::remove_dir_all(&dir).unwrap();
+        let (took, _ends) = opened.expect("every slot opened");
         assert!(took < Duration::from_millis(400), "eight slots took {took:?}");
     }
 

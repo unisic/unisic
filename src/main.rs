@@ -1079,10 +1079,15 @@ fn main() {
     // Two malloc arenas, set before any thread starts. glibc gives each thread its own,
     // 64 MB reserved apiece, and freed thumbnails and capture buffers left them half used:
     // 150 captures in a row left 212 MB of them; with two, the whole app stayed near 200 MB.
+    // And a fixed 1 MB mmap threshold, as in the Qt app: glibc raises its own past the first
+    // big block freed, and every picture after that leaves its pages in the arena. Setting
+    // one stops glibc tuning the other, so smaller blocks would go back to the kernel each time.
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: mallopt only sets a malloc parameter; no allocation is in flight on another thread yet.
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 8 << 20);
     }
     // An app opened from Finder gets PATH=/usr/bin:/bin:/usr/sbin:/sbin. The bundle's
     // Contents/Helpers goes first, for the ffmpeg packed there, Homebrew's folders last; set

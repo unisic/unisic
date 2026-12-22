@@ -919,11 +919,12 @@ impl Drawing {
         }
     }
 
-    /// selectDrawn: a box just drawn is selected for its handles, but a press on its body
-    /// draws the next one. The options stay the user's, not the box's.
+    /// selectDrawn: a box just drawn is selected for its handles, a line or an arrow
+    /// for the one that bends it, but a press on its body draws the next one. The options stay the user's,
+    /// not the mark's.
     fn select_drawn<B: Clone>(&mut self, marks: &mut Annotations<B>) {
         let last = marks.items().len().checked_sub(1);
-        if last.is_some_and(|i| marks.items()[i].can_rotate()) {
+        if last.is_some_and(|i| marks.items()[i].can_rotate() || self.bends(&marks.items()[i])) {
             self.select(marks, last);
             self.restore();
             self.drawn = true;
@@ -1470,6 +1471,12 @@ impl Drawing {
         self.hovered(marks) != before
     }
 
+    /// Whether `item` is a line or an arrow with room for the handle that bends it; a short
+    /// one is moved by its middle.
+    fn bends(&self, item: &Item) -> bool {
+        matches!(item.handles()[..], [a, b, middle] if dist(a, middle).max(dist(b, middle)) >= self.px(SIDE * 1.5))
+    }
+
     fn frame<B: Clone>(&self, marks: &Annotations<B>) -> Option<Frame> {
         // Words opened again are out of the marks: what `selected` counts to is another mark.
         if self.reedit.is_some() {
@@ -1478,13 +1485,13 @@ impl Drawing {
         let items: Vec<&Item> = self.selected.iter().filter_map(|&i| marks.items().get(i)).collect();
         if let [item] = items[..] {
             let mut handles: Vec<_> = item.handles().into_iter().enumerate().collect();
-            // A short arrow has no room for the handle that bends it: its middle moves it.
-            if let [(_, a), (_, b), (_, middle)] = handles[..]
-                && dist(a, middle).max(dist(b, middle)) < self.px(SIDE * 1.5)
-            {
-                handles.pop();
+            let line = handles.len() == 3;
+            if line {
+                // Only just drawn, its ends are left to the next one, which may start there.
+                let (bends, ends) = (self.bends(item), self.chosen());
+                handles.retain(|(h, _)| if *h == 2 { bends } else { ends });
             }
-            if !handles.is_empty() {
+            if line || !handles.is_empty() {
                 return Some(Frame { item: item.clone(), around: None, handles });
             }
         }
@@ -1559,7 +1566,7 @@ impl Drawing {
             Hold::Handle(h) => {
                 let handles = item.handles();
                 if let [a, b] | [a, b, _] = handles[..] {
-                    // An end drags along the line, an arrow's middle across it.
+                    // An end drags along the line, the middle that bends it across.
                     let across = if h == 2 { 90. } else { 0. };
                     return Some(Over::Handle((b[1] - a[1]).atan2(b[0] - a[0]).to_degrees() + across));
                 }
@@ -2308,7 +2315,12 @@ mod tests {
     }
 
     #[test]
-    fn an_arrows_middle_handle_bends_it_and_a_short_one_moves_by_its_middle() {
+    fn the_middle_handle_bends_a_line_or_an_arrow_and_a_short_one_moves_by_its_middle() {
+        bends_by_its_middle(Tool::Line, Shape::Line);
+        bends_by_its_middle(Tool::Arrow, Shape::Arrow);
+    }
+
+    fn bends_by_its_middle(tool: Tool, shape: fn(Point, Point) -> Shape) {
         let (mut d, mut marks, b) = editing(&[]);
         let m = Mods::default();
         let drag = |d: &mut Drawing, marks: &mut Annotations, from: Point, to: Point, mods: Mods| {
@@ -2316,12 +2328,26 @@ mod tests {
             d.move_to(marks, b, to, true, mods);
             d.release(marks, b, to, mods);
         };
-        d.pick(&mut marks, Tool::Arrow);
+        d.pick(&mut marks, tool);
         drag(&mut d, &mut marks, [20., 200.], [220., 204.], m);
-        // A click with the same tool selects it, and its middle has a handle.
+        // Just drawn it bends at once, but another one can start where it ends.
+        assert_eq!(d.chrome(&marks).unwrap().handles, [[120., 202.]]);
+        drag(&mut d, &mut marks, [120., 202.], [120., 122.], m);
+        assert_eq!((marks.items().len(), marks.items()[0].bend), (1, [0., -80.]));
+        d.history(&mut marks, Annotations::undo);
+        assert_eq!(marks.items()[0].bend, [0., 0.]);
+        d.history(&mut marks, Annotations::undo);
+        drag(&mut d, &mut marks, [20., 200.], [220., 204.], m);
+        drag(&mut d, &mut marks, [220., 204.], [220., 304.], m);
+        assert_eq!((marks.items().len(), marks.items()[0].handles()[1]), (2, [220., 204.]));
+        d.history(&mut marks, Annotations::undo);
+        drag(&mut d, &mut marks, [300., 50.], [340., 50.], m);
+        assert!(d.chrome(&marks).is_none_or(|c| c.handles.is_empty()) && d.selection().is_empty(), "too short to bend");
+        d.history(&mut marks, Annotations::undo);
+        // A click with the same tool selects it, ends and all.
         drag(&mut d, &mut marks, [70., 201.], [70., 201.], m);
         assert_eq!(d.chrome(&marks).unwrap().handles, [[20., 200.], [220., 204.], [120., 202.]]);
-        assert!(matches!(d.over(&marks, [120., 211.]), Some(Over::Handle(deg)) if (deg - 91.).abs() < 1.), "across the arrow");
+        assert!(matches!(d.over(&marks, [120., 211.]), Some(Over::Handle(deg)) if (deg - 91.).abs() < 1.), "across it");
         assert!(matches!(d.over(&marks, [220., 204.]), Some(Over::Handle(deg)) if (deg - 1.).abs() < 1.), "along it");
         drag(&mut d, &mut marks, [120., 202.], [120., 122.], m);
         assert_eq!((marks.items().len(), marks.items()[0].bend), (1, [0., -80.]));
@@ -2344,7 +2370,7 @@ mod tests {
         drag(&mut d, &mut marks, on, [on[0] + 7., on[1] + 90.], m);
         assert_eq!((marks.items()[0].bend, marks.items()[0].handles()[0][0]), ([0., -80.], 27.));
         // Too short on the screen for a third handle: its middle takes it along.
-        let short = Item::new(Shape::Arrow([300., 50.], [360., 50.]), DEFAULT_COLOR, 4.);
+        let short = Item::new(shape([300., 50.], [360., 50.]), DEFAULT_COLOR, 4.);
         marks.add(short);
         d.select(&mut marks, Some(1));
         assert_eq!(d.chrome(&marks).unwrap().handles.len(), 2);

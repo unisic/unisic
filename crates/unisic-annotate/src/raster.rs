@@ -61,7 +61,7 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
     match &item.shape {
         Shape::Pen(points) => stroke_points(pixmap, points, &paint, w, at),
         Shape::Highlight(points) => stroke_points(pixmap, points, &marker(item.color), w.max(1.), at),
-        Shape::Line(a, b) => stroke(pixmap, polyline(&[*a, *b]), &paint, &round, at),
+        Shape::Line(a, b) => stroke(pixmap, item.curve().map_or_else(|| polyline(&[*a, *b]), curved), &paint, &round, at),
         Shape::Arrow(tail, tip) => {
             let both = item.head.both();
             let (shaft, heads) = if let Some(curve) = item.curve() {
@@ -451,7 +451,11 @@ mod tests {
     }
 
     #[test]
-    fn a_bent_arrow_is_drawn_along_its_curve() {
+    fn a_bent_line_or_arrow_is_drawn_along_its_curve() {
+        let mut line = item(Shape::Line([20., 90.], [100., 90.]), 4.);
+        line.bend = [0., -50.];
+        let img = drawn(&[line], [0., 0.]);
+        assert_eq!((px(&img, 60, 40), px(&img, 60, 90), px(&img, 20, 90), px(&img, 99, 89)), (DEFAULT_COLOR, [255; 4], DEFAULT_COLOR, DEFAULT_COLOR));
         for head in [Head::Filled, Head::Open, Head::Both, Head::BothOpen] {
             let mut a = item(Shape::Arrow([20., 90.], [100., 90.]), 4.);
             (a.head, a.bend) = (head, [0., -50.]);
@@ -465,8 +469,15 @@ mod tests {
         let img = drawn(&[a.clone()], [0., 0.]);
         assert_eq!((px(&img, 97, 82), px(&img, 86, 90)), (DEFAULT_COLOR, [255; 4]));
         // Whatever the bend, the ink stays in the box the live layer is cut to.
-        for (width, bend, head) in [(12., [0., -60.], Head::Both), (20., [70., 30.], Head::Filled), (3., [-90., 5.], Head::BothOpen), (12., [0., 4.], Head::Both)] {
-            let a = Item { bend, head, ..item(Shape::Arrow([200., 200.], [260., 230.]), width) };
+        let arrow: fn(Point, Point) -> Shape = Shape::Arrow;
+        for (shape, width, bend, head) in [
+            (arrow, 12., [0., -60.], Head::Both),
+            (arrow, 20., [70., 30.], Head::Filled),
+            (arrow, 3., [-90., 5.], Head::BothOpen),
+            (arrow, 12., [0., 4.], Head::Both),
+            (Shape::Line, 20., [70., 30.], Head::Filled),
+        ] {
+            let a = Item { bend, head, ..item(shape([200., 200.], [260., 230.]), width) };
             let [l, t, r, b] = a.ink_bounds().unwrap();
             let mut img = vec![255; 500 * 500 * 4];
             composite(&mut img, 500, 500, [0., 0.], [&a]);

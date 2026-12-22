@@ -34,8 +34,8 @@ window (Wayland, Windows, macOS), Liquid Glass behind a blurred window on macOS 
 and later, keep-above and hidden windows, anchored pop-ups on X11
 and Windows, the physical key of a key press, images drawn small halved on the CPU first
 so they stay sharp, an eased mouse wheel taken by the innermost view that can scroll
-(even at its end, so the page around a log stays put), and the GPU let go 10 minutes
-after the last window closes), pinned by
+(even at its end, so the page around a log stays put), render pipelines shared by the
+windows on Linux, and the GPU let go 10 minutes after the last window closes), pinned by
 commit in `Cargo.toml`; cargo fetches it. Beyond what GPUI itself links (Wayland/X11, Vulkan,
 fontconfig; on X11 that includes `libxkbcommon-x11`, whose `-devel` package the link needs)
 the Linux build needs PipeWire's headers and libclang (`pipewire-devel`,
@@ -259,7 +259,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   alignment guides or measurement copy format, no automatic image conversion, and
   the program run after capture always stops after two minutes. The removed options' keys
   stay in the settings file (an import keeps them) and are no longer read.
-- **It depends on a fork of GPUI.** Ten commits on top of 0.3.0 today, ours to
+- **It depends on a fork of GPUI.** Eighteen commits on top of its `main` today, ours to
   rebase whenever GPUI moves.
 - **Barely tested in use.** Verified on one machine, KDE Plasma on Wayland, and in a
   Windows 11 VM, by scripted pointer and keys on virtual screens, not by daily use. X11 was

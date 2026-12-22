@@ -11,7 +11,7 @@ use crate::{Action, dispatch};
 use gpui::AppContext as _;
 use gpui::{App, Global};
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     sync::{Mutex, PoisonError},
 };
 
@@ -29,11 +29,20 @@ pub struct Capture {
 struct Up {
     act: Box<dyn FnMut(&str, &mut App)>,
     closed: Box<dyn FnOnce()>,
+    /// A capture's: `act` holds the whole picture for its buttons.
+    #[cfg(target_os = "linux")]
+    capture: bool,
 }
+
+/// Captures whose buttons still work. A server that keeps them all up (0 s, or one that
+/// tells of no close) would hold every picture taken: 33 MB each on a 4K screen.
+#[cfg(target_os = "linux")]
+const CAPTURES_UP: usize = 8;
 
 #[derive(Default)]
 struct Notes {
-    up: HashMap<u32, Up>,
+    // By id, which a server counts up: the first one is the oldest.
+    up: BTreeMap<u32, Up>,
     // AppContext::m_heldProblem: the newest problem no window showed.
     held: Option<String>,
     busy: bool,
@@ -43,6 +52,23 @@ struct Notes {
 }
 
 impl Global for Notes {}
+
+#[cfg(target_os = "linux")]
+impl Notes {
+    /// Takes in one that went up, and gives back the capture that has to go for it.
+    fn went_up(&mut self, id: u32, up: Up) -> Option<u32> {
+        if let Some(old) = self.up.insert(id, up) {
+            (old.closed)();
+        }
+        let mut captures = self.up.iter().filter(|(_, up)| up.capture).map(|(id, _)| *id);
+        let oldest = captures.next()?;
+        if captures.count() < CAPTURES_UP {
+            return None;
+        }
+        (self.up.remove(&oldest)?.closed)();
+        Some(oldest)
+    }
+}
 
 enum Signal {
     Action(u32, String),
@@ -82,7 +108,7 @@ pub(crate) fn start(cx: &mut App) {
                         (up.closed)();
                     }
                 }
-                Signal::Gone => cx.global_mut::<Notes>().up.drain().for_each(|(_, up)| (up.closed)()),
+                Signal::Gone => std::mem::take(&mut cx.global_mut::<Notes>().up).into_values().for_each(|up| (up.closed)()),
             });
         }
     })
@@ -101,8 +127,9 @@ pub fn show_capture(capture: Capture, act: impl FnMut(&str, &mut App) + 'static,
             let id = sent.await;
             cx.update(|cx| match id {
                 Some(id) => {
-                    if let Some(old) = cx.default_global::<Notes>().up.insert(id, Up { act: Box::new(act), closed: Box::new(closed) }) {
-                        (old.closed)();
+                    let up = Up { act: Box::new(act), closed: Box::new(closed), capture: true };
+                    if let Some(oldest) = cx.default_global::<Notes>().went_up(id, up) {
+                        cx.background_spawn(async move { linux::close(oldest) }).detach();
                     }
                 }
                 None => closed(),
@@ -181,8 +208,8 @@ fn send(title: String, text: String, icon: &'static str, restart: bool, cx: &mut
                 cx.update(|cx| {
                     // QSystemTrayIcon::messageClicked brings the window up.
                     let act = move |_: &str, cx: &mut App| if restart { crate::update::clicked(cx) } else { dispatch(Action::Show, cx) };
-                    let up = Up { act: Box::new(act), closed: Box::new(|| {}) };
-                    cx.default_global::<Notes>().up.insert(id, up);
+                    let up = Up { act: Box::new(act), closed: Box::new(|| {}), capture: false };
+                    cx.default_global::<Notes>().went_up(id, up);
                 });
             }
         })
@@ -533,6 +560,13 @@ mod linux {
         }
     }
 
+    /// The server tells of it with NotificationClosed, for an entry already gone here.
+    pub(super) fn close(id: u32) {
+        if let Some(Err(e)) = bus().map(|bus| bus.call_method(Some(SERVICE), PATH, Some(SERVICE), "CloseNotification", &id)) {
+            eprintln!("unisic-gpui: notification: {e}");
+        }
+    }
+
     pub(super) fn inhibit() -> Option<u32> {
         let args = (crate::APP_ID, tr("Screen capture or recording in progress"), HashMap::<&str, Value>::new());
         bus()?.call_method(Some(SERVICE), PATH, Some(SERVICE), "Inhibit", &args).and_then(|r| r.body().deserialize::<u32>()).ok()
@@ -642,5 +676,25 @@ mod tests {
         assert!(fresh.honoured());
         fresh.set(false);
         assert!(!fresh.honoured());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_ninth_capture_that_stays_up_lets_the_oldest_one_go() {
+        use std::{cell::RefCell, rc::Rc};
+        let gone = Rc::new(RefCell::new(Vec::new()));
+        let mut notes = Notes::default();
+        let up = |id: u32, capture| {
+            let gone = gone.clone();
+            Up { act: Box::new(|_, _| {}), closed: Box::new(move || gone.borrow_mut().push(id)), capture }
+        };
+        notes.went_up(1, up(1, false));
+        for id in 2..10 {
+            assert_eq!(notes.went_up(id, up(id, true)), None);
+        }
+        assert_eq!(notes.went_up(10, up(10, true)), Some(2));
+        assert_eq!(*gone.borrow(), [2]);
+        // The message from before them holds no picture and stays.
+        assert!(notes.up.contains_key(&1) && notes.up.len() == CAPTURES_UP + 1);
     }
 }

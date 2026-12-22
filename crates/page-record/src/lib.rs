@@ -83,6 +83,7 @@ pub fn init(cx: &mut gpui::App) {
         // applyTrayIcon: the dot while recording now, gone as soon as the file is written.
         let written = status.as_ref().is_some_and(|s| matches!(s.phase, Phase::Encoding | Phase::Done));
         page_capture::set_recording_state(status.is_some(), written, replay, cx);
+        unisic_upload::activity::begin();
         // beginCaptureIsolation from the trigger (share dialog and countdown included) to
         // the encoding or the failure; never for the ring, which rolls open-ended.
         let isolated = status.is_some() && !written;

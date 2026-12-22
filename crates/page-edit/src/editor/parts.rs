@@ -15,7 +15,7 @@ use unisic_i18n::{arg, tr, trc, trn};
 use unisic_kit::{anim, kit::*, theme::*};
 use unisic_ocr::background;
 use unisic_tools::{
-    Entry, Tool,
+    Entry, Prop, Tool,
     draw::Listed,
     presets,
     props::{self, Act, Bar},
@@ -187,7 +187,8 @@ impl Editor {
         };
         let shown = context_props(self.drawing.tools.active, self.drawing.selected_tool(&self.marks));
         let quick = presets::quick_stickers();
-        let art: Vec<_> = quick.iter().map(|s| stickers::cell_art(s, window)).collect();
+        // Only for the row that shows it: the first picture unpacks every sticker's drawing.
+        let art: Vec<_> = if shown.contains(&Prop::Sticker) { quick.iter().map(|s| stickers::cell_art(s, window)).collect() } else { Vec::new() };
         let bar = Bar { variant, max_width: room, group_limit: room, recent: true, quick_stickers: &quick, sticker_art: &art, fonts: props::fonts(cx), rings: Some(&self.rings) };
         unisic_tools::props(&self.drawing, shown, &bar, &self.draw_act(cx))
     }

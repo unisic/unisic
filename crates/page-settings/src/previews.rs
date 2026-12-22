@@ -1,8 +1,7 @@
 // The live previews of the Settings page, after unisic/qml/components: what they draw
 // follows the settings, so a preview shows what the feature will do.
 
-use gpui::{Animation, AnimationExt, Div, FontWeight, Window, div, linear_color_stop, linear_gradient, prelude::*, px};
-use std::time::Duration;
+use gpui::{AnimationExt, Div, FontWeight, Window, div, linear_color_stop, linear_gradient, prelude::*, px};
 use unisic_i18n::{arg, trc};
 use unisic_kit::{kit::*, theme::*};
 
@@ -73,8 +72,7 @@ pub fn osd_pill(kind: Tone, title: gpui::SharedString, detail: &str, look: &str,
             let dot = div().size(px(10.)).rounded_full().bg(tone);
             let dot = if p.tone == Tone::Busy {
                 // 450 ms down to a quarter and 450 ms back.
-                let pulse = Animation::new(Duration::from_millis(900)).repeat();
-                dot.with_animation("saving", pulse, |d, t| d.opacity(1. - 0.75 * (1. - (2. * t - 1.).abs()))).into_any_element()
+                dot.with_animation("saving", unisic_kit::anim::pulse(900), |d, t| d.opacity(1. - 0.75 * (1. - (2. * t - 1.).abs()))).into_any_element()
             } else {
                 dot.into_any_element()
             };

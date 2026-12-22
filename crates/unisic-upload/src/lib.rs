@@ -7,6 +7,7 @@ mod curl;
 mod extract;
 mod redact;
 mod sxcu;
+pub mod activity;
 pub mod watch;
 #[cfg(test)]
 mod tests;

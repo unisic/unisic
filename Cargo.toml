@@ -68,6 +68,11 @@ serde_json = "1"
 libc = "0.2"
 dirs = "6"
 
+# Not used here, only held back (zbus and oo7 bring it): an idle thread of 1.7.0 never ends
+# and wakes up every 500 ms for as long as the app runs, one of 1.6.2 ends after 500 ms.
+[target.'cfg(target_os = "linux")'.dependencies]
+blocking = "=1.6.2"
+
 [build-dependencies]
 # Already in the tree through gpui; puts the icon into the Windows exe.
 embed-resource = "3.0.12"

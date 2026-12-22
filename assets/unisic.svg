@@ -3,8 +3,10 @@
      flattened copy of the layered resources/icons/AppIcon.icon (Icon Composer,
      macOS Liquid Glass): same blades, the tile inset like a freedesktop/Windows
      icon. A copy of the Qt repo's resources/icons/unisic.svg; after editing there,
-     copy it here with resources/unisic.ico and resources/unisic.png. -->
-<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+     copy it here with resources/unisic.ico and resources/unisic.png, and keep the
+     64 below: gpui holds a raster of twice this size for as long as the app runs
+     (16.8 MB at 1024) and draws from the shapes at any size. -->
+<svg width="64" height="64" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#2E236C"/>

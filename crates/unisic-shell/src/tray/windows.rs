@@ -123,8 +123,8 @@ fn show(window: HWND, state: &mut State) {
 
 /// trayMenuIcon: the entry's glyph in the menu text's colour, a 32 bit bitmap with
 /// premultiplied alpha, which is what a menu item draws blended.
-fn glyph(name: &'static str, ink: u32, side: i32, options: &resvg::usvg::Options) -> Option<usize> {
-    let rgba = draw::glyph(name, [ink as u8, (ink >> 8) as u8, (ink >> 16) as u8], side as u32, options)?;
+fn glyph(name: &'static str, ink: u32, side: i32) -> Option<usize> {
+    let rgba = draw::glyph(name, [ink as u8, (ink >> 8) as u8, (ink >> 16) as u8], side as u32)?;
     let pixels = draw::premultiplied(&rgba);
     let header = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: side, biHeight: -side, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..Default::default() };
     let info = BITMAPINFO { bmiHeader: header, ..Default::default() };
@@ -185,18 +185,16 @@ fn menu_scheme(dark: bool) {
 }
 
 /// Draws the glyphs again when the menu colour or the icon size changed since they
-/// were drawn; the system fonts are read then, for the GIF label. A dark menu writes
-/// white text whatever COLOR_MENUTEXT says.
+/// were drawn. A dark menu writes white text whatever COLOR_MENUTEXT says.
 fn glyphs(state: &mut State) -> &HashMap<&'static str, usize> {
     let ink = if state.dark { 0x00FF_FFFF } else { unsafe { GetSysColor(COLOR_MENUTEXT) } };
     let side = small_icon();
     if state.glyphs.as_ref().is_none_or(|g| (g.0, g.1) != (ink, side)) {
         drop_glyphs(state);
-        let options = draw::fonts();
         let mut drawn = HashMap::new();
         for &(name, ..) in super::MENU {
             if !drawn.contains_key(name)
-                && let Some(bitmap) = glyph(name, ink, side, &options)
+                && let Some(bitmap) = glyph(name, ink, side)
             {
                 drawn.insert(name, bitmap);
             }

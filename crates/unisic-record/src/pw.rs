@@ -81,7 +81,7 @@ impl Drop for Stream {
 
 impl FrameSource for Stream {
     fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
-        let latest = self.latest.lock().unwrap();
+        let mut latest = self.latest.lock().unwrap();
         if let Some(e) = &latest.error {
             return Err(e.clone());
         }
@@ -90,8 +90,8 @@ impl FrameSource for Stream {
         }
         self.taken = latest.seq;
         (frame.width, frame.height, frame.format) = (latest.frame.width, latest.frame.height, latest.frame.format);
-        frame.data.clear();
-        frame.data.extend_from_slice(&latest.frame.data);
+        // The frame's old buffer goes back to be filled next: no second copy of the picture.
+        std::mem::swap(&mut frame.data, &mut latest.frame.data);
         Ok(true)
     }
 

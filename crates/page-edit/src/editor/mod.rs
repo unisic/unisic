@@ -20,13 +20,13 @@ pub use window::{Defaults, Editor};
 
 use gpui::{App, AppContext as _, Bounds, Task, TaskExt as _, TitlebarOptions, WindowBounds, WindowHandle, WindowOptions, point, px, size};
 use image::RgbaImage;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 use unisic_i18n::tr;
 
 /// Opens `image` in an editor window. With `path` it is that file being edited, and Save
 /// overwrites it (after asking); without, it is a fresh capture and Save writes a new file
 /// where captures go. This is the one call the after-capture pipeline needs.
-pub fn open_in_editor(image: RgbaImage, path: Option<PathBuf>, cx: &mut App) {
+pub fn open_in_editor(image: impl Into<Arc<RgbaImage>>, path: Option<PathBuf>, cx: &mut App) {
     open(image, path, cx).detach_and_log_err(cx);
 }
 
@@ -41,17 +41,19 @@ pub fn open_to_read_text(image: RgbaImage, cx: &mut App) {
     .detach_and_log_err(cx);
 }
 
-/// `open_in_editor`, with the window for a caller that goes on to drive it.
-pub fn open(image: RgbaImage, path: Option<PathBuf>, cx: &mut App) -> Task<gpui::Result<WindowHandle<Editor>>> {
+/// `open_in_editor`, with the window for a caller that goes on to drive it. A picture the
+/// caller keeps too comes as its `Arc`: the editor never writes to it, so both share it.
+pub fn open(image: impl Into<Arc<RgbaImage>>, path: Option<PathBuf>, cx: &mut App) -> Task<gpui::Result<WindowHandle<Editor>>> {
     // Sized for the screen the compositor will put it on, as openEditor's setScreen does.
     let pointer = cx.background_spawn(async { unisic_capture::pointer_screen() });
+    let image = image.into();
     cx.spawn(async move |cx| {
         let pointer = pointer.await;
         cx.update(|cx| open_on(image, path, pointer, cx)).await
     })
 }
 
-fn open_on(image: RgbaImage, path: Option<PathBuf>, pointer: Option<(String, [i32; 4], f32)>, cx: &mut App) -> Task<gpui::Result<WindowHandle<Editor>>> {
+fn open_on(image: Arc<RgbaImage>, path: Option<PathBuf>, pointer: Option<(String, [i32; 4], f32)>, cx: &mut App) -> Task<gpui::Result<WindowHandle<Editor>>> {
     let (layout, hidden) = (Defaults::get(cx).layout, unisic_kit::settings::text(cx, "hiddenTools"));
     // Without a monitor list, the primary display at scale 1.
     let display = cx.primary_display().or_else(|| cx.displays().into_iter().next());

@@ -21,7 +21,11 @@ use std::{
     time::Duration,
 };
 use unisic_i18n::{tr, trc};
-use unisic_kit::{anim::AnimateExt, kit, theme::*};
+use unisic_kit::{
+    anim::{AnimateExt, pulse},
+    kit,
+    theme::*,
+};
 use unisic_record::Phase;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -386,7 +390,7 @@ impl Render for Border {
             dot.into_any_element()
         } else {
             // 1 to 0.25 and back in 1.4 s.
-            dot.with_animation("rec-dot", Animation::new(Duration::from_millis(1400)).repeat(), |d, t| {
+            dot.with_animation("rec-dot", pulse(1400), |d, t| {
                 d.opacity(0.625 + 0.375 * (t * std::f32::consts::TAU).cos())
             })
             .into_any_element()

@@ -17,13 +17,14 @@ pub enum PixelFormat {
 }
 
 impl PixelFormat {
-    /// The Matroska ColourSpace FourCC ffmpeg's raw decoder maps back to the pix_fmt.
+    /// The Matroska ColourSpace FourCC ffmpeg's raw decoder maps back to the pix_fmt. BGRA goes
+    /// as bgr0: a recording has no alpha, and libx264rgb takes bgr0 as it is but has every
+    /// bgra frame converted first, 5.6 ms of CPU each at 1920x1080.
     pub fn fourcc(self) -> [u8; 4] {
         match self {
             PixelFormat::Rgba => *b"RGBA",
-            PixelFormat::Bgra => *b"BGRA",
             PixelFormat::Rgbx => *b"RGB\0",
-            PixelFormat::Bgrx => *b"BGR\0",
+            PixelFormat::Bgra | PixelFormat::Bgrx => *b"BGR\0",
         }
     }
 }

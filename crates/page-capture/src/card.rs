@@ -175,6 +175,14 @@ fn rendered(mut image: unisic_capture::Image) -> Arc<RenderImage> {
     Arc::new(RenderImage::new([Frame::new(image)]))
 }
 
+/// Twice the thumbnail box, so it stays sharp on a 2x screen, in the capture's own
+/// proportions: the box crops it (Cover), a squeeze to 244 by 264 would distort it.
+fn card_thumb(image: &unisic_capture::Image) -> Arc<RenderImage> {
+    let (w, h) = (image.width().max(1), image.height().max(1));
+    let scale = (244. / w as f32).max(264. / h as f32).min(1.);
+    rendered(imageops::thumbnail(image, ((w as f32 * scale).round() as u32).max(1), ((h as f32 * scale).round() as u32).max(1)))
+}
+
 /// What the card on screen says of itself, None while none is up.
 fn shown<R>(cx: &App, read: impl FnOnce(&Card) -> R) -> Option<R> {
     let shown = cx.try_global::<Shown>()?;
@@ -221,18 +229,13 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     let (style, hidden, order) = (options.popup_style.clone(), options.popup_hidden_actions.clone(), options.popup_action_order.clone());
     let (w, h) = card_size(&style);
     let window_size = size(px(w + 2. * PAD), px(h + 2. * PAD));
-    // Twice the thumbnail box, so it stays sharp on a 2x screen, in the capture's own
-    // proportions: the box crops it (Cover), a squeeze to 244 by 264 would distort it.
-    let (iw, ih) = (capture.image.width().max(1), capture.image.height().max(1));
-    let scale = (244. / iw as f32).max(264. / ih as f32).min(1.);
-    let thumb = rendered(imageops::thumbnail(&*capture.image, ((iw as f32 * scale).round() as u32).max(1), ((ih as f32 * scale).round() as u32).max(1)));
     let hide = (options.popup_secs > 0).then(|| Duration::from_secs(options.popup_secs.into())).map(|d| (d, d));
     let dev = std::env::var(DEV_CARD).ok();
     // "Upload to the server" has sent the capture already: the card follows that one.
     let sent = Some(capture.key()).filter(|key| upload::status(key, cx).is_some());
-    let can_pick = upload::servers().len() > 1;
+    let image = capture.image.clone();
     let native = (capture.clone(), history.clone(), options.clone());
-    let build = move |window: &mut Window, cx: &mut App| {
+    let build = move |thumb: Arc<RenderImage>, can_pick: bool, window: &mut Window, cx: &mut App| {
         // Only the card takes the pointer; the gutter lets clicks through.
         window.set_input_region(Some(&[Bounds::new(point(px(PAD), px(PAD)), size(px(w), px(h)))]));
         #[cfg(windows)]
@@ -293,7 +296,14 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     let on_primary = options.popup_on_primary;
     cx.spawn(async move |cx| {
         // NotificationManager::screenUnderCursor: the card comes up where the pointer is.
-        let spot = cx.background_spawn(async move { if on_primary { unisic_capture::primary_screen() } else { unisic_capture::pointer_screen() } }).await;
+        // The thumbnail of a 4K capture alone takes 11 ms, so it is made in the same go.
+        let (spot, thumb, can_pick) = cx
+            .background_spawn(async move {
+                let spot = if on_primary { unisic_capture::primary_screen() } else { unisic_capture::pointer_screen() };
+                (spot, card_thumb(&image), upload::servers().len() > 1)
+            })
+            .await;
+        let build = move |window: &mut Window, cx: &mut App| build(thumb, can_pick, window, cx);
         if let Some((name, geometry, _)) = spot {
             let display = cx.update(|cx| crate::region::display_for(&name, geometry, &cx.displays()));
             layered.display_id = display.as_ref().map(|d| d.id());

@@ -240,8 +240,16 @@ fn write(paths: &[PathBuf], state: &Mutex<State>, stop: &AtomicBool) {
                 Err(_) => *fifo = Fifo::Closed,
             }
         }
+        // ffmpeg opens its inputs one after another and holds all of them back to the one that
+        // began last: eight slots opened 100 ms apart took a 60 fps recording down to 16.
+        let waiting = fifos.iter().any(|fifo| matches!(fifo, Fifo::Waiting));
         // Silence can go in bigger pieces; a playing stream is taken while its prime lasts.
-        thread::sleep(Duration::from_millis(if playing { 20 } else { 100 }));
+        let tick = match () {
+            _ if waiting => 2,
+            _ if playing => 20,
+            _ => 100,
+        };
+        thread::sleep(Duration::from_millis(tick));
     }
 }
 
@@ -280,6 +288,29 @@ mod tests {
 
     fn source(samples: &[i16], ended: bool) -> Arc<Mutex<Buf>> {
         Arc::new(Mutex::new(Buf { samples: samples.iter().copied().collect(), primed: false, ended }))
+    }
+
+    /// Slots that open late each start their track late, and the picture waits for the last.
+    #[test]
+    fn slots_opened_one_after_another_open_at_once() {
+        let dir = std::env::temp_dir().join(format!("unisic-slots-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths: Vec<PathBuf> = (0..8).map(|i| dir.join(format!("{i}.fifo"))).collect();
+        paths.iter().for_each(|path| crate::make_fifo(path).unwrap());
+        let state = Mutex::new(State { slots: paths.iter().map(|_| Slot::default()).collect(), readers: Vec::new() });
+        let stop = AtomicBool::new(false);
+        let took = thread::scope(|scope| {
+            scope.spawn(|| write(&paths, &state, &stop));
+            let began = Instant::now();
+            // As ffmpeg does: each open waits for the writer.
+            let ends: Vec<File> = paths.iter().map(|path| File::open(path).unwrap()).collect();
+            let took = began.elapsed();
+            stop.store(true, Relaxed);
+            drop(ends);
+            took
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(took < Duration::from_millis(400), "eight slots took {took:?}");
     }
 
     #[test]

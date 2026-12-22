@@ -930,6 +930,12 @@ fn run(
     let stall = stall();
 
     shared.set(Phase::Recording);
+    // The first recording of a run would try the hardware encoders only at its stop, and the
+    // file would wait for them. Asked now, the answer is remembered by then.
+    if !replay && output != Output::Gif {
+        let (choice, webm) = (options.video_encoder.clone(), output == Output::WebM);
+        thread::spawn(move || ffmpeg::resolve_encoder(&choice, webm, (width, height)));
+    }
     let period = Duration::from_secs(1) / fps;
     let mut started = Instant::now();
     let mut next = started;

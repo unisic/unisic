@@ -15,6 +15,7 @@ impl Save {
     pub(crate) fn begin() -> Self {
         let save = Arc::new(AtomicU32::new(0));
         SAVES.lock().unwrap_or_else(|e| e.into_inner()).push(save.clone());
+        unisic_upload::activity::begin();
         Save(save)
     }
 

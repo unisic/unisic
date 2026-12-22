@@ -816,13 +816,24 @@ fn thumb_png(picture: &RgbaImage) -> io::Result<Vec<u8>> {
     Ok(png)
 }
 
+/// `imageops::resize` with FilterType::Nearest, to the pixel (hence its f32 sums), without
+/// the f32 copy it makes on the way: 16.6 MB for a 1920x1080 capture.
+fn nearest(src: &RgbaImage, w: u32, h: u32) -> RgbaImage {
+    let pick = |from: u32, to: u32| -> Vec<u32> {
+        let ratio = from as f32 / to as f32;
+        (0..to).map(|at| (((at as f32 + 0.5) * ratio) as u32).min(from - 1)).collect()
+    };
+    let (columns, rows) = (pick(src.width(), w), pick(src.height(), h));
+    RgbaImage::from_fn(w, h, |x, y| *src.get_pixel(columns[x as usize], rows[y as usize]))
+}
+
 /// makeThumb: within 480x300, first a nearest-neighbour pass to within 960x600 so the
 /// smooth pass works on about half a megapixel instead of a whole screen.
 fn make_thumb(src: &RgbaImage) -> RgbaImage {
     let fast;
     let src = if src.width() > 960 || src.height() > 600 {
         let (w, h) = fit(src.width(), src.height(), 960, 600);
-        fast = imageops::resize(src, w, h, FilterType::Nearest);
+        fast = nearest(src, w, h);
         &fast
     } else {
         src
@@ -970,6 +981,16 @@ mod tests {
     }
 
     #[test]
+    fn the_nearest_pass_picks_the_pixels_image_would() {
+        for (w, h) in [(1920, 1080), (2560, 1440), (1921, 1081), (3840, 2160), (961, 1), (1, 601), (1367, 769), (7680, 2160)] {
+            // Every pixel names its place, so only the same pick is equal.
+            let src = RgbaImage::from_fn(w, h, |x, y| image::Rgba((x | y << 16).to_le_bytes()));
+            let (to_w, to_h) = fit(w, h, 960, 600);
+            assert!(nearest(&src, to_w, to_h) == imageops::resize(&src, to_w, to_h, FilterType::Nearest), "{w}x{h}");
+        }
+    }
+
+    #[test]
     fn thumb_size_follows_qt_keep_aspect_ratio() {
         assert_eq!(fit(1920, 1080, 480, 300), (480, 270));
         assert_eq!(fit(5120, 1440, 960, 600), (960, 270));
@@ -981,6 +1002,21 @@ mod tests {
         assert_eq!(fit(5000, 1, 480, 300), (480, 1));
         assert_eq!(make_thumb(&RgbaImage::new(5120, 1440)).dimensions(), (480, 135));
         assert_eq!(make_thumb(&RgbaImage::new(800, 600)).dimensions(), (400, 300));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_deleted_data_folder_ends_the_watch() {
+        let store = Store::new(temp("no-data"));
+        let mut watch = store.watch().unwrap();
+        fs::remove_dir_all(store.dir()).unwrap();
+        let (woke, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || woke.send((watch.wait().is_err(), watch)));
+        let (ended, _watch) = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(ended);
+        // The caller makes the next one while this one is still there.
+        assert!(store.watch().is_ok());
+        let _ = fs::remove_dir_all(store.dir());
     }
 
     #[test]

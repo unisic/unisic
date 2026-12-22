@@ -71,7 +71,9 @@ fn png(image: &RgbaImage, bytes: &mut Vec<u8>) -> io::Result<()> {
     // for 2% less, and the editor saves on the UI thread.
     let encoder = codecs::png::PngEncoder::new_with_quality(bytes, codecs::png::CompressionType::Level(2), codecs::png::FilterType::Adaptive);
     if image.pixels().all(|p| p.0[3] == 255) {
-        let rgb: Vec<u8> = image.pixels().flat_map(|p| [p.0[0], p.0[1], p.0[2]]).collect();
+        // By whole pixels: collecting them pushed byte by byte, some three times slower.
+        let mut rgb = vec![0; w as usize * h as usize * 3];
+        rgb.chunks_exact_mut(3).zip(image.as_raw().chunks_exact(4)).for_each(|(to, from)| to.copy_from_slice(&from[..3]));
         encoder.write_image(&rgb, w, h, ExtendedColorType::Rgb8)
     } else {
         encoder.write_image(image, w, h, ExtendedColorType::Rgba8)
@@ -213,16 +215,21 @@ pub fn folder(options: &Options, default_folder: Option<&Path>, now: &Zoned) -> 
 /// saveImageTo: `stem` in `dir`, in `format` or the PNG it fell back to, never over an
 /// existing file (a clash gets -1, -2 and so on).
 pub fn save_named(image: &RgbaImage, dir: &Path, stem: &str, format: &str, quality: u8) -> io::Result<Saved> {
-    let wrap = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", dir.display()));
     // Encoded before it is named: the extension is only known once the encoder has
-    // answered, and the clash check below has to see the real one.
+    // answered, and the clash check has to see the real one.
     let Encoded { bytes, ext, note } = encode(image, format, quality)?;
+    write_named(&bytes, dir, stem, ext).map(|path| Saved { path, note })
+}
+
+/// `save_named` for a picture that is encoded already.
+pub fn write_named(bytes: &[u8], dir: &Path, stem: &str, ext: &str) -> io::Result<PathBuf> {
+    let wrap = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", dir.display()));
     fs::create_dir_all(dir).map_err(wrap)?;
     let mut n = 0;
     loop {
         let path = dir.join(fitted(stem, &if n == 0 { format!(".{ext}") } else { format!("-{n}.{ext}") }));
         match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(file) => return write_or_remove(file, &path, &bytes).map(|()| Saved { path, note }).map_err(wrap),
+            Ok(file) => return write_or_remove(file, &path, bytes).map(|()| path).map_err(wrap),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
             Err(e) => return Err(wrap(e)),
         }
@@ -520,6 +527,17 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         // 83 whole characters each, then ".png" and "-1.png".
         assert_eq!(names, [253, 255]);
+    }
+
+    #[test]
+    fn a_picture_encoded_already_is_saved_as_save_named_saves_it() {
+        let dir = temp("encoded");
+        let a = save_named(&opaque(), &dir, "shot", "png", 90).unwrap().path;
+        let b = write_named(&encode(&opaque(), "png", 100).unwrap().bytes, &dir, "shot", "png").unwrap();
+        let bytes = [&a, &b].map(|p| fs::read(p).unwrap());
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!([a, b], [dir.join("shot.png"), dir.join("shot-1.png")]);
+        assert!(bytes[0] == bytes[1], "a PNG has no quality");
     }
 
     #[cfg(unix)]

@@ -148,7 +148,8 @@ fn art(sticker: &str) -> Option<&'static str> {
             return HashMap::new();
         }
         // name NUL svg NUL, and so on.
-        let mut parts = all.leak().split('\0');
+        // Boxed first: the string grew to 16 MiB, and a leaked one keeps its spare room.
+        let mut parts = Box::leak(all.into_boxed_str()).split('\0');
         std::iter::from_fn(|| Some((parts.next()?, parts.next()?))).collect()
     });
     let name = |keep: bool| sticker.chars().filter(|&c| keep || c != '\u{FE0F}').map(|c| format!("{:x}", c as u32)).collect::<Vec<_>>().join("-");
@@ -168,10 +169,11 @@ fn straight(pixmap: &sk::Pixmap) -> Vec<u8> {
     pixmap.pixels().iter().map(|p| p.demultiply()).flat_map(|c| [c.red(), c.green(), c.blue(), c.alpha()]).collect()
 }
 
+thread_local!(static CELLS: RefCell<HashMap<String, Arc<RenderImage>>> = RefCell::default());
+
 /// A cell's picture of `sticker`, twice the drawn size so it is sharp on a 2x screen; None
 /// when it has no art and the font draws it.
 pub(super) fn cell_art(sticker: &str, window: &mut Window) -> Option<Arc<RenderImage>> {
-    thread_local!(static CELLS: RefCell<HashMap<String, Arc<RenderImage>>> = RefCell::default());
     CELLS.with_borrow_mut(|cells| {
         if let Some(image) = cells.get(sticker) {
             return Some(image.clone());
@@ -685,6 +687,26 @@ mod tests {
             assert!(h > w, "an arrow is taller than wide: {w}x{h}");
             assert!(cropped(w, h, &rgba).is_some(), "the theme's arrow has no ink");
         }
+    }
+
+    #[gpui::test]
+    fn only_the_sticker_options_draw_the_art(cx: &mut gpui::TestAppContext) {
+        use unisic_tools::Tool;
+        let dir = std::env::temp_dir().join(format!("unisic-edit-art-{}", std::process::id()));
+        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
+        CELLS.with_borrow_mut(HashMap::clear);
+        let (view, cx) = cx.add_window_view(|window, cx| crate::editor::Editor::new(image::RgbaImage::new(400, 300), None, window, cx));
+        let mut drawn_with = |tool| {
+            view.update(cx, |e, cx| {
+                e.drawing.tools.active = tool;
+                cx.notify();
+            });
+            cx.run_until_parked();
+            CELLS.with_borrow(HashMap::len)
+        };
+        assert_eq!([Tool::Edit, Tool::Pen].map(&mut drawn_with), [0, 0], "an editor without stickers unpacks none");
+        assert_eq!(drawn_with(Tool::Sticker), unisic_tools::presets::quick_stickers().len());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

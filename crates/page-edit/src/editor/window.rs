@@ -239,7 +239,7 @@ impl Drop for Editor {
 }
 
 impl Editor {
-    pub fn new(image: RgbaImage, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(image: impl Into<Arc<RgbaImage>>, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let defaults = Defaults::get(cx);
         let mut drawing = Drawing::default();
         let memory = Memory::open(&mut drawing, cx);
@@ -257,7 +257,7 @@ impl Editor {
         .detach();
         let this = cx.weak_entity();
         let follow = unisic_kit::settings::observe(cx, move |cx| _ = this.update(cx, Editor::follow_settings));
-        let base = Arc::new(image);
+        let base = image.into();
         Editor {
             orientations: vec![(Arc::downgrade(&base), ops::Orientation::default())],
             marks: Marks::on(base),
@@ -1378,6 +1378,31 @@ mod tests {
             e.drawing.edit_type("ab");
             assert!(!e.may_close() && e.dialog == Some(Dialog::Discard), "the words being typed are unsaved work");
         });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn a_picture_the_caller_keeps_is_shared_and_never_written(cx: &mut gpui::TestAppContext) {
+        use unisic_annotate::{DEFAULT_COLOR, Item, Shape};
+        let dir = std::env::temp_dir().join(format!("unisic-edit-shared-{}", std::process::id()));
+        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
+        let kept = Arc::new(crate::editor::dev::test_image(40, 30));
+        let before = (*kept).clone();
+        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(kept.clone(), None, window, cx));
+        cx.update(|window, cx| {
+            view.update(cx, |e, cx| {
+                assert!(Arc::ptr_eq(e.marks.base(), &kept));
+                e.marks.add(Item::new(Shape::Rect([5., 5.], [20., 20.]), DEFAULT_COLOR, 4.));
+                assert!(e.composited() != before);
+                // A turn, a cut, a crop and a resize each lie on a picture of their own.
+                e.command(Command::Turn(ops::Turn::FlipV), window, cx);
+                assert!(ops::cut_out(&mut e.marks, true, 2, 9) && ops::crop(&mut e.marks, [1., 1.], [20., 20.]) && ops::resize(&mut e.marks, 50, 60));
+                assert!(!Arc::ptr_eq(e.marks.base(), &kept));
+                while e.marks.undo() {}
+                assert!(Arc::ptr_eq(e.marks.base(), &kept));
+            })
+        });
+        assert!(*kept == before);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

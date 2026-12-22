@@ -93,6 +93,12 @@ pub fn appear<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>
     gpui::AnimationExt::with_animation(el, id, gpui::Animation::new(dur).with_easing(OUT_CUBIC), |d, t| d.opacity(t)).into_any_element()
 }
 
+/// One `ms` round of a dot that pulses for as long as something runs. A window with it is
+/// drawn 20 times a second, not at the screen's rate: enough for a fade this slow.
+pub fn pulse(ms: u64) -> gpui::Animation {
+    gpui::Animation::new(Duration::from_millis(ms)).repeat().with_max_fps(20.)
+}
+
 /// Builds an `Animated` around any element.
 pub trait AnimateExt: IntoElement + Sized + 'static {
     /// Eases a value toward `target` in `dur`, handing it to `apply` every frame.

@@ -6,7 +6,7 @@ use gpui::{App, AppContext, ClipboardItem, Entity, TaskExt as _};
 use std::{
     io::Write,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 use unisic_after::{Options, clipboard, save, template};
@@ -52,7 +52,7 @@ pub fn open_in_editor(capture: &Capture, cx: &mut gpui::App) {
     if open.is_some_and(|window| window.update(cx, |_, window, _| window.activate_window()).is_ok()) {
         return;
     }
-    let opened = page_edit::editor::open((*capture.image).clone(), None, cx);
+    let opened = page_edit::editor::open(capture.image.clone(), None, cx);
     let image = Arc::downgrade(&capture.image);
     cx.spawn(async move |cx| {
         let window = opened.await?;
@@ -172,7 +172,7 @@ impl Capture {
         }
         let options = Options { save: true, ..crate::options(cx) };
         let stem = Path::new(&self.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let Some(file) = save_file(&self.image, &options, &stem, None).0 else {
+        let Some(file) = save_file(&self.image, &options, &stem, None, None).0 else {
             show_toast(cx, tr("Could not save the capture. Check the save folder in Settings"), true);
             return false;
         };
@@ -227,8 +227,8 @@ pub const PRINT_FILE: FileHook = Some(page_edit::print::print_file);
 /// The capture on disk, as saveImageAuto (into the save folder) or saveImageExact (the
 /// file the dialog picked) save it, then over the size limit converted, and its history
 /// entry, which an unsaved capture gets too. Err is the toast that says what failed.
-fn save_step(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>) -> (Entry, Vec<(String, bool)>) {
-    let (file, said) = save_file(image, options, stem, chosen);
+fn save_step(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>, png: &Png) -> (Entry, Vec<(String, bool)>) {
+    let (file, said) = save_file(image, options, stem, chosen, Some(png));
     // Counted before the history entry: the Statistics row reads the file again when the
     // capture lands in the history.
     unisic_history::stats::count();
@@ -236,8 +236,9 @@ fn save_step(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
     (unisic_history::record(file.as_deref().unwrap_or(Path::new("")), image), said)
 }
 
-/// `save_step` without the history entry: the file, and the toasts that go with it.
-fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>) -> (Option<PathBuf>, Vec<(String, bool)>) {
+/// `save_step` without the history entry: the file, and the toasts that go with it. With a
+/// `png` it may wait for another step's encode, so the UI thread passes None.
+fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>, png: Option<&Png>) -> (Option<PathBuf>, Vec<(String, bool)>) {
     let mut said = Vec::new();
     let saved = if !options.save {
         None
@@ -254,7 +255,14 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
         if options.date_subfolders {
             dir.push(Zoned::now().strftime("%Y-%m").to_string());
         }
-        save::save_named(image, &dir, stem, &options.format, options.quality)
+        let named = match png.filter(|_| template::extension_for(&options.format) == "png") {
+            Some(png) => encode_once(image, png)
+                .map_err(std::io::Error::other)
+                .and_then(|png| save::write_named(&png, &dir, stem, "png"))
+                .map(|path| save::Saved { path, note: None }),
+            None => save::save_named(image, &dir, stem, &options.format, options.quality),
+        };
+        named
             .inspect_err(|e| {
                 eprintln!("unisic-gpui: save to {}: {e}", dir.display());
                 said.push((arg(tr("Could not save to %1. Check the save folder in Settings"), &[&folder.display()]), true))
@@ -268,13 +276,23 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
     (file, said)
 }
 
+/// One capture's PNG, which the clipboard, the file and "Copy last capture" share.
+type Png = OnceLock<Result<Arc<[u8]>, String>>;
+
+/// The PNG of `image`, encoded by whichever step asks first. The others wait for it, so
+/// never on the UI thread.
+fn encode_once(image: &Image, png: &Png) -> Result<Arc<[u8]>, String> {
+    png.get_or_init(|| save::encode(image, "png", 100).map(|png| png.bytes.into()).map_err(|e| e.to_string())).clone()
+}
+
 /// Ok(None) when a backend of ours took it, Ok(Some(png)) for gpui's clipboard to try.
 pub fn copy_step(image: &Image) -> Result<Option<Vec<u8>>, String> {
-    let png = save::encode(image, "png", 100).map_err(|e| arg(tr("Could not copy the capture: %1"), &[&e]))?.bytes;
-    match clipboard::copy_image(png.clone()) {
-        Ok(_) => Ok(None),
-        Err(_) => Ok(Some(png)),
-    }
+    copy_shared(image, &Png::new())
+}
+
+fn copy_shared(image: &Image, png: &Png) -> Result<Option<Vec<u8>>, String> {
+    let png = encode_once(image, png).map_err(|e| arg(tr("Could not copy the capture: %1"), &[&e]))?;
+    Ok(clipboard::copy_image(png.to_vec()).err().map(|_| png.to_vec()))
 }
 
 /// The newest capture as a PNG, for "Copy last capture" (m_lastCaptureData): the bytes,
@@ -339,16 +357,17 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         None => image,
     };
     let image = Arc::new(image);
+    let shared = Arc::new(Png::new());
     let last = {
-        let image = image.clone();
-        cx.background_spawn(async move { save::encode(&image, "png", 100).ok().map(|png| png.bytes) })
+        let (image, shared) = (image.clone(), shared.clone());
+        cx.background_spawn(async move { encode_once(&image, &shared).ok() })
     };
     // One name per capture: the save and the upload must agree.
     let stem = template::expand(&options.template, options.counter, &Zoned::now());
     let name = format!("{stem}.{}", template::extension_for(&options.format));
     let copy = options.copy.then(|| {
-        let image = image.clone();
-        cx.background_spawn(async move { copy_step(&image) })
+        let (image, shared) = (image.clone(), shared.clone());
+        cx.background_spawn(async move { copy_shared(&image, &shared) })
     });
     // The dialog's Cancel skips the save without a word; the capture stays in the history.
     let chosen = match options.save && options.ask_where {
@@ -366,7 +385,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
     let saving = Options { save: options.save && chosen.as_ref().is_none_or(Option::is_some), ..options.clone() };
     let (entry, said) = {
         let image = image.clone();
-        cx.background_spawn(async move { save_step(&image, &saving, &stem, chosen.flatten().as_deref()) }).await
+        cx.background_spawn(async move { save_step(&image, &saving, &stem, chosen.flatten().as_deref(), &shared) }).await
     };
     let png = match copy {
         Some(copy) => copy.await.map_err(|e| (e, true)),
@@ -402,7 +421,7 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         unisic_shell::forceblur::warn(cx);
     });
     if let Some(png) = last.await {
-        history.update(cx, |_, cx| cx.set_global(LastCapture(png.into())));
+        history.update(cx, |_, cx| cx.set_global(LastCapture(png)));
     }
 }
 
@@ -584,6 +603,31 @@ mod tests {
             settings::set(cx, "watermarkImagePath", dir.join("gone.png").to_string_lossy().into_owned());
             assert_eq!(watermark(cx).unwrap()(grey.clone()), stamped);
         });
+    }
+
+    #[test]
+    fn the_steps_of_a_capture_share_one_png() {
+        let dir = std::env::temp_dir().join(format!("unisic-page-capture-once-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let image = Image::from_pixel(3, 2, unisic_capture::image::Rgba([9, 8, 7, 255]));
+        // Not what an encoder writes: a file that holds it came from the cell.
+        let marked = Png::from(Ok(Arc::from(*b"encoded before")));
+        let save = |format: &str, folder: &Path, chosen: Option<&Path>, png: &Png| {
+            let options = Options { save: true, folder: Some(folder.into()), date_subfolders: false, format: format.into(), ..Options::default() };
+            save_file(&image, &options, "shot", chosen, Some(png)).0.map(|file| std::fs::read(file).unwrap())
+        };
+        let chosen = dir.join("chosen.png");
+        let [png, jpg, picked] = [("png", None), ("jpg", None), ("png", Some(chosen.as_path()))].map(|(format, chosen)| save(format, &dir, chosen, &marked).unwrap());
+        // A failed save leaves the PNG to the clipboard.
+        let cell = Png::new();
+        let failed = save("png", &chosen, None, &cell);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(png, b"encoded before");
+        assert!(jpg.starts_with(&[0xff, 0xd8]) && picked.starts_with(b"\x89PNG"));
+        assert_eq!(failed, None);
+        let kept = cell.get().unwrap().clone().unwrap();
+        assert!(Arc::ptr_eq(&kept, &encode_once(&image, &cell).unwrap()));
+        assert_eq!(unisic_capture::image::load_from_memory(&kept).unwrap().to_rgba8(), image);
     }
 
     #[gpui::test]

@@ -76,6 +76,7 @@ struct Counted(Arc<AtomicU32>);
 impl Counted {
     fn new(job: &Job) -> Self {
         IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).push(job.progress.clone());
+        crate::activity::begin();
         Counted(job.progress.clone())
     }
 }

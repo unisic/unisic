@@ -570,7 +570,7 @@ pub fn check(name: &'static str, cx: &mut App) -> Task<String> {
 // The picture is wider and taller than any screen's window at `scale`, so the fitted
 // view is under 100%: 14 MB of pixels at scale 1, freed with the window.
 fn on_screen(name: &'static str, pointer: Option<(String, [i32; 4], f32)>, scale: f32, cx: &mut App) -> Task<String> {
-    let opened = super::open_on(test_image((2400. * scale) as u32, (1500. * scale) as u32), None, pointer, cx);
+    let opened = super::open_on(test_image((2400. * scale) as u32, (1500. * scale) as u32).into(), None, pointer, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let Ok(window) = opened.await else { return "FAIL (no editor window)".to_owned() };
         // After the first frames, so the stage has its size.

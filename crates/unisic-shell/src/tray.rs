@@ -456,20 +456,13 @@ mod draw {
     }
 
     /// trayMenuIcon: one entry's monochrome icon in `ink`, straight RGBA, `side` px square.
-    pub(super) fn glyph(name: &str, ink: [u8; 3], side: u32, options: &resvg::usvg::Options) -> Option<Vec<u8>> {
+    pub(super) fn glyph(name: &str, ink: [u8; 3], side: u32) -> Option<Vec<u8>> {
         use resvg::{tiny_skia as sk, usvg};
-        let tree = usvg::Tree::from_str(menu_svg(name), options).ok()?;
+        let tree = usvg::Tree::from_str(menu_svg(name), &Default::default()).ok()?;
         let mut pixmap = sk::Pixmap::new(side, side)?;
         let scale = side as f32 / tree.size().width().max(tree.size().height());
         resvg::render(&tree, sk::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
         Some(pixmap.pixels().iter().flat_map(|p| [ink[0], ink[1], ink[2], p.demultiply().alpha()]).collect())
-    }
-
-    /// The menu glyphs' font database: the GIF icon is drawn with text.
-    pub(super) fn fonts() -> resvg::usvg::Options<'static> {
-        let mut options = resvg::usvg::Options::default();
-        options.fontdb_mut().load_system_fonts();
-        options
     }
 
     /// CreateIcon's colour bits from StatusNotifierItem's: blue first, alpha straight.
@@ -779,13 +772,12 @@ mod linux {
     /// trayMenuIcon: each entry's monochrome icon in the menu text's colour.
     // shortcut: 16 px as QIcon::pixmap(16) at scale 1; a HiDPI panel scales it up.
     fn menu_icons(ink: [u8; 3]) -> Pngs {
-        let options = draw::fonts();
         let mut pngs = Pngs::new();
         for &(name, ..) in MENU {
             if pngs.contains_key(name) {
                 continue;
             }
-            let Some(rgba) = draw::glyph(name, ink, 16, &options) else { continue };
+            let Some(rgba) = draw::glyph(name, ink, 16) else { continue };
             let mut png = std::io::Cursor::new(Vec::new());
             let image = image::RgbaImage::from_raw(16, 16, rgba);
             if image.is_some_and(|i| i.write_to(&mut png, image::ImageFormat::Png).is_ok()) {
@@ -808,6 +800,13 @@ mod linux {
         let (gray, tile) = (px(&grayed, 32, 8), px(&plain, 32, 8));
         assert!(gray[1] == gray[2] && gray[2] == gray[3] && gray[0] == tile[0] && tile[1] != tile[3], "{gray:?}");
         assert_eq!(px(&grayed, 47, 47), [255, 0xE7, 0x4C, 0x3C]);
+    }
+
+    /// Text in an icon needs the system's fonts, and reading them all for one label took
+    /// 80 ms and 31 MB: the icons are shapes alone.
+    #[test]
+    fn no_menu_icon_has_text() {
+        assert!(MENU.iter().all(|&(name, ..)| !draw::menu_svg(name).contains("<text")));
     }
 
     #[test]

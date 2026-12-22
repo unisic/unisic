@@ -66,6 +66,8 @@ struct Unisic {
     aside: Aside,
     // HeaderSearch's width, measured from the last frame: it gives way to the pills.
     search_width: Rc<Cell<f32>>,
+    // Ends with the window: a closed one left waiting would take the next one's wake.
+    _pills: gpui::Task<()>,
 }
 
 impl Unisic {
@@ -447,6 +449,11 @@ impl Pills {
             replay: page_record::replay::replay(cx).read(cx).active(),
         }
     }
+
+    /// Whether what they show moves by itself. The replay ring only starts and stops.
+    fn running(&self) -> bool {
+        self.recording.is_some() || self.activity.is_some()
+    }
 }
 
 /// The activity pill: a save before an upload, as `saving ? saveProgress : uploads.progress`.
@@ -481,7 +488,7 @@ fn recording_pill(secs: u64, paused: bool, can_pause: bool) -> Div {
         dot.into_any_element()
     } else {
         // To 0.2 and back in 600 ms each, linear.
-        gpui::AnimationExt::with_animation(dot, "rec-pill-dot", gpui::Animation::new(Duration::from_millis(1200)).repeat(), |d, t| {
+        gpui::AnimationExt::with_animation(dot, "rec-pill-dot", unisic_kit::anim::pulse(1200), |d, t| {
             d.opacity(if t < 0.5 { 1. - 1.6 * t } else { 0.2 + 1.6 * (t - 0.5) })
         })
         .into_any_element()
@@ -968,19 +975,23 @@ fn open_window(start: Page, cx: &mut App) {
                     cx.notify();
                 })
                 .detach();
-                // The pills read a recorder, the saves and the uploads, which say nothing when
-                // they change: looked at four times a second, redrawn only on a change.
-                cx.spawn(async move |this, cx| {
+                // The pills read a recorder, the saves and the uploads, which say nothing while
+                // they run: looked at four times a second then, redrawn only on a change, and
+                // not at all until one begins.
+                let pills = cx.spawn(async move |this, cx| {
                     let mut shown = None;
                     while let Ok(now) = this.update(cx, |_, cx| Pills::now(cx)) {
+                        let running = now.running();
                         if shown.as_ref() != Some(&now) {
                             shown = Some(now);
                             let _ = this.update(cx, |_, cx| cx.notify());
                         }
-                        cx.background_executor().timer(Duration::from_millis(250)).await;
+                        match running {
+                            true => cx.background_executor().timer(Duration::from_millis(250)).await,
+                            false => unisic_upload::activity::began().await,
+                        }
                     }
-                })
-                .detach();
+                });
                 Unisic {
                     page: start,
                     page_view: start.view(&history, cx),
@@ -994,6 +1005,7 @@ fn open_window(start: Page, cx: &mut App) {
                     glass: unisic_kit::chrome::background(),
                     aside: Aside::Stays,
                     search_width: Rc::new(Cell::new(440.)),
+                    _pills: pills,
                 }
             })
         },

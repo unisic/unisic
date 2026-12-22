@@ -1015,7 +1015,8 @@ fn run(
             // Stopped while paused: the frozen tail is cut like any other pause.
             pauses.extend(pause_began.map(|began| (began, wall)));
             // GifRecorder::stop samples once more: the file ends at the stop, not at the last keepalive.
-            if !held_back {
+            // A stop before the first frame still writes that one: ffmpeg fails on an empty stream.
+            if !held_back && frames > 0 {
                 break;
             }
             dirty = true;
@@ -1450,6 +1451,15 @@ mod tests {
         assert!(at_pause <= before + slack, "the clock ran in the pause: {at_pause:?} after {before:?}");
         assert!(done.duration <= ran + slack, "pause was recorded: {:?} of {ran:?}", done.duration);
         assert!(fs::metadata(&mp4).unwrap().len() > 0);
+
+        // Stopped before the first frame was written: a file with that frame, not a failed encoder.
+        for encode_once in [false, true] {
+            let mp4 = dir.join(format!("short-{encode_once}.mp4"));
+            let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, mp4.clone(), Options { encode_once, ..options.clone() });
+            rec.stop();
+            assert_eq!(rec.finish().unwrap().unwrap().frames, 1);
+            assert_eq!(trim::probe(&mp4).unwrap().width, 64);
+        }
 
         // Encoded once, the live encode is what the file holds; a pause is still cut out.
         let once = Options { encode_once: true, ..options.clone() };

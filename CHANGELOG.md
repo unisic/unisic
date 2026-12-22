@@ -114,6 +114,7 @@ the toggled language. Keep the newest version at the top.
 - **Shortcuts on macOS** answer Ctrl as well as Command (undo, copy, save and the rest), so they work from a PC through a remote desktop such as RustDesk; Command+C and Command+V also work in a text being typed on the picture.
 - **macOS windows**: the on-screen pill and the capture card no longer have a dark frame around them, and the main window hides for a capture instead of staying as an empty glass pane in it.
 - **A recording outlives its encoder**: when ffmpeg stops working in the middle of a recording, what it had written becomes the file, instead of the whole recording being lost.
+- **A recording stopped right after its start**: a stop that came before the first picture was written ended in "Recording encoder failed" and no file. The file now has that picture.
 - **Sound lost while a game starts**: when a game switches the display mode the picture can stop for a few seconds, and sound past the first one or two seconds was dropped. Up to ten seconds are kept now, a track that still loses some stays in step with the picture, screen capture on Windows goes back to the fast way once the game allows it instead of staying on the slow one, and the activity log says what held the recording up.
 
 ### Polski
@@ -223,4 +224,5 @@ the toggled language. Keep the newest version at the top.
 - **Skróty na macOS** reagują na Ctrl tak samo jak na Command (cofnij, kopiuj, zapisz i reszta), więc działają z PC przez zdalny pulpit, np. RustDesk; Command+C i Command+V działają też w tekście wpisywanym na obrazie.
 - **Okna na macOS**: pigułka na ekranie i karta zrzutu nie mają już ciemnej ramki, a główne okno chowa się na czas zrzutu, zamiast zostawać w nim jako puste szkło.
 - **Nagranie przeżywa awarię kodera**: gdy ffmpeg przestanie działać w trakcie nagrywania, plik powstaje z tego, co zdążył zapisać, zamiast przepaść w całości.
+- **Nagranie zatrzymane zaraz po starcie**: zatrzymanie, zanim zapisał się pierwszy obraz, kończyło się błędem kodera i brakiem pliku. Teraz plik ma ten obraz.
 - **Dźwięk gubiony przy starcie gry**: gdy gra przełącza tryb ekranu, obraz może stanąć na kilka sekund, a dźwięk po pierwszej lub drugiej sekundzie przepadał. Teraz zachowuje się do dziesięciu sekund, ścieżka, która mimo to coś straci, zostaje zgrana z obrazem, przechwytywanie ekranu w Windows wraca do szybkiego sposobu, gdy gra na to pozwoli, zamiast zostać przy wolnym, a dziennik działania mówi, co wstrzymało nagrywanie.

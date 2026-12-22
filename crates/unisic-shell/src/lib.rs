@@ -674,7 +674,7 @@ fn portal_answered(on: bool, answer: Result<(u32, bool), String>, cx: &mut App) 
 /// region, the screens. Called by whoever owns those facts whenever they change.
 pub fn set_tray_state(now: tray::Dynamic, cx: &mut App) {
     // endCaptureIsolation comes with the converting signal, as the dot goes.
-    notify::set_busy(now.badged(), cx);
+    notify::set_busy(&now, cx);
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
         tray.set_dynamic(now);
     }

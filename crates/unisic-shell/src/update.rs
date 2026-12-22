@@ -1,28 +1,27 @@
 // AppContext's side of the updater: what a found, installed or refused update shows,
-// the tray's entry, and the restart into an installed update once nothing is going on.
+// the tray's entry, and the restart into an installed update: by itself when nothing is
+// going on, else asked for once.
 
 use unisic_i18n::{arg, tr};
-use std::time::Duration;
-
-use gpui::{App, Global, Task};
+use gpui::{App, Global};
 use unisic_update::{Event, Updater};
 
 use crate::Action;
 
-const RETRY: Duration = Duration::from_secs(60);
-
 struct Gate {
     /// AppContext::autoRestartBlockers, from the app: what a restart would interrupt.
     blockers: fn(&mut App) -> Vec<&'static str>,
-    retry: Option<Task<()>>,
+    /// Whether a restart the user asked for may go ahead; says why when it may not.
+    allowed: fn(&mut App) -> bool,
 }
 
 impl Global for Gate {}
 
 /// Starts the updater for this install and wires it to the tray, the toasts and the
-/// windows. `blockers` names what is going on that a restart must wait for.
-pub fn init(blockers: fn(&mut App) -> Vec<&'static str>, cx: &mut App) {
-    cx.set_global(Gate { blockers, retry: None });
+/// windows. `blockers` names what is going on that keeps the app from restarting by
+/// itself, `allowed` answers for a restart the user asked for.
+pub fn init(blockers: fn(&mut App) -> Vec<&'static str>, allowed: fn(&mut App) -> bool, cx: &mut App) {
+    cx.set_global(Gate { blockers, allowed });
     unisic_update::init(unisic_update::stage::Install::detect(), on_event, cx);
     cx.observe_global::<Updater>(|cx| {
         let label = entry_of(cx.global::<Updater>()).map(|e| e.1);
@@ -55,10 +54,18 @@ fn entry_of(up: &Updater) -> Option<(Entry, String)> {
     entry(up.restart_pending, up.available, &up.latest)
 }
 
-/// A click on the tray's entry.
+/// The restart the user asked for, in Settings, the tray or the notification.
+pub fn restart(cx: &mut App) {
+    let allowed = cx.try_global::<Gate>().map(|gate| gate.allowed);
+    if allowed.is_none_or(|allowed| allowed(cx)) {
+        unisic_update::restart_now(false, cx);
+    }
+}
+
+/// A click on the tray's entry, or on the question of an installed update.
 pub(crate) fn clicked(cx: &mut App) {
     match cx.try_global::<Updater>().and_then(entry_of).map(|e| e.0) {
-        Some(Entry::Restart) => unisic_update::restart_now(false, cx),
+        Some(Entry::Restart) => restart(cx),
         Some(Entry::Available) => crate::dispatch(Action::Show, cx),
         None => {}
     }
@@ -83,22 +90,13 @@ fn on_event(event: &Event, cx: &mut App) {
             if try_restart(cx) {
                 return;
             }
-            // Busy right now: say it is ready and ask again each minute until the app
-            // is idle (recording over, editors closed, window back in the tray).
-            crate::toast(arg(tr("Unisic %1 installed - it will start on the next launch"), &[&version]), cx);
-            if cx.global::<Gate>().retry.is_some() {
-                return;
-            }
-            let retry = cx.spawn(async move |cx| {
-                loop {
-                    cx.background_executor().timer(RETRY).await;
-                    if cx.update(try_restart) {
-                        break;
-                    }
-                }
-                cx.update(|cx| cx.global_mut::<Gate>().retry.take().map(Task::detach));
-            });
-            cx.global_mut::<Gate>().retry = Some(retry);
+            // In use right now: asked once. Left alone, the new version comes with the
+            // next launch; the tray and Settings keep offering the restart.
+            let text = arg(tr("Unisic %1 installed - it will start on the next launch"), &[&version]);
+            // osascript's notifications take no click (notify::send).
+            let how = if cfg!(target_os = "macos") { tr("To restart now, use the Unisic icon in the menu bar.") } else { tr("Click to restart now.") };
+            crate::notify::ask_restart(format!("{text}\n{how}"), cx);
+            crate::toast(text, cx);
         }
     }
 }
@@ -115,7 +113,7 @@ pub fn gate(cx: &mut App) -> String {
     if waits.is_empty() { "idle".into() } else { format!("deferred ({})", waits.join(", ")) }
 }
 
-/// tryUpdateRestart: true when nothing is pending any more, which also ends the retries.
+/// tryUpdateRestart: false when the app is in use.
 fn try_restart(cx: &mut App) -> bool {
     if !cx.try_global::<Updater>().is_some_and(|up| up.restart_pending) {
         return true;
@@ -144,39 +142,62 @@ mod tests {
     }
 
     // A dev install: it checks nothing by itself and its restart starts nothing.
-    fn start(blockers: fn(&mut App) -> Vec<&'static str>, cx: &mut gpui::TestAppContext) {
+    fn start(blockers: fn(&mut App) -> Vec<&'static str>, allowed: fn(&mut App) -> bool, cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
             let config = std::env::temp_dir().join(format!("unisic-update-gate-{}", std::process::id())).join("unisic.conf");
             unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(config));
-            cx.set_global(Gate { blockers, retry: None });
+            cx.set_global(Gate { blockers, allowed });
             let install = Install { kind: Kind::System, exe: "/nowhere/unisic-gpui".into(), appimage: None, bundle: None, dev: true, staging: "/nowhere/updates".into() };
             unisic_update::init(install, on_event, cx);
         });
     }
 
     #[gpui::test]
-    fn an_installed_update_waits_for_the_app_to_be_idle_and_asks_again_each_minute(cx: &mut gpui::TestAppContext) {
-        start(|cx| if cx.has_global::<Idle>() { vec![] } else { vec!["recording", "main window visible"] }, cx);
+    fn an_installed_update_asks_once_while_the_app_is_in_use(cx: &mut gpui::TestAppContext) {
+        #[derive(Default)]
+        struct Asked(usize);
+        impl Global for Asked {}
         struct Idle;
         impl Global for Idle {}
+        let blockers = |cx: &mut App| {
+            cx.default_global::<Asked>().0 += 1;
+            if cx.has_global::<Idle>() { vec![] } else { vec!["recording", "main window visible"] }
+        };
+        start(blockers, |_| true, cx);
         assert_eq!(cx.update(gate), "deferred (recording, main window visible)");
-        // Nothing pending: nothing to wait for.
+        // Nothing pending: nothing in the way.
         assert!(cx.update(try_restart));
 
         cx.update(|cx| {
+            cx.set_global(Asked(0));
             cx.global_mut::<Updater>().restart_pending = true;
             on_event(&Event::Installed("0.2.0".into()), cx);
-            on_event(&Event::Installed("0.2.0".into()), cx);
         });
-        assert!(cx.update(|cx| cx.global::<Gate>().retry.is_some()));
-        cx.executor().advance_clock(RETRY * 3);
-        cx.run_until_parked();
-        assert!(cx.update(|cx| cx.global::<Gate>().retry.is_some()));
-
+        assert!(cx.update(|cx| crate::notify::question(cx)).unwrap().contains("Unisic 0.2.0 installed"));
+        // Hours later, and idle by then: the app was never looked at again.
         cx.update(|cx| cx.set_global(Idle));
-        assert_eq!(cx.update(gate), "idle");
-        cx.executor().advance_clock(RETRY);
+        cx.executor().advance_clock(std::time::Duration::from_secs(6 * 3600));
         cx.run_until_parked();
-        assert!(cx.update(|cx| cx.global::<Gate>().retry.is_none()));
+        assert_eq!(cx.update(|cx| cx.global::<Asked>().0), 1);
+        assert_eq!(cx.update(gate), "idle");
+    }
+
+    #[gpui::test]
+    fn a_restart_asked_for_goes_through_the_apps_guard(cx: &mut gpui::TestAppContext) {
+        struct Guarded;
+        impl Global for Guarded {}
+        start(
+            |_| vec![],
+            |cx| {
+                cx.set_global(Guarded);
+                false
+            },
+            cx,
+        );
+        cx.update(clicked);
+        assert!(!cx.update(|cx| cx.has_global::<Guarded>()), "nothing pending, nothing to ask");
+        cx.update(|cx| cx.global_mut::<Updater>().restart_pending = true);
+        cx.update(clicked);
+        assert!(cx.update(|cx| cx.has_global::<Guarded>()));
     }
 }

@@ -37,6 +37,9 @@ struct Notes {
     // AppContext::m_heldProblem: the newest problem no window showed.
     held: Option<String>,
     busy: bool,
+    /// The question of an installed update, until a recording to a file is over.
+    question: Option<String>,
+    recording: bool,
 }
 
 impl Global for Notes {}
@@ -114,7 +117,7 @@ pub fn show_capture(capture: Capture, act: impl FnMut(&str, &mut App) + 'static,
         // balloon brings the window up. An empty text would take the balloon down.
         let _ = act;
         let text = if capture.name.is_empty() { tr("Screenshot").into() } else { capture.name };
-        send(trc("DesktopNotifier", "Capture ready").into(), text, "dialog-information", cx);
+        send(trc("DesktopNotifier", "Capture ready").into(), text, "dialog-information", false, cx);
         closed();
     }
 }
@@ -126,22 +129,36 @@ pub fn problem(text: String, cx: &mut App) {
     flush(cx);
 }
 
+/// The one time an installed update asks to be restarted into; a click does it. Waits for
+/// a recording to a file, not for the replay ring, which may run all day.
+pub(crate) fn ask_restart(text: String, cx: &mut App) {
+    if unisic_kit::settings::get(cx).show_notifications() {
+        cx.default_global::<Notes>().question = Some(text);
+        flush(cx);
+    }
+}
+
 /// The recorder or the replay ring started or stopped.
-pub(crate) fn set_busy(busy: bool, cx: &mut App) {
-    cx.default_global::<Notes>().busy = busy;
+pub(crate) fn set_busy(now: &crate::tray::Dynamic, cx: &mut App) {
+    let notes = cx.default_global::<Notes>();
+    (notes.busy, notes.recording) = (now.badged(), now.recording);
     flush(cx);
 }
 
 fn flush(cx: &mut App) {
     let has_tray = cx.try_global::<Shell>().is_some_and(|s| s.tray.is_some());
     let notes = cx.default_global::<Notes>();
-    if !has_tray || notes.busy {
+    if !has_tray {
         return;
     }
-    let Some(text) = notes.held.take() else {
-        return;
-    };
-    send("Unisic".into(), text, "dialog-warning", cx);
+    let problem = if notes.busy { None } else { notes.held.take() };
+    let question = if notes.recording { None } else { notes.question.take() };
+    if let Some(text) = problem {
+        send("Unisic".into(), text, "dialog-warning", false, cx);
+    }
+    if let Some(text) = question {
+        send("Unisic".into(), text, "dialog-information", true, cx);
+    }
 }
 
 /// QSystemTrayIcon::showMessage with the Information icon: news for a user whose
@@ -150,11 +167,12 @@ fn flush(cx: &mut App) {
 pub(crate) fn news(title: String, text: String, cx: &mut App) {
     let has_tray = cx.try_global::<Shell>().is_some_and(|s| s.tray.is_some());
     if has_tray && !cx.default_global::<Notes>().busy && unisic_kit::settings::get(cx).show_notifications() {
-        send(title, text, "dialog-information", cx);
+        send(title, text, "dialog-information", false, cx);
     }
 }
 
-fn send(title: String, text: String, icon: &'static str, cx: &mut App) {
+/// `restart`: a click restarts into the installed update in place of showing the window.
+fn send(title: String, text: String, icon: &'static str, restart: bool, cx: &mut App) {
     #[cfg(target_os = "linux")]
     {
         let sent = cx.background_spawn(async move { linux::notify(linux::message_args(&title, &text, icon)) });
@@ -162,7 +180,8 @@ fn send(title: String, text: String, icon: &'static str, cx: &mut App) {
             if let Some(id) = sent.await {
                 cx.update(|cx| {
                     // QSystemTrayIcon::messageClicked brings the window up.
-                    let up = Up { act: Box::new(|_, cx| dispatch(Action::Show, cx)), closed: Box::new(|| {}) };
+                    let act = move |_: &str, cx: &mut App| if restart { crate::update::clicked(cx) } else { dispatch(Action::Show, cx) };
+                    let up = Up { act: Box::new(act), closed: Box::new(|| {}) };
                     cx.default_global::<Notes>().up.insert(id, up);
                 });
             }
@@ -171,12 +190,12 @@ fn send(title: String, text: String, icon: &'static str, cx: &mut App) {
     }
     #[cfg(windows)]
     if let Some(tray) = cx.try_global::<Shell>().and_then(|s| s.tray.as_ref()) {
-        tray.message(&title, &text, icon == "dialog-warning");
+        tray.message(&title, &text, icon == "dialog-warning", restart);
     }
     // Shows as Script Editor's: an app's own needs UNUserNotificationCenter and a signed bundle.
     #[cfg(target_os = "macos")]
     {
-        let _ = icon;
+        let _ = (icon, restart);
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         let script = format!("display notification {} with title {}", quote(&text), quote(&title));
         cx.background_executor().spawn(async move {
@@ -186,7 +205,7 @@ fn send(title: String, text: String, icon: &'static str, cx: &mut App) {
         .detach();
     }
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
-    let _ = (title, text, icon, cx);
+    let _ = (title, text, icon, restart, cx);
 }
 
 /// The server's Inhibited flag (fullscreen app, Do Not Disturb, screen sharing), honoured
@@ -598,6 +617,11 @@ mod linux {
         let (.., hints, timeout) = capture_args(&Capture { thumb: None, file: None, secs: 0, ..capture });
         assert_eq!((hints.len(), timeout), (2, 0));
     }
+}
+
+#[cfg(test)]
+pub(crate) fn question(cx: &App) -> Option<String> {
+    cx.try_global::<Notes>().and_then(|notes| notes.question.clone())
 }
 
 #[cfg(test)]

@@ -2279,6 +2279,14 @@
         <source>Dev: background removal: %1</source>
         <translation>Dev: usuwanie tła: %1</translation>
     </message>
+    <message>
+        <source>Click to restart now.</source>
+        <translation>Kliknij, aby uruchomić ponownie teraz.</translation>
+    </message>
+    <message>
+        <source>To restart now, use the Unisic icon in the menu bar.</source>
+        <translation>Aby uruchomić ponownie teraz, użyj ikony Unisic na pasku menu.</translation>
+    </message>
 </context>
 <context>
     <name>AudioCapture</name>

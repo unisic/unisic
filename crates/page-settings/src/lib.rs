@@ -2816,7 +2816,7 @@ impl SettingsPage {
         let Some(up) = cx.try_global::<Updater>() else { return div() };
         let buttons = update_buttons(up).into_iter().enumerate().map(|(i, (text, on))| {
             let run: fn(&mut App) = match text.as_str() {
-                "Restart now" => |cx| unisic_update::restart_now(false, cx),
+                "Restart now" => unisic_shell::update::restart,
                 _ => unisic_update::download_and_install,
             };
             // The fixed texts are sources; the download's progress is translated already.

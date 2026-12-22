@@ -2189,6 +2189,14 @@
         <source>Copy some text first, then make its QR code</source>
         <translation>请先复制一些文本，再生成二维码</translation>
     </message>
+    <message>
+        <source>Click to restart now.</source>
+        <translation>点击立即重启。</translation>
+    </message>
+    <message>
+        <source>To restart now, use the Unisic icon in the menu bar.</source>
+        <translation>要立即重启，请使用菜单栏中的 Unisic 图标。</translation>
+    </message>
 </context>
 <context>
     <name>AudioCapture</name>

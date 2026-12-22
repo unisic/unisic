@@ -30,8 +30,9 @@ enum Change {
     Now(Dynamic),
     Update(Option<String>),
     Icon(String, bool),
-    /// QSystemTrayIcon::showMessage: title, text, and the warning icon in place of the information one.
-    Message(String, String, bool),
+    /// QSystemTrayIcon::showMessage: title, text, the warning icon in place of the information
+    /// one, and whether a click restarts into the installed update.
+    Message(String, String, bool, bool),
 }
 
 struct State {
@@ -49,6 +50,8 @@ struct State {
     taskbar_created: u32,
     /// The menu glyphs for one ink and size, at most one per icon name in MENU.
     glyphs: Option<(u32, i32, HashMap<&'static str, usize>)>,
+    /// The last balloon asked to restart into the installed update.
+    asks: bool,
 }
 
 thread_local!(static STATE: RefCell<Option<State>> = const { RefCell::new(None) });
@@ -271,7 +274,10 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
             WM_LBUTTONUP => send(Event::Action(Action::Show)),
             WM_RBUTTONUP | WM_CONTEXTMENU => menu(window),
             // QSystemTrayIcon::messageClicked brings the window up.
-            NIN_BALLOONUSERCLICK => send(Event::Action(Action::Show)),
+            NIN_BALLOONUSERCLICK => {
+                let restart = state(|state| state.as_ref().map(|s| s.asks)).unwrap_or(false);
+                send(if restart { Event::Update } else { Event::Action(Action::Show) });
+            }
             _ => {}
         },
         CHANGE => {
@@ -284,7 +290,8 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
                     Change::Now(now) => state.now = now.clone(),
                     Change::Update(label) => state.update = label.clone(),
                     Change::Icon(path, dark) => (state.path, state.dark) = (path.clone(), *dark),
-                    Change::Message(title, text, warning) => {
+                    Change::Message(title, text, warning, restart) => {
+                        state.asks = *restart;
                         let mut data = data(window, state);
                         data.uFlags |= NIF_INFO;
                         data.dwInfoFlags = if *warning { NIIF_WARNING } else { NIIF_INFO };
@@ -338,7 +345,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
 
 fn run(hidden: Vec<Action>, supported: &'static [Action], ready: mpsc::Sender<Option<usize>>) {
     let mut state =
-        State { hidden, supported, now: Dynamic::default(), update: None, path: String::new(), dark: true, icon: null_mut(), added: false, taskbar_created: 0, glyphs: None };
+        State { hidden, supported, now: Dynamic::default(), update: None, path: String::new(), dark: true, icon: null_mut(), added: false, taskbar_created: 0, glyphs: None, asks: false };
     unsafe {
         let (instance, class) = (GetModuleHandleW(null()), wide("UnisicGpuiTray"));
         let registered = RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance, lpszClassName: class.as_ptr(), ..Default::default() });
@@ -388,8 +395,8 @@ impl Tray {
         self.change(Change::Update(label));
     }
 
-    pub(crate) fn message(&self, title: &str, text: &str, warning: bool) {
-        self.change(Change::Message(title.into(), text.into(), warning));
+    pub(crate) fn message(&self, title: &str, text: &str, warning: bool, restart: bool) {
+        self.change(Change::Message(title.into(), text.into(), warning, restart));
     }
 
     // The menu is built each time it opens, in the language of that moment.

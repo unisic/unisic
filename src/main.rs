@@ -864,7 +864,15 @@ fn restart_blockers(cx: &mut App) -> Vec<&'static str> {
     let capturing = unisic_shell::instance::CAPTURING.load(std::sync::atomic::Ordering::Relaxed);
     let main = cx.global::<Main>();
     let window = main.opening || main.window.is_some();
-    blockers(busy(cx), capturing, editors(cx), window)
+    // Unlike closing the app: an automatic replay ring counts too, its clip would be lost.
+    let recording = page_record::replay::replay(cx).read(cx).active() || page_record::session::status(cx).is_some();
+    blockers(recording, capturing, editors(cx), window)
+}
+
+/// A restart the user asked for may end the replay ring, but no recording and no open editor.
+fn may_restart(cx: &mut App) -> bool {
+    let verdict = leave(false, false, page_record::session::status(cx).is_some(), editors(cx));
+    verdict == Leave::Quit || act(verdict, "", cx)
 }
 
 fn editors(cx: &App) -> usize {
@@ -1293,7 +1301,7 @@ fn main() {
             }
         });
         unisic_shell::run(cx, supported().leak(), run_action);
-        unisic_shell::update::init(restart_blockers, cx);
+        unisic_shell::update::init(restart_blockers, may_restart, cx);
         unisic_shell::set_toast(|text, cx| unisic_kit::feedback::show_toast(cx, text, false), cx);
         // After the shell: it hands the tray its state.
         page_capture::dev_options(cx);

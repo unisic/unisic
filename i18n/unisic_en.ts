@@ -2278,6 +2278,14 @@
         <source>Dev: background removal: %1</source>
         <translation>Dev: background removal: %1</translation>
     </message>
+    <message>
+        <source>Click to restart now.</source>
+        <translation>Click to restart now.</translation>
+    </message>
+    <message>
+        <source>To restart now, use the Unisic icon in the menu bar.</source>
+        <translation>To restart now, use the Unisic icon in the menu bar.</translation>
+    </message>
 </context>
 <context>
     <name>AudioCapture</name>

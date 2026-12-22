@@ -6675,12 +6675,20 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>文件名</translation>
     </message>
     <message>
-        <source>Show clipping in Discord</source>
-        <translation>在 Discord 中显示正在录制片段</translation>
+        <source>Show recording and clipping in Discord</source>
+        <translation>在 Discord 中显示录屏和片段录制</translation>
     </message>
     <message>
-        <source>While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
-        <translation>即时回放运行时，你的 Discord 个人资料会显示这一点，以及你正在录制片段的游戏和已录制多久。所有能看到你个人资料的人都能看到。需要在这台电脑上运行 Discord 应用。</translation>
+        <source>While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
+        <translation>录制屏幕或即时回放运行时，你的 Discord 个人资料会显示这一点，以及你正在录制片段的游戏和已录制多久。所有能看到你个人资料的人都能看到。需要在这台电脑上运行 Discord 应用。</translation>
+    </message>
+    <message>
+        <source>Anonymous mode in Discord</source>
+        <translation>Discord 匿名模式</translation>
+    </message>
+    <message>
+        <source>Your profile does not show that you are clipping, nor the game. A screen recording still shows.</source>
+        <translation>你的个人资料不会显示你正在录制片段，也不会显示游戏。屏幕录制仍会显示。</translation>
     </message>
     <message>
         <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>

@@ -233,11 +233,14 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   microphone on, half a second of the input is read in the background; if it sends only
   digital silence (a dead jack, a muted or unplugged input) a toast says so, instead of
   a clip whose voice track is found empty afterwards.
-- **Clipping shows in Discord.** With Settings, Clips, "Show clipping in Discord" on
-  (the default), a running ring puts Unisic on the user's Discord profile, "Clipping
-  <game>" once a game is detected, with the time since it started, a Steam game's cover
-  beside the Unisic logo and a Get Unisic button. It goes away when the ring stops, and
-  a restarted Discord gets it again within a minute. The original has none.
+- **Recording and clipping show in Discord.** With Settings, Clips, "Show recording and
+  clipping in Discord" on (the default), a recording or GIF puts "Recording screen with
+  Unisic" on the user's Discord profile, and a running ring "Clipping <game>" once a game
+  is detected, with a Steam game's cover beside the Unisic logo; both with the time since
+  they started and a Get Unisic button. While both run, the recording shows. It goes away
+  when they stop, and a restarted Discord gets it again within a minute. "Anonymous mode
+  in Discord" below it (off by default) leaves the clipping and the game out: only
+  recordings show. The original has none.
 - **Clips from a game controller.** The original has none. On Linux and Windows the port reads the
   controller's buttons itself (no Steam Input or helper needed), so Home+RB saves a clip
   in the middle of a game without reaching for the keyboard; the chords are set in

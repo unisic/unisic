@@ -6942,12 +6942,20 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
         <translation>Nome del file</translation>
     </message>
     <message>
-        <source>Show clipping in Discord</source>
-        <translation>Mostra la registrazione di clip su Discord</translation>
+        <source>Show recording and clipping in Discord</source>
+        <translation>Mostra registrazioni e clip su Discord</translation>
     </message>
     <message>
-        <source>While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
-        <translation>Mentre la riproduzione istantanea è attiva, il tuo profilo Discord lo mostra, con il gioco di cui stai registrando clip e da quanto tempo. Lo vede chiunque possa vedere il tuo profilo. Richiede l’app Discord su questo computer.</translation>
+        <source>While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
+        <translation>Mentre registri lo schermo o la riproduzione istantanea è attiva, il tuo profilo Discord lo mostra, con il gioco di cui stai registrando clip e da quanto tempo. Lo vede chiunque possa vedere il tuo profilo. Richiede l’app Discord su questo computer.</translation>
+    </message>
+    <message>
+        <source>Anonymous mode in Discord</source>
+        <translation>Modalità anonima su Discord</translation>
+    </message>
+    <message>
+        <source>Your profile does not show that you are clipping, nor the game. A screen recording still shows.</source>
+        <translation>Il tuo profilo non mostra che stai registrando clip, né il gioco. Una registrazione dello schermo resta visibile.</translation>
     </message>
     <message>
         <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>

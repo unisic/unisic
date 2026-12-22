@@ -11,7 +11,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn defaults_are_the_originals() {
     let s = Settings::open(temp("defaults").join("unisic.conf"));
-    assert_eq!(DEFS.len(), 209);
+    assert_eq!(DEFS.len(), 210);
     assert!(s.auto_save() && s.copy_to_clipboard() && s.open_editor() && !s.upload_after_capture());
     assert_eq!(s.capture_delay_ms(), 0);
     assert_eq!(s.image_format(), "png");
@@ -20,7 +20,7 @@ fn defaults_are_the_originals() {
     assert_eq!(s.notification_action_order(), "edit,copy,link,qr,folder,upload,ocr,trim,delete");
     assert_eq!(s.theme_name(), "unisic");
     assert_eq!(s.record_app_audio_apps(), Vec::<String>::new());
-    assert!(s.discord_presence());
+    assert!(s.discord_presence() && !s.discord_anonymous());
     assert!(s.save_directory().ends_with("Unisic") || std::env::var_os("UNISIC_GPUI_PICTURES").is_some());
     assert!(s.problem().is_none() && !s.dirty());
 }

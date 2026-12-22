@@ -4059,11 +4059,18 @@ const CLIPS: &[Group] = &[
             row("", "", "", Ctl::ClipOsd).shown("clipIndicator|clipStatusDot"),
             row(
                 "line-globe",
-                "Show clipping in Discord",
-                "While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.",
+                "Show recording and clipping in Discord",
+                "While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.",
                 Ctl::Switch(true),
             )
             .set(Bind::Flag("discordPresence")).shown("?discord"),
+            row(
+                "line-eye-off",
+                "Anonymous mode in Discord",
+                "Your profile does not show that you are clipping, nor the game. A screen recording still shows.",
+                Ctl::Switch(false),
+            )
+            .set(Bind::Flag("discordAnonymous")).needs("discordPresence").shown("?discord"),
         ],
     },
     Group {

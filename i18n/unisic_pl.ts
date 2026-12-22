@@ -6949,12 +6949,20 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <translation>Nazwa pliku</translation>
     </message>
     <message>
-        <source>Show clipping in Discord</source>
-        <translation>Pokazuj nagrywanie klipów na Discordzie</translation>
+        <source>Show recording and clipping in Discord</source>
+        <translation>Pokazuj nagrywanie ekranu i klipów na Discordzie</translation>
     </message>
     <message>
-        <source>While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
-        <translation>Gdy powtórka błyskawiczna działa, Twój profil na Discordzie to pokazuje, razem z grą, z której nagrywasz klipy, i od jak dawna. Widzi to każdy, kto może zobaczyć Twój profil. Wymaga aplikacji Discord na tym komputerze.</translation>
+        <source>While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
+        <translation>Gdy nagrywasz ekran albo powtórka błyskawiczna działa, Twój profil na Discordzie to pokazuje, razem z grą, z której nagrywasz klipy, i od jak dawna. Widzi to każdy, kto może zobaczyć Twój profil. Wymaga aplikacji Discord na tym komputerze.</translation>
+    </message>
+    <message>
+        <source>Anonymous mode in Discord</source>
+        <translation>Tryb anonimowy na Discordzie</translation>
+    </message>
+    <message>
+        <source>Your profile does not show that you are clipping, nor the game. A screen recording still shows.</source>
+        <translation>Twój profil nie pokazuje, że nagrywasz klipy, ani z jakiej gry. Nagrywanie ekranu nadal widać.</translation>
     </message>
     <message>
         <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>

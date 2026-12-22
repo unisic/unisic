@@ -458,8 +458,8 @@ fn step(shell: &Shell, preview: Option<AnyView>, cx: &App) -> Vec<AnyElement> {
                 rows.push(pref(
                     "welcome-discord",
                     "line-globe",
-                    tr("Show clipping in Discord"),
-                    tr("While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer."),
+                    tr("Show recording and clipping in Discord"),
+                    tr("While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer."),
                     p.discord_presence,
                     |p| &mut p.discord_presence,
                 ));
@@ -588,8 +588,8 @@ mod tests {
             "Your voice.",
             "Use a game controller",
             "Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.",
-            "Show clipping in Discord",
-            "While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.",
+            "Show recording and clipping in Discord",
+            "While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.",
             "Replay length, what to record and more live on the Clips page.",
             // The row of the step before it.
             unisic_kit::low_spec::LABEL,

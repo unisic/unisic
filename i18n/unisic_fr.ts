@@ -6942,12 +6942,20 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
         <translation>Nom du fichier</translation>
     </message>
     <message>
-        <source>Show clipping in Discord</source>
-        <translation>Afficher l’enregistrement de clips sur Discord</translation>
+        <source>Show recording and clipping in Discord</source>
+        <translation>Afficher les enregistrements et les clips sur Discord</translation>
     </message>
     <message>
-        <source>While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
-        <translation>Pendant que la relecture instantanée tourne, votre profil Discord l’indique, avec le jeu dont vous enregistrez des clips et depuis combien de temps. Toute personne pouvant voir votre profil le voit. Nécessite l’application Discord sur cet ordinateur.</translation>
+        <source>While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
+        <translation>Pendant que vous enregistrez l’écran ou que la relecture instantanée tourne, votre profil Discord l’indique, avec le jeu dont vous enregistrez des clips et depuis combien de temps. Toute personne pouvant voir votre profil le voit. Nécessite l’application Discord sur cet ordinateur.</translation>
+    </message>
+    <message>
+        <source>Anonymous mode in Discord</source>
+        <translation>Mode anonyme sur Discord</translation>
+    </message>
+    <message>
+        <source>Your profile does not show that you are clipping, nor the game. A screen recording still shows.</source>
+        <translation>Votre profil n’indique ni que vous enregistrez des clips, ni le jeu. Un enregistrement d’écran reste affiché.</translation>
     </message>
     <message>
         <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>

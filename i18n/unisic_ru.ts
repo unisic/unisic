@@ -6949,12 +6949,20 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>Имя файла</translation>
     </message>
     <message>
-        <source>Show clipping in Discord</source>
-        <translation>Показывать запись клипов в Discord</translation>
+        <source>Show recording and clipping in Discord</source>
+        <translation>Показывать запись экрана и клипов в Discord</translation>
     </message>
     <message>
-        <source>While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
-        <translation>Пока работает мгновенный повтор, ваш профиль Discord показывает это вместе с игрой, из которой вы записываете клипы, и как долго. Это видит каждый, кому виден ваш профиль. Нужно приложение Discord на этом компьютере.</translation>
+        <source>While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
+        <translation>Пока вы записываете экран или работает мгновенный повтор, ваш профиль Discord показывает это вместе с игрой, из которой вы записываете клипы, и как долго. Это видит каждый, кому виден ваш профиль. Нужно приложение Discord на этом компьютере.</translation>
+    </message>
+    <message>
+        <source>Anonymous mode in Discord</source>
+        <translation>Анонимный режим в Discord</translation>
+    </message>
+    <message>
+        <source>Your profile does not show that you are clipping, nor the game. A screen recording still shows.</source>
+        <translation>Ваш профиль не показывает ни того, что вы записываете клипы, ни игру. Запись экрана по-прежнему видна.</translation>
     </message>
     <message>
         <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>

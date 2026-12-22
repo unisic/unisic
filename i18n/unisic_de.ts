@@ -6942,12 +6942,20 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <translation>Dateiname</translation>
     </message>
     <message>
-        <source>Show clipping in Discord</source>
-        <translation>Clipping in Discord anzeigen</translation>
+        <source>Show recording and clipping in Discord</source>
+        <translation>Aufnahmen und Clipping in Discord anzeigen</translation>
     </message>
     <message>
-        <source>While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
-        <translation>Während die Sofortwiedergabe läuft, zeigt dein Discord-Profil das an, mit dem Spiel, von dem du Clips aufnimmst, und seit wann. Das sieht jeder, der dein Profil sehen kann. Benötigt die Discord-App auf diesem Computer.</translation>
+        <source>While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
+        <translation>Während du den Bildschirm aufnimmst oder die Sofortwiedergabe läuft, zeigt dein Discord-Profil das an, mit dem Spiel, von dem du Clips aufnimmst, und seit wann. Das sieht jeder, der dein Profil sehen kann. Benötigt die Discord-App auf diesem Computer.</translation>
+    </message>
+    <message>
+        <source>Anonymous mode in Discord</source>
+        <translation>Anonymer Modus in Discord</translation>
+    </message>
+    <message>
+        <source>Your profile does not show that you are clipping, nor the game. A screen recording still shows.</source>
+        <translation>Dein Profil zeigt weder, dass du Clips aufnimmst, noch das Spiel. Eine Bildschirmaufnahme wird weiterhin angezeigt.</translation>
     </message>
     <message>
         <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>

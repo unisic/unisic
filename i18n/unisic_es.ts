@@ -6942,12 +6942,20 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
         <translation>Nombre del archivo</translation>
     </message>
     <message>
-        <source>Show clipping in Discord</source>
-        <translation>Mostrar la grabación de clips en Discord</translation>
+        <source>Show recording and clipping in Discord</source>
+        <translation>Mostrar las grabaciones y los clips en Discord</translation>
     </message>
     <message>
-        <source>While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
-        <translation>Mientras la repetición instantánea está activa, tu perfil de Discord lo muestra, con el juego del que grabas clips y desde hace cuánto. Lo ve cualquiera que pueda ver tu perfil. Necesita la aplicación de Discord en este equipo.</translation>
+        <source>While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
+        <translation>Mientras grabas la pantalla o la repetición instantánea está activa, tu perfil de Discord lo muestra, con el juego del que grabas clips y desde hace cuánto. Lo ve cualquiera que pueda ver tu perfil. Necesita la aplicación de Discord en este equipo.</translation>
+    </message>
+    <message>
+        <source>Anonymous mode in Discord</source>
+        <translation>Modo anónimo en Discord</translation>
+    </message>
+    <message>
+        <source>Your profile does not show that you are clipping, nor the game. A screen recording still shows.</source>
+        <translation>Tu perfil no muestra que grabas clips ni el juego. Una grabación de pantalla se sigue mostrando.</translation>
     </message>
     <message>
         <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>

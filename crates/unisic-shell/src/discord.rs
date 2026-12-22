@@ -1,5 +1,6 @@
-// Discord Rich Presence while instant replay runs: "Clipping <game>" on the user's Discord
-// profile, with the time since it began, or "Instant replay on" with no game. Discord's local IPC carries it:
+// Discord Rich Presence: "Recording screen with Unisic" on the user's Discord profile while
+// they record, "Clipping <game>" while instant replay runs, or "Instant replay on" with no
+// game, each with the time since it began. Discord's local IPC carries it:
 // frames of an opcode and a length (u32 little endian each) before their JSON, on the
 // socket discord-ipc-<0..9> (a named pipe of that name on Windows). A thread of its own
 // talks to Discord, so a Discord that is missing, hangs or restarts costs the UI nothing.
@@ -36,6 +37,14 @@ const CLOSE: u32 = 2;
 const PING: u32 = 3;
 const PONG: u32 = 4;
 
+/// What the profile says.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Status {
+    /// Unix milliseconds when the recording began.
+    Recording { since: i64 },
+    Clipping(Clipping),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clipping {
     /// "" while no game is detected.
@@ -56,18 +65,18 @@ pub fn available() -> bool {
     !CLIENT_ID.is_empty()
 }
 
-struct Presence(mpsc::Sender<Option<Clipping>>);
+struct Presence(mpsc::Sender<Option<Status>>);
 
 impl Global for Presence {}
 
-/// Puts `clipping` on the user's Discord profile, or with None takes it down. Never
+/// Puts `status` on the user's Discord profile, or with None takes it down. Never
 /// blocks; the thread starts with the first presence and waits for the next one.
-pub fn show(clipping: Option<Clipping>, cx: &mut App) {
+pub fn show(status: Option<Status>, cx: &mut App) {
     if !available() {
         return;
     }
     if cx.try_global::<Presence>().is_none() {
-        if clipping.is_none() {
+        if status.is_none() {
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -76,7 +85,7 @@ pub fn show(clipping: Option<Clipping>, cx: &mut App) {
         }
         cx.set_global(Presence(tx));
     }
-    _ = cx.global::<Presence>().0.send(clipping);
+    _ = cx.global::<Presence>().0.send(status);
 }
 
 trait Pipe: Read + Write + Send {}
@@ -84,10 +93,10 @@ trait Pipe: Read + Write + Send {}
 impl<T: Read + Write + Send> Pipe for T {}
 
 /// Ends when the sender is dropped. With nothing to show it sleeps on the channel.
-fn run(wanted: &Receiver<Option<Clipping>>, client_id: &str, connect: fn() -> io::Result<Box<dyn Pipe>>) {
+fn run(wanted: &Receiver<Option<Status>>, client_id: &str, connect: fn() -> io::Result<Box<dyn Pipe>>) {
     let (pid, mut nonce) = (std::process::id(), 0u64);
     let mut link: Option<Box<dyn Pipe>> = None;
-    let mut want: Option<Clipping> = None;
+    let mut want: Option<Status> = None;
     // Discord turned this presence down: it is not sent again until it changes.
     let mut refused = false;
     loop {
@@ -100,7 +109,7 @@ fn run(wanted: &Receiver<Option<Clipping>>, client_id: &str, connect: fn() -> io
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        let Some(clipping) = &want else {
+        let Some(status) = &want else {
             // Closing the connection takes the presence down as well; asking is quicker.
             if let Some(mut pipe) = link.take() {
                 nonce += 1;
@@ -116,7 +125,7 @@ fn run(wanted: &Receiver<Option<Clipping>>, client_id: &str, connect: fn() -> io
             }
             let Some(pipe) = &mut link else { break };
             nonce += 1;
-            match call(pipe, &set_activity(Some(clipping), pid, nonce), nonce) {
+            match call(pipe, &set_activity(Some(status), pid, nonce), nonce) {
                 Ok(()) => break,
                 Err(e) if e.kind() == io::ErrorKind::InvalidData => {
                     eprintln!("unisic-gpui: Discord presence refused: {e}");
@@ -133,41 +142,57 @@ fn run(wanted: &Receiver<Option<Clipping>>, client_id: &str, connect: fn() -> io
     }
 }
 
-fn set_activity(clipping: Option<&Clipping>, pid: u32, nonce: u64) -> Value {
+fn set_activity(status: Option<&Status>, pid: u32, nonce: u64) -> Value {
     let mut args = json!({ "pid": pid });
-    if let Some(c) = clipping {
-        // Discord drops a presence whose texts run past 128 characters.
-        let game: String = c.game.chars().take(100).collect();
-        let mut assets = json!({ "large_image": LOGO, "large_text": "Unisic" });
-        let picture = c.icon.clone().or_else(|| (c.steam_app > 0).then(|| format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{}/header.jpg", c.steam_app)));
-        if let Some(picture) = picture {
-            assets = json!({
-                "large_image": picture,
-                "large_text": game,
-                "small_image": LOGO,
-                "small_text": "Unisic",
-            });
-        }
-        let mut activity = json!({
-            "type": 0,
-            "name": "Unisic",
-            "details": "Instant replay on",
-            "timestamps": { "start": c.since },
-            "assets": assets,
-            "buttons": [{ "label": "Get Unisic", "url": SITE }],
-        });
-        // Discord shows at most two buttons, each label at most 32 characters.
-        if let Some((label, url)) = c.store.as_ref().filter(|_| !game.is_empty()) {
-            activity["buttons"] = json!([{ "label": label, "url": url }, { "label": "Get Unisic", "url": SITE }]);
-        }
-        if !game.is_empty() {
-            activity["name"] = json!(format!("{game} with Unisic"));
-            activity["details"] = json!(format!("Clipping {game}"));
-            activity["state"] = json!("with Unisic");
-        }
-        args["activity"] = activity;
+    if let Some(status) = status {
+        args["activity"] = activity(status);
     }
     json!({ "cmd": "SET_ACTIVITY", "nonce": nonce.to_string(), "args": args })
+}
+
+fn activity(status: &Status) -> Value {
+    let plain = |details: &str, since: i64| {
+        json!({
+            "type": 0,
+            "name": "Unisic",
+            "details": details,
+            "timestamps": { "start": since },
+            "assets": { "large_image": LOGO, "large_text": "Unisic" },
+            "buttons": [{ "label": "Get Unisic", "url": SITE }],
+        })
+    };
+    match status {
+        Status::Recording { since } => {
+            let mut activity = plain("Recording screen with Unisic", *since);
+            // The member list shows `details` instead of the name.
+            activity["status_display_type"] = json!(2);
+            activity
+        }
+        Status::Clipping(c) => {
+            let mut activity = plain("Instant replay on", c.since);
+            // Discord drops a presence whose texts run past 128 characters.
+            let game: String = c.game.chars().take(100).collect();
+            let picture = c.icon.clone().or_else(|| (c.steam_app > 0).then(|| format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{}/header.jpg", c.steam_app)));
+            if let Some(picture) = picture {
+                activity["assets"] = json!({
+                    "large_image": picture,
+                    "large_text": game,
+                    "small_image": LOGO,
+                    "small_text": "Unisic",
+                });
+            }
+            if !game.is_empty() {
+                // Discord shows at most two buttons, each label at most 32 characters.
+                if let Some((label, url)) = &c.store {
+                    activity["buttons"] = json!([{ "label": label, "url": url }, { "label": "Get Unisic", "url": SITE }]);
+                }
+                activity["name"] = json!(format!("{game} with Unisic"));
+                activity["details"] = json!(format!("Clipping {game}"));
+                activity["state"] = json!("with Unisic");
+            }
+            activity
+        }
+    }
 }
 
 fn write_frame(pipe: &mut dyn Pipe, op: u32, body: &[u8]) -> io::Result<()> {
@@ -293,7 +318,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let worker = std::thread::spawn(move || run(&rx, "123", fake));
         let clipping = Clipping { game: "Hades II".into(), steam_app: 1145350, icon: None, since: 1_700_000_000_000, store: Some(("View on Steam".into(), "https://store.steampowered.com/app/1145350".into())) };
-        tx.send(Some(clipping.clone())).unwrap();
+        tx.send(Some(Status::Clipping(clipping.clone()))).unwrap();
 
         let mut pipe: Box<dyn Pipe> = Box::new(server.accept().unwrap().0);
         assert_eq!(json_frame(&mut *pipe), (HANDSHAKE, json!({ "v": 1, "client_id": "123" })));
@@ -312,21 +337,36 @@ mod tests {
         reply(&mut *pipe, json!({ "cmd": "SET_ACTIVITY", "nonce": set["nonce"], "evt": null }));
 
         // No game: the app alone, with the logo alone.
-        tx.send(Some(Clipping { game: String::new(), steam_app: 0, icon: None, since: 1, store: None })).unwrap();
+        tx.send(Some(Status::Clipping(Clipping { game: String::new(), steam_app: 0, icon: None, since: 1, store: None }))).unwrap();
         let (_, set) = json_frame(&mut *pipe);
         let activity = &set["args"]["activity"];
         assert_eq!((&activity["name"], &activity["details"], &activity["state"]), (&json!("Unisic"), &json!("Instant replay on"), &Value::Null));
         reply(&mut *pipe, json!({ "nonce": set["nonce"] }));
 
+        // A recording: the logo alone, and nothing of a game.
+        tx.send(Some(Status::Recording { since: 5 })).unwrap();
+        let (_, set) = json_frame(&mut *pipe);
+        let recording = json!({
+            "type": 0,
+            "name": "Unisic",
+            "details": "Recording screen with Unisic",
+            "status_display_type": 2,
+            "timestamps": { "start": 5 },
+            "assets": { "large_image": LOGO, "large_text": "Unisic" },
+            "buttons": [{ "label": "Get Unisic", "url": SITE }],
+        });
+        assert_eq!(set["args"]["activity"], recording);
+        reply(&mut *pipe, json!({ "nonce": set["nonce"] }));
+
         // A game Steam did not start shows the logo alone. Discord refuses it: no resend.
-        tx.send(Some(Clipping { game: "Celeste".into(), steam_app: 0, icon: None, since: 1, store: None })).unwrap();
+        tx.send(Some(Status::Clipping(Clipping { game: "Celeste".into(), steam_app: 0, icon: None, since: 1, store: None }))).unwrap();
         let (_, set) = json_frame(&mut *pipe);
         assert_eq!(set["args"]["activity"]["assets"], json!({ "large_image": LOGO, "large_text": "Unisic" }));
         reply(&mut *pipe, json!({ "cmd": "SET_ACTIVITY", "nonce": set["nonce"], "evt": "ERROR", "data": { "message": "no" } }));
 
         // Discord quits and comes back: the next presence takes a new connection.
         drop(pipe);
-        tx.send(Some(clipping)).unwrap();
+        tx.send(Some(Status::Clipping(clipping))).unwrap();
         let mut pipe: Box<dyn Pipe> = Box::new(server.accept().unwrap().0);
         assert_eq!(json_frame(&mut *pipe).0, HANDSHAKE);
         reply(&mut *pipe, json!({ "evt": "READY" }));

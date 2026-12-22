@@ -3,7 +3,7 @@
 //! AppContext::updateGameDetector, onGameChanged, applyInstantReplayAuto and the pictures
 //! of "Recently played" (fillGameCovers, gameCoverFallback, setGameCover).
 
-use crate::{replay, stamp};
+use crate::{replay, session, stamp};
 use gpui::{App, AppContext, Entity, Global, Task};
 use std::{
     path::{Path, PathBuf},
@@ -13,7 +13,7 @@ use std::{
 use unisic_kit::settings;
 use unisic_record::art::{self, GameArt};
 use unisic_record::game::{Detector, Game};
-use unisic_shell::discord::{self, Clipping};
+use unisic_shell::discord::{self, Clipping, Status};
 
 #[derive(Default)]
 pub struct Games {
@@ -31,8 +31,12 @@ pub struct Games {
     /// wait for a key being typed to rest.
     asked_with: Option<(String, bool)>,
     rest: Option<Task<()>>,
-    /// What Discord was last asked to show.
+    /// The ring's status, kept while a recording's covers it.
     shown: Option<Clipping>,
+    /// When the recording running now began, in Unix milliseconds.
+    recording: Option<i64>,
+    /// What Discord was last asked to show.
+    sent: Option<Status>,
     /// The last game's store link and Discord icon, looked up once per game: the name and
     /// what was found.
     store: Option<(String, Looked)>,
@@ -146,10 +150,38 @@ fn set(found: Option<Game>, cx: &mut App) {
     presence(cx);
 }
 
-/// Settings::discordPresence: on the user's Discord profile while the ring runs, "Clipping
-/// <game>" with a game detected. The clock starts again with another game.
-fn presence(cx: &mut App) {
-    let on = discord::available() && settings::flag(cx, "discordPresence") && replay::replay(cx).read(cx).running();
+/// The status on the user's Discord profile: a recording's before the ring's.
+fn status(recording: Option<i64>, clipping: Option<&Clipping>) -> Option<Status> {
+    recording.map(|since| Status::Recording { since }).or_else(|| clipping.cloned().map(Status::Clipping))
+}
+
+fn send(cx: &mut App) {
+    let status = games(cx).update(cx, |g, _| {
+        let status = status(g.recording, g.shown.as_ref());
+        (g.sent != status).then(|| {
+            g.sent = status.clone();
+            status
+        })
+    });
+    if let Some(status) = status {
+        discord::show(status, cx);
+    }
+}
+
+/// Settings::discordPresence: on the user's Discord profile while they record, and while
+/// the ring runs "Clipping <game>" with a game detected. The clock starts again with
+/// another game. discordAnonymous leaves the ring out, and asks nobody about its game.
+pub fn presence(cx: &mut App) {
+    let shared = discord::available() && settings::flag(cx, "discordPresence");
+    let elapsed = session::status(cx).filter(|s| shared && matches!(s.phase, unisic_record::Phase::Recording | unisic_record::Phase::Paused)).map(|s| s.elapsed);
+    games(cx).update(cx, |g, _| {
+        g.recording = elapsed.map(|e| g.recording.unwrap_or_else(|| jiff::Timestamp::now().as_millisecond() - e.as_millis() as i64));
+    });
+    clipping(shared && !settings::flag(cx, "discordAnonymous") && replay::replay(cx).read(cx).running(), cx);
+    send(cx);
+}
+
+fn clipping(on: bool, cx: &mut App) {
     let game = on.then(|| current(cx).filter(|g| !g.name.is_empty()).unwrap_or_default());
     let games = games(cx);
     if games.read(cx).shown.as_ref().map(|c| (&c.game, c.steam_app)) == game.as_ref().map(|g| (&g.name, g.steam_app)) {
@@ -158,8 +190,7 @@ fn presence(cx: &mut App) {
     let known = game.as_ref().and_then(|g| games.read(cx).store.clone().filter(|(n, _)| *n == g.name).map(|(_, looked)| looked));
     let lookup = game.as_ref().filter(|g| !g.name.is_empty() && known.is_none()).map(|g| (g.name.clone(), g.steam_app));
     let clipping = game.map(|g| Clipping { store: known.as_ref().and_then(|k| k.0.clone()), icon: known.as_ref().and_then(|k| k.1.clone()), game: g.name, steam_app: g.steam_app, since: jiff::Timestamp::now().as_millisecond() });
-    games.update(cx, |g, _| g.shown = clipping.clone());
-    discord::show(clipping, cx);
+    games.update(cx, |g, _| g.shown = clipping);
     // The button and the icon come once they are known, a second or two later.
     if let Some((name, steam_app)) = lookup {
         cx.spawn(async move |cx| {
@@ -173,15 +204,13 @@ fn presence(cx: &mut App) {
                 .await;
             cx.update(|cx| {
                 let games = self::games(cx);
-                let shown = games.update(cx, |g, _| {
+                games.update(cx, |g, _| {
                     g.store = Some((name.clone(), looked.clone()));
-                    let shown = g.shown.as_mut().filter(|c| c.game == name)?;
-                    (shown.store, shown.icon) = looked;
-                    Some(shown.clone())
+                    if let Some(shown) = g.shown.as_mut().filter(|c| c.game == name) {
+                        (shown.store, shown.icon) = looked;
+                    }
                 });
-                if let Some(shown) = shown {
-                    discord::show(Some(shown), cx);
-                }
+                send(cx);
             });
         })
         .detach();
@@ -379,6 +408,15 @@ mod tests {
         assert_eq!(decision("launch", true), decision("launch", false), "a stopped ring stays stopped");
         assert_ne!(decision("game", true), decision("game", false));
         assert_ne!(decision("launch", false), decision("game", false));
+    }
+
+    #[test]
+    fn a_recording_covers_the_rings_status_and_gives_it_back() {
+        let ring = Clipping { game: "Hades II".into(), steam_app: 1145350, icon: None, since: 1, store: None };
+        assert_eq!(status(Some(5), Some(&ring)), Some(Status::Recording { since: 5 }));
+        assert_eq!(status(Some(5), None), Some(Status::Recording { since: 5 }));
+        assert_eq!(status(None, Some(&ring)), Some(Status::Clipping(ring)), "its clock goes on");
+        assert_eq!(status(None, None), None);
     }
 
     #[test]

@@ -95,7 +95,11 @@ pub fn init(cx: &mut gpui::App) {
         }
     };
     let (session, ring) = (session::session(cx), replay::replay(cx));
-    cx.observe(&session, move |_, cx| tray(cx)).detach();
+    cx.observe(&session, move |_, cx| {
+        tray(cx);
+        game::presence(cx);
+    })
+    .detach();
     cx.observe(&ring, move |ring, cx| {
         let active = ring.read(cx).running();
         if cx.try_global::<page_settings::ReplayActive>().is_none_or(|r| r.0 != active) {

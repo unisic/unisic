@@ -30,6 +30,7 @@ use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{
     input::TextInput,
     kit::*,
+    low_spec,
     settings::{self, nearest, number, set, word_at},
     theme::*,
 };
@@ -1762,6 +1763,9 @@ impl SettingsPage {
             (Ctl::AppAudio, _) if !audio::application_list_available() => audio::application_list_missing().into(),
             _ if warn => hint_text.clone().into(),
             (_, Bind::Text("filenameTemplate")) => arg(tr("Preview: %1"), &[&s.next_file_name()]).into(),
+            _ if r.label == low_spec::LABEL => format!("{summary} {}", low_spec::verdict()).into(),
+            (_, Bind::Num(n) | Bind::Index(n)) if let Some(text) = low_spec::limited(cx, n) => text.into(),
+            _ if r.label == "Glass windows" && s.low_spec_mode() => tr("The mode for weaker computers turns glass off.").into(),
             _ if r.label == "Glass windows" && themes::on_desktop("COSMIC") => {
                 tr("Makes window backgrounds see-through. Frosted glass takes the strength set in COSMIC's Appearance settings, where turning it on turns it on here too. Liquid Glass is a clear pane, Custom sets both below.").into()
             }
@@ -3701,6 +3705,7 @@ const GENERAL: &[Group] = &[
                 "Starts Unisic hidden in the tray when you log in, so hotkeys work right away.",
                 Ctl::Shell(ShellOpt::Autostart),
             ),
+            row("line-cpu", low_spec::LABEL, low_spec::HELP, Ctl::Switch(false)).more().set(Bind::Flag("lowSpecMode")),
         ],
     },
     Group {
@@ -4428,16 +4433,16 @@ const APPEARANCE: &[Group] = &[
                 "Makes window backgrounds see-through. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.",
                 Ctl::Combo(GLASS, 0, 200.),
             )
-            .more().set(Bind::Gated("windowGlass", "glassStyle", &["frosted", "liquid", "custom"])).needs("?glass").hint("This desktop cannot blur what is behind a window."),
+            .more().set(Bind::Gated("windowGlass", "glassStyle", &["frosted", "liquid", "custom"])).needs("?glass,!lowSpecMode").hint("This desktop cannot blur what is behind a window."),
             row(
                 "line-opacity",
                 "Glass opacity: 62%",
                 "How much of the window's color stays over what shows through.",
                 Ctl::Slider((62. - 20.) / 75., 200.),
             )
-            .set(Bind::Level("glassOpacity")).needs("?glass").shown("windowGlass,glassStyle=custom"),
+            .set(Bind::Level("glassOpacity")).needs("?glass,!lowSpecMode").shown("windowGlass,glassStyle=custom"),
             row("line-blur", "Blur behind", "Blurs what shows through the glass. Off, it stays sharp.", Ctl::Switch(true))
-                .set(Bind::Flag("glassBlur")).needs("?glass").shown("windowGlass,glassStyle=custom"),
+                .set(Bind::Flag("glassBlur")).needs("?glass,!lowSpecMode").shown("windowGlass,glassStyle=custom"),
         ],
     },
     Group {

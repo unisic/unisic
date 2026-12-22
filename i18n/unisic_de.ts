@@ -6513,6 +6513,34 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
         <translation>Clips vom Controller speichern, auch im Spiel: Halten Sie Home (die Xbox- oder PS-Taste) und drücken Sie eine Schultertaste.</translation>
     </message>
     <message>
+        <source>Mode for weaker computers</source>
+        <translation>Modus für schwächere Computer</translation>
+    </message>
+    <message>
+        <source>Uses less of the processor and the disk: lighter recording, no glass and no animations.</source>
+        <translation>Belastet Prozessor und Festplatte weniger: leichtere Aufnahme, kein Glas und keine Animationen.</translation>
+    </message>
+    <message>
+        <source>Recommended for this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Für diesen Computer empfohlen (Prozessor-Threads: %1, Arbeitsspeicher: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Not needed on this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Auf diesem Computer nicht nötig (Prozessor-Threads: %1, Arbeitsspeicher: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Limited to %1 by the mode for weaker computers.</source>
+        <translation>Der Modus für schwächere Computer begrenzt dies auf: %1.</translation>
+    </message>
+    <message>
+        <source>The mode for weaker computers turns glass off.</source>
+        <translation>Der Modus für schwächere Computer schaltet das Glas aus.</translation>
+    </message>
+    <message>
+        <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
+        <translation>Solange er eingeschaltet ist, laufen Aufnahmen, Clips und GIFs mit höchstens 30 Bildern pro Sekunde, GIFs entstehen höchstens in der Qualität „Ausgewogen“, und ein MP4 wird schon während der Aufnahme komprimiert statt am Ende noch einmal, außer es wurde pausiert. Es ist früher fertig, die Datei kann aber mehrfach größer sein, wenn keine Grafikkarte sie kodiert. Fensterglas und Animationen sind aus. Deine eigenen Einstellungen bleiben erhalten und kommen zurück, wenn du ihn ausschaltest.</translation>
+    </message>
+    <message>
         <source>Use a game controller</source>
         <translation>Gamecontroller verwenden</translation>
     </message>

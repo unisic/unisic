@@ -130,6 +130,10 @@ pub struct Options {
     pub replay_secs: u32,
     /// Settings::videoEncoder: "auto", "software", "nvenc", "vaapi", "amf" or "qsv".
     pub video_encoder: String,
+    /// An MP4 is encoded once, as the ring encodes: straight to H.264 while it records, and
+    /// at the stop only the sound is encoded. Less than half the processor time and a ninth
+    /// of the disk writes of the lossless intermediate, for a file that may be larger.
+    pub encode_once: bool,
     pub stamp: Option<Stamp>,
     /// Settings::clipKeepSession, for an instant replay: the sessions folder. The ring
     /// then holds the whole session and writes it there as one file when it stops.
@@ -158,6 +162,7 @@ impl Default for Options {
             audio: audio::Audio::default(),
             replay_secs: 30,
             video_encoder: "auto".into(),
+            encode_once: false,
             stamp: None,
             keep_session: None,
         }
@@ -818,6 +823,13 @@ fn run(
         return Err(arg(tr("%1 is not a folder"), &[&dir.display()]));
     }
     let path_str = |p: &Path| p.to_string_lossy().into_owned();
+    // The first question of a run which hardware encoder works can take seconds: asked while
+    // the source opens and counts down.
+    let once = (options.encode_once && output == Output::Mp4).then(|| {
+        let (choice, (answer, asked)) = (options.video_encoder.clone(), std::sync::mpsc::channel());
+        thread::spawn(move || answer.send(replay::hardware_encoder(&choice, (1920, 1080))));
+        asked
+    });
 
     let mut source = open()?;
     let hides_own_windows = source.hides_own_windows();
@@ -887,6 +899,13 @@ fn run(
         // Which one runs is the first question when a ring misbehaves.
         eprintln!("unisic-record: instant replay encodes with {}", if hw.is_empty() { "software" } else { hw });
         replay::video_args(options.video_quality_percent, hw)
+    } else if let Some(asked) = &once {
+        // No answer yet, or a frame it does not take: software, not a recording that starts late.
+        let hw = asked.recv_timeout(Duration::from_secs(1)).ok().filter(|id| ffmpeg::hw_fits(id, (width, height))).unwrap_or("");
+        eprintln!("unisic-record: encoding once, with {}", if hw.is_empty() { "software" } else { hw });
+        let mut args = replay::video_args(options.video_quality_percent, hw);
+        args.extend(strings(&replay::KEYFRAMES));
+        args
     } else {
         ffmpeg::lossless_args(true)
     });
@@ -903,6 +922,8 @@ fn run(
         let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds, tracks: sound.tracks.clone(), out_dir: path.into(), session_dir: session.map(Path::to_path_buf) };
         *shared.ring.lock().unwrap() = Some(ring);
     } else {
+        // A cluster reaches the file once it is over: an encoder that dies costs a second, not five.
+        args.extend(strings(&["-cluster_time_limit", "1000", "-flush_packets", "1"]));
         args.push(path_str(&intermediate));
     }
     let mut encoder = ffmpeg::Child::spawn(&args, Stdio::piped(), &log)?;
@@ -932,7 +953,7 @@ fn run(
     shared.set(Phase::Recording);
     // The first recording of a run would try the hardware encoders only at its stop, and the
     // file would wait for them. Asked now, the answer is remembered by then.
-    if !replay && output != Output::Gif {
+    if !replay && output != Output::Gif && once.is_none() {
         let (choice, webm) = (options.video_encoder.clone(), output == Output::WebM);
         thread::spawn(move || ffmpeg::resolve_encoder(&choice, webm, (width, height)));
     }
@@ -1079,7 +1100,16 @@ fn run(
                 }
                 continue;
             }
-            Err(e) => return Err(died(&mut encoder, e)),
+            Err(e) => {
+                let said = died(&mut encoder, e);
+                // What it wrote until then is still a recording: `drain` hands it on. The
+                // ring's segments go with its session, as before.
+                if replay || frames == 0 || fs::metadata(&intermediate).map_or(true, |m| m.len() == 0) {
+                    return Err(said);
+                }
+                note = Some(said);
+                break;
+            }
         }
         (frames, last_pts, recorded) = (frames + 1, Some(pts), active);
         // An overlay that just ended still needs one clean frame after it.
@@ -1146,6 +1176,10 @@ fn run(
             strings(&["-i", &input, "-vf", &ffmpeg::gif_palette_gen(fps, options.gif_quality), &path_str(&palette)]),
             strings(&["-i", &input, "-i", &path_str(&palette), "-lavfi", &ffmpeg::gif_palette_use(fps, options.gif_quality), &path_str(path)]),
         ]
+    } else if once.is_some() && pauses.is_empty() {
+        let mut args = strings(&["-i", &input]);
+        args.extend(replay::copy_args(&sound.tracks.finals(), path));
+        vec![args]
     } else {
         let webm = output == Output::WebM;
         let build = |encoder: &str| {
@@ -1399,6 +1433,43 @@ mod tests {
         assert!(at_pause <= before + slack, "the clock ran in the pause: {at_pause:?} after {before:?}");
         assert!(done.duration <= ran + slack, "pause was recorded: {:?} of {ran:?}", done.duration);
         assert!(fs::metadata(&mp4).unwrap().len() > 0);
+
+        // Encoded once, the live encode is what the file holds; a pause is still cut out.
+        let once = Options { encode_once: true, ..options.clone() };
+        for (name, pause) in [("once.mp4", false), ("once-paused.mp4", true)] {
+            let mp4 = dir.join(name);
+            let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, mp4.clone(), once.clone());
+            thread::sleep(Duration::from_millis(400));
+            if pause {
+                rec.set_paused(true);
+                thread::sleep(Duration::from_millis(600));
+                rec.set_paused(false);
+            }
+            thread::sleep(Duration::from_millis(300));
+            rec.stop();
+            let done = rec.finish().unwrap().unwrap();
+            let probe = trim::probe(&mp4).unwrap();
+            assert_eq!((probe.width, probe.height), (64, 48));
+            assert!((probe.duration - done.duration.as_secs_f64()).abs() < 0.2, "{name}: {} s of {:?}", probe.duration, done.duration);
+            // x264 writes its settings into the stream: `subme=0` is the live preset alone.
+            if ffmpeg::encoders().contains("libx264") {
+                let live = fs::read(&mp4).unwrap().windows(8).any(|w| w == b"subme=0 ");
+                assert_eq!(live, !pause, "{name}");
+            }
+        }
+
+        // An encoder that dies on the way leaves what it wrote, and says so.
+        #[cfg(target_os = "linux")]
+        for options in [&options, &once] {
+            let mp4 = dir.join("died.mp4");
+            let rec = Recorder::start(|| Ok(Box::new(Noise(1))), Output::Mp4, mp4.clone(), options.clone());
+            // Two clusters' worth: one reaches the file once the next begins.
+            thread::sleep(Duration::from_millis(2600));
+            // SAFETY: a signal to the recorder's own child, which still runs.
+            assert_eq!(unsafe { libc::kill(rec.shared.encoder.load(Relaxed) as libc::pid_t, libc::SIGKILL) }, 0);
+            let done = rec.finish().unwrap().unwrap();
+            assert!(done.note.is_some() && trim::probe(&mp4).unwrap().duration > 0.3, "{done:?}");
+        }
 
         // A source that changes size holds its last good picture and records on.
         let rec = Recorder::start(|| Ok(Box::new(Resized(Bars(0)))), Output::Mp4, dir.join("r.mp4"), options.clone());

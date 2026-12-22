@@ -1298,7 +1298,7 @@ impl Render for Card {
         // Between ticks the bar follows the clock, a frame at a time, so it slides rather than steps.
         let since = self.drained.filter(|_| !paused).map(|t| t.elapsed().min(TICK));
         let drain = progress.or(self.hide.map(|(all, left)| left.saturating_sub(since.unwrap_or_default()).as_secs_f32() / all.as_secs_f32()));
-        if progress.is_none() && since.is_some() {
+        if progress.is_none() && since.is_some() && !cx.reduce_motion() {
             window.request_animation_frame();
         }
         // shortcut: with no popup (macOS), the servers are listed over the card; more than fit scroll.

@@ -6513,6 +6513,34 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</translation>
     </message>
     <message>
+        <source>Mode for weaker computers</source>
+        <translation>Mode for weaker computers</translation>
+    </message>
+    <message>
+        <source>Uses less of the processor and the disk: lighter recording, no glass and no animations.</source>
+        <translation>Uses less of the processor and the disk: lighter recording, no glass and no animations.</translation>
+    </message>
+    <message>
+        <source>Recommended for this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Recommended for this computer (processor threads: %1, memory: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Not needed on this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Not needed on this computer (processor threads: %1, memory: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Limited to %1 by the mode for weaker computers.</source>
+        <translation>Limited to %1 by the mode for weaker computers.</translation>
+    </message>
+    <message>
+        <source>The mode for weaker computers turns glass off.</source>
+        <translation>The mode for weaker computers turns glass off.</translation>
+    </message>
+    <message>
+        <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
+        <translation>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</translation>
+    </message>
+    <message>
         <source>Use a game controller</source>
         <translation>Use a game controller</translation>
     </message>

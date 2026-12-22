@@ -224,4 +224,6 @@ settings! {
     bool gamepad_enabled set_gamepad_enabled "gamepadEnabled" "gamepad/enabled" = true;
     str gamepad_instant_replay set_gamepad_instant_replay "gamepadInstantReplay" "gamepad/instantReplay" = "Home+RB";
     str gamepad_replay_toggle set_gamepad_replay_toggle "gamepadReplayToggle" "gamepad/replayToggle" = "Home+LB";
+    // The port's own too: lighter recording, no glass, no animations (unisic_kit::low_spec).
+    bool low_spec_mode set_low_spec_mode "lowSpecMode" "performance/lowSpec" = false;
 }

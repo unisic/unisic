@@ -6207,7 +6207,7 @@ Le catture con stella (preferite) nella selezione vengono mantenute - rimuovi pr
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="404"/>
         <source>Balanced</source>
-        <translation>Bilanciato</translation>
+        <translation>Bilanciata</translation>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="404"/>
@@ -6511,6 +6511,34 @@ Le catture con stella (preferite) nella selezione vengono mantenute - rimuovi pr
     <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
         <translation>Salva un clip dal controller, anche in gioco: tieni premuto Home (il tasto Xbox o PS) e premi un tasto dorsale.</translation>
+    </message>
+    <message>
+        <source>Mode for weaker computers</source>
+        <translation>Modalità per computer meno potenti</translation>
+    </message>
+    <message>
+        <source>Uses less of the processor and the disk: lighter recording, no glass and no animations.</source>
+        <translation>Usa meno il processore e il disco: registrazione più leggera, senza vetro e senza animazioni.</translation>
+    </message>
+    <message>
+        <source>Recommended for this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Consigliata per questo computer (thread del processore: %1, memoria: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Not needed on this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Non necessaria su questo computer (thread del processore: %1, memoria: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Limited to %1 by the mode for weaker computers.</source>
+        <translation>La modalità per computer meno potenti lo limita a: %1.</translation>
+    </message>
+    <message>
+        <source>The mode for weaker computers turns glass off.</source>
+        <translation>La modalità per computer meno potenti disattiva il vetro.</translation>
+    </message>
+    <message>
+        <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
+        <translation>Quando è attiva, registrazioni, clip e GIF hanno al massimo 30 fotogrammi al secondo, le GIF vengono create al massimo in qualità Bilanciata e un MP4 viene compresso durante la registrazione invece che di nuovo alla fine, a meno che non sia stato messo in pausa. È pronto prima, ma il file può essere diverse volte più grande se nessuna scheda grafica lo codifica. Il vetro delle finestre e le animazioni sono disattivati. Le tue impostazioni restano salvate e tornano quando la disattivi.</translation>
     </message>
     <message>
         <source>Use a game controller</source>

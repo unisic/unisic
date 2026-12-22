@@ -344,17 +344,19 @@ pub fn hw_available(id: &str) -> bool {
 
 /// NVENC refuses a frame under its minimum ("Frame Dimension less than the minimum
 /// supported value") and the whole recording is lost. Measured on an RTX 4060 Ti: H.264
-/// 145x49, AV1 129x65. `size` is the frame before the even crop the encoders get.
-// ponytail: fixed minimums; read NV_ENC_CAPS_WIDTH_MIN if another GPU reports larger ones.
+/// 145x49, AV1 129x65. It refuses one over its maximum the same way: H.264 took 4096x2304
+/// there and not 5120x1440. `size` is the frame before the even crop the encoders get.
+// ponytail: fixed limits; read NV_ENC_CAPS_WIDTH_MIN and _MAX if another GPU reports others.
 pub fn hw_fits(id: &str, (w, h): (u32, u32)) -> bool {
-    let (min_w, min_h) = match id {
-        "nvenc" => (145, 49),
-        "av1-nvenc" => (129, 65),
+    // The maximums of the others are H.264's usual one in hardware, not measured.
+    let ((min_w, min_h), max) = match id {
+        "nvenc" => ((145, 49), 4096),
+        "av1-nvenc" => ((129, 65), 8192),
         // Their own minimums were not measured: what `probe_hw` encodes is known to pass.
-        "amf" | "qsv" => (320, 240),
+        "amf" | "qsv" | "vaapi" => ((320, 240), 4096),
         _ => return true,
     };
-    w & !1 >= min_w && h & !1 >= min_h
+    w & !1 >= min_w && h & !1 >= min_h && w.max(h) & !1 <= max
 }
 
 /// FfmpegUtil::hardwareEncoderWorks: a listed encoder really encodes three frames here.
@@ -515,7 +517,9 @@ mod tests {
         assert_eq!((resolve_encoder("vaapi", true, hd), resolve_encoder("qsv", false, (300, 200)), resolve_encoder("amf", true, hd)), ("software", "software", "software"));
         // Under NVENC's minimum frame: software, whatever was asked. 145 crops to 144.
         assert_eq!((resolve_encoder("nvenc", false, (64, 48)), resolve_encoder("auto", true, (128, 720))), ("software", "software"));
-        assert!(hw_fits("nvenc", (146, 50)) && !hw_fits("nvenc", (146, 49)) && !hw_fits("nvenc", (145, 1080)) && !hw_fits("av1-nvenc", (1920, 64)) && hw_fits("vaapi", (2, 2)));
+        assert!(hw_fits("nvenc", (146, 50)) && !hw_fits("nvenc", (146, 49)) && !hw_fits("nvenc", (145, 1080)) && !hw_fits("av1-nvenc", (1920, 64)) && hw_fits("vaapi", (320, 240)) && !hw_fits("vaapi", (64, 48)));
+        // Over the maximum, as an ultrawide screen or two side by side.
+        assert!(HARDWARE.into_iter().all(|id| hw_fits(id, (3840, 2160)) && !hw_fits(id, (5120, 1440))) && hw_fits("av1-nvenc", (5120, 1440)));
         assert!(!hw_available("nope") && !hw_works("nope"));
         let software = video_args(false, 50, "software");
         assert_eq!(video_args(false, 50, "nope"), software);

@@ -17,6 +17,7 @@ the toggled language. Keep the newest version at the top.
 - **Theme maker**: Settings, Appearance, Make a theme picks the eight main colors and dark or light, shows them on the whole app as you go, and saves the theme as a `.json` file in the themes folder, taken into use at once. Cancel puts your theme back.
 - **Community themes**: Settings, Appearance, Browse themes lists themes other people made and shared, and Install adds one to the themes folder and uses it. The Install button on unisic.app/themes opens Unisic on that theme and asks first (Windows, and Linux on KDE).
 - **macOS, for testing**: screenshots, recording with the microphone, instant replay, global hotkeys, the Dock menu and the app icon in it, an icon in the menu bar with the tray's menu, a minimal Dock icon (the aperture alone, Settings, Appearance), autostart, notifications and sound cues on a Mac, untested so far. Recording goes through ScreenCaptureKit (macOS 13 or later): a window by itself, the system sound without a loopback device, and Unisic's own windows left out of the picture.
+- **Mode for weaker computers**: one switch in Settings, General, and in the welcome tour, that uses less of the processor and the disk, with a line that says whether it is recommended for your computer. Recordings, clips and GIFs run at up to 30 FPS, GIFs are made in Balanced quality at most, an MP4 is compressed as it is recorded instead of again at the end unless it was paused (the file can be several times larger when no graphics card encodes it), and window glass and animations are off. Your own settings come back when you turn it off.
 
 **Improved**
 - **One set of files with the original Unisic**: a release build keeps its settings in the same `unisic.conf` and its history, stats, themes, sounds, servers and logs in the same folders as the Qt app, so switching between the two keeps everything. A setting the other app does not know stays in the file.
@@ -109,6 +110,7 @@ the toggled language. Keep the newest version at the top.
 - **macOS scrolling capture**: the page under the frame scrolls again; the frame, the on-screen pill and the card margin let the pointer through.
 - **Shortcuts on macOS** answer Ctrl as well as Command (undo, copy, save and the rest), so they work from a PC through a remote desktop such as RustDesk; Command+C and Command+V also work in a text being typed on the picture.
 - **macOS windows**: the on-screen pill and the capture card no longer have a dark frame around them, and the main window hides for a capture instead of staying as an empty glass pane in it.
+- **A recording outlives its encoder**: when ffmpeg stops working in the middle of a recording, what it had written becomes the file, instead of the whole recording being lost.
 
 ### Polski
 **Nowe**
@@ -120,6 +122,7 @@ the toggled language. Keep the newest version at the top.
 - **Kreator motywów**: Ustawienia, Wygląd, Kreator motywów pozwala wybrać osiem głównych kolorów i tryb ciemny lub jasny, od razu pokazuje je w całej aplikacji i zapisuje motyw jako plik `.json` w folderze motywów, od razu włączony. Anuluj przywraca Twój motyw.
 - **Motywy społeczności**: Ustawienia, Wygląd, Przeglądaj motywy pokazuje motywy zrobione i udostępnione przez innych, a Zainstaluj dodaje wybrany do folderu motywów i go włącza. Przycisk Zainstaluj na unisic.app/themes otwiera Unisic na tym motywie i najpierw pyta (Windows oraz Linux na KDE).
 - **macOS do testów**: zrzuty ekranu, nagrywanie z mikrofonem, natychmiastowa powtórka, globalne skróty, menu i ikona aplikacji w Docku, ikona na pasku menu z menu zasobnika, minimalistyczna ikona w Docku (sama przysłona, Ustawienia, Wygląd), autostart, powiadomienia i dźwięki na Macu, na razie nietestowane. Nagrywanie idzie przez ScreenCaptureKit (macOS 13 lub nowszy): samo okno, dźwięk systemu bez urządzenia pętli zwrotnej i bez własnych okien Unisic w obrazie.
+- **Tryb dla słabszych komputerów**: jeden przełącznik w Ustawienia, Ogólne i na ekranie powitalnym, który zmniejsza zużycie procesora i dysku, z informacją, czy jest zalecany dla Twojego komputera. Nagrania, klipy i GIF-y mają wtedy najwyżej 30 FPS, GIF-y najwyżej jakość „Zrównoważona”, MP4 jest kompresowany w trakcie nagrywania zamiast ponownie na końcu, chyba że był wstrzymywany (plik może być kilka razy większy, gdy nie koduje go karta graficzna), a szkło okien i animacje są wyłączone. Po wyłączeniu wracają Twoje ustawienia.
 
 **Ulepszone**
 - **Wspólne pliki z oryginalnym Unisic**: wersja wydana trzyma ustawienia w tym samym `unisic.conf`, a historię, statystyki, motywy, dźwięki, serwery i logi w tych samych folderach co aplikacja Qt, więc przełączanie się między nimi niczego nie gubi. Ustawienie, którego druga aplikacja nie zna, zostaje w pliku.
@@ -212,3 +215,4 @@ the toggled language. Keep the newest version at the top.
 - **Przewijany zrzut na macOS**: strona pod ramką znów się przewija; ramka, pigułka na ekranie i margines karty przepuszczają kursor.
 - **Skróty na macOS** reagują na Ctrl tak samo jak na Command (cofnij, kopiuj, zapisz i reszta), więc działają z PC przez zdalny pulpit, np. RustDesk; Command+C i Command+V działają też w tekście wpisywanym na obrazie.
 - **Okna na macOS**: pigułka na ekranie i karta zrzutu nie mają już ciemnej ramki, a główne okno chowa się na czas zrzutu, zamiast zostawać w nim jako puste szkło.
+- **Nagranie przeżywa awarię kodera**: gdy ffmpeg przestanie działać w trakcie nagrywania, plik powstaje z tego, co zdążył zapisać, zamiast przepaść w całości.

@@ -59,15 +59,28 @@ pub(crate) fn video_args(quality_percent: u32, hw: &str) -> Vec<String> {
     args
 }
 
+/// A keyframe every 2 s; x264 alone would give one every 250 frames.
+pub(crate) const KEYFRAMES: [&str; 2] = ["-force_key_frames", "expr:gte(t,n_forced*2)"];
+
+/// Joins into the MP4 `out`: the picture as `video_args` encoded it, and the sound encoded,
+/// for the ring and a recording keep it as FLAC, which MP4 does not carry portably.
+pub(crate) fn copy_args(titles: &[Option<String>], out: &Path) -> Vec<String> {
+    let mut args = strings(&["-c:v", "copy", "-map", "0:v:0"]);
+    args.extend(audio::final_args(false, titles));
+    args.extend(strings(&["-movflags", "+faststart", &out.to_string_lossy()]));
+    args
+}
+
 /// The muxer options that make `dir` a ring of `segments` files.
 pub(crate) fn muxer_args(dir: &Path, segments: usize, seconds: u32) -> Vec<String> {
     let list = dir.join("ring.txt");
     let pattern = dir.join("segment-%03d.mkv");
+    // The muxer cuts only on a keyframe: without these a "2 s" segment is 8 s long and
+    // the ring holds far too much.
+    let [option, every] = KEYFRAMES;
     strings(&[
-        // The muxer cuts only on a keyframe, and x264 would give one every 250 frames:
-        // without this a "2 s" segment is 8 s long and the ring holds far too much.
-        "-force_key_frames",
-        "expr:gte(t,n_forced*2)",
+        option,
+        every,
         "-f",
         "segment",
         "-segment_time",
@@ -218,10 +231,8 @@ impl Ring {
             .map(|n| out_dir.join(if n == 0 { format!("{stem}.mp4") } else { format!("{stem}-{n}.mp4") }))
             .find(|p| !p.exists())
             .expect("an unbounded range");
-        let mut args = strings(&["-f", "concat", "-safe", "0", "-i", &list.to_string_lossy(), "-c:v", "copy", "-map", "0:v:0"]);
-        // The ring keeps its sound as FLAC, which MP4 does not carry portably.
-        args.extend(audio::final_args(false, &self.tracks.finals()));
-        args.extend(strings(&["-movflags", "+faststart", &out.to_string_lossy()]));
+        let mut args = strings(&["-f", "concat", "-safe", "0", "-i", &list.to_string_lossy()]);
+        args.extend(copy_args(&self.tracks.finals(), &out));
         let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &dir.join("export.log"))?;
         let ended = loop {
             if cancel.load(Relaxed) {

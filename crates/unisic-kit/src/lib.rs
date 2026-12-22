@@ -6,6 +6,7 @@ pub mod feedback;
 pub mod flick;
 pub mod input;
 pub mod kit;
+pub mod low_spec;
 pub mod settings;
 pub mod sysicon;
 pub mod theme;

@@ -8,7 +8,7 @@ use std::time::Duration;
 use unisic_kit::anim::AnimateExt;
 use unisic_kit::combo::combo_box;
 use unisic_kit::kit::{Variant, button, disabled, field_label, icon, shortcut_list, switch};
-use unisic_kit::settings;
+use unisic_kit::{low_spec, settings};
 use unisic_kit::theme::*;
 
 use crate::{Action, Shell, hotkeys};
@@ -370,6 +370,14 @@ fn step(shell: &Shell, preview: Option<AnyView>, cx: &App) -> Vec<AnyElement> {
                 ),
                 tray,
                 if crate::autostart::SUPPORTED { autostart } else { disabled(autostart, 0.5) },
+                toggle(
+                    "welcome-low-spec",
+                    "line-cpu",
+                    tr(low_spec::LABEL),
+                    format!("{} {}", tr(low_spec::HELP), low_spec::verdict()),
+                    settings::flag(cx, "lowSpecMode"),
+                    |v, cx| settings::set(cx, "lowSpecMode", v),
+                ),
             ]));
         }
         4 => {
@@ -583,6 +591,11 @@ mod tests {
             "Show clipping in Discord",
             "While instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.",
             "Replay length, what to record and more live on the Clips page.",
+            // The row of the step before it.
+            unisic_kit::low_spec::LABEL,
+            unisic_kit::low_spec::HELP,
+            "Recommended for this computer (processor threads: %1, memory: %2 GB).",
+            "Not needed on this computer (processor threads: %1, memory: %2 GB).",
         ];
         for text in plain {
             assert!(known("", "", text) && !needs_context(text), "{text}");

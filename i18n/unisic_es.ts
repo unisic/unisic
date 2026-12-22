@@ -6513,6 +6513,34 @@ Las capturas destacadas (favoritas) de la selección se conservan: quítales la 
         <translation>Guarda clips desde el mando, incluso en un juego: mantén Home (el botón Xbox o PS) y pulsa un botón superior.</translation>
     </message>
     <message>
+        <source>Mode for weaker computers</source>
+        <translation>Modo para equipos menos potentes</translation>
+    </message>
+    <message>
+        <source>Uses less of the processor and the disk: lighter recording, no glass and no animations.</source>
+        <translation>Usa menos el procesador y el disco: grabación más ligera, sin cristal ni animaciones.</translation>
+    </message>
+    <message>
+        <source>Recommended for this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Recomendado para este equipo (hilos del procesador: %1, memoria: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Not needed on this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>No hace falta en este equipo (hilos del procesador: %1, memoria: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Limited to %1 by the mode for weaker computers.</source>
+        <translation>El modo para equipos menos potentes lo limita a: %1.</translation>
+    </message>
+    <message>
+        <source>The mode for weaker computers turns glass off.</source>
+        <translation>El modo para equipos menos potentes desactiva el cristal.</translation>
+    </message>
+    <message>
+        <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
+        <translation>Mientras está activado, las grabaciones, los clips y los GIF tienen como máximo 30 fotogramas por segundo, los GIF se crean como mucho en calidad «Equilibrado» y el MP4 se comprime mientras se graba en lugar de otra vez al final, salvo que se haya pausado. Está listo antes, pero el archivo puede ser varias veces más grande si no lo codifica una tarjeta gráfica. El cristal de las ventanas y las animaciones están desactivados. Tus propios ajustes se conservan y vuelven cuando lo desactivas.</translation>
+    </message>
+    <message>
         <source>Use a game controller</source>
         <translation>Usar un mando de juego</translation>
     </message>

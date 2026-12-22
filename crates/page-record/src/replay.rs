@@ -5,7 +5,7 @@
 use crate::{game, osd, session};
 use gpui::{App, AppContext, Entity, Global};
 use unisic_i18n::{arg, tr};
-use unisic_kit::{settings, theme::*};
+use unisic_kit::{low_spec, settings, theme::*};
 use unisic_shell::Action;
 use page_capture::region::Place;
 use page_settings::previews::Tone;
@@ -162,7 +162,10 @@ fn window_exists(pids: &[u32]) -> Result<(), String> {
 const RING_KEYS: [&str; 9] = ["clipSystemAudio", "clipMicrophone", "clipSystemVolume", "clipMicrophoneVolume", "microphoneSource", "recordAppAudioApps", "separateAudioTracks", "clipKeystrokes", "clipSource"];
 
 fn ring_settings(cx: &App) -> Vec<String> {
-    RING_KEYS.iter().map(|name| format!("{:?}", settings::get(cx).get(name))).collect()
+    let mut all: Vec<String> = RING_KEYS.iter().map(|name| format!("{:?}", settings::get(cx).get(name))).collect();
+    // As the ring uses it, so the mode for weaker computers applies to a running ring too.
+    all.push(low_spec::effective(cx, "videoFps").to_string());
+    all
 }
 
 /// The running ring was started with other settings, or is too short for a clip hotkey.

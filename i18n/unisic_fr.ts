@@ -6513,6 +6513,34 @@ Les captures en favori (étoilées) de la sélection sont conservées - retirez 
         <translation>Enregistrez un clip depuis la manette, même en jeu : maintenez Home (le bouton Xbox ou PS) et appuyez sur un bouton de tranche.</translation>
     </message>
     <message>
+        <source>Mode for weaker computers</source>
+        <translation>Mode pour ordinateurs moins puissants</translation>
+    </message>
+    <message>
+        <source>Uses less of the processor and the disk: lighter recording, no glass and no animations.</source>
+        <translation>Sollicite moins le processeur et le disque : enregistrement plus léger, sans verre ni animations.</translation>
+    </message>
+    <message>
+        <source>Recommended for this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Recommandé pour cet ordinateur (threads du processeur : %1, mémoire : %2 Go).</translation>
+    </message>
+    <message>
+        <source>Not needed on this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Inutile sur cet ordinateur (threads du processeur : %1, mémoire : %2 Go).</translation>
+    </message>
+    <message>
+        <source>Limited to %1 by the mode for weaker computers.</source>
+        <translation>Le mode pour ordinateurs moins puissants limite ce réglage à : %1.</translation>
+    </message>
+    <message>
+        <source>The mode for weaker computers turns glass off.</source>
+        <translation>Le mode pour ordinateurs moins puissants désactive le verre.</translation>
+    </message>
+    <message>
+        <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
+        <translation>Quand il est activé, les enregistrements, les clips et les GIF ont au plus 30 images par seconde, les GIF sont créés au mieux en qualité « Équilibré » et un MP4 est compressé pendant l&apos;enregistrement au lieu de l&apos;être à nouveau à la fin, sauf s&apos;il a été mis en pause. Il est prêt plus tôt, mais le fichier peut être plusieurs fois plus gros si aucune carte graphique ne l&apos;encode. Le verre des fenêtres et les animations sont désactivés. Vos propres réglages sont conservés et reviennent quand vous le désactivez.</translation>
+    </message>
+    <message>
         <source>Use a game controller</source>
         <translation>Utiliser une manette de jeu</translation>
     </message>

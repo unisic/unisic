@@ -6246,6 +6246,34 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>在游戏中也能用手柄保存剪辑：按住 Home（Xbox 键或 PS 键）再按一个肩键。</translation>
     </message>
     <message>
+        <source>Mode for weaker computers</source>
+        <translation>低配电脑模式</translation>
+    </message>
+    <message>
+        <source>Uses less of the processor and the disk: lighter recording, no glass and no animations.</source>
+        <translation>减少处理器和磁盘占用：录制更轻量，关闭玻璃效果和动画。</translation>
+    </message>
+    <message>
+        <source>Recommended for this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>建议在这台电脑上使用（处理器线程：%1，内存：%2 GB）。</translation>
+    </message>
+    <message>
+        <source>Not needed on this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>这台电脑不需要（处理器线程：%1，内存：%2 GB）。</translation>
+    </message>
+    <message>
+        <source>Limited to %1 by the mode for weaker computers.</source>
+        <translation>低配电脑模式将其限制为：%1。</translation>
+    </message>
+    <message>
+        <source>The mode for weaker computers turns glass off.</source>
+        <translation>低配电脑模式会关闭玻璃效果。</translation>
+    </message>
+    <message>
+        <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
+        <translation>开启后，录制、剪辑和 GIF 最高为每秒 30 帧，GIF 最高以“均衡”质量生成，MP4 在录制时直接压缩，而不是在结束后再压缩一次（暂停过的录制除外）。完成得更快，但如果不是由显卡编码，文件可能会大几倍。窗口玻璃效果和动画会关闭。你自己的设置会保留，关闭此模式后恢复。</translation>
+    </message>
+    <message>
         <source>Use a game controller</source>
         <translation>使用游戏手柄</translation>
     </message>

@@ -557,7 +557,7 @@ impl Trim {
             short_side: SIZES[self.edit.short_side].0,
             name: self.name.trim().to_string(),
             quality_percent: settings::int(cx, "videoQualityPercent").max(0) as u32,
-            gif_quality: settings::int(cx, "gifQuality").max(0) as u32,
+            gif_quality: unisic_kit::low_spec::effective(cx, "gifQuality").max(0) as u32,
             encoder: settings::text(cx, "videoEncoder"),
         };
         let output = {

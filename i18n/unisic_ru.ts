@@ -6520,6 +6520,34 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Сохраняйте клипы с геймпада, даже в игре: удерживайте Home (кнопку Xbox или PS) и нажмите плечевую кнопку.</translation>
     </message>
     <message>
+        <source>Mode for weaker computers</source>
+        <translation>Режим для слабых компьютеров</translation>
+    </message>
+    <message>
+        <source>Uses less of the processor and the disk: lighter recording, no glass and no animations.</source>
+        <translation>Меньше нагружает процессор и диск: облегчённая запись, без стекла и без анимаций.</translation>
+    </message>
+    <message>
+        <source>Recommended for this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Рекомендуется для этого компьютера (потоки процессора: %1, память: %2 ГБ).</translation>
+    </message>
+    <message>
+        <source>Not needed on this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>На этом компьютере не нужен (потоки процессора: %1, память: %2 ГБ).</translation>
+    </message>
+    <message>
+        <source>Limited to %1 by the mode for weaker computers.</source>
+        <translation>Режим для слабых компьютеров ограничивает это до: %1.</translation>
+    </message>
+    <message>
+        <source>The mode for weaker computers turns glass off.</source>
+        <translation>Режим для слабых компьютеров отключает стекло.</translation>
+    </message>
+    <message>
+        <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
+        <translation>Пока он включён, записи, клипы и GIF имеют не более 30 кадров в секунду, GIF создаются в качестве не выше «Сбалансированно», а MP4 сжимается прямо во время записи, а не ещё раз в конце, если запись не приостанавливали. Он готов быстрее, но файл может быть в несколько раз больше, если его кодирует не видеокарта. Стекло окон и анимации отключены. Ваши собственные настройки сохраняются и возвращаются, когда вы выключаете режим.</translation>
+    </message>
+    <message>
         <source>Use a game controller</source>
         <translation>Использовать геймпад</translation>
     </message>

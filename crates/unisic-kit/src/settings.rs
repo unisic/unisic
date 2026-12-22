@@ -57,6 +57,7 @@ pub fn init_with(cx: &mut App, settings: Settings) {
     let (theme, system) = (settings.theme_name(), system(cx));
     theme::apply(&themes::palette(&theme, &system));
     theme::set_glass(glass(&settings, &system));
+    cx.set_reduce_motion(settings.low_spec_mode());
     cx.set_global(Store { settings, theme, system, theme_files: 0, language: None, save: None });
     // gpui hides the pointer on a key until it moves. A key in the selection overlay hid it
     // for good on macOS: the overlay closes, and a background app sees no move to undo it.
@@ -123,12 +124,18 @@ fn retheme(cx: &mut App, system_changed: bool, files_changed: bool) {
         store.theme = name;
     }
     theme::set_glass(glass(&store.settings, &store.system));
+    let still = store.settings.low_spec_mode();
+    cx.set_reduce_motion(still);
     cx.refresh_windows();
 }
 
 // windowGlass in its style, or COSMIC's Frosted glass at its own opacity, where the
-// system can blur behind a window. The Frosted preset takes COSMIC's strength too.
+// system can blur behind a window. The Frosted preset takes COSMIC's strength too. None in
+// the mode for weaker computers.
 fn glass(settings: &Settings, system: &themes::System) -> Option<(f32, bool, bool)> {
+    if settings.low_spec_mode() {
+        return None;
+    }
     let glass = match settings.window_glass().then(|| settings.glass_style()).as_deref() {
         None => (system.frost?, true, false),
         Some("liquid") => (theme::LIQUID_GROUND, true, true),

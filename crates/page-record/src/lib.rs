@@ -28,7 +28,7 @@ pub fn run_helper(flag: &str, args: &[String], cx: &mut gpui::App) {
 }
 
 use page_capture::{Art, recent_item, tile_art};
-use unisic_kit::{kit::*, settings, theme::*};
+use unisic_kit::{kit::*, low_spec, settings, theme::*};
 use unisic_i18n::{arg, tr, trc};
 use gpui::{
     AnyWindowHandle, App, AsyncApp, ClickEvent, Context, Div, Entity, FontWeight, Image, ImageFormat, SharedString, Stateful, WeakEntity,
@@ -383,10 +383,10 @@ pub fn options(cx: &App) -> Options {
     let flag = |name| settings::flag(cx, name);
     let defaults = Options::default();
     Options {
-        gif_fps: int("gifFps"),
-        gif_quality: int("gifQuality"),
+        gif_fps: low_spec::effective(cx, "gifFps").max(0) as u32,
+        gif_quality: low_spec::effective(cx, "gifQuality").max(0) as u32,
         gif_max_secs: int("gifMaxDurationSec"),
-        video_fps: int("videoFps"),
+        video_fps: low_spec::effective(cx, "videoFps").max(0) as u32,
         video_format: if settings::text(cx, "videoFormat") == "webm" { Output::WebM } else { Output::Mp4 },
         video_quality_percent: int("videoQualityPercent"),
         video_max_secs: int("videoMaxDurationSec"),
@@ -413,6 +413,7 @@ pub fn options(cx: &App) -> Options {
         },
         replay_secs: int("instantReplaySeconds"),
         video_encoder: settings::text(cx, "videoEncoder"),
+        encode_once: flag("lowSpecMode"),
         stamp: {
             stamp::refresh(cx);
             Some(stamp::stamp())
@@ -507,6 +508,11 @@ fn fps(id: &'static str, name: &'static str, cx: &mut Context<RecordPage>) -> im
         settings::set(cx, name, settings::number(FPS[*ix]))
     })
     .aria_label(tr("Frame rate"))
+}
+
+/// Under a frame rate that the mode for weaker computers holds lower.
+fn limit_line(name: &str, cx: &App) -> Option<Div> {
+    low_spec::limited(cx, name).map(|text| div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(text))
 }
 
 impl Render for RecordPage {
@@ -719,8 +725,8 @@ impl Render for RecordPage {
                 .child(labeled(
                     tr("Frame rate"),
                     fps("gif-fps", "gifFps", cx),
-                ))
-                .child(inspector_row(tr("Quality"), "", combo_box("gif-quality", GIF_QUALITY, (settings::int(cx, "gifQuality").max(0) as usize).min(2))
+                ).children(limit_line("gifFps", cx)))
+                .child(inspector_row_full(tr("Quality"), low_spec::limited(cx, "gifQuality").unwrap_or_default(), combo_box("gif-quality", GIF_QUALITY, (settings::int(cx, "gifQuality").max(0) as usize).min(2))
                         .label(|_, l| trc("RecordPage", l)).on_select(|ix: &usize, _, cx| settings::set(cx, "gifQuality", *ix as i32))
                         .w(px(150.)).aria_label(tr("Quality"))))
                 .child(inspector_row(
@@ -745,7 +751,7 @@ impl Render for RecordPage {
                 .child(labeled(
                     tr("Frame rate"),
                     fps("video-fps", "videoFps", cx),
-                ))
+                ).children(limit_line("videoFps", cx)))
                 .child(inspector_row(
                     tr("Quality"),
                     tr("Higher is sharper and bigger. 50% is the balanced default."),

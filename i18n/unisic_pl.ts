@@ -6520,6 +6520,34 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <translation>Zapisuj klipy z kontrolera, także w grze: przytrzymaj Home (przycisk Xbox lub PS) i naciśnij przycisk ramienny.</translation>
     </message>
     <message>
+        <source>Mode for weaker computers</source>
+        <translation>Tryb dla słabszych komputerów</translation>
+    </message>
+    <message>
+        <source>Uses less of the processor and the disk: lighter recording, no glass and no animations.</source>
+        <translation>Zmniejsza zużycie procesora i dysku: lżejsze nagrywanie, bez szkła i bez animacji.</translation>
+    </message>
+    <message>
+        <source>Recommended for this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Zalecany dla tego komputera (wątki procesora: %1, pamięć: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Not needed on this computer (processor threads: %1, memory: %2 GB).</source>
+        <translation>Niepotrzebny na tym komputerze (wątki procesora: %1, pamięć: %2 GB).</translation>
+    </message>
+    <message>
+        <source>Limited to %1 by the mode for weaker computers.</source>
+        <translation>Tryb dla słabszych komputerów ogranicza to do: %1.</translation>
+    </message>
+    <message>
+        <source>The mode for weaker computers turns glass off.</source>
+        <translation>Tryb dla słabszych komputerów wyłącza szkło.</translation>
+    </message>
+    <message>
+        <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
+        <translation>Gdy jest włączony, nagrania, klipy i GIF-y mają najwyżej 30 klatek na sekundę, GIF-y powstają co najwyżej w jakości „Zrównoważona”, a MP4 jest kompresowany już podczas nagrywania, a nie jeszcze raz na końcu, chyba że był wstrzymywany. Jest gotowy szybciej, ale plik może być kilka razy większy, gdy nie koduje go karta graficzna. Szkło okien i animacje są wyłączone. Twoje własne ustawienia zostają zachowane i wracają po wyłączeniu trybu.</translation>
+    </message>
+    <message>
         <source>Use a game controller</source>
         <translation>Używaj kontrolera do gier</translation>
     </message>

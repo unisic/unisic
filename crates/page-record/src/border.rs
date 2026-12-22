@@ -32,6 +32,8 @@ use unisic_record::Phase;
 pub enum Mode {
     /// The frame around a region, its badge beside it.
     Frame,
+    /// The same frame's part on another screen the region reaches onto, with no badge.
+    Part,
     /// Only the countdown number, in the middle of the screen: for a screen or window
     /// recording, which has no frame. Closed before the first frame, since it covers what is recorded.
     Countdown,
@@ -41,10 +43,15 @@ pub enum Mode {
 }
 
 impl Mode {
+    fn framed(self) -> bool {
+        matches!(self, Mode::Frame | Mode::Part)
+    }
+
     #[cfg(target_os = "linux")]
     fn arg(self) -> &'static str {
         match self {
             Mode::Frame => "frame",
+            Mode::Part => "part",
             Mode::Countdown => "only",
             Mode::Badge => "badge",
         }
@@ -152,7 +159,7 @@ fn on_display(place: Place, display: Bounds<Pixels>) -> Place {
     Place { geometry: [x, y, w, h], rect: [x + rx, y + ry, rw, rh], ..place }
 }
 
-/// The frame in a helper process: `<screen> <x> <y> <w> <h> <fx> <fy> <fw> <fh> frame|only|badge
+/// The frame in a helper process: `<screen> <x> <y> <w> <h> <fx> <fy> <fw> <fh> frame|part|only|badge
 /// <reference w> <reference h>`, then the session's countdown, pause and clock as lines;
 /// its badge answers `pause` and `stop`.
 #[cfg(target_os = "linux")]
@@ -207,7 +214,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
             return cx.quit();
         }
     };
-    let mode = [Mode::Countdown, Mode::Badge].into_iter().find(|m| args.get(9).is_some_and(|a| a == m.arg())).unwrap_or(Mode::Frame);
+    let mode = [Mode::Part, Mode::Countdown, Mode::Badge].into_iter().find(|m| args.get(9).is_some_and(|a| a == m.arg())).unwrap_or(Mode::Frame);
     let reference = number(10).zip(number(11)).map(|(w, h)| [w as f32, h as f32]).filter(|[w, h]| *w > 0. && *h > 0.);
     let opened = helper::open(
         cx,
@@ -321,7 +328,7 @@ fn disc(w: f32, h: f32, only: bool, reference: Option<[f32; 2]>) -> f32 {
 /// away, as in the original. A badge alone sits 32 px down, below a top panel's shadow.
 fn badge_top(mode: Mode, y: f32, h: f32, screen_h: f32) -> Option<f32> {
     match mode {
-        Mode::Countdown => None,
+        Mode::Countdown | Mode::Part => None,
         Mode::Badge => Some(32.),
         Mode::Frame if y - 34. >= 0. => Some(y - 34.),
         Mode::Frame if y + h + 34. <= screen_h => Some(y + h + 6.),
@@ -470,7 +477,7 @@ impl Render for Border {
         let shaped = self.shape.clone().map(|shape| {
             let rect = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), gpui::size(px(w), px(h)));
             let bars = [rect(x - 4., y - 4., w + 8., 4.), rect(x - 4., y + h, w + 8., 4.), rect(x - 4., y, 4., h), rect(x + w, y, 4., h)];
-            let mut drawn: Vec<_> = bars.into_iter().filter(|_| mode == Mode::Frame).collect();
+            let mut drawn: Vec<_> = bars.into_iter().filter(|_| mode.framed()).collect();
             if counting > 0 {
                 drawn.push(rect(x + (w - disc) / 2., y + (h - disc) / 2., disc, disc));
             }
@@ -492,7 +499,7 @@ impl Render for Border {
         let shaped = None::<gpui::Empty>;
         div()
             .size_full()
-            .children((mode == Mode::Frame).then_some(frame))
+            .children(mode.framed().then_some(frame))
             // The badge only once the recording runs: during the countdown nothing here takes a click.
             .children(badge_row.filter(|_| badged))
             .children(number)
@@ -557,6 +564,7 @@ mod tests {
         assert_eq!(badge_top(Mode::Frame, 10., 1420., 1440.), None, "room in neither");
         assert_eq!(badge_top(Mode::Badge, 0., 1440., 1440.), Some(32.), "a whole screen: top center");
         assert_eq!(badge_top(Mode::Countdown, 0., 1440., 1440.), None);
+        assert_eq!(badge_top(Mode::Part, 100., 200., 1440.), None, "one badge for all screens");
     }
 
     #[test]

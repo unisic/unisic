@@ -34,8 +34,9 @@ pub struct Replay {
     stops: u64,
     /// The logical geometry of the screen the running ring records whole.
     screen: Option<[i32; 4]>,
-    /// Where a recording's region frame shows: GifRecorder::setOwnFrame, kept across ring restarts.
-    frame: Option<Place>,
+    /// Where a recording's region frame shows, on each screen it is on: GifRecorder::setOwnFrame,
+    /// kept across ring restarts.
+    frame: Vec<Place>,
     /// The RING_KEYS values the running ring was started with.
     started_with: Vec<String>,
     /// The ring was stopped to start again with changed settings.
@@ -51,7 +52,7 @@ impl Replay {
 
     fn paint_frame(&self) {
         if let Some(recorder) = &self.recorder {
-            recorder.set_own_frame(self.frame.as_ref().and_then(|place| own_frame(place, self.screen?)));
+            recorder.set_own_frame(self.screen.and_then(|screen| self.frame.iter().find_map(|place| own_frame(place, screen))));
         }
     }
 
@@ -131,7 +132,7 @@ pub fn replay(cx: &mut App) -> Entity<Replay> {
         auto: false,
         stops: 0,
         screen: None,
-        frame: None,
+        frame: Vec::new(),
         started_with: Vec::new(),
         restart: false,
         changes: 0,
@@ -423,10 +424,10 @@ fn begin(auto: bool, cx: &mut App) {
 
 /// AppContext::showRecordBorder and hideRecordBorder: a recorded region's frame is the
 /// app's own window, which KWin's screencast leaves out, so a ring of that screen paints
-/// it in. None when the frame closes.
-pub fn set_frame(place: Option<Place>, cx: &mut App) {
+/// it in. No places when the frame closes.
+pub fn set_frame(places: Vec<Place>, cx: &mut App) {
     replay(cx).update(cx, |r, _| {
-        r.frame = place;
+        r.frame = places;
         r.paint_frame();
     });
 }
@@ -549,6 +550,9 @@ mod tests {
         let own = own_frame(&place, [1920, 0, 1280, 720]).unwrap();
         assert_eq!((own.rect, own.screen_width), ([100., 50., 300., 200.], 1280.));
         assert_eq!(own_frame(&place, [0, 0, 1920, 1080]), None);
+        // Over the edge: each screen's ring gets the frame where that screen shows it.
+        let over = Place { rect: [1820, 50, 300, 200], ..place };
+        assert_eq!(own_frame(&over, [1920, 0, 1280, 720]).unwrap().rect, [-100., 50., 300., 200.]);
     }
 
     #[gpui::test]

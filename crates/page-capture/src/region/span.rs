@@ -1,8 +1,9 @@
 //! A new selection dragged over a screen's edge onto others: one rectangle on the desktop,
-//! of which each screen shows and gives its part. It can be captured or canceled; there is
-//! nothing to resize, nudge or draw on.
+//! of which each screen shows and gives its part. It can be captured, recorded or canceled;
+//! there is nothing to resize, nudge or draw on.
 
 use super::{Screen, Session, picture};
+use crate::scroll::Spot;
 use crate::selection::{Rect, Selection, scale};
 use unisic_capture::{Image, image::{Rgba, imageops}};
 use unisic_tools::Tool;
@@ -52,8 +53,7 @@ impl Session {
 
     fn spanned(&self, index: usize, p: (f64, f64)) -> Option<Span> {
         let screen = &self.screens[index];
-        // A recording and a scrolling capture take one screen.
-        let start = screen.selection.start().filter(|_| self.purpose.tools())?;
+        let start = screen.selection.start().filter(|_| self.spans)?;
         // Two pixels are no selection, as on one screen.
         if screen.selection.whole().contains(p) || (p.0 - start.0).abs() <= 2. || (p.1 - start.1).abs() <= 2. {
             return None;
@@ -98,7 +98,14 @@ impl Session {
         // From here on the span is the only selection there is.
         selection.clear();
         self.drawing.tools.pick(Tool::Select);
-        on
+        self.purpose.tools() && on
+    }
+
+    /// Where a recording of the span is: on the screen the drag ended on, past its edges.
+    pub(super) fn span_spot(&self) -> Option<Spot> {
+        let end = self.span?.end;
+        let [left, top, right, bottom] = self.outline(end)?.map(|v| v.round() as i32);
+        Some(Spot { rect: Rect { left, top, right, bottom }, window: false, ..self.screens[end].spot(&self.screens) })
     }
 
     /// The scale of the span's picture, the largest of its screens' so none loses pixels,

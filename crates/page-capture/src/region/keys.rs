@@ -202,6 +202,7 @@ mod tests {
             active_window: None,
             secondary_down: false,
             early: None,
+            spans: purpose.tools(),
             span: None,
         }
         });
@@ -551,7 +552,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_selection_over_two_screens_gives_way_and_recordings_take_one(cx: &mut TestAppContext) {
+    fn a_selection_over_two_screens_gives_way(cx: &mut TestAppContext) {
         let (shot, _) = session(Purpose::Shot, cx);
         let over = [(150., 20.), (250., 40.)];
         drag_over(&shot, &over, cx, |_, _| {});
@@ -564,6 +565,26 @@ mod tests {
         // A drag inside it does nothing, one beside it starts over.
         drag_over(&shot, &[(160., 30.), (180., 60.)], cx, |s, _| assert!(s.span.is_some() && !s.screens[0].selection.dragging()));
         drag_over(&shot, &[(10., 10.), (60., 50.)], cx, |s, _| assert!(s.span.is_none() && rect(s, 0).width() == 50));
+    }
+
+    #[gpui::test]
+    fn a_recording_takes_an_area_over_two_screens_where_its_source_can(cx: &mut TestAppContext) {
+        let over = [(150., 20.), (250., 40.)];
+        for purpose in [Purpose::Video, Purpose::Gif] {
+            let (session, picked) = session(purpose, cx);
+            session.update(cx, |s, cx| {
+                s.spans = true;
+                settings::set(cx, "captureOnRelease", true);
+            });
+            drag_over(&session, &over, cx, |s, _| assert!(s.span.is_some(), "{purpose:?}"));
+            assert!(picked.borrow().is_none(), "a recording starts on the button, not on release");
+            press(&session, "enter", 0, cx);
+            assert!(matches!(*picked.borrow(), Some(Ok(None))), "a place, no picture");
+            // Told from B, where the drag ended: A's 50 desktop pixels are 100 of B's.
+            let spot = session.read_with(cx, |s, _| s.spot.take()).unwrap();
+            assert_eq!((spot.name.as_str(), spot.geometry, spot.window), ("B", [200, 0, 100, 50], false));
+            assert_eq!(spot.rect, Rect { left: -100, top: 40, right: 100, bottom: 80 });
+        }
         for purpose in [Purpose::Video, Purpose::Gif, Purpose::Scroll] {
             let (session, _) = session(purpose, cx);
             drag_over(&session, &over, cx, |s, _| assert_eq!((s.span, rect(s, 0).right), (None, 200), "{purpose:?}"));

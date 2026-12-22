@@ -94,7 +94,8 @@ impl Pointer {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     /// `rect` (x, y, width, height, logical desktop layout) on the monitor whose
-    /// logical geometry is `screen` and which shows `scale` pixels per logical one.
+    /// logical geometry is `screen` and which shows `scale` pixels per logical one. Over
+    /// several monitors (see [`spans`]), `screen` holds them all and `scale` is the largest.
     /// A whole screen is the area that equals its monitor. `name` is that monitor's,
     /// `monitors` the geometry of every one: the portal's answer is checked against them.
     Area { rect: [i32; 4], screen: [i32; 4], scale: f64, name: String, monitors: Vec<[i32; 4]> },
@@ -128,6 +129,16 @@ impl Backend {
     }
 }
 
+/// Whether an area may reach over several screens: Windows, an X server and KWin hand out
+/// any rectangle of the desktop, the portal and ScreenCaptureKit one screen a stream. Asks
+/// KWin, so it is for another thread.
+pub fn spans() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::x11::session() || unisic_capture::AreaGrabber::open().is_ok();
+    #[cfg(not(target_os = "linux"))]
+    cfg!(windows)
+}
+
 /// Opens the first frame source that works for `target`. May block on the portal's dialog.
 #[cfg(target_os = "linux")]
 pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Result<Box<dyn FrameSource>, String> {
@@ -155,6 +166,10 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32) -> Res
             // as a screen recording, a region drawn over all of one too; tell them apart in
             // Target when that matters.
             let region = rect != screen;
+            // An area over several screens, and KWin gave nothing: no dialog could share it.
+            if !monitors.is_empty() && !monitors.contains(screen) {
+                return Err(tr("Selected recording region is outside the chosen screen stream").into());
+            }
             let token = if region && !name.is_empty() { format!("record/portalRestoreTokenMonitor@{name}") } else { "record/portalRestoreTokenMonitor".into() };
             // With several monitors the share dialog is the screen picker: a token would skip it
             // and replay whatever was shared, the whole desktop too.

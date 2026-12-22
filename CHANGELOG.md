@@ -38,7 +38,7 @@ the toggled language. Keep the newest version at the top.
 - **Clips of several lengths**: Settings, Clips has four more hotkeys, each saving a clip of its own length (30 s, 1, 2 and 5 minutes to begin with), so one shortcut can save the last 30 seconds and another the last minute. They have no keys until you record some. Instant replay keeps as much as the longest one in use needs.
 - **Strength of the Blur tool**: its options in the editor and the overlay have Blur, from 10 px (as before) to 100 px, for the next mark or the one selected.
 - **Right-click cancels a capture**: on the capture overlay the secondary mouse button does what Escape does; on a mark it deletes that mark instead.
-- **One area across several screens**: a screenshot area can be dragged from one screen onto the next and is saved as one picture.
+- **One area across several screens**: an area can be dragged from one screen onto the next and is saved as one picture. On Windows, KDE and X11 a video or GIF records such an area too, with its frame on every screen it is on.
 - **Marks before the area**: with Capture on release on, the overlay's tools work before you select: draw anywhere on the screen, then drag the area to capture.
 - **Sound switches while picking an area to record**: the badge at the top of the screen has a speaker and a microphone that turn system audio and the microphone on or off, for this recording already.
 - **Capture toolbar redrawn**: Capture is the one filled button, scrolling capture has an icon of its own, and what is not a drawing tool sits apart from the tools.
@@ -137,7 +137,7 @@ the toggled language. Keep the newest version at the top.
 - **Klipy o kilku długościach**: Ustawienia, Klipy mają cztery dodatkowe skróty, każdy zapisuje klip o własnej długości (na start 30 s, 1, 2 i 5 minut), więc jeden skrót może zapisać ostatnie 30 sekund, a drugi ostatnią minutę. Nie mają klawiszy, dopóki ich nie nagrasz. Powtórka błyskawiczna trzyma tyle, ile potrzebuje najdłuższy używany skrót.
 - **Siła narzędzia Rozmycie**: w jego opcjach w edytorze i na nakładce jest Rozmycie, od 10 px (jak dotąd) do 100 px, dla następnego albo zaznaczonego.
 - **Prawy przycisk myszy anuluje przechwytywanie**: na nakładce drugi przycisk myszy robi to samo co Escape, a na elemencie usuwa ten element.
-- **Jeden obszar przez kilka ekranów**: obszar zrzutu można przeciągnąć z jednego ekranu na następny i zapisuje się jako jeden obraz.
+- **Jeden obszar przez kilka ekranów**: obszar można przeciągnąć z jednego ekranu na następny i zapisuje się jako jeden obraz. Na Windows, KDE i X11 taki obszar nagra też wideo lub GIF, z ramką na każdym ekranie, na którym leży.
 - **Rysowanie przed zaznaczeniem**: z włączonym zrzutem po puszczeniu myszy narzędzia nakładki działają przed zaznaczeniem: rysujesz gdziekolwiek na ekranie, a potem przeciągasz obszar do przechwycenia.
 - **Przełączniki dźwięku przy wybieraniu obszaru do nagrania**: plakietka u góry ekranu ma głośnik i mikrofon, które włączają i wyłączają dźwięk systemowy oraz mikrofon, już dla tego nagrania.
 - **Nowy wygląd paska przechwytywania**: jedyny wypełniony przycisk to Przechwyć, przechwytywanie z przewijaniem ma własną ikonę, a to, co nie jest narzędziem do rysowania, stoi osobno.

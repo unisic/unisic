@@ -70,6 +70,8 @@ struct Session {
     secondary_down: bool,
     /// With capture on release, the screen drawn on while nothing is selected; see `draw_here`.
     early: Option<usize>,
+    /// Whether a drag past a screen's edge goes on onto the next one.
+    spans: bool,
     /// A selection over more than one screen, in place of a screen's own.
     span: Option<span::Span>,
 }
@@ -96,7 +98,7 @@ pub(crate) fn discard_active_window() {
 /// A rectangle picked for something that is not a shot (a recording).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
-    /// The monitor it is on: its name and logical geometry.
+    /// The monitor it is on, or the one of several it is told from: its name and logical geometry.
     pub screen: String,
     pub geometry: [i32; 4],
     /// x, y, width, height in the desktop's logical layout.
@@ -107,10 +109,11 @@ pub struct Place {
 
 /// The overlays with the plain selection only, no drawing tools, named for `purpose`
 /// (a recording). A bare click on one of `windows` (desktop frames, the front one first)
-/// selects it. Calls `done` once with the place and, when a click picked a window and the
+/// selects it, and with `spans` a drag goes on over other screens. Calls `done` once with the place and, when a click picked a window and the
 /// selection is still that, the window's desktop frame; None when cancelled.
 pub fn pick(
     purpose: Purpose,
+    spans: bool,
     monitors: Vec<Monitor>,
     windows: Vec<[i32; 4]>,
     owner: Option<WindowId>,
@@ -118,7 +121,7 @@ pub fn pick(
     done: impl FnOnce(Result<Option<(Place, Option<[i32; 4]>)>, String>, &mut App) + 'static,
 ) {
     let frames = windows.clone();
-    open_with(purpose, monitors, windows, owner, cx, move |picked, spot, cx| {
+    open_with(purpose, spans, monitors, windows, owner, cx, move |picked, spot, cx| {
         let place = picked.map(|_| {
             spot.map(|s| {
                 let [gx, gy, gw, gh] = s.geometry;
@@ -147,7 +150,8 @@ pub fn open(
     cx: &mut App,
     done: impl FnOnce(Picked, &mut App) + 'static,
 ) {
-    open_with(purpose, monitors, Vec::new(), owner, cx, move |picked, spot, cx| hand_off(purpose, owner, picked, spot, cx, done))
+    // A scrolling capture takes one screen.
+    open_with(purpose, purpose.tools(), monitors, Vec::new(), owner, cx, move |picked, spot, cx| hand_off(purpose, owner, picked, spot, cx, done))
 }
 
 /// How a session ends: a shot goes to `done`, a spot starts the scrolling capture, which
@@ -219,6 +223,7 @@ pub fn handoff_check(owner: Option<WindowId>, cx: &mut App) -> String {
 /// `done` also gets where the selection was when the session ended on a spot, not a crop.
 fn open_with(
     purpose: Purpose,
+    spans: bool,
     monitors: Vec<Monitor>,
     windows: Vec<[i32; 4]>,
     owner: Option<WindowId>,
@@ -254,7 +259,7 @@ fn open_with(
     let done = move |picked: Picked, cx: &mut App| done(picked, taken.take(), cx);
     let session = cx.new(|cx: &mut Context<Session>| {
         let (drawing, memory) = new_drawing(purpose, cx);
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _watch: watch(owner, cx), memory, shown: None, drawing, spot, purpose, scroll_ok: false, active_window: None, secondary_down: false, early: None, span: None }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _watch: watch(owner, cx), memory, shown: None, drawing, spot, purpose, scroll_ok: false, active_window: None, secondary_down: false, early: None, spans, span: None }
     });
     cx.set_global(CopyAsked(false));
     cx.set_global(ReadTextAsked(false));
@@ -498,6 +503,10 @@ impl Session {
     fn confirm(&mut self, cx: &mut Context<Self>) {
         self.edit_commit();
         self.take_early();
+        if let Some(spot) = self.span_spot().filter(|_| !self.purpose.tools()) {
+            self.spot.set(Some(spot));
+            return self.finish(Ok(None), cx);
+        }
         if let Some(stitch) = self.stitch() {
             let Some(done) = self.done.take() else { return };
             self.done = Some(Box::new(move |_, cx| {

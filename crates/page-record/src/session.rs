@@ -283,6 +283,34 @@ fn hide(owner: Option<AnyWindowHandle>, on: bool, cx: &mut AsyncApp) {
     }
 }
 
+/// The whole of `monitor`.
+fn screen_place(monitor: &Monitor) -> region::Place {
+    region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect: monitor.geometry, scale: scale_of(monitor) }
+}
+
+/// The recorded area on every one of `screens` it reaches onto, the picked one first. A
+/// pixel over the edge is a fractional scale's rounding, not another screen.
+fn reach(picked: region::Place, screens: &[region::Place]) -> Vec<region::Place> {
+    let [x, y, w, h] = picked.rect;
+    let on = |s: &&region::Place| {
+        let [sx, sy, sw, sh] = s.geometry;
+        s.geometry != picked.geometry && (x + w).min(sx + sw) - x.max(sx) > 1 && (y + h).min(sy + sh) - y.max(sy) > 1
+    };
+    let others: Vec<_> = screens.iter().filter(on).map(|s| region::Place { rect: picked.rect, ..s.clone() }).collect();
+    std::iter::once(picked).chain(others).collect()
+}
+
+/// What to record for an area on `places`, as [`reach`] gives them.
+fn area_target(places: &[region::Place], screens: &[region::Place]) -> Option<Target> {
+    let first = places.first()?;
+    let (screen, scale) = places.iter().fold((first.geometry, first.scale), |([x, y, w, h], scale), p| {
+        let [px, py, pw, ph] = p.geometry;
+        let (left, top) = (x.min(px), y.min(py));
+        ([left, top, (x + w).max(px + pw) - left, (y + h).max(py + ph) - top], scale.max(p.scale))
+    });
+    Some(Target::Area { rect: first.rect, screen, scale, name: first.screen.clone(), monitors: screens.iter().map(|s| s.geometry).collect() })
+}
+
 /// The monitor `rect` starts on, else the first.
 fn monitor_of(monitors: &[Monitor], rect: [i32; 4]) -> Option<&Monitor> {
     let holds = |m: &&Monitor| {
@@ -342,7 +370,8 @@ fn switched(audio: &mut Audio, asked: &Audio, now: &Audio) {
 async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<Session>, cx: &mut AsyncApp) -> Ended {
     let Request { kind, output, mut options, path, backend, area, screen } = request;
     let asked = cx.update(|cx| crate::options(cx).audio);
-    let mut place = None;
+    // Where the frame shows: a place for every screen the area is on.
+    let mut places = Vec::new();
     // Where the countdown of a screen or window recording shows: that screen, else the first.
     let mut whole = None;
     let target = match kind {
@@ -350,13 +379,13 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         // recorded by itself; W there, or a drawn rectangle, records that area of the screen.
         #[cfg(target_os = "macos")]
         Kind::Window if dev_window_pids().is_empty() => {
-            let Some((picked, window, all)) = pick_area(output, true, owner, cx).await? else { return Ok(None) };
+            let Some((picked, window, screens)) = pick_area(output, true, owner, cx).await? else { return Ok(None) };
             let target = match window {
-                Some(at) => Target::Window { of: Vec::new(), skip: Some(std::process::id()), at: Some(at) },
-                None => Target::Area { rect: picked.rect, screen: picked.geometry, scale: picked.scale, name: picked.screen.clone(), monitors: all },
+                Some(at) => Some(Target::Window { of: Vec::new(), skip: Some(std::process::id()), at: Some(at) }),
+                None => area_target(&picked, &screens),
             };
-            place = Some(picked);
-            target
+            places = picked;
+            target.ok_or_else(|| tr("No screen is available to record"))?
         }
         // AppContext::startVideoWindow: the user picks it; the dev hook names its process instead.
         #[cfg(not(windows))]
@@ -374,7 +403,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 cx.update(|cx| unisic_kit::feedback::show_toast(cx, tr("No window to record. Click the window first, then start the recording."), true));
                 return Ok(None);
             };
-            place = Some(region::Place { screen: name, geometry, rect, scale: 1. });
+            places = vec![region::Place { screen: name, geometry, rect, scale: 1. }];
             Target::Window { of, skip: Some(std::process::id()), at: None }
         }
         Kind::Screen => {
@@ -383,26 +412,27 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 Some(name) => monitors.iter().find(|m| &m.name == name).ok_or_else(|| format!("no screen named {name}"))?,
                 None => monitors.first().ok_or_else(|| tr("No screen is available to record"))?,
             };
-            whole = Some(region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect: monitor.geometry, scale: scale_of(monitor) });
+            whole = Some(screen_place(monitor));
             let all = monitors.iter().map(|m| m.geometry).collect();
             Target::Area { rect: monitor.geometry, screen: monitor.geometry, scale: scale_of(monitor), name: monitor.name.clone(), monitors: all }
         }
         Kind::Region => {
-            let geometries = |monitors: &[Monitor]| monitors.iter().map(|m| m.geometry).collect::<Vec<_>>();
-            let (picked, all) = match area {
+            let all;
+            (places, all) = match area {
                 Some(rect) => {
-                    let monitors = cx.background_spawn(async { screens() }).await?;
+                    let (monitors, spans) = cx.background_spawn(async { (screens(), source::spans()) }).await;
+                    let monitors = monitors?;
                     let monitor = monitor_of(&monitors, rect).ok_or_else(|| tr("No screen is available to record"))?;
-                    (region::Place { screen: monitor.name.clone(), geometry: monitor.geometry, rect, scale: scale_of(monitor) }, geometries(&monitors))
+                    let picked = region::Place { rect, ..screen_place(monitor) };
+                    let screens: Vec<_> = monitors.iter().map(screen_place).collect();
+                    (if spans { reach(picked, &screens) } else { vec![picked] }, screens)
                 }
                 None => match pick_area(output, false, owner, cx).await? {
-                    Some((picked, _, all)) => (picked, all),
+                    Some((picked, _, screens)) => (picked, screens),
                     None => return Ok(None),
                 },
             };
-            let target = Target::Area { rect: picked.rect, screen: picked.geometry, scale: picked.scale, name: picked.screen.clone(), monitors: all };
-            place = Some(picked);
-            target
+            area_target(&places, &all).ok_or_else(|| tr("No screen is available to record"))?
         }
     };
     cx.update(|cx| {
@@ -429,15 +459,22 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         cx.notify();
     });
     let open = async |place: region::Place, mode, reference, cx: &mut AsyncApp| {
-        let frame = border::open(place.clone(), mode, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok();
+        border::open(place, mode, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok()
+    };
+    // The frame around an area, a window on every screen it is on; the first has the badge.
+    let surround = async |places: &[region::Place], cx: &mut AsyncApp| {
+        let mut frame = Vec::new();
+        for (i, place) in places.iter().enumerate() {
+            frame.extend(open(place.clone(), if i == 0 { Mode::Frame } else { Mode::Part }, None, cx).await);
+        }
         // A helper's frame is no window of ours: KWin's frames hold it already.
-        if frame.as_ref().is_some_and(border::Frame::own) && mode == Mode::Frame {
-            cx.update(|cx| crate::replay::set_frame(Some(place), cx));
+        if frame.iter().any(border::Frame::own) {
+            cx.update(|cx| crate::replay::set_frame(places.to_vec(), cx));
         }
         frame
     };
     let phase = |cx: &mut AsyncApp| cx.update(|cx| status(cx)).map(|s| s.phase);
-    let mut frame = None;
+    let mut frame = Vec::new();
     if countdown > 0 || cue {
         // The source first (a portal's share dialog), then the countdown and the start cue: startRecorderCountdown.
         while phase(cx) == Some(Phase::Starting) {
@@ -453,14 +490,14 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             set(countdown, cx);
             // A region counts down inside its frame; a screen or window has none, so the
             // number alone shows in the middle of the screen and goes before the first frame.
-            let (over, shown) = match (&place, whole.clone()) {
+            let (over, shown) = match whole.clone() {
                 // Only the start cue to wait for: no number to show anywhere.
                 _ if countdown == 0 => (None, true),
-                (Some(place), _) => {
-                    frame = open(place.clone(), Mode::Frame, None, cx).await;
-                    (None, frame.is_some())
+                _ if !places.is_empty() => {
+                    frame = surround(&places, cx).await;
+                    (None, !frame.is_empty())
                 }
-                (None, whole) => {
+                whole => {
                     // A window's place is unknown on Wayland: the disc shows on the screen under
                     // the pointer, sized to the window's stream.
                     let (whole, reference) = match whole {
@@ -519,8 +556,8 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     if phase(cx) != Some(Phase::Done) {
         // Not at the trigger: the countdown may show as a toast inside that window.
         hide(owner, true, cx);
-        if let (None, Some(place)) = (&frame, place) {
-            frame = open(place, Mode::Frame, None, cx).await;
+        if frame.is_empty() {
+            frame = surround(&places, cx).await;
         }
     }
     // A whole screen gets the badge alone, once the source says its frames leave the badge out.
@@ -537,7 +574,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             // Windows leaves the frame's windows out of every capture (border::open).
             let hides = cfg!(windows) || session.update(cx, |s, _| s.recorder.as_ref().and_then(Recorder::hides_own_windows)) == Some(true);
             if let (Some(whole), true) = (badge.take(), hides) {
-                frame = open(whole, Mode::Badge, None, cx).await;
+                frame.extend(open(whole, Mode::Badge, None, cx).await);
             }
         }
         let problems = session.update(cx, |s, _| s.recorder.as_ref().map(Recorder::take_problems));
@@ -549,10 +586,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             hide(owner, false, cx);
             // Nothing is recorded any more: the frame and its badge go, the toast and then the
             // notification say how the file is coming along.
-            if let Some(frame) = frame.take() {
-                frame.remove(cx);
-                cx.update(|cx| crate::replay::set_frame(None, cx));
-            }
+            close(&mut frame, cx);
             cx.update(|cx| unisic_kit::feedback::show_toast(cx, tr("Encoding…"), false));
             save.get_or_insert_with(crate::saves::Save::begin);
         }
@@ -561,15 +595,20 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             session.update(cx, |_, cx| cx.notify());
         }
     }
-    if let Some(frame) = frame {
-        frame.remove(cx);
-        cx.update(|cx| crate::replay::set_frame(None, cx));
-    }
+    close(&mut frame, cx);
     let recorder = session.update(cx, |s, _| s.recorder.take());
     match recorder {
         // Joining a thread that has said it is done; still off the UI thread.
         Some(recorder) => cx.background_spawn(async move { recorder.finish() }).await,
         None => Ok(None),
+    }
+}
+
+/// Takes the recording's frame off every screen.
+fn close(frame: &mut Vec<border::Frame>, cx: &mut AsyncApp) {
+    if !frame.is_empty() {
+        frame.drain(..).for_each(|part| part.remove(cx));
+        cx.update(|cx| crate::replay::set_frame(Vec::new(), cx));
     }
 }
 
@@ -584,9 +623,9 @@ fn folder(videos: &str, month: Option<&String>) -> Option<PathBuf> {
 }
 
 /// The region overlays over the frozen screens, with the windows a click picks when
-/// `windows`: the place picked, the frame of the window a click picked, and every
-/// monitor's geometry; None when cancelled.
-async fn pick_area(output: Output, windows: bool, owner: Option<AnyWindowHandle>, cx: &mut AsyncApp) -> Result<Option<(region::Place, Option<[i32; 4]>, Vec<[i32; 4]>)>, String> {
+/// `windows`: the area on each screen it is on, the frame of the window a click picked, and
+/// every screen; None when cancelled.
+async fn pick_area(output: Output, windows: bool, owner: Option<AnyWindowHandle>, cx: &mut AsyncApp) -> Result<Option<(Vec<region::Place>, Option<[i32; 4]>, Vec<region::Place>)>, String> {
     // A capture may have begun since the start.
     if cx.update(page_capture::in_flight) {
         return Ok(None);
@@ -595,17 +634,18 @@ async fn pick_area(output: Output, windows: bool, owner: Option<AnyWindowHandle>
     hide(owner, true, cx);
     // kSelfHideSettleMs: let the compositor show a frame without us.
     cx.background_executor().timer(Duration::from_millis(180)).await;
-    let (frozen, windows) = cx.background_spawn(async move { (region::freeze(false), if windows { listed_windows() } else { Vec::new() }) }).await;
+    let (frozen, windows, spans) = cx.background_spawn(async move { (region::freeze(false), if windows { listed_windows() } else { Vec::new() }, source::spans()) }).await;
     let (tx, rx) = futures_channel();
-    let all = frozen.as_ref().map(|m| m.iter().map(|m| m.geometry).collect()).unwrap_or_default();
+    let screens: Vec<_> = frozen.iter().flatten().map(screen_place).collect();
+    let purpose = if matches!(output, Output::Gif) { region::Purpose::Gif } else { region::Purpose::Video };
     match frozen {
-        Ok(monitors) => cx.update(|cx| region::pick(if matches!(output, Output::Gif) { region::Purpose::Gif } else { region::Purpose::Video }, monitors, windows, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
+        Ok(monitors) => cx.update(|cx| region::pick(purpose, spans, monitors, windows, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
         Err(e) => tx(Err(e.to_string())),
     }
     let picked = rx.await;
     cx.update(|cx| page_capture::set_in_flight(false, cx));
     hide(owner, false, cx);
-    Ok(picked?.map(|(place, window)| (place, window, all)))
+    Ok(picked?.map(|(place, window)| (if spans { reach(place, &screens) } else { vec![place] }, window, screens)))
 }
 
 fn listed_windows() -> Vec<[i32; 4]> {
@@ -658,6 +698,28 @@ mod tests {
         assert_eq!(monitor_of(&monitors, [2559, 1439, 50, 50]).unwrap().name, "left");
         assert_eq!(monitor_of(&monitors, [9000, 0, 1, 1]).unwrap().name, "left");
         assert_eq!(scale_of(&monitors[0]), 2.);
+    }
+
+    #[test]
+    fn an_area_over_two_screens_has_a_place_on_each_and_one_target() {
+        let screen = |name: &str, geometry: [i32; 4], scale| region::Place { screen: name.into(), geometry, rect: geometry, scale };
+        let screens = [screen("A", [-1920, 357, 1920, 1080], 1.), screen("B", [0, 0, 2560, 1440], 1.5), screen("C", [2560, 0, 1920, 1080], 2.)];
+        let on = |i: usize, rect| region::Place { rect, ..screens[i].clone() };
+        let over = [-400, 600, 800, 300];
+        let places = reach(on(1, over), &screens);
+        assert_eq!(places, [on(1, over), on(0, over)], "the picked one first");
+        let monitors = screens.iter().map(|s| s.geometry).collect::<Vec<_>>();
+        let target = Target::Area { rect: over, screen: [-1920, 0, 4480, 1440], scale: 1.5, name: "B".into(), monitors: monitors.clone() };
+        assert_eq!(area_target(&places, &screens), Some(target));
+
+        // On one screen the target is that screen's, as before, also a rounding pixel past its edge.
+        for rect in [[100, 100, 300, 200], [2261, 100, 300, 200], [0, 0, 2560, 1440]] {
+            let places = reach(on(1, rect), &screens);
+            assert_eq!(places, [on(1, rect)]);
+            let target = Target::Area { rect, screen: screens[1].geometry, scale: 1.5, name: "B".into(), monitors: monitors.clone() };
+            assert_eq!(area_target(&places, &screens), Some(target));
+        }
+        assert_eq!(area_target(&[], &screens), None);
     }
 
     #[gpui::test]

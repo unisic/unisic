@@ -63,6 +63,7 @@ the toggled language. Keep the newest version at the top.
 **Fixed**
 - **Global hotkeys**: a slow portal is waited for, a dead one no longer holds the shortcut, and a set it refused is bound again at the next start.
 - **Screenshots through the portal** give up after 30 seconds instead of waiting forever, and a timeout no longer opens the portal dialog.
+- **Screenshot permission kept to Unisic**: for screenshots without a dialog, Unisic also gave the portal's permission to every app the portal cannot identify. A portal that lets apps name themselves now gets it for Unisic alone (Linux). A permission written earlier stays until you remove it.
 - **Emergency stop of a recording**: Ctrl+Escape, its default chord, is bound again on every system; the name "Escape" was not read as the Esc key.
 - **System sound of recordings and clips apart**: turning Record system audio off for recordings turned it off for clips too. Each has its own switch now; the volume stays shared.
 - **Frames missing from recordings**: with system audio and separate application tracks on, the defaults, a recording or a clip could keep only a third of its frames, as the silent tracks held the picture back. It keeps the frame rate you picked now (Linux).
@@ -175,6 +176,7 @@ the toggled language. Keep the newest version at the top.
 **Naprawione**
 - **Globalne skróty**: na wolny portal aplikacja czeka, martwy nie blokuje skrótu, a zestaw, którego odmówił, jest wiązany ponownie przy następnym starcie.
 - **Zrzuty przez portal** poddają się po 30 sekundach zamiast czekać bez końca, a przekroczony czas nie otwiera już okna portalu.
+- **Zgoda na zrzuty tylko dla Unisic**: na potrzeby zrzutów bez okna Unisic dawał zgodę portalu także każdej aplikacji, której portal nie rozpoznaje. Portal, w którym aplikacja może się przedstawić, dostaje ją teraz tylko dla Unisic (Linux). Zgoda zapisana wcześniej zostaje, dopóki jej nie usuniesz.
 - **Awaryjne zatrzymanie nagrania**: Ctrl+Escape, domyślny skrót, znów działa na każdym systemie; nazwa „Escape” nie była czytana jako klawisz Esc.
 - **Dźwięk systemowy osobno dla nagrań i klipów**: wyłączenie Nagrywaj dźwięk systemowy dla nagrań wyłączało go też w klipach. Teraz każde ma własny przełącznik, a głośność zostaje wspólna.
 - **Klatki ginące z nagrań**: z domyślnie włączonym dźwiękiem systemowym i osobnymi ścieżkami aplikacji nagranie albo klip mogły zachować tylko jedną trzecią klatek, bo ciche ścieżki wstrzymywały obraz. Teraz trzymają wybraną liczbę klatek na sekundę (Linux).

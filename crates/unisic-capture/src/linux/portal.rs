@@ -85,11 +85,15 @@ fn within(bus: &Connection, responses: &mut MessageIterator, limit: Duration) ->
 }
 
 /// The ids the portal may file this app's screenshot permission under: the flatpak id
-/// alone in a sandbox, else the desktop file name, the "" bucket of unidentified host
-/// apps and the systemd scope's app id (PortalScreenshot::candidateAppIds).
-fn app_ids(flatpak: Option<String>, cgroup: &str) -> Vec<String> {
+/// alone in a sandbox and the desktop file name alone once `registered` under it, else
+/// also the "" bucket of unidentified host apps and the systemd scope's app id
+/// (PortalScreenshot::candidateAppIds, which grants them all every time).
+fn app_ids(flatpak: Option<String>, registered: bool, cgroup: &str) -> Vec<String> {
     if let Some(id) = flatpak.filter(|id| !id.is_empty()) {
         return vec![id];
+    }
+    if registered {
+        return vec![crate::DESKTOP_ID.to_string()];
     }
     let mut ids = vec![crate::DESKTOP_ID.to_string(), String::new()];
     if let Some(scoped) = scope_app_id(cgroup).filter(|id| !ids.contains(id)) {
@@ -114,10 +118,11 @@ fn scope_app_id(cgroup: &str) -> Option<String> {
 
 /// ensureSilentPermission: a "yes" in the permission store's screenshot table, or GNOME
 /// 43+ and Plasma 6.4+ ask before a silent shot. The "" grant covers every unidentified
-/// host app, the trade-off the original takes. A store that is not there changes nothing.
-pub fn grant_silent(bus: &Connection) {
+/// host app, so only a portal that cannot tell who we are gets it. A store that is not
+/// there changes nothing.
+fn grant_silent(bus: &Connection, registered: bool) {
     let cgroup = fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
-    for id in app_ids(std::env::var("FLATPAK_ID").ok(), &cgroup) {
+    for id in app_ids(std::env::var("FLATPAK_ID").ok(), registered, &cgroup) {
         let store = "org.freedesktop.impl.portal.PermissionStore";
         let args = ("screenshot", true, "screenshot", id.as_str(), vec!["yes"]);
         let _ = bus.call_method(Some(store), "/org/freedesktop/impl/portal/PermissionStore", Some(store), "SetPermission", &args);
@@ -134,10 +139,10 @@ fn request(interactive: bool) -> Result<Image, String> {
     // permission every other unidentified host app shares. Older portals lack it.
     // Per connection, so on the one the request goes out on.
     let no_options = HashMap::<&str, Value>::new();
-    let _ = bus.call_method(DEST, PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(crate::DESKTOP_ID, no_options));
+    let registered = bus.call_method(DEST, PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(crate::DESKTOP_ID, no_options)).is_ok();
     // Before each silent one: a refused dialog leaves a "no" that fails every later one.
     if !interactive {
-        grant_silent(bus);
+        grant_silent(bus, registered);
     }
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let token = format!("unisic_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
@@ -195,10 +200,23 @@ mod tests {
         assert_eq!(scope("app-foo-1234.scope").as_deref(), Some("foo"));
         assert_eq!(scope("app-org.kde.konsole@x.service"), None);
         assert_eq!(scope("session-2.scope"), None);
-        let ids = app_ids(None, "0::/user.slice/app-gnome-org.gnome.Terminal-9.scope");
-        assert_eq!(ids, [crate::DESKTOP_ID, "", "org.gnome.Terminal"]);
-        assert_eq!(app_ids(None, &format!("0::/user.slice/app-gnome-{}-9.scope", crate::DESKTOP_ID)).len(), 2);
-        assert_eq!(app_ids(Some("app.unisic.Unisic".into()), "anything"), ["app.unisic.Unisic"]);
+        let terminal = "0::/user.slice/app-gnome-org.gnome.Terminal-9.scope";
+        assert_eq!(app_ids(None, false, terminal), [crate::DESKTOP_ID, "", "org.gnome.Terminal"]);
+        assert_eq!(app_ids(None, true, terminal), [crate::DESKTOP_ID], "a portal that knows us opens nothing to the others");
+        assert_eq!(app_ids(None, false, &format!("0::/user.slice/app-gnome-{}-9.scope", crate::DESKTOP_ID)).len(), 2);
+        assert_eq!(app_ids(Some("app.unisic.Unisic".into()), false, "anything"), ["app.unisic.Unisic"]);
+    }
+
+    #[test]
+    #[ignore = "needs a session with a portal and our desktop file: run it in a sealed one"]
+    fn a_silent_shot_gets_the_permission_for_us_alone() {
+        let image = request(false).unwrap();
+        assert!(image.width() > 0 && image.height() > 0);
+        let bus = Connection::session().unwrap();
+        let store = "org.freedesktop.impl.portal.PermissionStore";
+        let reply = bus.call_method(Some(store), "/org/freedesktop/impl/portal/PermissionStore", Some(store), "Lookup", &("screenshot", "screenshot")).unwrap();
+        let (granted, _): (HashMap<String, Vec<String>>, OwnedValue) = reply.body().deserialize().unwrap();
+        assert_eq!(granted, HashMap::from([(crate::DESKTOP_ID.to_string(), vec!["yes".to_string()])]));
     }
 
     #[test]

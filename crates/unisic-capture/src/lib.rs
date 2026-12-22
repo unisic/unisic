@@ -103,13 +103,6 @@ pub fn next_backend() -> (String, bool) {
     platform::next_backend()
 }
 
-/// Writes the portal's silent screenshot permission for this app. Blocks for a few
-/// D-Bus calls; nothing to do off Linux.
-pub fn grant_silent_screenshot() {
-    #[cfg(target_os = "linux")]
-    linux::grant_silent();
-}
-
 /// Keeps our windows titled `caption` over the others, or lets them go again. Blocks
 /// for a moment. Err where nothing can be asked (anything but KWin so far).
 pub fn keep_window_above(caption: &str, on: bool) -> Result<(), String> {

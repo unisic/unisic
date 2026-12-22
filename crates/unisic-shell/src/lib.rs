@@ -258,10 +258,9 @@ fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<E
 }
 
 /// Whether this run touches the desktop with `part`: "instance" (the socket), "hotkeys"
-/// (the registrations), "tray" (the icon), "autostart" (a stale entry rewritten) or
-/// "portal" (the screenshot grant). A dev run (UNISIC_GPUI_DATA or UNISIC_GPUI_PAGE set)
-/// does not, so test runs neither reach the instance the user has
-/// open nor leave rows in the desktop's shortcut settings. UNISIC_GPUI_SHELL decides it
+/// (the registrations), "tray" (the icon) or "autostart" (a stale entry rewritten). A dev
+/// run (UNISIC_GPUI_DATA or UNISIC_GPUI_PAGE set) does not, so test runs neither reach the
+/// instance the user has open nor leave rows in the desktop's shortcut settings. UNISIC_GPUI_SHELL decides it
 /// outright: on, off, or the parts to turn on ("instance,tray").
 pub fn desktop_enabled(part: &str) -> bool {
     match std::env::var("UNISIC_GPUI_SHELL").as_deref() {

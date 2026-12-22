@@ -497,7 +497,7 @@ selects it, level 0 cuts it out; any other word is a key such as `space`, `i`, `
 A run with `UNISIC_GPUI_DATA` or `UNISIC_GPUI_PAGE` set stays off the desktop: no
 instance socket, hotkeys, tray, autostart upkeep or portal screenshot grant (a run with
 `UNISIC_GPUI_CONFIG` set leaves the autostart entry alone too).
-`UNISIC_GPUI_SHELL=on|off|instance,hotkeys,tray,autostart,portal` overrides
+`UNISIC_GPUI_SHELL=on|off|instance,hotkeys,tray,autostart` overrides
 that, `UNISIC_GPUI_INSTANCE=<suffix>` gives a test run its own socket,
 `UNISIC_GPUI_HOTKEYS=portal` forces the portal backend, `=x11` the XGrabKey one, and `=none` plays a desktop with no
 backend (the shortcut stores then follow `XDG_CURRENT_DESKTOP` and `XDG_CONFIG_HOME`),

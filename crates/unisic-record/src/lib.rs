@@ -1466,7 +1466,8 @@ mod tests {
         for (name, pause) in [("once.mp4", false), ("once-paused.mp4", true)] {
             let mp4 = dir.join(name);
             let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, mp4.clone(), once.clone());
-            thread::sleep(Duration::from_millis(400));
+            // Its clock runs once ffmpeg is up: a pause that is over by then leaves nothing to cut.
+            assert!((0..2000).any(|_| { thread::sleep(Duration::from_millis(5)); rec.elapsed() >= Duration::from_millis(200) }), "{name} never started");
             if pause {
                 rec.set_paused(true);
                 thread::sleep(Duration::from_millis(600));

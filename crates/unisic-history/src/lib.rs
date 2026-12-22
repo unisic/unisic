@@ -55,6 +55,8 @@ pub fn cap(entries: &mut Vec<Entry>) -> Vec<Entry> {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
+    /// The original on Windows writes it with forward slashes; it reads back native.
+    #[serde(deserialize_with = "native")]
     pub file: PathBuf,
     /// A PNG in thumbs/; None when there is none, or it was found missing.
     pub thumb: Option<PathBuf>,
@@ -94,6 +96,11 @@ fn image() -> String {
 
 /// A timestamp, or the C++ Unisic's local time without an offset (Qt::ISODate); the
 /// epoch for anything else, as Qt keeps an entry whose time it cannot read.
+fn native<'de, D: serde::Deserializer<'de>>(de: D) -> Result<PathBuf, D::Error> {
+    let file = String::deserialize(de)?;
+    Ok(if cfg!(windows) { file.replace('/', "\\") } else { file }.into())
+}
+
 fn timestamp_or_local<'de, D: serde::Deserializer<'de>>(de: D) -> Result<jiff::Timestamp, D::Error> {
     let serde_json::Value::String(text) = serde_json::Value::deserialize(de)? else { return Ok(jiff::Timestamp::UNIX_EPOCH) };
     Ok(text
@@ -206,69 +213,105 @@ pub enum Change {
 
 /// Tells when history.json is replaced, by this process or another, and when a file in
 /// a folder that holds captures comes or goes, as HistoryStore's QFileSystemWatcher.
-/// Sleeps in the kernel between changes.
+/// Sleeps in the kernel between changes, or polls when no kernel watch is available.
 pub struct Watch {
     #[cfg(target_os = "linux")]
-    inotify: std::os::fd::OwnedFd,
+    inotify: Option<std::os::fd::OwnedFd>,
     // The data folder's watch.
     #[cfg(target_os = "linux")]
     list: i32,
     // One per folder that holds a capture; the kernel drops them all with the descriptor.
     #[cfg(target_os = "linux")]
     folders: std::collections::HashMap<PathBuf, i32>,
+    round: u32,
 }
 
-#[cfg(target_os = "linux")]
 impl Watch {
+    /// A poll-based watch, used off Linux and when the kernel refuses an inotify watch.
+    pub fn polling() -> Self {
+        Self {
+            #[cfg(target_os = "linux")]
+            inotify: None,
+            #[cfg(target_os = "linux")]
+            list: -1,
+            #[cfg(target_os = "linux")]
+            folders: Default::default(),
+            round: 0,
+        }
+    }
+
+    // Off Linux, and on Linux when inotify is unavailable: the list's time every second
+    // and the capture folders every fifth (a load and a stat a file, about a millisecond
+    // for a thousand entries); FindFirstChangeNotificationW per folder if that ever shows.
+    fn poll_wait(&mut self) -> io::Result<Change> {
+        std::thread::sleep(Duration::from_secs(1));
+        let round = self.round;
+        self.round = self.round.wrapping_add(1);
+        Ok(if round % 5 == 4 { Change::Folder } else { Change::List })
+    }
+
     /// HistoryStore::rebuildWatches: watches the folders the files of `entries` are in and
     /// lets go of those no entry is in any more. A folder that is not there now (an
     /// unmounted drive) is tried again on the next call.
     pub fn follow(&mut self, entries: &[Entry]) {
-        use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
-        let fd = self.inotify.as_raw_fd();
-        let wanted: HashSet<&Path> = entries.iter().filter_map(|e| e.file.parent()).filter(|d| !d.as_os_str().is_empty()).collect();
-        self.folders.retain(|dir, wd| {
-            let keep = wanted.contains(dir.as_path());
-            if !keep {
-                unsafe { libc::inotify_rm_watch(fd, *wd) };
-            }
-            keep
-        });
-        let events = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_ONLYDIR;
-        for dir in wanted {
-            if self.folders.contains_key(dir) {
-                continue;
-            }
-            let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { continue };
-            let wd = unsafe { libc::inotify_add_watch(fd, path.as_ptr(), events) };
-            // The data folder holding captures too keeps the one watch it has.
-            if wd >= 0 && wd != self.list {
-                self.folders.insert(dir.to_path_buf(), wd);
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+            let Some(fd) = self.inotify.as_ref().map(AsRawFd::as_raw_fd) else { return };
+            let wanted: HashSet<&Path> = entries.iter().filter_map(|e| e.file.parent()).filter(|d| !d.as_os_str().is_empty()).collect();
+            self.folders.retain(|dir, wd| {
+                let keep = wanted.contains(dir.as_path());
+                if !keep {
+                    unsafe { libc::inotify_rm_watch(fd, *wd) };
+                }
+                keep
+            });
+            let events = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO | libc::IN_CLOSE_WRITE | libc::IN_ONLYDIR;
+            for dir in wanted {
+                if self.folders.contains_key(dir) {
+                    continue;
+                }
+                let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { continue };
+                let wd = unsafe { libc::inotify_add_watch(fd, path.as_ptr(), events) };
+                // The data folder holding captures too keeps the one watch it has.
+                if wd >= 0 && wd != self.list {
+                    self.folders.insert(dir.to_path_buf(), wd);
+                }
             }
         }
+        #[cfg(not(target_os = "linux"))]
+        let _ = entries;
     }
 
     /// Blocks until the list on disk was written again, or a capture folder changed and
     /// has then been quiet for SETTLE.
-    pub fn wait(&self) -> io::Result<Change> {
-        let mut folder = false;
-        loop {
-            if folder && !self.ready(SETTLE)? {
-                return Ok(Change::Folder);
-            }
-            let (list, changed) = self.read()?;
-            folder |= changed;
-            // The load the list brings checks the folders too.
-            if list {
-                return Ok(if folder { Change::Folder } else { Change::List });
+    pub fn wait(&mut self) -> io::Result<Change> {
+        #[cfg(target_os = "linux")]
+        if self.inotify.is_some() {
+            let mut folder = false;
+            loop {
+                if folder && !self.ready(SETTLE)? {
+                    return Ok(Change::Folder);
+                }
+                let (list, changed) = self.read()?;
+                folder |= changed;
+                // The load the list brings checks the folders too.
+                if list {
+                    return Ok(if folder { Change::Folder } else { Change::List });
+                }
             }
         }
+        self.poll_wait()
     }
+}
 
+#[cfg(target_os = "linux")]
+impl Watch {
     // Whether an event is waiting, within `timeout`.
     fn ready(&self, timeout: Duration) -> io::Result<bool> {
         use std::os::fd::AsRawFd;
-        let mut poll = libc::pollfd { fd: self.inotify.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let Some(fd) = self.inotify.as_ref().map(AsRawFd::as_raw_fd) else { return Ok(false) };
+        let mut poll = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
         loop {
             let n = unsafe { libc::poll(&mut poll, 1, timeout.as_millis() as i32) };
             if n >= 0 {
@@ -283,12 +326,13 @@ impl Watch {
 
     // One read of the events waiting: whether history.json was written, whether a
     // capture folder changed.
-    fn read(&self) -> io::Result<(bool, bool)> {
+    fn read(&mut self) -> io::Result<(bool, bool)> {
         use std::os::fd::AsRawFd;
+        let Some(fd) = self.inotify.as_ref().map(AsRawFd::as_raw_fd) else { return Ok((false, false)) };
         // Room for a few events; each is a 16 byte header and the file's name.
         let mut events = [0u8; 4096];
         let n = loop {
-            let n = unsafe { libc::read(self.inotify.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
+            let n = unsafe { libc::read(fd, events.as_mut_ptr().cast(), events.len()) };
             if n >= 0 {
                 break n as usize;
             }
@@ -305,30 +349,23 @@ impl Watch {
             let len = u32::from_ne_bytes(events[at + 12..at + 16].try_into().unwrap()) as usize;
             let name = events.get(at + 16..at + 16 + len).unwrap_or_default();
             if wd == self.list {
+                if mask & libc::IN_IGNORED != 0 {
+                    return Err(io::Error::new(io::ErrorKind::NotFound, "history folder watch dropped"));
+                }
                 // The write is a rename onto history.json; the .tmp before it is not news.
                 list |= name.split(|&b| b == 0).next() == Some(b"history.json");
+            } else if mask & libc::IN_IGNORED != 0 {
+                // A watch let go in `follow` is already gone from `folders`; one the kernel
+                // dropped (deleted folder, remounted drive) is forgotten so `follow` retries.
+                let before = self.folders.len();
+                self.folders.retain(|_, v| *v != wd);
+                folder |= self.folders.len() < before;
             } else {
-                // A watch let go in `follow` says so once; that is not a change.
-                folder |= mask & libc::IN_IGNORED == 0;
+                folder = true;
             }
             at += 16 + len;
         }
         Ok((list, folder))
-    }
-}
-
-// ponytail: off Linux a poll, the list's time every second and the capture folders
-// every fifth (a load and a stat a file, about a millisecond for a thousand entries);
-// FindFirstChangeNotificationW per folder if that ever shows.
-#[cfg(not(target_os = "linux"))]
-impl Watch {
-    pub fn follow(&mut self, _entries: &[Entry]) {}
-
-    pub fn wait(&self) -> io::Result<Change> {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static ROUND: AtomicU32 = AtomicU32::new(0);
-        std::thread::sleep(Duration::from_secs(1));
-        Ok(if ROUND.fetch_add(1, Ordering::Relaxed) % 5 == 4 { Change::Folder } else { Change::List })
     }
 }
 
@@ -400,10 +437,10 @@ impl Store {
             if list < 0 {
                 return Err(io::Error::last_os_error());
             }
-            Ok(Watch { inotify, list, folders: Default::default() })
+            Ok(Watch { inotify: Some(inotify), list, folders: Default::default(), round: 0 })
         }
         #[cfg(not(target_os = "linux"))]
-        Ok(Watch {})
+        Ok(Watch::polling())
     }
 
     /// Records the capture just saved at `file`, its thumbnail made from `image`, the
@@ -516,8 +553,10 @@ impl Store {
         let to = renamed(&file, name).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a file name"))?;
         self.change(|entries| {
             if to != file {
-                // Only the case changes: on a filesystem that ignores case `to` is `file` itself.
-                let case_only = cfg!(any(windows, target_os = "macos")) && to.to_string_lossy().eq_ignore_ascii_case(&file.to_string_lossy());
+                // Only the case changes and the target is the source itself (case-insensitive
+                // volume): hard_link would see AlreadyExists, whereas on a case-sensitive
+                // volume a different file with the other case must not be replaced.
+                let case_only = to.to_string_lossy().to_lowercase() == file.to_string_lossy().to_lowercase() && same_file(&file, &to);
                 if case_only {
                     fs::rename(&file, &to)?;
                 } else {
@@ -672,10 +711,27 @@ pub fn trash_uploaded(file: &Path) -> io::Result<()> {
 /// Adds a capture just saved at `file` to the default store. A failure is printed on
 /// stderr and never fails the capture, which is on disk already; the entry then comes
 /// back without a thumbnail, for this session only.
+/// True when `a` and `b` resolve to the same existing file (as two case variants of
+/// one name do on a case-insensitive volume).
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        matches!((fs::symlink_metadata(a), fs::symlink_metadata(b)), (Ok(a), Ok(b)) if a.dev() == b.dev() && a.ino() == b.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+    }
+}
+
 /// `name` as a file beside `file`, with `file`'s extension unless it already ends in it.
 fn renamed(file: &Path, name: &str) -> Option<PathBuf> {
     let name = name.trim();
-    if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control())
+    {
         return None;
     }
     let ext = file.extension().map(|e| e.to_string_lossy()).unwrap_or_default();
@@ -785,7 +841,7 @@ mod tests {
     fn a_watch_wakes_when_the_list_is_written_and_not_before() {
         let dir = std::env::temp_dir().join(format!("unisic-history-watch-{}", std::process::id()));
         let store = Store::new(dir.clone());
-        let watch = store.watch().unwrap();
+        let mut watch = store.watch().unwrap();
         let (woke, heard) = std::sync::mpsc::channel();
         std::thread::spawn(move || woke.send(watch.wait().ok()));
         // Another file in the folder is not the list.
@@ -822,6 +878,37 @@ mod tests {
         assert_eq!(heard.recv_timeout(Duration::from_secs(5)), Ok(Some(Change::Folder)));
         assert!(at.elapsed() >= SETTLE);
         assert!(store.load().unwrap().is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_dropped_folder_watch_is_forgotten_and_readded() {
+        let dir = temp("dropped-watch");
+        let store = Store::new(dir.join("store"));
+        let shots = dir.join("shots");
+        fs::create_dir_all(&shots).unwrap();
+        let image = RgbaImage::new(4, 4);
+        let file = shots.join("a.png");
+        image.save(&file).unwrap();
+        store.add(&file, &image).unwrap();
+        let mut watch = store.watch().unwrap();
+        let list = store.load().unwrap();
+        watch.follow(&list);
+        assert_eq!(watch.folders.len(), 1);
+        // Deleting the folder makes the kernel send IN_IGNORED and drop its watch.
+        fs::remove_dir_all(&shots).unwrap();
+        assert_eq!(watch.wait().unwrap(), Change::Folder);
+        assert!(watch.folders.is_empty());
+        // Recreating the folder lets follow() add a fresh watch that sees new changes.
+        fs::create_dir_all(&shots).unwrap();
+        image.save(&file).unwrap();
+        watch.follow(&list);
+        assert_eq!(watch.folders.len(), 1);
+        let (woke, heard) = std::sync::mpsc::channel();
+        std::thread::spawn(move || woke.send(watch.wait().ok()));
+        fs::remove_file(&file).unwrap();
+        assert_eq!(heard.recv_timeout(Duration::from_secs(5)), Ok(Some(Change::Folder)));
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1235,5 +1322,30 @@ mod tests {
         let mut starred: Vec<Entry> = (0..LIMIT + 3).map(|n| entry(n, true)).collect();
         assert!(cap(&mut starred).is_empty());
         assert_eq!(starred.len(), LIMIT + 3);
+    }
+
+    #[test]
+    fn rename_rejects_cross_platform_invalid_chars_and_never_replaces_case_clash() {
+        let dir = temp("rename-safe");
+        let store = Store::new(dir.join("data"));
+        let shot = dir.join("shot.png");
+        fs::write(&shot, b"lower").unwrap();
+        for bad in ["C:name", "a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a\nb", ".hidden"] {
+            assert!(renamed(&shot, bad).is_none(), "{bad} should be rejected");
+            assert!(store.rename(&shot, bad).is_err(), "{bad} should fail");
+        }
+        let upper = dir.join("SHOT.png");
+        if !same_file(&shot, &upper) {
+            fs::write(&upper, b"upper").unwrap();
+            assert!(store.rename(&shot, "SHOT").is_err());
+            assert_eq!(fs::read(&shot).unwrap(), b"lower");
+            assert_eq!(fs::read(&upper).unwrap(), b"upper");
+        }
+        let only = dir.join("only.png");
+        fs::write(&only, b"one").unwrap();
+        let renamed_only = store.rename(&only, "ONLY").unwrap();
+        assert_eq!(renamed_only, dir.join("ONLY.png"));
+        assert_eq!(fs::read(&renamed_only).unwrap(), b"one");
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

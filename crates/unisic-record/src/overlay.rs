@@ -161,6 +161,7 @@ pub struct PointerStyle {
 
 const HALO_RADIUS: f32 = 26.;
 const RIPPLE_RADIUS: f32 = 46.;
+const MAX_SHAPES: usize = 64;
 /// How long a click's ripple lives.
 pub const RIPPLE_MS: i64 = 450;
 
@@ -187,6 +188,9 @@ impl Pointer {
         if sample.shape != 0 {
             self.shape = sample.shape;
             if let Some(bitmap) = sample.bitmap {
+                if !self.shapes.contains_key(&sample.shape) && self.shapes.len() == MAX_SHAPES {
+                    if let Some(oldest) = self.shapes.keys().next().copied() { self.shapes.remove(&oldest); }
+                }
                 self.shapes.insert(sample.shape, bitmap);
             }
         }
@@ -558,6 +562,15 @@ mod tests {
     }
 
     const MS: i64 = 1_000_000;
+
+    #[test]
+    fn pointer_shape_cache_is_bounded() {
+        let mut pointer = Pointer::new(PointerStyle { halo: false, halo_color: [0; 3], ripple: false, draw_pointer: true });
+        for shape in 1..=(MAX_SHAPES as u32 + 1) {
+            pointer.feed(PointerSample { shape, bitmap: Some((Sprite::default(), [0; 2])), ..PointerSample::default() });
+        }
+        assert_eq!(pointer.shapes.len(), MAX_SHAPES);
+    }
 
     #[test]
     fn smoother_seeds_holds_and_follows() {

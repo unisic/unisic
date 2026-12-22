@@ -377,25 +377,22 @@ fn wanted(bindings: &HashMap<Action, String>, listening: bool) -> HashMap<Action
 
 /// X11Hotkeys::bind on Windows: hands every chord of `bindings` to `register` under an
 /// id of its own, from 1 up. The ids by action, and the actions none of whose chords
-/// work: refused, or a bare Print Screen while the Snipping Tool owns that key (it
-/// registers and never fires, and starts to the moment the user turns the switch off).
+/// work: no virtual key, refused, or a bare Print Screen while the Snipping Tool owns
+/// that key (it registers and never fires, and starts to the moment the user turns the
+/// switch off).
 #[cfg(any(windows, test))]
 fn win32_bind(bindings: &HashMap<Action, String>, snipping: bool, layout: impl Fn(char) -> Option<u32>, mut register: impl FnMut(i32, u32, u32) -> bool) -> (HashMap<i32, Action>, Vec<Action>) {
     let (mut ids, mut refused) = (HashMap::new(), Vec::new());
     for (&action, list) in bindings {
-        let (mut ok, mut taken) = (false, false);
+        let mut ok = false;
         for (vk, mods) in keys::win32(list, &layout) {
             let id = ids.len() as i32 + 1;
             if register(id, mods, vk) {
                 ids.insert(id, action);
-                let dead = mods == 0 && vk == keys::VK_SNAPSHOT && snipping;
-                taken |= dead;
-                ok |= !dead;
-            } else {
-                taken = true;
+                ok |= !(mods == 0 && vk == keys::VK_SNAPSHOT && snipping);
             }
         }
-        if taken && !ok {
+        if !ok {
             refused.push(action);
         }
     }
@@ -574,12 +571,10 @@ mod win32 {
     /// key to open screen capture", on by default since 22H2, build 22621). The value is
     /// absent until the user flips the switch once, so absent means the default.
     fn snipping_tool_owns_print() -> bool {
-        use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
-        let set = CURRENT_USER.open(r"Control Panel\Keyboard").and_then(|key| key.get_u32("PrintScreenKeyForSnippingEnabled"));
-        let build = || LOCAL_MACHINE.open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion").and_then(|key| key.get_string("CurrentBuildNumber"));
+        let set = windows_registry::CURRENT_USER.open(r"Control Panel\Keyboard").and_then(|key| key.get_u32("PrintScreenKeyForSnippingEnabled"));
         match set {
             Ok(on) => on != 0,
-            Err(_) => build().ok().and_then(|b| b.parse::<u32>().ok()).is_some_and(|b| b >= 22621),
+            Err(_) => unisic_kit::chrome::windows_build().is_some_and(|b| b >= 22621),
         }
     }
 
@@ -1353,8 +1348,8 @@ mod linux {
             }
 
             /// Lets go of every grab of ours, then grabs each chord of `bindings` with the
-            /// CapsLock and NumLock variants. The actions none of whose chords the server
-            /// gave and some of which another client holds (BadAccess).
+            /// CapsLock and NumLock variants. The actions left without one: another client
+            /// holds it (BadAccess), or no key here types it.
             pub fn bind(&mut self, bindings: &HashMap<Action, String>) -> Result<Vec<Action>, ReplyError> {
                 let conn = &*self.conn;
                 conn.ungrab_key(Grab::ANY, self.root, ModMask::ANY)?.check()?;
@@ -1367,7 +1362,7 @@ mod linux {
                     .map_or(0x10, |i| 1 << i);
                 let mut refused = Vec::new();
                 for (&action, list) in bindings {
-                    let (mut ok, mut taken) = (false, false);
+                    let mut ok = false;
                     for (sym, mods) in keys::x11(list) {
                         let Some(kc) = keymap.keycode(sym) else { continue };
                         self.map.insert((kc, mods), action);
@@ -1381,10 +1376,9 @@ mod linux {
                                 Err(e) => return Err(e),
                             }
                         }
-                        taken |= chord_taken;
                         ok |= !chord_taken;
                     }
-                    if taken && !ok {
+                    if !ok {
                         refused.push(action);
                     }
                 }
@@ -1406,14 +1400,25 @@ mod linux {
             all
         }
 
+        /// Whether a press is the server repeating a held key: it comes in one millisecond
+        /// with a release of the same key, which no finger does.
+        pub fn repeats(released: Option<(u8, u32)>, key: u8, time: u32) -> bool {
+            released.is_some_and(|(last, at)| last == key && time.wrapping_sub(at) < 2)
+        }
+
         pub fn serve(mut grabs: Grabs, mut bindings: HashMap<Action, String>, commands: Receiver<Cmd>, again: Sender<Cmd>) {
             let conn = grabs.conn.clone();
             std::thread::spawn(move || {
+                let mut released = None;
                 while let Ok(event) = conn.wait_for_event() {
-                    if let x11rb::protocol::Event::KeyPress(press) = event
-                        && again.send(Cmd::Pressed(press.detail, press.state.into())).is_err()
-                    {
-                        break;
+                    match event {
+                        x11rb::protocol::Event::KeyRelease(release) => released = Some((release.detail, release.time)),
+                        x11rb::protocol::Event::KeyPress(press)
+                            if !repeats(released, press.detail, press.time) && again.send(Cmd::Pressed(press.detail, press.state.into())).is_err() =>
+                        {
+                            break;
+                        }
+                        _ => {}
                     }
                 }
             });
@@ -1761,6 +1766,17 @@ mod tests {
         assert!(ids.keys().all(|id| *id >= 1));
         // With the Windows switch off the bare key works.
         assert_eq!(win32_bind(&bindings, false, |_| None, |_, mods, vk| (mods, vk) != (0x1, 0x2C)).1, [Action::CaptureWindow]);
+        // No virtual key at all is no key either.
+        let unmapped = HashMap::from([(Action::CaptureRegion, "Ctrl+:".to_owned())]);
+        assert_eq!(win32_bind(&unmapped, false, |_| None, |_, _, _| true), (HashMap::new(), vec![Action::CaptureRegion]));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_held_key_is_one_press() {
+        use linux::x11::repeats;
+        assert!(repeats(Some((33, 5000)), 33, 5000) && repeats(Some((33, u32::MAX)), 33, 0));
+        assert!(!repeats(None, 33, 5000) && !repeats(Some((34, 5000)), 33, 5000) && !repeats(Some((33, 5000)), 33, 5040));
     }
 
     #[test]
@@ -1868,6 +1884,34 @@ mod tests {
         // The dev build's F8 stays grabbed beside it.
         tap(&[0xffc5]);
         assert_eq!(pressed(&grabs), cfg!(debug_assertions).then_some((Some(Action::SmokeTest), 0)));
+
+        // A held key: the server repeats it, and only its first press counts.
+        grabs.bind(&bindings).unwrap();
+        for sym in [ctrl, alt, p] {
+            other.xtest_fake_input(2, kc(sym), 0, root, 0, 0, 0).unwrap();
+        }
+        other.get_input_focus().unwrap().reply().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        for sym in [p, alt, ctrl] {
+            other.xtest_fake_input(3, kc(sym), 0, root, 0, 0, 0).unwrap();
+        }
+        other.get_input_focus().unwrap().reply().unwrap();
+        let (mut released, mut presses, mut runs) = (None, 0, 0);
+        while let Some(event) = grabs.conn.poll_for_event().unwrap() {
+            match event {
+                Event::KeyRelease(release) => released = Some((release.detail, release.time)),
+                Event::KeyPress(press) => {
+                    presses += 1;
+                    runs += u32::from(!linux::x11::repeats(released, press.detail, press.time));
+                }
+                _ => {}
+            }
+        }
+        assert!(presses > 1, "the server never repeated the key");
+        assert_eq!(runs, 1);
+
+        // A chord with no keysym is no key.
+        assert_eq!(grabs.bind(&HashMap::from([(Action::CaptureRegion, "Ctrl+:".to_owned())])).unwrap(), [Action::CaptureRegion]);
         drop(nested);
     }
 }

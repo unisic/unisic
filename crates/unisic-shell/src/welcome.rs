@@ -8,6 +8,7 @@ use std::time::Duration;
 use unisic_kit::anim::AnimateExt;
 use unisic_kit::combo::combo_box;
 use unisic_kit::kit::{Variant, button, disabled, field_label, icon, shortcut_list, switch};
+use unisic_kit::settings;
 use unisic_kit::theme::*;
 
 use crate::{Action, Shell, hotkeys};
@@ -167,14 +168,8 @@ fn sub(text: impl Into<SharedString>) -> Div {
     div().text_color(TEXT_SECONDARY).child(text.into())
 }
 
-fn toggle(
-    id: &'static str,
-    icon: &'static str,
-    label: &'static str,
-    detail: impl Into<SharedString>,
-    value: bool,
-    set: impl Fn(bool, &mut App) + 'static,
-) -> Div {
+/// A row of a `group`, up to its control.
+fn row(icon: &'static str, label: &'static str, detail: impl Into<SharedString>) -> Div {
     let text = div()
         .flex_1()
         .min_w_0()
@@ -193,7 +188,17 @@ fn toggle(
         .gap(px(SPACING_M))
         .child(tile(icon, 32.))
         .child(text)
-        .child(switch(id, value).aria_label(label).on_click(move |_, _, cx| set(!value, cx)))
+}
+
+fn toggle(
+    id: &'static str,
+    icon: &'static str,
+    label: &'static str,
+    detail: impl Into<SharedString>,
+    value: bool,
+    set: impl Fn(bool, &mut App) + 'static,
+) -> Div {
+    row(icon, label, detail).child(switch(id, value).aria_label(label).on_click(move |_, _, cx| set(!value, cx)))
 }
 
 fn pref(id: &'static str, icon: &'static str, label: &'static str, detail: impl Into<SharedString>, value: bool, field: fn(&mut Prefs) -> &mut bool) -> Div {
@@ -215,7 +220,7 @@ fn keys(shell: &Shell, action: Action, icon: &'static str, label: &'static str) 
     // The chips and the recorder carry the conflict line as their description.
     let name = conflict.as_ref().map_or(label.into(), |text| format!("{label}. {text}"));
     let list = shortcut_list(
-        ("welcome-keys", action as usize),
+        format!("welcome-keys-{}", action.id()),
         shell.hotkeys.binding(action),
         name,
         recording.map(|r| (&r.focus, r.held.as_str())),
@@ -238,7 +243,23 @@ fn keys(shell: &Shell, action: Action, icon: &'static str, label: &'static str) 
     div().w_full().px(px(SPACING_M)).py(px(10.)).flex().items_start().gap(px(SPACING_M)).child(tile(icon, 32.)).child(text)
 }
 
-fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
+/// The button that asks where the captures of `setting` go; `start` is where they go now.
+fn change(id: &'static str, label: &'static str, setting: &'static str, start: String) -> impl IntoElement {
+    button(id, tr("Change…"), "", Variant::Tonal, true).aria_label(format!("{label}: {}", tr("Change…"))).debug_selector(|| id.into()).on_click(move |_, _, cx| {
+        let asked = cx.prompt_for_paths(unisic_kit::dialog::open_folder(label, &start));
+        cx.spawn(async move |cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.first() else { return };
+            cx.update(|cx| {
+                settings::set(cx, setting, path.to_string_lossy().into_owned());
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+    })
+}
+
+fn step(shell: &Shell, preview: Option<AnyView>, cx: &App) -> Vec<AnyElement> {
     let p = &shell.welcome;
     let o = &shell.options;
     let keys_on = shell.hotkeys.backend != hotkeys::Backend::None;
@@ -282,9 +303,11 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
         }
         2 => {
             add(heading(TITLES[2], tr("Each of these runs on its own, so you can have several at once.")));
-            let folder = std::env::var("UNISIC_GPUI_PICTURES").ok().or_else(|| Some(dirs::picture_dir()?.join("Unisic").display().to_string()));
+            let (save, shots) = (p.auto_save, settings::text(cx, "saveDirectory"));
             add(group(vec![
-                pref("welcome-save", "line-save", tr("Save it to a file"), folder.unwrap_or_default(), p.auto_save, |p| &mut p.auto_save),
+                row("line-save", tr("Save it to a file"), shots.clone())
+                    .child(change("welcome-shots", tr("Screenshots folder"), "saveDirectory", shots))
+                    .child(switch("welcome-save", save).aria_label(tr("Save it to a file")).on_click(move |_, _, cx| edit(cx, |s| s.welcome.auto_save = !save))),
                 pref(
                     "welcome-copy",
                     "line-clipboard",
@@ -302,6 +325,15 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                     |p| &mut p.open_editor,
                 ),
             ]));
+            if shell.recording_available {
+                let videos = settings::text(cx, "videoSaveDirectory");
+                let clips = settings::text(cx, "clipSaveDirectory");
+                let (clips, shown) = if clips.trim().is_empty() { (videos.clone(), arg(tr("Same as recordings: %1"), &[&videos])) } else { (clips.clone(), clips) };
+                add(group(vec![
+                    row("line-record", tr("Recordings folder"), videos.clone()).child(change("welcome-videos", tr("Recordings folder"), "videoSaveDirectory", videos)),
+                    row("line-film", tr("Clips folder"), shown).child(change("welcome-clips", tr("Clips folder"), "clipSaveDirectory", clips)),
+                ]));
+            }
         }
         3 => {
             add(heading(TITLES[3], tr("The few habits worth deciding on now.")));
@@ -342,8 +374,8 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
         }
         4 => {
             add(heading(TITLES[4], tr("What pops up after each capture. The preview below is empty - nothing is being captured.")));
-            // App.capCustomNotification: a desktop with neither places the notification itself.
-            let own_card = crate::dialogs::capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
+            // App.capCustomNotification: a desktop without it places the notification itself.
+            let own_card = crate::dialogs::capable("custom-card");
             if let Some(preview) = preview {
                 let shown = if p.show_capture_popup { 1. } else { 0.35 };
                 add(div().child(div().child(preview).ease_to("welcome-preview", shown, Duration::from_millis(140), LINEAR, |d, o| d.opacity(o))));
@@ -403,7 +435,7 @@ fn step(shell: &Shell, preview: Option<AnyView>) -> Vec<AnyElement> {
                 rows.push(keys(shell, Action::InstantReplay, "line-film", tr("Save clip (instant replay)")));
             }
             rows.push(pref("welcome-clip-mic", "line-mic", tr("Record microphone"), tr("Your voice."), p.clip_microphone, |p| &mut p.clip_microphone));
-            if cfg!(target_os = "linux") {
+            if cfg!(any(target_os = "linux", windows)) {
                 rows.push(pref(
                     "welcome-pad",
                     "line-gamepad",
@@ -455,7 +487,7 @@ pub struct CardPreview(pub AnyView);
 
 impl Global for CardPreview {}
 
-pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
+pub(crate) fn body(shell: &Shell, preview: Option<AnyView>, cx: &App) -> Div {
     let at = shell.step;
     let dots = (0..STEPS).map(move |i| {
         div()
@@ -488,7 +520,7 @@ pub(crate) fn body(shell: &Shell, preview: Option<AnyView>) -> Div {
                 .when(at == 0 || last, |d| d.justify_center())
                 // One tween walks from the old step's number to the new one's, so the
                 // distance left is the fade: a fresh id would start at its target.
-                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell, preview)).ease_to(
+                .child(div().w(px(520.)).max_w_full().flex().flex_col().gap(px(SPACING_M)).children(step(shell, preview, cx)).ease_to(
                     "welcome-step",
                     at as f32,
                     FADE,

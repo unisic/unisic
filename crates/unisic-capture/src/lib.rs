@@ -8,6 +8,8 @@ pub mod stitch;
 mod linux;
 #[cfg(target_os = "linux")]
 use linux as platform;
+#[cfg(target_os = "linux")]
+pub use linux::x11_work_area;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -183,9 +185,6 @@ pub fn window_target(of: &[u32]) -> Result<(usize, [i32; 4]), String> {
     windows::window_area(of).map(|(window, _, _, part)| (window as usize, part))
 }
 
-#[cfg(windows)]
-pub use windows::pointer_display;
-
 /// Name and logical size of each connected screen, for a menu of them. Empty where
 /// the session cannot say (X11). Blocks for a Wayland round trip.
 pub fn screens() -> Vec<(String, u32, u32)> {
@@ -212,6 +211,21 @@ pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
     Vec::new()
 }
 
+/// The desktop's primary monitor, as `pointer_screen` gives one. Wayland names none: the
+/// compositor tells its X server which it is, and without one the first monitor stands in.
+pub fn primary_screen() -> Option<(String, [i32; 4], f32)> {
+    #[cfg(target_os = "linux")]
+    return linux::primary_screen();
+    // Windows puts the primary monitor's corner at the desktop's origin.
+    #[cfg(windows)]
+    return windows::screen_layout().into_iter().find(|(_, [x, y, ..], _)| (*x, *y) == (0, 0));
+    // Core Graphics lists the main display first.
+    #[cfg(target_os = "macos")]
+    return macos::screen_layout().into_iter().next();
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+    None
+}
+
 /// The monitor under the pointer: its connector name, logical [x, y, width, height] and
 /// device pixels per logical pixel. KWin and an X11 server say which (on X11 in gpui's
 /// logical pixels); another Wayland compositor gives its first, as `Target::ActiveScreen`
@@ -229,9 +243,10 @@ pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
 }
 
 /// Every monitor at once, each in its own image at its native resolution where the
-/// backend allows. Never asks through a dialog.
-pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
-    platform::capture_monitors()
+/// backend allows, with the pointer in it when `cursor` and the backend can. Never asks
+/// through a dialog.
+pub fn capture_monitors(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
+    platform::capture_monitors(cursor)
 }
 
 /// Stills of one rectangle of the desktop taken one after another, the frames of a

@@ -488,7 +488,7 @@ pub struct Export {
     pub name: String,
     pub quality_percent: u32,
     pub gif_quality: u32,
-    /// Settings::videoEncoder. Only an explicit "vaapi" or "nvenc" that this ffmpeg has is
+    /// Settings::videoEncoder. Only an explicit hardware encoder that this ffmpeg has is
     /// used; "auto" and the rest encode in software, as the original's trim does.
     pub encoder: String,
 }
@@ -572,7 +572,9 @@ impl Export {
         // -ss and -t before -i: ffmpeg seeks to the keyframe before the first cut, so a cut
         // late in a long file does not decode all of it; later spans count from that frame.
         let mut args = strings(&["-ss", &format!("{:.3}", first.0), "-t", &format!("{:.3}", last.1 - first.0), "-i", &input]);
-        let vaapi = !webm && self.encoder == "vaapi" && ffmpeg::hw_available("vaapi");
+        // Probed as for a recording: ffmpeg lists encoders this computer cannot run.
+        let encoder = if webm || self.encoder == "auto" { "software" } else { ffmpeg::resolve_encoder(&self.encoder, false, out) };
+        let vaapi = encoder == "vaapi";
         if vaapi {
             args.splice(0..0, strings(&["-vaapi_device", "/dev/dri/renderD128"]));
             tail.push_str(",format=nv12,hwupload");
@@ -582,7 +584,6 @@ impl Export {
             strings(&["-c:v", "libvpx-vp9", "-crf", &crf, "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p", "-row-mt", "1"])
         } else {
             // Past its own filter arguments: the tail above is this export's filter.
-            let encoder = if ffmpeg::hw_fits(&self.encoder, out) { &self.encoder } else { "software" };
             ffmpeg::video_args(false, self.quality_percent, encoder).split_off(if vaapi { 4 } else { 2 })
         };
         // A changed speed goes through the graph even for one span: it retimes every stream.
@@ -633,6 +634,17 @@ mod tests {
         assert_eq!(tempo(2.).as_deref(), Some("atempo=2.0000"));
         assert_eq!(tempo(0.25).as_deref(), Some("atempo=0.5,atempo=0.5000"));
         assert_eq!(tempo(1.75).as_deref(), Some("atempo=1.7500"));
+    }
+
+    #[test]
+    fn an_encoder_that_only_is_listed_is_not_used() {
+        for id in ["vaapi", "nvenc", "amf", "qsv"] {
+            let export = Export { path: "a.mp4".into(), segments: vec![(0., 1.)], size: (640, 480), encoder: id.into(), ..Export::default() };
+            let args = &export.steps(Path::new("b.mp4"), Path::new("p.png"))[0];
+            let hardware = args.iter().any(|a| a.starts_with("h264_"));
+            assert_eq!(hardware, ffmpeg::hw_works(id), "{id}: {args:?}");
+            assert_eq!(args.iter().any(|a| a.contains("hwupload")), id == "vaapi" && hardware, "{args:?}");
+        }
     }
 
     #[test]

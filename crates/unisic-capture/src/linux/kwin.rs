@@ -127,10 +127,14 @@ fn parse_rect(text: &str) -> Option<[i32; 4]> {
 /// the active window, and it answers by calling a method on this connection: nothing
 /// serves it, the call is read off the wire.
 fn ask_script(kind: &str, script: impl FnOnce(&str) -> String) -> Result<String, String> {
-    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
-    static NEXT: AtomicU32 = AtomicU32::new(0);
     // A connection of its own: the stream below would also swallow the capture's replies.
     let bus = Connection::session().map_err(|e| e.to_string())?;
+    ask_script_on(bus, kind, script, std::time::Duration::from_secs(2))
+}
+
+fn ask_script_on(bus: Connection, kind: &str, script: impl FnOnce(&str) -> String, limit: std::time::Duration) -> Result<String, String> {
+    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
+    static NEXT: AtomicU32 = AtomicU32::new(0);
     let me = bus.unique_name().ok_or("no unique bus name")?.to_string();
     let pid = std::process::id();
     let plugin = format!("unisic-gpui-{kind}-{pid}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
@@ -139,12 +143,12 @@ fn ask_script(kind: &str, script: impl FnOnce(&str) -> String) -> Result<String,
     fs::write(&path, script(&format!("({answer})"))).map_err(|e| format!("{}: {e}", path.display()))?;
     let (answer, heard) = std::sync::mpsc::channel();
     let calls = zbus::blocking::MessageIterator::from(&bus);
-    // shortcut: a thread per ask, and one that waits for ever if KWin never calls back;
-    // move to an async wait with a timeout if that is ever seen.
-    std::thread::spawn(move || {
-        for message in calls.flatten() {
+    let listener = std::thread::spawn(move || {
+        for message in calls {
+            let Ok(message) = message else { break };
             if message.header().member().is_some_and(|m| m.as_str() == "Answer") {
-                return drop(answer.send(message.body().deserialize::<String>().unwrap_or_default()));
+                let _ = answer.send(message.body().deserialize::<String>().unwrap_or_default());
+                break;
             }
         }
     });
@@ -154,9 +158,12 @@ fn ask_script(kind: &str, script: impl FnOnce(&str) -> String) -> Result<String,
         Ok(())
     };
     let ran = run().map_err(|e| e.to_string());
-    let said = ran.and_then(|()| heard.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_| "no answer from the script".to_string()));
+    let said = ran.and_then(|()| heard.recv_timeout(limit).map_err(|_| "no answer from the script".to_string()));
     let _ = bus.call_method(DEST, "/Scripting", SCRIPTING, "unloadScript", &(&plugin,));
     let _ = fs::remove_file(&path);
+    // Closing the private connection unblocks the iterator when KWin never called back.
+    let _ = bus.close();
+    let _ = listener.join();
     said
 }
 
@@ -360,6 +367,30 @@ mod tests {
         // 0x2E * 11 + 0x23 * 16 + 0x6C * 5 = 1606, / 32 = 50.
         assert!(gray.contains("stop-color=\"#323232\"") && gray.contains("url(#tile)") && !gray.contains("#2E236C"));
         assert_eq!(gray.len(), logo.len());
+    }
+
+    #[test]
+    fn failed_script_closes_bus_and_joins_listener() {
+        use std::io::{BufRead, BufReader};
+        let Ok(mut daemon) = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address=1"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return eprintln!("skipped: no dbus-daemon");
+        };
+        let mut address = String::new();
+        let read = BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut address);
+        let bus = read.ok().and_then(|_| zbus::blocking::connection::Builder::address(address.trim()).and_then(|b| b.build()).ok());
+        if let Some(bus) = bus {
+            let began = std::time::Instant::now();
+            // No org.kde.KWin on this private bus: loadScript fails, and returning proves listener.join() completed.
+            assert!(ask_script_on(bus, "test", |_| String::new(), std::time::Duration::from_millis(200)).is_err());
+            assert!(began.elapsed() < std::time::Duration::from_secs(5));
+        }
+        let _ = daemon.kill();
+        let _ = daemon.wait();
     }
 }
 

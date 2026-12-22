@@ -7,7 +7,7 @@ use std::time::Duration;
 use gpui::{App, Global, Task};
 use unisic_update::{Event, Updater};
 
-use crate::{Action, dialogs};
+use crate::Action;
 
 const RETRY: Duration = Duration::from_secs(60);
 
@@ -36,17 +36,14 @@ pub fn init(blockers: fn(&mut App) -> Vec<&'static str>, cx: &mut App) {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Entry {
     Restart,
-    Install,
     Available,
 }
 
 /// The tray's update entry: the new version is in place and one click finishes the
-/// job, or a native package one click installs in a terminal, or just the news.
-fn entry(restart_pending: bool, available: bool, via_script: bool, version: &str) -> Option<(Entry, String)> {
+/// job, or just the news.
+fn entry(restart_pending: bool, available: bool, version: &str) -> Option<(Entry, String)> {
     if restart_pending {
         Some((Entry::Restart, arg(tr("Restart to update to Unisic %1"), &[&version])))
-    } else if available && via_script {
-        Some((Entry::Install, arg(tr("Install update to Unisic %1"), &[&version])))
     } else if available {
         Some((Entry::Available, arg(tr("Update available - Unisic %1"), &[&version])))
     } else {
@@ -55,14 +52,13 @@ fn entry(restart_pending: bool, available: bool, via_script: bool, version: &str
 }
 
 fn entry_of(up: &Updater) -> Option<(Entry, String)> {
-    entry(up.restart_pending, up.available, up.install.can_install_via_script(), &up.latest)
+    entry(up.restart_pending, up.available, &up.latest)
 }
 
 /// A click on the tray's entry.
 pub(crate) fn clicked(cx: &mut App) {
     match cx.try_global::<Updater>().and_then(entry_of).map(|e| e.0) {
         Some(Entry::Restart) => unisic_update::restart_now(false, cx),
-        Some(Entry::Install) => unisic_update::install_via_script(cx),
         Some(Entry::Available) => crate::dispatch(Action::Show, cx),
         None => {}
     }
@@ -71,28 +67,18 @@ pub(crate) fn clicked(cx: &mut App) {
 fn on_event(event: &Event, cx: &mut App) {
     match event {
         Event::Found(version) => {
-            let install = &cx.global::<Updater>().install;
-            let (own, script) = (install.can_self_update(), install.can_install_via_script());
+            let own = cx.global::<Updater>().install.can_self_update();
             // Also a system notification: the toast needs the window open, and the app
             // spends its day in the tray.
             let body = if own {
                 tr("It installs itself in the background. Click to open Unisic.")
-            } else if script {
-                tr("Click to open Unisic and install it.")
             } else {
                 tr("Update it the way you installed Unisic. Click to open it.")
             };
             crate::notify::news(arg(tr("Unisic %1 is available"), &[&version]), body.into(), cx);
-            // A native package has no silent path, but install.sh can run in a
-            // terminal: ask instead of a toast.
-            if script {
-                return dialogs::show(dialogs::Dialog::Update, cx);
-            }
             let text = if own { tr("Unisic %1 is available - updating automatically") } else { tr("Unisic %1 is available") };
             crate::toast(arg(text, &[&version]), cx);
         }
-        Event::Installer(Ok(_)) => crate::toast(tr("Opened a terminal to install the update."), cx),
-        Event::Installer(Err(detail)) => unisic_kit::feedback::show_toast(cx, &arg(tr("Couldn't start the update: %1"), &[&detail]), true),
         Event::Installed(version) => {
             if try_restart(cx) {
                 return;
@@ -152,18 +138,18 @@ mod tests {
 
     #[test]
     fn the_tray_entry_follows_what_one_click_can_do() {
-        assert_eq!(entry(false, false, true, "0.2.0"), None);
-        assert_eq!(entry(true, true, true, "0.2.0"), Some((Entry::Restart, "Restart to update to Unisic 0.2.0".into())));
-        assert_eq!(entry(false, true, true, "0.2.0"), Some((Entry::Install, "Install update to Unisic 0.2.0".into())));
-        assert_eq!(entry(false, true, false, "0.2.0"), Some((Entry::Available, "Update available - Unisic 0.2.0".into())));
+        assert_eq!(entry(false, false, "0.2.0"), None);
+        assert_eq!(entry(true, true, "0.2.0"), Some((Entry::Restart, "Restart to update to Unisic 0.2.0".into())));
+        assert_eq!(entry(false, true, "0.2.0"), Some((Entry::Available, "Update available - Unisic 0.2.0".into())));
     }
 
     // A dev install: it checks nothing by itself and its restart starts nothing.
     fn start(blockers: fn(&mut App) -> Vec<&'static str>, cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
-            unisic_kit::settings::init(cx);
+            let config = std::env::temp_dir().join(format!("unisic-update-gate-{}", std::process::id())).join("unisic.conf");
+            unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(config));
             cx.set_global(Gate { blockers, retry: None });
-            let install = Install { kind: Kind::System, exe: "/nowhere/unisic-gpui".into(), appimage: None, dev: true, staging: "/nowhere/updates".into() };
+            let install = Install { kind: Kind::System, exe: "/nowhere/unisic-gpui".into(), appimage: None, bundle: None, dev: true, staging: "/nowhere/updates".into() };
             unisic_update::init(install, on_event, cx);
         });
     }

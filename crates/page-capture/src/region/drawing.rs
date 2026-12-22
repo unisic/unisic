@@ -1,10 +1,12 @@
 //! The overlay's drawing side: the shared drawing (unisic-tools) pointed at the screen that
-//! holds the selection, and the layer that shows its marks over the selection.
+//! holds the selection (or the pointer, with capture on release), and the layer that shows
+//! its marks there.
 
 use super::{
     Overlay, Session, crop,
     toolbar::{self, Action},
 };
+use crate::selection::Rect;
 use gpui::{AnyElement, App, Context, Keystroke, RenderImage, Window};
 use unisic_kit::settings;
 use unisic_tools::props;
@@ -13,12 +15,62 @@ use unisic_annotate::{Mods, Point};
 pub(super) use unisic_tools::draw::mods;
 
 /// The overlay's last layer: made for a drawing's rev and a selection.
-pub(super) type Layer = unisic_tools::Layer<(Option<u64>, u64, crate::selection::Rect)>;
+pub(super) type Layer = unisic_tools::Layer<(Option<u64>, u64, Rect)>;
+
+/// Where the layer goes and the layer, then the same for the marks a drag changes; both
+/// places in image pixels.
+type Shown = ([f32; 4], Arc<RenderImage>, Option<([f32; 4], Arc<RenderImage>)>);
 
 impl Session {
-    /// The screen holding the selection, the only one that takes marks.
+    /// The one screen that takes marks: the one holding the selection, or `early` before
+    /// there is one. None takes any on a span.
     pub(super) fn drawn(&self) -> Option<usize> {
-        self.screens.iter().position(|s| s.selection.exists())
+        if self.span.is_some() {
+            return None;
+        }
+        self.screens.iter().position(|s| s.selection.exists()).or(self.early)
+    }
+
+    /// Where on screen `index` marks go and show: its selection, or with `early` all of it
+    /// until the selection is made. All of it under a span too, so that a drag that changes
+    /// the span does not remake the layer.
+    pub(super) fn area(&self, index: usize) -> Option<Rect> {
+        let selection = &self.screens[index].selection;
+        if self.part(index).is_some() || self.early.is_some() && (!selection.exists() || selection.start().is_some()) {
+            return Some(selection.whole());
+        }
+        selection.exists().then_some(selection.rect)
+    }
+
+    /// The drawing, the marks it works on and where they may go.
+    pub(super) fn canvas(&mut self) -> Option<(&mut unisic_tools::Drawing, &mut unisic_annotate::Annotations, [f32; 4])> {
+        let i = self.drawn()?;
+        let area = bounds(self.area(i)?);
+        Some((&mut self.drawing, &mut self.screens[i].marks, area))
+    }
+
+    /// The pointer is on overlay `index`. Capture on release leaves no time to draw on a
+    /// selection, so there the tools work before it, on the pointer's screen. Not in the
+    /// middle of a drag or a text.
+    pub(super) fn draw_here(&mut self, index: usize, cx: &mut Context<Self>) {
+        let busy = self.drawing.dragging() || self.drawing.editing() || self.screens.iter().any(|s| s.selection.dragging());
+        if self.early == Some(index) || busy || !self.purpose.tools() || !settings::flag(cx, "captureOnRelease") {
+            return;
+        }
+        if !self.screens.iter().any(|s| s.selection.exists()) {
+            self.draw_on(index);
+        }
+        self.early = Some(index);
+        cx.notify();
+    }
+
+    /// Before the drawing goes to screen `index`: what is typed or selected on another one is
+    /// let go, as the selected marks are places in that screen's marks.
+    pub(super) fn draw_on(&mut self, index: usize) {
+        if self.drawn() != Some(index) {
+            self.edit_commit();
+            self.deselect();
+        }
     }
 
     pub(super) fn act(&mut self, action: Action, cx: &mut Context<Self>) {
@@ -29,9 +81,8 @@ impl Session {
                 if a == props::Action::Shapes && !unisic_tools::shapes(&hidden).any(|t| t == self.drawing.tools.shape) {
                     self.drawing.tools.shape = unisic_tools::shapes(&hidden).next().unwrap_or(self.drawing.tools.shape);
                 }
-                if let Some(i) = self.drawn() {
-                    let screen = &mut self.screens[i];
-                    self.drawing.act(a, &mut screen.marks, bounds(screen.selection.rect));
+                if let Some((drawing, marks, area)) = self.canvas() {
+                    drawing.act(a, marks, area);
                 }
             }
             Action::Confirm => return self.confirm(cx),
@@ -42,16 +93,16 @@ impl Session {
             }
             Action::Cancel => return self.finish(Ok(None), cx),
             Action::Delete => _ = self.delete_selected(),
+            Action::Sound(name) => settings::toggle(cx, name),
         }
         cx.notify();
     }
 
-    /// The tool letters, once a selection exists (before it, a tool would leave the user
-    /// unable to select), and undo/redo. Whether the key was taken.
+    /// The tool letters, once there is somewhere to draw (before it, a tool would leave the
+    /// user unable to select), and undo/redo. Whether the key was taken.
     pub(super) fn tool_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
-        let Some(i) = self.drawn().filter(|_| self.purpose.tools()) else { return false };
-        let screen = &mut self.screens[i];
-        let taken = self.drawing.key(key, unisic_tools::Tool::for_key, &mut screen.marks, bounds(screen.selection.rect));
+        let taken = self.purpose.tools()
+            && self.canvas().is_some_and(|(drawing, marks, area)| drawing.key(key, unisic_tools::Tool::for_key, marks, area));
         if taken {
             cx.notify();
         }
@@ -59,19 +110,31 @@ impl Session {
     }
 
     pub(super) fn edit_key(&mut self, key: &Keystroke) -> bool {
-        let Some(i) = self.drawn() else { return false };
-        let screen = &mut self.screens[i];
-        self.drawing.edit_key(key, &mut screen.marks, bounds(screen.selection.rect))
+        self.canvas().is_some_and(|(drawing, marks, area)| drawing.edit_key(key, marks, area))
     }
 
     pub(super) fn edit_commit(&mut self) -> bool {
-        let Some(i) = self.drawn() else { return false };
-        let screen = &mut self.screens[i];
-        self.drawing.edit_commit(&mut screen.marks, bounds(screen.selection.rect))
+        self.canvas().is_some_and(|(drawing, marks, area)| drawing.edit_commit(marks, area))
     }
 
     pub(super) fn delete_selected(&mut self) -> bool {
-        self.drawn().is_some_and(|i| self.drawing.delete_selected(&mut self.screens[i].marks))
+        self.canvas().is_some_and(|(drawing, marks, _)| drawing.delete_selected(marks))
+    }
+
+    /// The secondary button on a mark shown at overlay `index` deletes it, one undo step.
+    /// `reach`: image pixels per logical one. Whether it did.
+    pub(super) fn delete_at(&mut self, index: usize, p: (f64, f64), reach: f32) -> bool {
+        if self.drawn() != Some(index) || self.drawing.dragging() || !self.area(index).is_some_and(|r| r.contains(p)) {
+            return false;
+        }
+        self.edit_commit();
+        self.drawing.reach = reach;
+        let marks = &mut self.screens[index].marks;
+        let Some(mark) = self.drawing.mark_at(marks, at(p)) else { return false };
+        // The mark just drawn is let go first, or its options would stay for the next one.
+        self.drawing.select(marks, None);
+        self.drawing.select(marks, Some(mark));
+        self.drawing.delete_selected(marks)
     }
 
     /// The selected marks' boxes, handles and grip on screen `index`, for the overlay to outline.
@@ -79,15 +142,21 @@ impl Session {
         self.drawing.chrome(&self.screens.get(index).filter(|_| self.drawn() == Some(index))?.marks)
     }
 
-    /// With a drawing tool, a press on the screen holding the selection starts a mark and a
-    /// press on any other screen does nothing. Whether the press was taken.
+    /// With a drawing tool, a press on the screen being drawn on starts a mark and a press on
+    /// any other does nothing. With none, it goes to the selection. Whether it was taken.
     pub(super) fn draw_press(&mut self, index: usize, p: (f64, f64), mods: Mods) -> bool {
-        if !self.screens[index].selection.exists() {
-            return self.edit_commit() || self.drawing_tool();
+        let tool = self.drawing_tool();
+        if self.drawn() != Some(index) || !(tool || self.screens[index].selection.exists()) {
+            let typed = self.edit_commit();
+            if !tool {
+                self.deselect();
+            }
+            return typed || tool;
         }
-        let screen = &mut self.screens[index];
+        let screen = &self.screens[index];
         let (image, width) = (screen.image.clone(), screen.size.0 as usize);
-        self.drawing.press(&mut screen.marks, bounds(screen.selection.rect), at(p), mods, |p| {
+        let Some((drawing, marks, area)) = self.canvas() else { return false };
+        drawing.press(marks, area, at(p), mods, |p| {
             let (x, y) = (p[0].floor() as usize, p[1].floor() as usize);
             let i = (y * width + x) * 4;
             let &[b, g, r, _] = image.as_bytes(0).filter(|_| x < width)?.get(i..i + 4)?.as_array()?;
@@ -96,9 +165,7 @@ impl Session {
     }
 
     pub(super) fn draw_move(&mut self, p: (f64, f64), held: bool, mods: Mods) -> bool {
-        let Some(i) = self.drawn() else { return false };
-        let screen = &mut self.screens[i];
-        self.drawing.move_to(&mut screen.marks, bounds(screen.selection.rect), at(p), held, mods)
+        self.canvas().is_some_and(|(drawing, marks, area)| drawing.move_to(marks, area, at(p), held, mods))
     }
 
     /// The handle, grip or mark the pointer is over on the screen being drawn on.
@@ -107,9 +174,7 @@ impl Session {
     }
 
     pub(super) fn draw_release(&mut self, p: (f64, f64), mods: Mods) -> bool {
-        let Some(i) = self.drawn() else { return false };
-        let screen = &mut self.screens[i];
-        self.drawing.release(&mut screen.marks, bounds(screen.selection.rect), at(p), mods)
+        self.canvas().is_some_and(|(drawing, marks, area)| drawing.release(marks, area, at(p), mods))
     }
 
     pub(super) fn drawing_tool(&self) -> bool {
@@ -117,7 +182,7 @@ impl Session {
     }
 }
 
-pub(super) fn bounds(r: crate::selection::Rect) -> [f32; 4] {
+fn bounds(r: Rect) -> [f32; 4] {
     [r.left, r.top, r.right, r.bottom].map(|v| v as f32)
 }
 
@@ -139,10 +204,11 @@ impl Overlay {
             fonts: unisic_tools::props::fonts(cx),
             can_undo: marks.can_undo(),
             can_redo: marks.can_redo(),
-            scroll: !s.purpose.tools(),
+            scroll: !s.purpose.tools() || s.span.is_some(),
             confirm: s.purpose.confirm(),
             can_scroll: s.scroll_ok,
             read_text: s.purpose == super::Purpose::Shot,
+            sound: toolbar::sound(s.purpose, cx).is_some(),
             icon: unisic_tools::props::OVERLAY_ICON,
             icons: unisic_tools::tools::Icons::read(cx),
             hidden: &hidden,
@@ -154,29 +220,31 @@ impl Overlay {
         })
     }
 
-    /// The selection with the marks burned in, laid over the frozen image, so the overlay
-    /// shows exactly what confirm saves. Remade when the marks or the selection change.
+    /// The `area` with the marks burned in, laid over the frozen image, so the overlay
+    /// shows exactly what confirm saves. Remade when the marks or the area change.
     /// During a drag, the layer leaves out the marks it changes: they come on their own
     /// over their own area (in screen pixels), see `Drawing::live`.
-    pub(super) fn layer(&mut self, window: &mut Window, cx: &App) -> Option<(Arc<RenderImage>, Option<([f32; 4], Arc<RenderImage>)>)> {
+    pub(super) fn layer(&mut self, window: &mut Window, cx: &App) -> Option<Shown> {
         let s = self.session.read(cx);
         let screen = &s.screens[self.index];
-        let r = screen.selection.rect;
-        if !screen.selection.exists() || (screen.marks.is_empty() && !s.drawing.has_pending()) {
+        let drawn = s.drawn() == Some(self.index);
+        let Some(r) = s.area(self.index).filter(|_| !screen.marks.is_empty() || (drawn && s.drawing.has_pending())) else {
             self.layer.clear(window);
             self.live_layer.clear(window);
             return None;
-        }
-        let clip = [r.left as f32, r.top as f32, r.right as f32, r.bottom as f32];
-        let live = s.drawing.live(&screen.marks).and_then(|live| Some((live.area(clip)?, live)));
-        let key = (live.as_ref().map(|(_, l)| l.press), if live.is_some() { 0 } else { s.drawing.rev() }, r);
+        };
+        let clip = bounds(r);
+        let live = s.drawing.live(&screen.marks).or_else(|| s.drawing.live_marker()).filter(|_| drawn).and_then(|live| Some((live.area(clip)?, live)));
+        // What is drawn on another screen leaves this one's layer as it is.
+        let rev = if live.is_some() { 0 } else if drawn { s.drawing.rev() } else { u64::MAX };
+        let key = (live.as_ref().map(|(_, l)| l.press), rev, r);
         // Into and out of a drag's own layer at once: the layer before it still has the marks.
-        let layer = self.layer.get(key, s.drawing.dragging(), |a, b| a.0 == b.0 && a.2 == b.2, window, || {
+        let layer = self.layer.get(key, drawn && s.drawing.dragging(), |a, b| a.0 == b.0 && a.2 == b.2, window, || {
             let mut image = crop(&screen.image, screen.size.0, r);
             let (w, h) = image.dimensions();
             let (skip, pending): (&[usize], Vec<_>) = match &live {
                 Some((_, live)) => (&live.skip, Vec::new()),
-                None => (&[], s.drawing.pending().collect()),
+                None => (&[], s.drawing.pending().filter(|_| drawn).collect()),
             };
             let kept = screen.marks.items().iter().enumerate().filter(|(i, _)| !skip.contains(i)).map(|(_, item)| item);
             unisic_annotate::composite(&mut image, w, h, [clip[0], clip[1]], kept.chain(&pending));
@@ -185,8 +253,9 @@ impl Overlay {
         let live = match live {
             Some((area, live)) => Some((area, self.live_layer.get(s.drawing.rev(), false, |_, _| false, window, || {
                 live.image(area, |[x, y, w, h]| {
-                    let r = crate::selection::Rect { left: x as i32, top: y as i32, right: (x + w) as i32, bottom: (y + h) as i32 };
-                    crop(&screen.image, screen.size.0, r)
+                    let (image, width, [ox, oy]) = if live.onto { (&layer, r.width() as u32, [r.left, r.top]) } else { (&screen.image, screen.size.0, [0, 0]) };
+                    let (left, top) = (x as i32 - ox, y as i32 - oy);
+                    crop(image, width, Rect { left, top, right: left + w as i32, bottom: top + h as i32 })
                 })
             }))),
             None => {
@@ -194,6 +263,6 @@ impl Overlay {
                 None
             }
         };
-        Some((layer, live))
+        Some((clip, layer, live))
     }
 }

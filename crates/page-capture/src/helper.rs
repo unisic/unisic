@@ -162,6 +162,9 @@ pub fn lifeline(cx: &mut App, mut on_line: impl FnMut(&str, &mut App) + 'static)
     .detach();
 }
 
+/// The name that has the helper look the primary monitor up.
+pub const PRIMARY: &str = "primary";
+
 /// The first five arguments of every helper: the screen's name and logical geometry, as
 /// the parent knows them. An empty name with no size leaves the choice to the helper.
 pub fn screen_args(screen: Option<(&str, [i32; 4])>) -> Vec<String> {
@@ -177,7 +180,21 @@ pub fn monitor(args: &[String]) -> Result<[i32; 4], String> {
         *slot = arg.parse().map_err(|_| format!("the helper's screen: {arg} is not a number"))?;
     }
     let monitors = unisic_record::x11::monitors(None)?;
-    pick(&monitors, name, geometry).ok_or_else(|| "the X server lists no monitor".into())
+    let primary = (name == PRIMARY).then(unisic_capture::primary_screen).flatten();
+    pick(&monitors, primary.as_ref().map_or(name, |(name, ..)| name), geometry).ok_or_else(|| "the X server lists no monitor".into())
+}
+
+/// The part of that monitor beside the desktop's panels: QScreen::availableGeometry.
+pub fn work_area(args: &[String]) -> Result<[i32; 4], String> {
+    monitor(args).map(|monitor| beside_panels(monitor, unisic_capture::x11_work_area()))
+}
+
+/// The whole monitor where the work area is unknown or lies beside it.
+fn beside_panels(monitor @ [x, y, w, h]: [i32; 4], area: Option<[i32; 4]>) -> [i32; 4] {
+    let Some([ax, ay, aw, ah]) = area else { return monitor };
+    let (left, top) = (x.max(ax), y.max(ay));
+    let (width, height) = ((x + w).min(ax + aw) - left, (y + h).min(ay + ah) - top);
+    if width > 0 && height > 0 { [left, top, width, height] } else { monitor }
 }
 
 /// By name, else by geometry, else the first, which is the one under the pointer.
@@ -246,6 +263,15 @@ mod tests {
         assert_eq!(pick(&monitors, "XWAYLAND1", [1920, 0, 1280, 720]), Some([1920, 0, 1280, 720]));
         assert_eq!(pick(&monitors, "", [0; 4]), Some([0, 0, 1920, 1080]));
         assert_eq!(pick(&[], "DP-1", [0; 4]), None);
+    }
+
+    #[test]
+    fn panels_are_cut_from_the_monitor_they_are_on() {
+        let right = [1920, 0, 1280, 720];
+        assert_eq!(beside_panels([0, 0, 1500, 1000], Some([0, 0, 1500, 968])), [0, 0, 1500, 968]);
+        assert_eq!(beside_panels(right, Some([40, 30, 3160, 1050])), [1920, 30, 1280, 690]);
+        assert_eq!(beside_panels(right, Some([0, 0, 1920, 1080])), right);
+        assert_eq!(beside_panels(right, None), right);
         assert_eq!(screen_args(Some(("DP-1", [0, 0, 1920, 1080]))), ["DP-1", "0", "0", "1920", "1080"]);
         assert_eq!(screen_args(None), ["", "0", "0", "0", "0"]);
     }

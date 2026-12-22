@@ -1,5 +1,12 @@
 # AGENTS.md
 
+## Most important: identical on every platform
+
+- **Every change works the same on Linux (KDE, GNOME, X11), Windows and macOS; this cannot be skipped and outranks every rule below.** Before writing, find each platform's path the change goes through (backend, `cfg` branch, the gpui fork's platform crate) and make it behave identically there, or say plainly which platform differs and why. Shared code (parsers, defaults, settings) is checked against every platform's input, e.g. a default chord must parse for each hotkey backend. The gpui fork is a git dependency: a fork change reaches a build only once it is pushed and its rev is bumped in `Cargo.toml`.
+- Test each platform on its own, one after another, never all at once: Linux through `/gui-sandbox`, then the Mac over ssh, then Windows. Report per platform what ran and what did not.
+
+## Other rules
+
 - Before every push, update `README.md` to match what is being pushed (feature list, "Where it is better/worse", dev variables, dependencies such as the gpui fork). The README update goes in the same push.
 - Push target: `git push git@github.com:unisic/unisic.git master:rust`, only when the user asks.
 - Reuse before writing. Before adding a component, helper or style, look for one that already does it (`crates/unisic-kit` first: `kit.rs`, `settings.rs`, `theme.rs`, `chrome.rs`, `combo.rs`) and use it; extend it with a parameter instead of copying it. Something two places need goes into `unisic-kit` (or the shared crate both already depend on), not into each page. A capture thumbnail anywhere but the editor uses `kit::drag_out`; a click on a capture goes through `page_capture::open_capture`.

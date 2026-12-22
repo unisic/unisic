@@ -709,7 +709,9 @@ pub fn mini_switch_inert(id: impl Into<ElementId>, checked: bool) -> Animated<St
 /// drag move it; `.on_change` hears the new share, and without it the slider keeps
 /// the share itself.
 pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Slider {
+    let id = id.into();
     Slider {
+        id: id.clone(),
         base: div().id(id).relative().w(px(220.)).h(px(30.)).flex_none().cursor_pointer(),
         ratio: ratio.clamp(0., 1.),
         on_change: None,
@@ -718,6 +720,7 @@ pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Slider {
 
 #[derive(IntoElement)]
 pub struct Slider {
+    id: ElementId,
     base: Stateful<Div>,
     ratio: f32,
     on_change: Option<Rc<dyn Fn(f32, &mut Window, &mut App)>>,
@@ -753,8 +756,9 @@ fn slider_ratio(x: f32, left: f32, width: f32) -> f32 {
 
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Slider { base, ratio, on_change } = self;
-        let state = window.use_keyed_state("slider", cx, |_, _| SliderState::default());
+        let Slider { id, base, ratio, on_change } = self;
+        // Keyed by the slider's own id: two sliders under one parent each keep their own drag.
+        let state = window.use_keyed_state(id, cx, |_, _| SliderState::default());
         let (held, own) = (state.read(cx).held, state.read(cx).ratio);
         let ratio = if held || on_change.is_none() { own.unwrap_or(ratio) } else { ratio };
         // The pointer is followed from the window, not from the slider's own
@@ -1376,6 +1380,11 @@ pub fn cmd(m: &gpui::Modifiers) -> bool {
 
 /// [`cmd`]'s key as a key cap names it.
 pub const CMD: &str = if cfg!(target_os = "macos") { "\u{2318}" } else { "Ctrl" };
+
+/// `text` naming "Ctrl+" chords, with [`CMD`] in their place on macOS.
+pub fn chords(text: &str) -> String {
+    if cfg!(target_os = "macos") { text.replace("Ctrl+", CMD) } else { text.into() }
+}
 
 /// Kbd: a key cap. On macOS the modifier names become the symbols a Mac shows, run
 /// together ("Ctrl K" is a global hotkey's Control there, [`CMD`] is Command).
@@ -2140,6 +2149,36 @@ mod tests {
                 .child(slider("owned", self.heard).on_change(move |r, window, cx| hear(&r, window, cx)))
                 .child(disabled(div().child(slider("off", 0.)), 0.5))
         }
+    }
+
+    struct Pair(f32, f32);
+
+    impl Render for Pair {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let first = cx.listener(|this, r: &f32, _, cx| {
+                this.0 = *r;
+                cx.notify();
+            });
+            let second = cx.listener(|this, r: &f32, _, cx| {
+                this.1 = *r;
+                cx.notify();
+            });
+            div()
+                .size_full()
+                .child(slider("first", self.0).on_change(move |r, window, cx| first(&r, window, cx)))
+                .child(slider("second", self.1).on_change(move |r, window, cx| second(&r, window, cx)))
+        }
+    }
+
+    // Two sliders under one parent: a drag on the first must not reach the second.
+    #[gpui::test]
+    fn slider_drag_stays_with_its_own_slider(cx: &mut gpui::TestAppContext) {
+        use gpui::{Modifiers, point};
+        let (view, cx) = cx.add_window_view(|_, _| Pair(0., 0.));
+        let none = Modifiers::default();
+        cx.simulate_mouse_down(point(px(60.5), px(15.)), MouseButton::Left, none);
+        cx.simulate_mouse_move(point(px(159.5), px(15.)), Some(MouseButton::Left), none);
+        assert_eq!(view.read_with(cx, |v, _| (v.0, v.1)), (0.75, 0.));
     }
 
     // The real pointer path, in gpui's headless window: the first slider sits at

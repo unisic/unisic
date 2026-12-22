@@ -4,10 +4,23 @@
 // On Windows (DesktopShell_win.cpp) it is a value under the user's Run key.
 
 use std::{io, path::PathBuf};
-#[cfg(target_os = "linux")]
-use unisic_i18n::tr;
+use unisic_i18n::{arg, tr};
 use unisic_settings::Settings;
 
+/// The program that login starts: never an AppImage's mount or a staged version, which
+/// are gone next time.
+fn launcher() -> String {
+    unisic_update::stage::launcher().to_string_lossy().into_owned()
+}
+
+/// The error is the toast's text; the cause goes to the log.
+fn failed(on: bool, place: &dyn std::fmt::Display, cause: impl std::fmt::Display) -> io::Error {
+    eprintln!("unisic-gpui: autostart: {place}: {cause}");
+    let text = if on { tr("Could not enable autostart: cannot write %1") } else { tr("Could not disable autostart: cannot remove %1") };
+    io::Error::other(arg(text, &[place]))
+}
+
+#[cfg(not(target_os = "macos"))]
 fn path() -> io::Result<PathBuf> {
     // Never app.unisic.Unisic.desktop: that one is the original's.
     let dir = dirs::config_dir().ok_or_else(|| io::Error::other("no config folder"))?;
@@ -30,14 +43,6 @@ fn entry(exe: &str) -> String {
     )
 }
 
-// An AppImage runs from a mount that is gone next time: Exec names the outer file.
-#[cfg(target_os = "linux")]
-fn exe() -> io::Result<String> {
-    match std::env::var("APPIMAGE") {
-        Ok(image) if !image.is_empty() => Ok(image),
-        _ => Ok(std::env::current_exe()?.to_string_lossy().into_owned()),
-    }
-}
 
 pub fn sandboxed() -> bool {
     cfg!(target_os = "linux") && std::env::var_os("FLATPAK_ID").is_some()
@@ -50,10 +55,8 @@ pub fn enabled(s: &Settings) -> bool {
     }
     #[cfg(windows)]
     return windows::enabled();
-    #[cfg(target_os = "macos")]
-    return agent().is_ok_and(|p| p.exists());
-    #[cfg(not(any(windows, target_os = "macos")))]
-    return cfg!(target_os = "linux") && path().is_ok_and(|p| p.exists());
+    #[cfg(not(windows))]
+    return SUPPORTED && path().is_ok_and(|p| p.exists());
 }
 
 /// requestPortalAutostart: the Response code (0 answered, 1 cancelled by the user) and
@@ -83,41 +86,46 @@ fn granted(results: &std::collections::HashMap<String, zbus::zvariant::OwnedValu
     results.get("autostart").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn set(on: bool) -> io::Result<()> {
     set_at(path()?, on)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn set_at(path: PathBuf, on: bool) -> io::Result<()> {
-    if !on {
-        return match std::fs::remove_file(path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        };
-    }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, entry(&exe()?))
+    let done = if on {
+        path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, login_file(&launcher()).0))
+    } else {
+        std::fs::remove_file(&path).or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+    };
+    done.map_err(|e| failed(on, &path.display(), e))
 }
 
-/// refreshAutostartIfStale: an entry whose Exec no longer names this binary (rebuilt
+/// What login reads to start `exe`, and the part of it that names `exe`.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn login_file(exe: &str) -> (String, String) {
+    if cfg!(target_os = "macos") { (plist(crate::APP_ID, exe), plist_string(exe)) } else { (entry(exe), exec_line(exe)) }
+}
+
+/// refreshAutostartIfStale: an entry that no longer names this binary (rebuilt
 /// elsewhere, an AppImage moved) is written again, or login would start nothing while
 /// the switch reads on.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn refresh_if_stale() -> io::Result<()> {
     // The sandbox's entry is the portal's, and the path inside /app never moves.
-    if sandboxed() {
+    // macOS runs a quarantined download from a random folder that is gone at login.
+    let exe = launcher();
+    if sandboxed() || exe.contains("/AppTranslocation/") {
         return Ok(());
     }
-    refresh_at(&path()?, &exe()?)
+    refresh_at(&path()?, &exe)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn refresh_at(path: &std::path::Path, exe: &str) -> io::Result<()> {
+    let (text, named) = login_file(exe);
     match std::fs::read(path) {
-        Ok(text) if !String::from_utf8_lossy(&text).contains(&exec_line(exe)) => std::fs::write(path, entry(exe)),
+        Ok(old) if !String::from_utf8_lossy(&old).contains(&named) => std::fs::write(path, text),
         _ => Ok(()),
     }
 }
@@ -140,24 +148,13 @@ pub use windows::{refresh_if_stale, set};
 
 #[cfg(windows)]
 mod windows {
-    use super::{run_command, switched_off};
+    use super::{failed, launcher, run_command, switched_off};
     use crate::APP_ID;
     use std::io;
-    use unisic_i18n::{arg, tr};
     use windows_registry::{CURRENT_USER, Type};
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-
-    // A staged update runs from the updates folder: the launcher that started it is the
-    // one to start at login, as $APPIMAGE is on Linux.
-    fn command() -> io::Result<String> {
-        let exe = match std::env::var("UNISIC_BOOTSTRAP_EXE") {
-            Ok(launcher) if !launcher.is_empty() => launcher,
-            _ => std::env::current_exe()?.to_string_lossy().into_owned(),
-        };
-        Ok(run_command(&exe))
-    }
 
     /// A Run value Task Manager switched off does not start: the switch says so.
     pub fn enabled() -> bool {
@@ -167,10 +164,10 @@ mod windows {
     }
 
     fn write() -> io::Result<()> {
-        CURRENT_USER.create(RUN).and_then(|run| run.set_string(APP_ID, command()?)).map_err(io::Error::other)
+        CURRENT_USER.create(RUN).and_then(|run| run.set_string(APP_ID, run_command(&launcher()))).map_err(io::Error::other)
     }
 
-    /// The error is the toast's text. The keys are closed when they go out of scope.
+    /// The keys are closed when they go out of scope.
     pub fn set(on: bool) -> io::Result<()> {
         // Our own switch is the one that counts: a Task Manager "off" left over from
         // earlier would keep a fresh Run value from ever starting.
@@ -179,12 +176,12 @@ mod windows {
         }
         let place = format!(r"HKEY_CURRENT_USER\{RUN}\{APP_ID}");
         if on {
-            return write().map_err(|_| io::Error::other(arg(tr("Could not enable autostart: cannot write %1"), &[&place])));
+            return write().map_err(|e| failed(on, &place, e));
         }
         // Already gone is not a failure, as with QSettings::remove.
         let run = CURRENT_USER.options().read().write().open(RUN);
         let removed = run.and_then(|run| if run.get_type(APP_ID).is_ok() { run.remove_value(APP_ID) } else { Ok(()) });
-        removed.map_err(|_| io::Error::other(arg(tr("Could not disable autostart: cannot remove %1"), &[&place])))
+        removed.map_err(|e| failed(on, &place, e))
     }
 
     /// refreshAutostartIfStale: a command that no longer names this program (the portable
@@ -192,7 +189,7 @@ mod windows {
     pub fn refresh_if_stale() -> io::Result<()> {
         let stored = CURRENT_USER.open(RUN).and_then(|run| run.get_string(APP_ID));
         match stored {
-            Ok(stored) if stored != command()? => write(),
+            Ok(stored) if stored != run_command(&launcher()) => write(),
             _ => Ok(()),
         }
     }
@@ -210,38 +207,29 @@ pub const SUPPORTED: bool = cfg!(any(target_os = "linux", windows, target_os = "
 /// macOS: a LaunchAgent of the user's that launchd runs at login, the way an app outside
 /// the App Store starts there without SMAppService and a signed helper.
 #[cfg(target_os = "macos")]
-pub(crate) fn agent() -> io::Result<PathBuf> {
+fn path() -> io::Result<PathBuf> {
     let home = dirs::home_dir().ok_or_else(|| io::Error::other("no home folder"))?;
     Ok(home.join("Library").join("LaunchAgents").join(format!("{}.plist", crate::APP_ID)))
 }
 
-#[cfg(target_os = "macos")]
-pub fn set(on: bool) -> io::Result<()> {
-    let path = agent()?;
-    if !on {
-        return match std::fs::remove_file(path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        };
-    }
-    std::fs::create_dir_all(path.parent().expect("a file in LaunchAgents"))?;
-    std::fs::write(path, plist(crate::APP_ID, &std::env::current_exe()?.to_string_lossy()))
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn plist_string(s: &str) -> String {
+    format!("<string>{}</string>", s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn plist(label: &str, exe: &str) -> String {
-    let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
          <plist version=\"1.0\">\n<dict>\n\
-         \t<key>Label</key>\n\t<string>{}</string>\n\
-         \t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>{}</string>\n\t\t<string>--tray-only</string>\n\t</array>\n\
+         \t<key>Label</key>\n\t{}\n\
+         \t<key>ProgramArguments</key>\n\t<array>\n\t\t{}\n\t\t<string>--tray-only</string>\n\t</array>\n\
          \t<key>RunAtLoad</key>\n\t<true/>\n\
          \t<key>ProcessType</key>\n\t<string>Interactive</string>\n\
          </dict>\n</plist>\n",
-        escape(label),
-        escape(exe)
+        plist_string(label),
+        plist_string(exe)
     )
 }
 
@@ -252,6 +240,9 @@ mod tests {
         let text = super::plist("app.x", "/Apps/A&B <1>.app/Contents/MacOS/unisic");
         assert!(text.contains("<string>/Apps/A&amp;B &lt;1&gt;.app/Contents/MacOS/unisic</string>\n\t\t<string>--tray-only</string>"));
         assert!(text.contains("<key>RunAtLoad</key>\n\t<true/>"));
+        // What a refresh looks for: found while the path is the same, not once it moved.
+        assert!(text.contains(&super::plist_string("/Apps/A&B <1>.app/Contents/MacOS/unisic")));
+        assert!(!text.contains(&super::plist_string("/Applications/Unisic.app/Contents/MacOS/unisic")));
     }
 
     #[test]
@@ -289,6 +280,15 @@ mod tests {
         assert!(!path.exists());
         super::set_at(path.clone(), false).unwrap(); // already off is not an error
         let _ = std::fs::remove_dir(path.parent().unwrap());
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_failed_write_names_the_file() {
+        // A file where the folder should be.
+        let path = std::env::current_exe().unwrap().join("a.desktop");
+        let error = super::set_at(path.clone(), true).unwrap_err().to_string();
+        assert!(error.contains(&path.display().to_string()), "{error}");
     }
 
     #[cfg(target_os = "linux")]

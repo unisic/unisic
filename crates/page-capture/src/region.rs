@@ -2,7 +2,7 @@
 // frozen first, then each gets a fullscreen overlay showing its frozen image dimmed, with
 // the selection left clear. The crop comes from the frozen image itself, in its pixels.
 
-use crate::selection::{Hit, Selection, scale};
+use crate::{Aside, selection::{Hit, Selection, scale}};
 use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, BorderStyle, Bounds, Context, CursorStyle, DispatchPhase, DisplayEvent, Entity,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PlatformDisplay,
@@ -20,6 +20,7 @@ mod drawing;
 mod keys;
 mod loupe;
 mod mode;
+mod span;
 mod toolbar;
 
 pub use dev::freeze;
@@ -65,6 +66,12 @@ struct Session {
     /// Where the window active before the overlays was, in logical desktop pixels, once
     /// KWin has said; W selects it.
     active_window: Option<[i32; 4]>,
+    /// The secondary button went down on an overlay, not on its toolbar or on a mark.
+    secondary_down: bool,
+    /// With capture on release, the screen drawn on while nothing is selected; see `draw_here`.
+    early: Option<usize>,
+    /// A selection over more than one screen, in place of a screen's own.
+    span: Option<span::Span>,
 }
 
 /// The active window, asked for while the screens freeze: once an overlay is up, it is
@@ -76,6 +83,13 @@ fn ask_active_window() {
     std::thread::spawn(move || answer.send(unisic_capture::active_window()));
     if let Ok(mut slot) = ACTIVE_WINDOW.lock() {
         *slot = Some(asked);
+    }
+}
+
+/// Discards the window request when a frozen screen is used without a region overlay.
+pub(crate) fn discard_active_window() {
+    if let Ok(mut slot) = ACTIVE_WINDOW.lock() {
+        slot.take();
     }
 }
 
@@ -148,12 +162,17 @@ fn hand_off(
 ) {
     match (picked, spot) {
         (Ok(_), Some(spot)) => {
-            // A shot that switched to scrolling: the asking window is back on screen by
-            // now and may lie over the region, so it stays down until the capture ends.
-            let owner = owner.filter(|_| purpose != Purpose::Scroll);
-            isolate(owner, true, cx);
+            // A shot that switched to scrolling: the asking window is back by now and may lie
+            // over the region, so it steps aside again until the capture ends.
+            let aside = purpose != Purpose::Scroll && crate::aside_again(cx);
+            let owner = cx.windows().into_iter().find(|w| aside && Some(w.window_id()) == owner);
+            if owner.is_some() {
+                crate::hide_owner(owner, true, cx);
+            }
             crate::scroll::start(spot, cx, move |picked, cx| {
-                isolate(owner, false, cx);
+                if owner.is_some() {
+                    crate::hide_owner(owner, false, cx);
+                }
                 done(picked, cx)
             })
         }
@@ -170,6 +189,8 @@ pub fn handoff_check(owner: Option<WindowId>, cx: &mut App) -> String {
     if crate::in_flight(cx) {
         return "SKIP (a capture is in progress)".into();
     }
+    // In front with the setting off: down for the scrolling all the same.
+    cx.set_global(crate::Answer { how: Aside::Stays, in_front: true });
     let calls: Rc<RefCell<Vec<Picked>>> = Rc::default();
     let done = || {
         let calls = calls.clone();
@@ -189,7 +210,7 @@ pub fn handoff_check(owner: Option<WindowId>, cx: &mut App) -> String {
             return format!("FAIL (a too-{what} selection started a scroll)");
         }
     }
-    if cx.try_global::<crate::HiddenForCapture>().is_some_and(|hidden| hidden.0) {
+    if crate::asked_aside(cx) != Aside::Stays {
         return "FAIL (refused scroll kept the window down)".into();
     }
     "PASS (one callback per path, tiny selection refused, window back up)".into()
@@ -233,7 +254,7 @@ fn open_with(
     let done = move |picked: Picked, cx: &mut App| done(picked, taken.take(), cx);
     let session = cx.new(|cx: &mut Context<Session>| {
         let (drawing, memory) = new_drawing(purpose, cx);
-        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _watch: watch(owner, cx), memory, shown: None, drawing, spot, purpose, scroll_ok: false, active_window: None }
+        Session { screens, windows: Vec::new(), done: Some(Box::new(done)), _watch: watch(owner, cx), memory, shown: None, drawing, spot, purpose, scroll_ok: false, active_window: None, secondary_down: false, early: None, span: None }
     });
     cx.set_global(CopyAsked(false));
     cx.set_global(ReadTextAsked(false));
@@ -327,7 +348,13 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
         (name, screen.geometry, display_for(&screen.name, screen.geometry, &cx.displays()))
     });
     let logical = size(px(w as f32), px(h as f32));
-    let bounds = display.as_ref().map_or(Bounds::new(point(px(x as f32), px(y as f32)), logical), |d| d.bounds());
+    // gpui knows X11 as one display, so a monitor beside others is placed by its geometry:
+    // root pixels, over the scale of gpui's windows.
+    let k = match &display {
+        Some(_) => 1.,
+        None => cx.background_spawn(async { unisic_capture::primary_screen() }).await.map_or(1., |(.., scale)| scale),
+    };
+    let bounds = display.as_ref().map_or(Bounds::new(point(px(x as f32 / k), px(y as f32 / k)), size(px(w as f32 / k), px(h as f32 / k))), |d| d.bounds());
     let options = |kind, window_bounds| WindowOptions {
         window_bounds: Some(window_bounds),
         kind,
@@ -351,7 +378,7 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();
-                Overlay { session, index, focus, hover: Hit::Outside, over: None, scale: (1., 1.), layer: Default::default(), live_layer: Default::default(), pointer: None, loupe_hidden: false }
+                Overlay::new(session, index, focus)
             })
         }
     };
@@ -383,15 +410,30 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
         let opened = cx.update(|cx| cx.open_window(options(WindowKind::PopUp, WindowBounds::Windowed(bounds)), build()));
         return opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"));
     }
-    let bounds = if dev::fake().is_some() { WindowBounds::Windowed(Bounds::new(bounds.origin, logical)) } else { WindowBounds::Fullscreen(bounds) };
-    let fullscreen = matches!(bounds, WindowBounds::Fullscreen(_));
-    let opened = cx.update(|cx| cx.open_window(WindowOptions { is_resizable: fullscreen, ..options(WindowKind::Normal, bounds) }, build()));
+    let fullscreen = dev::fake().is_none();
+    let half = Bounds::new(bounds.origin, bounds.size / 2.);
+    let first = match &display {
+        _ if !fullscreen => WindowBounds::Windowed(Bounds::new(bounds.origin, logical)),
+        Some(_) => WindowBounds::Fullscreen(bounds),
+        None => WindowBounds::Windowed(half),
+    };
+    let opened = cx.update(|cx| cx.open_window(WindowOptions { is_resizable: fullscreen, ..options(WindowKind::Normal, first) }, build()));
     let window: AnyWindowHandle = opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"))?;
     // gpui on X11 only sizes a window to Fullscreen bounds; the window manager is never
     // asked, so it adds a title bar and keeps its panels above. A window manager refuses
-    // fullscreen to a window that cannot resize, hence is_resizable above.
+    // fullscreen to a window that cannot resize, hence is_resizable above, and may miss what
+    // it is asked before the window is up. It also opens every window on the monitor with the
+    // pointer, and fullscreen stays where the window is: one for another monitor is moved
+    // first, and starts smaller, as one the size of the monitor gets maximized and stays put.
     if fullscreen {
-        window.update(cx, |_, window, _| if !window.is_fullscreen() { window.toggle_fullscreen() }).ok();
+        for _ in 0..200 {
+            if window.update(cx, |_, window, _| window.is_visible()).unwrap_or(true) { break }
+            cx.background_executor().timer(Duration::from_millis(10)).await;
+        }
+        window.update(cx, |_, window, _| if !window.is_fullscreen() {
+            if display.is_none() { window.set_bounds(half, None) }
+            window.toggle_fullscreen()
+        }).ok();
     }
     Ok(window)
 }
@@ -401,16 +443,6 @@ impl Screen {
         let monitors = all.iter().map(|s| s.geometry).collect();
         crate::scroll::Spot { name: self.name.clone(), geometry: self.geometry, size: self.size, rect: self.selection.rect, window: self.selection.is_window(), monitors }
     }
-}
-
-/// Draws nothing in the `owner` window and lets input through it, or undoes that.
-fn isolate(owner: Option<WindowId>, on: bool, cx: &mut App) {
-    let Some(window) = cx.windows().into_iter().find(|w| Some(w.window_id()) == owner) else { return };
-    let _ = window.update(cx, |_, window, cx| {
-        cx.set_global(crate::HiddenForCapture(on));
-        window.set_input_region(if on { Some(&[]) } else { None });
-        window.refresh();
-    });
 }
 
 /// The overlay's drawing: options from the editor defaults, no recent colours, and the
@@ -465,27 +497,45 @@ impl Session {
 
     fn confirm(&mut self, cx: &mut Context<Self>) {
         self.edit_commit();
+        self.take_early();
+        if let Some(stitch) = self.stitch() {
+            let Some(done) = self.done.take() else { return };
+            self.done = Some(Box::new(move |_, cx| {
+                cx.spawn(async move |cx| {
+                    let picture = cx.background_spawn(async move { stitch() }).await;
+                    cx.update(|cx| done(Ok(Some(picture)), cx));
+                })
+                .detach();
+            }));
+            return self.finish(Ok(None), cx);
+        }
         let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
         let r = screen.selection.rect;
         if self.purpose.remembered() {
             crate::remember_region(&screen.name, screen.geometry, screen.size.0, [r.left, r.top, r.width(), r.height()], cx);
         }
-        let mut crop = crop(&screen.image, screen.size.0, r);
-        dev::save_plain(&crop);
-        let (w, h) = crop.dimensions();
-        unisic_annotate::composite(&mut crop, w, h, [r.left as f32, r.top as f32], screen.marks.items());
+        let picture = picture(&screen.image, screen.size.0, r, screen.marks.items());
         if !self.purpose.tools() {
             self.spot.set(Some(screen.spot(&self.screens)));
         }
-        self.finish(Ok(Some(crop)), cx);
+        self.finish(Ok(Some(picture)), cx);
     }
 
     /// OverlayController::startScrollCapture: the shot is dropped, marks and all, and
     /// the selection is captured while the user scrolls it.
     fn scroll_instead(&mut self, cx: &mut Context<Self>) {
+        self.take_early();
         let Some(screen) = self.screens.iter().find(|s| s.selection.exists()) else { return };
         self.spot.set(Some(screen.spot(&self.screens)));
         self.finish(Ok(None), cx);
+    }
+
+    /// The toolbar is up before anything is selected: what it does then takes the whole
+    /// screen being drawn on, as a bare click does.
+    fn take_early(&mut self) {
+        if let Some(i) = self.drawn().filter(|&i| !self.screens[i].selection.exists()) {
+            self.screens[i].selection.select_all();
+        }
     }
 
     fn nudge(&mut self, dx: i32, dy: i32) {
@@ -523,6 +573,15 @@ pub fn release_check() -> String {
         return "FAIL (confirmed with the toggle off)".into();
     }
     "PASS (release confirms once; off = no confirm)".into()
+}
+
+/// The selection out of a screen's frozen image, with its marks burned in.
+fn picture(image: &RenderImage, width: u32, r: crate::selection::Rect, marks: &[unisic_annotate::Item]) -> Image {
+    let mut crop = crop(image, width, r);
+    dev::save_plain(&crop);
+    let (w, h) = crop.dimensions();
+    unisic_annotate::composite(&mut crop, w, h, [r.left as f32, r.top as f32], marks);
+    crop
 }
 
 /// The selection out of the BGRA frozen image, back to RGBA.
@@ -633,9 +692,15 @@ struct Overlay {
     pointer: Option<(f32, f32)>,
     /// Scrolled out past the loupe's smallest zoom; a scroll up brings it back.
     loupe_hidden: bool,
+    /// The pointer is on the badge's sound switches: no loupe and no window to pick there.
+    over_badge: bool,
 }
 
 impl Overlay {
+    fn new(session: Entity<Session>, index: usize, focus: FocusHandle) -> Self {
+        Overlay { session, index, focus, hover: Hit::Outside, over: None, scale: (1., 1.), layer: Default::default(), live_layer: Default::default(), pointer: None, loupe_hidden: false, over_badge: false }
+    }
+
     fn at(&self, p: Point<gpui::Pixels>) -> (f64, f64) {
         (f64::from(f32::from(p.x)) * self.scale.0, f64::from(f32::from(p.y)) * self.scale.1)
     }
@@ -647,7 +712,7 @@ impl Overlay {
     /// loupeActive: switched on, no drawing tool armed and the pointer on this screen.
     /// Hidden by the wheel it is still active, so the wheel can bring it back.
     fn loupe_active(&self, cx: &App) -> bool {
-        self.pointer.is_some() && settings::flag(cx, "pixelLoupe") && !self.session.read(cx).drawing_tool()
+        self.pointer.is_some() && !self.over_badge && settings::flag(cx, "pixelLoupe") && !self.session.read(cx).drawing_tool()
     }
 
     /// The colour C copies: the pixel in the middle of the loupe, while it shows.
@@ -658,6 +723,7 @@ impl Overlay {
     }
 
     fn track(&mut self, p: Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        self.session.update(cx, |s, cx| s.draw_here(self.index, cx));
         let was = self.pointer.replace((f32::from(p.x), f32::from(p.y)));
         // The window a click would pick is drawn: a redraw when the pointer reaches another.
         let selection = &self.session.read(cx).screens[self.index].selection;
@@ -682,6 +748,15 @@ impl Overlay {
 
     fn mouse_down(&mut self, e: &MouseDownEvent, cx: &mut Context<Self>) {
         if e.button != MouseButton::Left {
+            let (p, index, reach) = (self.at(e.position), self.index, self.scale.0 as f32);
+            self.session.update(cx, |s, cx| {
+                let secondary = e.button == MouseButton::Right;
+                let deleted = secondary && s.delete_at(index, p, reach);
+                s.secondary_down = secondary && !deleted;
+                if deleted {
+                    cx.notify();
+                }
+            });
             return;
         }
         self.track(e.position, cx);
@@ -694,17 +769,23 @@ impl Overlay {
             if e.click_count >= 2 {
                 return s.double_click(index, p, cx);
             }
+            // Inside a span there is nothing to grab; anywhere else a press starts over.
+            if s.part(index).is_some_and(|r| r.contains(p)) {
+                return;
+            }
+            s.span = None;
             // One selection across all monitors, so Enter on any overlay confirms it. A
             // press on a selected screen takes it first, as the ruler starts with all selected.
             let others = |s: &mut Session| s.screens.iter_mut().enumerate().filter(|(i, _)| *i != index).for_each(|(_, screen)| screen.selection.clear());
             if s.screens[index].selection.exists() {
+                s.draw_on(index);
                 others(s);
             }
             if s.draw_press(index, p, drawing::mods(&e.modifiers)) {
                 return;
             }
             others(s);
-            s.screens[index].selection.press(p, reach, e.modifiers.control);
+            s.screens[index].selection.press(p, reach, unisic_kit::kit::cmd(&e.modifiers));
         });
     }
 
@@ -718,7 +799,9 @@ impl Overlay {
         let (p, reach, index) = (self.at(e.position), self.reach(), self.index);
         let held = e.pressed_button == Some(MouseButton::Left);
         let hover = self.session.update(cx, |s, cx| {
-            if s.draw_move(p, held, drawing::mods(&e.modifiers)) {
+            // With nothing held, the marks of another screen are not under this pointer.
+            let aim = if held || s.drawing.dragging() || s.drawn().is_none_or(|d| d == index) { p } else { (-1e9, -1e9) };
+            if s.draw_move(aim, held, drawing::mods(&e.modifiers)) {
                 cx.notify();
                 return None;
             }
@@ -728,14 +811,15 @@ impl Overlay {
             }
             // A release we never saw (outside every overlay) ends the drag here.
             if held {
-                selection.drag_to(p)
+                selection.drag_to(p);
+                s.span_to(index, p);
             } else {
-                selection.release();
+                s.release(index, false);
             }
             cx.notify();
             None
         });
-        let over = self.session.read(cx).draw_over(p);
+        let over = Some(self.session.read(cx)).filter(|s| held || s.drawn() == Some(index)).and_then(|s| s.draw_over(p));
         if std::mem::replace(&mut self.over, over) != over {
             cx.notify();
         }
@@ -748,6 +832,13 @@ impl Overlay {
     }
 
     fn mouse_up(&mut self, e: &MouseUpEvent, cx: &mut Context<Self>) {
+        // The secondary button cancels when let go: gone at the press, the overlay would
+        // leave the release to the window beneath, which opens its menu on it.
+        self.session.update(cx, |s, cx| {
+            if std::mem::take(&mut s.secondary_down) && e.button == MouseButton::Right {
+                s.finish(Ok(None), cx);
+            }
+        });
         if e.button != MouseButton::Left {
             return;
         }
@@ -756,7 +847,7 @@ impl Overlay {
             if s.draw_release(p, drawing::mods(&e.modifiers)) {
                 cx.notify();
             } else if s.screens[index].selection.dragging() {
-                if confirms_on_release(&mut s.screens[index].selection, s.purpose, settings::flag(cx, "captureOnRelease")) {
+                if s.release(index, settings::flag(cx, "captureOnRelease")) {
                     s.confirm(cx);
                 }
                 cx.notify();
@@ -780,22 +871,28 @@ impl Render for Overlay {
         let (sx, sy) = (self.scale.0 as f32, self.scale.1 as f32);
         let image = screen.image.clone();
         let selection = &screen.selection;
-        let r = selection.rect;
-        let shown = selection
-            .exists()
+        let part = session.part(self.index);
+        let r = part.unwrap_or(selection.rect);
+        let shown = (part.is_some() || selection.exists())
             .then(|| [r.left as f32 / sx, r.top as f32 / sy, r.right as f32 / sx, r.bottom as f32 / sy]);
+        let outline = session.outline(self.index).map(|[l, t, r, b]| [l as f32 / sx, t as f32 / sy, r as f32 / sx, b as f32 / sy]);
         // With nothing selected, the window a click would pick shows as if it were.
-        let picks = self.pointer.filter(|_| !selection.exists() && !selection.dragging()).and_then(|(x, y)| selection.window_at((f64::from(x * sx), f64::from(y * sy))));
-        let painted = shown.or(picks.map(|w| [w.left as f32 / sx, w.top as f32 / sy, w.right as f32 / sx, w.bottom as f32 / sy]));
+        let picks = self.pointer.filter(|_| !self.over_badge && !selection.exists() && !selection.dragging()).and_then(|(x, y)| selection.window_at((f64::from(x * sx), f64::from(y * sy))));
+        let painted = outline.or(shown).or(picks.map(|w| [w.left as f32 / sx, w.top as f32 / sy, w.right as f32 / sx, w.bottom as f32 / sy]));
         let r = picks.unwrap_or(r);
-        let label = format!("{} × {}", r.width(), r.height());
+        // A span has its size and its bar on one screen, and no handles.
+        let ends = session.span.is_none_or(|s| s.end == self.index);
+        let (w, h) = session.span_size().unwrap_or((r.width() as u32, r.height() as u32));
+        let label = if ends { format!("{w} × {h}") } else { String::new() };
+        let handles = session.span.is_none();
         let hover = if selection.exists() && !session.drawing_tool() { self.hover } else { Hit::Outside };
         let purpose = session.purpose;
         let tint = rgb(purpose.colour());
         let accent = purpose.colour();
+        let (drawing, measuring) = (session.drawing_tool(), session.drawing.tools.active == unisic_tools::Tool::Measure);
         let hint = mode::hint(
             purpose,
-            session.drawing.tools.active == unisic_tools::Tool::Measure,
+            measuring,
             session.active_window.is_some(),
             settings::flag(cx, "pixelLoupe") && !self.loupe_hidden,
         );
@@ -819,7 +916,25 @@ impl Render for Overlay {
             (None, Hit::Outside) => CursorStyle::Crosshair,
         };
         let chrome = session.chrome(self.index);
-        let bar = shown.map(|sel| self.toolbar(sel, window, cx));
+        // Drawn on before anything is selected: the bar goes by the whole screen, which is
+        // clear while a tool is armed. It is out of the way of the drag that captures.
+        let early = shown.is_none() && session.drawn() == Some(self.index);
+        let clear = early && session.drawing_tool();
+        let captures = session.early.is_some() && session.screens.iter().any(|s| s.selection.start().is_some());
+        let bar = shown.or(early.then_some([0., 0., view.0, view.1])).filter(|_| ends && !captures).map(|sel| self.toolbar(sel, window, cx));
+        let bar_on_top = bar.is_some() && settings::text(cx, "overlayToolbarPosition").contains("top");
+        let sound = toolbar::sound(purpose, cx);
+        let badge = {
+            let session = self.session.clone();
+            toolbar::badge(purpose, sound, move |a, _, cx| session.update(cx, |s, cx| s.act(a, cx)))
+        };
+        let sound = sound.is_some();
+        let badge = badge.when(sound, |d| {
+            d.on_hover(cx.listener(|this, over: &bool, _, cx| {
+                this.over_badge = *over;
+                cx.notify();
+            }))
+        });
         let this = cx.entity();
         div()
             .id("region-overlay")
@@ -839,15 +954,15 @@ impl Render for Overlay {
                     |_, _, _| {},
                     move |bounds, _, window, cx| {
                         let _ = window.paint_image(bounds, bounds, Default::default(), image.clone(), 0, false);
-                        if let (Some((layer, live)), Some([l, t, r, b])) = (layer, shown) {
-                            let at = Bounds::from_corners(point(px(l), px(t)), point(px(r), px(b))) + bounds.origin;
-                            let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
-                            if let Some(([l, t, r, b], live)) = live {
+                        if let Some((area, layer, live)) = layer {
+                            for ([l, t, r, b], layer) in [(area, layer)].into_iter().chain(live) {
                                 let at = Bounds::from_corners(point(px(l / sx), px(t / sy)), point(px(r / sx), px(b / sy))) + bounds.origin;
-                                let _ = window.paint_image(at, at, Default::default(), live, 0, false);
+                                let _ = window.paint_image(at, at, Default::default(), layer, 0, false);
                             }
                         }
-                        paint_selection(bounds, painted, hover, accent, &label, window, cx);
+                        if !clear {
+                            paint_selection(bounds, painted, handles.then_some(hover), accent, &label, window, cx);
+                        }
                         // The selected mark: a dashed box and its handles. Not in the layer, so never saved.
                         if let Some(chrome) = &chrome {
                             unisic_tools::draw::paint_chrome(chrome, |p| point(px(p[0] / sx), px(p[1] / sy)) + bounds.origin, window);
@@ -898,26 +1013,14 @@ impl Render for Overlay {
             .child(div().absolute().inset_0().border_1().border_color(RECORD_FRAME_CONTRAST))
             .child(div().absolute().inset(px(1.)).border_3().border_color(tint))
             .child(div().absolute().inset(px(4.)).border_1().border_color(RECORD_FRAME_CONTRAST))
-            .child(
-                div().absolute().top(px(8.)).left_0().right_0().flex().justify_center().child(
-                    div()
-                        .h(px(28.))
-                        .px(px(12.))
-                        .gap(px(6.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(14.))
-                        .bg(REC_BADGE_BG)
-                        .border_1()
-                        .border_color(tint)
-                        .child(unisic_kit::kit::icon(purpose.icon(), 13.).text_color(tint))
-                        .child(unisic_kit::kit::txt(12.).font_weight(gpui::FontWeight::BOLD).text_color(rgb(REC_BADGE_TEXT)).child(purpose.label())),
-                ),
-            )
-            // Hint bar, until this screen has a selection.
-            .when(shown.is_none(), |d| {
+            .child(div().absolute().top(px(toolbar::BADGE_TOP)).left_0().right_0().flex().justify_center().child(badge))
+            // Hint bar, until this screen has a selection or is being drawn on. At the bottom
+            // while the tools are at the top.
+            .when(shown.is_none() && (!drawing || measuring), |d| {
+                let hint_bar = div().absolute();
+                let hint_bar = if bar_on_top { hint_bar.bottom(px(42.)) } else { hint_bar.top(px(if sound { toolbar::UNDER_BADGE } else { 42. })) };
                 d.child(
-                    div().absolute().top(px(42.)).left(px(36.)).right(px(36.)).flex().justify_center().child(
+                    hint_bar.left(px(36.)).right(px(36.)).flex().justify_center().child(
                         div()
                             .max_w_full()
                             .min_h(px(40.))
@@ -938,8 +1041,9 @@ impl Render for Overlay {
 }
 
 /// paintSelection: the scrim outside the selection, a 1.5 px accent frame, eight round
-/// handles, and above it the size badge of OverlayWindow.qml.
-fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover: Hit, accent: u32, label: &str, window: &mut Window, cx: &mut App) {
+/// handles unless `hover` is None, and above it the size badge of OverlayWindow.qml unless
+/// `label` is empty.
+fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover: Option<Hit>, accent: u32, label: &str, window: &mut Window, cx: &mut App) {
     let scrim = alpha(PRIMARY, 150. / 255.);
     let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
     let rect = |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w.max(0.)), px(h.max(0.))));
@@ -955,13 +1059,16 @@ fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover:
     window.paint_quad(quad(frame, px(0.), gpui::transparent_black(), px(1.5), rgb(accent), BorderStyle::Solid));
     let (cx_, cy) = ((l + r) / 2., (t + b) / 2.);
     let handles = [(l, t), (cx_, t), (r, t), (l, cy), (r, cy), (l, b), (cx_, b), (r, b)];
-    for (i, (x, y)) in handles.into_iter().enumerate() {
-        let colour = if hover == Hit::Handle(i) { rgb(ACCENT_LIGHTER) } else { rgb(accent) };
+    for (i, (x, y)) in handles.into_iter().enumerate().filter(|_| hover.is_some()) {
+        let colour = if hover == Some(Hit::Handle(i)) { rgb(ACCENT_LIGHTER) } else { rgb(accent) };
         let d = 2. * HANDLE + 1.;
         let dot = rect(x - d / 2., y - d / 2., d, d);
         window.paint_quad(quad(dot, px(d / 2.), colour, px(1.), rgb(PRIMARY), BorderStyle::Solid));
     }
 
+    if label.is_empty() {
+        return;
+    }
     let run = TextRun {
         len: label.len(),
         font: gpui::font(FONT_MONO),
@@ -972,7 +1079,7 @@ fn paint_selection(bounds: Bounds<gpui::Pixels>, shown: Option<[f32; 4]>, hover:
     };
     let line = window.text_system().shape_line(label.to_owned().into(), px(12.), &[run], None);
     let badge_w = f32::from(line.width) + 22.;
-    let (x, y) = ((l.min(w - badge_w - 8.)).round(), (t - 28. - 10.).max(4.).round());
+    let (x, y) = ((l.min(w - badge_w - 8.).max(0.)).round(), (t - 28. - 10.).max(4.).round());
     window.paint_quad(quad(rect(x, y, badge_w, 28.), px(14.), REC_BADGE_BG, px(0.), gpui::transparent_black(), BorderStyle::Solid));
     let line_h = (12. * LINE_HEIGHT).ceil();
     let _ = line.paint(point(px(x + 11.), px(y + (28. - line_h) / 2.)), px(line_h), TextAlign::Left, None, window, cx);

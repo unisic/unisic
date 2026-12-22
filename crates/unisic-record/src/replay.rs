@@ -11,9 +11,9 @@ use std::{fs, thread};
 use unisic_i18n::{arg, tr};
 
 /// Segments in a ring that keeps `seconds`: two more than the clip needs, one being
-/// written and one about to be overwritten.
+/// written and one about to be overwritten. An odd length rounds up, not a second short.
 pub fn segment_count(seconds: u32) -> usize {
-    (seconds.clamp(10, 3600) as usize / 2 + 2).clamp(3, 1802)
+    seconds.clamp(10, 3600).div_ceil(2) as usize + 2
 }
 
 /// replayHardwareEncoder: the ring's hardware H.264 encoder, or "" for software. The ring
@@ -21,13 +21,7 @@ pub fn segment_count(seconds: u32) -> usize {
 /// an explicit choice is used only when it encodes too: a broken one would stop the ring.
 /// Neither takes one whose minimum frame is larger than `size`.
 pub fn hardware_encoder(choice: &str, size: (u32, u32)) -> &'static str {
-    let ok = |id: &str| ffmpeg::hw_fits(id, size) && ffmpeg::hw_works(id);
-    match choice {
-        "nvenc" if ok("nvenc") => "nvenc",
-        "vaapi" if ok("vaapi") => "vaapi",
-        "auto" => ["nvenc", "vaapi", "amf", "qsv"].into_iter().find(|id| ok(id)).unwrap_or(""),
-        _ => "",
-    }
+    ffmpeg::HARDWARE.into_iter().find(|id| (choice == "auto" || choice == *id) && ffmpeg::hw_fits(id, size) && ffmpeg::hw_works(id)).unwrap_or("")
 }
 
 /// The video encoder of the ring: fast H.264, since it runs for hours beside a game.
@@ -44,7 +38,7 @@ pub(crate) fn video_args(quality_percent: u32, hw: &str) -> Vec<String> {
         "nvenc" => Some((format!("{even},{tags}"), strings(&["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ll", "-zerolatency", "1", "-rc", "vbr", "-cq", &crf, "-b:v", "0", "-forced-idr", "1"]))),
         "amf" => Some((format!("{even},{tags}"), strings(&["-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "speed", "-rc", "cqp", "-qp_i", &crf, "-qp_p", &crf, "-bf", "0", "-async_depth", "1", "-forced_idr", "1"]))),
         "vaapi" => Some((format!("{even},format=nv12,{tags},hwupload"), strings(&["-vaapi_device", "/dev/dri/renderD128", "-c:v", "h264_vaapi", "-qp", &qp, "-bf", "0", "-async_depth", "1"]))),
-        "qsv" => Some((format!("{even},format=nv12,{tags}"), strings(&["-c:v", "h264_qsv", "-preset", "veryfast", "-q:v", &crf, "-bf", "0", "-async_depth", "1", "-forced_idr", "1"]))),
+        "qsv" => Some((format!("{even},format=nv12,{tags}"), strings(&["-c:v", "h264_qsv", "-preset", "veryfast", "-q:v", &qp, "-bf", "0", "-async_depth", "1", "-forced_idr", "1"]))),
         _ => None,
     };
     if let Some((filter, codec)) = hardware {
@@ -290,7 +284,7 @@ mod tests {
 
     #[test]
     fn ring_sizes_and_names() {
-        assert_eq!((segment_count(30), segment_count(1), segment_count(100_000)), (17, 7, 1802));
+        assert_eq!([30, 15, 1, 100_000].map(segment_count), [17, 10, 7, 1802]);
         assert!(stem("Replay", "Half/Life: 2").ends_with("_Half-Life- 2"));
         assert!(stem("Session", "").starts_with("Unisic_Session_2"));
         assert!(!stem("Replay", ".hidden").contains("hidden"));

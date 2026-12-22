@@ -19,7 +19,7 @@ impl Rect {
         self.bottom - self.top
     }
 
-    fn contains(&self, (x, y): (f64, f64)) -> bool {
+    pub fn contains(&self, (x, y): (f64, f64)) -> bool {
         (self.left as f64..=self.right as f64).contains(&x) && (self.top as f64..=self.bottom as f64).contains(&y)
     }
 
@@ -76,6 +76,15 @@ impl Selection {
 
     pub fn dragging(&self) -> bool {
         self.drag.is_some()
+    }
+
+    /// Where the drag making a new selection began; None when none is or it moves or resizes.
+    pub fn start(&self) -> Option<(f64, f64)> {
+        self.drag.filter(|(drag, _)| matches!(drag, Drag::New { .. })).map(|(_, start)| start)
+    }
+
+    pub fn whole(&self) -> Rect {
+        Rect { left: 0, top: 0, right: self.size.0, bottom: self.size.1 }
     }
 
     /// setSelectionRect: rounded to whole pixels and cut to the image.
@@ -180,7 +189,7 @@ impl Selection {
 
     /// selectAll: the whole image.
     pub fn select_all(&mut self) {
-        self.rect = Rect { left: 0, top: 0, right: self.size.0, bottom: self.size.1 };
+        self.rect = self.whole();
         self.drag = None;
     }
 

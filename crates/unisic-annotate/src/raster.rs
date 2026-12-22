@@ -154,14 +154,21 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
         }
         Shape::CutOut(a, b) => {
             // The whole height (or width) of the canvas between the drag's two edges.
-            let (columns, far) = ((b[0] - a[0]).abs() >= (b[1] - a[1]).abs(), 1e6);
-            let i = if columns { 0 } else { 1 };
+            let columns = (b[0] - a[0]).abs() >= (b[1] - a[1]).abs();
+            let (i, view_lo, view_hi) = if columns {
+                (0, -at.ty, -at.ty + pixmap.height() as f32)
+            } else {
+                (1, -at.tx, -at.tx + pixmap.width() as f32)
+            };
             let (lo, hi) = (a[i].min(b[i]), a[i].max(b[i]));
-            let band = if columns { sk::Rect::from_ltrb(lo, -far, hi, far) } else { sk::Rect::from_ltrb(-far, lo, far, hi) };
+            // Snap the start to the 14 px dash period so dashes stay aligned across origins.
+            const PERIOD: f32 = 14.;
+            let (start, end) = (((view_lo - PERIOD) / PERIOD).floor() * PERIOD, view_hi + PERIOD);
+            let band = if columns { sk::Rect::from_ltrb(lo, start, hi, end) } else { sk::Rect::from_ltrb(start, lo, end, hi) };
             fill(pixmap, band.map(PathBuilder::from_rect), &self::paint([0, 0, 0, 150]), at);
             let dashed = Stroke { width: 2., dash: sk::StrokeDash::new(vec![8., 6.], 0.), ..Default::default() };
             for edge in [lo, hi] {
-                let ends = if columns { [[edge, -far], [edge, far]] } else { [[-far, edge], [far, edge]] };
+                let ends = if columns { [[edge, start], [edge, end]] } else { [[start, edge], [end, edge]] };
                 stroke(pixmap, polyline(&ends), &self::paint([255; 4]), &dashed, at);
             }
         }
@@ -315,7 +322,7 @@ fn demultiply(rgba: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Annotations, DEFAULT_COLOR, HIGHLIGHT_COLOR, Head, Outside};
+    use crate::{Annotations, BLUR, DEFAULT_COLOR, HIGHLIGHT_COLOR, Head, Outside};
 
     const W: u32 = 120;
 
@@ -487,7 +494,7 @@ mod tests {
     #[test]
     fn blur_smooths_the_picture_and_not_the_marks() {
         let halves = |x, _| if x < 60 { 0 } else { 250 };
-        let blur = item(Shape::Blur([20., 20.], [100., 100.]), 4.);
+        let blur = item(Shape::Blur([20., 20.], [100., 100.], BLUR), 4.);
         let img = painted(halves, &[item(Shape::Line([0., 60.], [120., 60.]), 6.), blur.clone()]);
         let mid = px(&img, 60, 50)[0];
         assert!((90..160).contains(&mid), "the edge is smeared: {mid}");
@@ -495,10 +502,24 @@ mod tests {
         assert_eq!(px(&img, 10, 30), [0, 0, 0, 255]);
         assert_eq!(px(&img, 10, 60), DEFAULT_COLOR);
         assert_eq!(px(&img, 30, 60)[1], 0, "the line under the blur is covered by blurred picture");
-        let small = painted(halves, &[item(Shape::Blur([58., 20.], [62., 100.]), 4.)]);
+        let small = painted(halves, &[item(Shape::Blur([58., 20.], [62., 100.], BLUR), 4.)]);
         assert_eq!(px(&small, 60, 50)[0], 250, "4 px or less is left alone");
         let moved = { let mut i = painted(halves, &[]); composite(&mut i, W, W, [0., 0.], &[blur]); i };
         assert_eq!(px(&moved, 60, 50)[0], mid);
+    }
+
+    #[test]
+    fn a_stronger_blur_leaves_less_of_the_picture_and_a_weaker_one_is_the_default() {
+        let stripes = |x, _| if x / 8 % 2 == 0 { 0 } else { 250 };
+        let at = |strength| painted(stripes, &[item(Shape::Blur([20., 20.], [100., 100.], strength), 4.)]);
+        let spread = |img: &[u8]| {
+            let row: Vec<u8> = (30..90).map(|x| px(img, x, 60)[0]).collect();
+            row.iter().max().unwrap() - row.iter().min().unwrap()
+        };
+        let (light, strong) = (spread(&at(BLUR)), spread(&at(30.)));
+        assert!(strong < light / 2, "{strong} against {light}");
+        assert!(at(1.) == at(BLUR) && at(f32::NAN) == at(BLUR), "never under the least");
+        assert!(at(1000.) != at(BLUR), "wider than the box is one color");
     }
 
     #[test]
@@ -569,7 +590,7 @@ mod tests {
         assert_eq!(px(&dragging, 57, 57), [0, 0, 0, 255], "only a frame while the source is picked");
         let edge = (50..70).filter(|&x| px(&dragging, x, 50) == DEFAULT_COLOR).count();
         assert!((6..18).contains(&edge), "dashed: {edge} of 20");
-        loupe.place([0., 0., 120., 120.]);
+        loupe.place([0., 0., 120., 120.], 2.);
         let img = painted(dot, &[loupe]);
         // The 4 px dot is 8 px in the loupe, hard-edged.
         assert_eq!((px(&img, 55, 60)[0], px(&img, 56, 60)[0], px(&img, 63, 60)[0], px(&img, 64, 60)[0]), (0, 200, 200, 0));
@@ -653,7 +674,7 @@ mod tests {
         assert_eq!(ink(&img, [0, 0, 120, 80], plate), 0);
         let boxed = painted(|_, _| 128, &[item(Shape::Measure { a: [10., 10.], b: [110., 100.], boxed: true }, 2.)]);
         assert_eq!((px(&boxed, 10, 50), px(&boxed, 60, 100)), (DEFAULT_COLOR, DEFAULT_COLOR));
-        assert!(plate(px(&boxed, 40, 50)) && ink(&boxed, [30, 45, 90, 65], white) > 40, "the size in the middle");
+        assert!(ink(&boxed, [30, 45, 90, 65], plate) > 300 && ink(&boxed, [30, 45, 90, 65], white) > 40, "the size in the middle");
     }
 
     #[test]
@@ -707,7 +728,8 @@ mod tests {
     #[test]
     fn a_text_has_a_face_a_plate_and_an_outline() {
         let text = |f: &dyn Fn(&mut Item)| {
-            let mut t = Item::new(Shape::Text { at: [20., 20.], text: "HIH".into() }, [255, 0, 0, 255], 4.);
+            // Arial's H and I are as wide in bold, its b is not.
+            let mut t = Item::new(Shape::Text { at: [20., 20.], text: "HbH".into() }, [255, 0, 0, 255], 4.);
             t.size = 40.;
             f(&mut t);
             t
@@ -749,5 +771,29 @@ mod tests {
         assert!(px(&img, 45, 2)[0] < 120 && px(&img, 45, 98)[0] < 120 && px(&img, 20, 45) == [255; 4]);
         let img = drawn(&[item(Shape::CutOut([30., 40.], [35., 70.]), 1.)], [0., 0.]);
         assert!(px(&img, 2, 55)[0] < 120 && px(&img, 32, 20) == [255; 4]);
+    }
+
+    #[test]
+    fn cut_out_dash_phase_stays_aligned_across_origins() {
+        let mut full = canvas(100);
+        let cut = item(Shape::CutOut([30., 40.], [60., 50.]), 1.);
+        composite(&mut full, W, W, [0., 0.], std::slice::from_ref(&cut));
+        let white = (0..W).filter(|&y| px(&full, 30, y)[0] > 200).count();
+        assert!((50..85).contains(&white), "dashed vertical edge: {white} of {W}");
+        let mut sub = [100, 100, 100, 255].repeat((W * 50) as usize);
+        composite(&mut sub, W, 50, [0., 37.], &[cut]);
+        let slice = &full[(37 * W * 4) as usize..(87 * W * 4) as usize];
+        assert_eq!(sub, slice);
+
+        let mut full_row = canvas(100);
+        let row = item(Shape::CutOut([30., 40.], [35., 70.]), 1.);
+        composite(&mut full_row, W, W, [0., 0.], std::slice::from_ref(&row));
+        let mut sub_row = [100, 100, 100, 255].repeat((50 * W) as usize);
+        composite(&mut sub_row, 50, W, [23., 0.], &[row]);
+        for y in 0..W {
+            let a = ((y * W + 23) * 4) as usize;
+            let b = (y * 50 * 4) as usize;
+            assert_eq!(&sub_row[b..b + 50 * 4], &full_row[a..a + 50 * 4]);
+        }
     }
 }

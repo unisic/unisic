@@ -2,11 +2,12 @@
 // unisic/src/AppContext.cpp: save, clipboard, upload, editor, each on its own, none
 // waiting for another. The card that reports it is card.rs.
 
-use gpui::{App, AppContext, ClipboardItem, Entity};
+use gpui::{App, AppContext, ClipboardItem, Entity, TaskExt as _};
 use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 use unisic_after::{Options, clipboard, save, template};
 use unisic_capture::Image;
@@ -14,6 +15,10 @@ use unisic_history::{Entry, label::Zoned};
 use unisic_i18n::{arg, tr};
 use unisic_kit::feedback::show_toast;
 use unisic_shell::Action;
+
+/// How long a scratch PNG outlives its card: a program it was dropped on may read it only
+/// when the user sends it.
+const KEEP: Duration = Duration::from_secs(10 * 60);
 
 /// A finished capture, as the hooks and the card get it.
 #[derive(Clone)]
@@ -34,9 +39,27 @@ pub fn upload(capture: &Capture, server: Option<String>, cx: &mut gpui::App) {
     crate::upload::start(crate::upload::Send { server, only, ..capture.send() }, cx);
 }
 
+/// The editor `open_in_editor` opened last, and the capture in it. Weak: it keeps no
+/// pixels alive, and while it lives no later capture gets the same address.
+struct Editing(std::sync::Weak<Image>, gpui::WindowHandle<page_edit::editor::Editor>);
+
+impl gpui::Global for Editing {}
+
 /// "Open the editor", and the card's Edit button: a fresh capture, Save writes a new file.
+/// The editor "Open the editor" put up for this capture comes forward instead of a second.
 pub fn open_in_editor(capture: &Capture, cx: &mut gpui::App) {
-    page_edit::editor::open_in_editor((*capture.image).clone(), None, cx);
+    let open = cx.try_global::<Editing>().filter(|e| std::ptr::eq(e.0.as_ptr(), Arc::as_ptr(&capture.image))).map(|e| e.1);
+    if open.is_some_and(|window| window.update(cx, |_, window, _| window.activate_window()).is_ok()) {
+        return;
+    }
+    let opened = page_edit::editor::open((*capture.image).clone(), None, cx);
+    let image = Arc::downgrade(&capture.image);
+    cx.spawn(async move |cx| {
+        let window = opened.await?;
+        cx.update(|cx| cx.set_global(Editing(image, window)));
+        gpui::Result::<()>::Ok(())
+    })
+    .detach_and_log_err(cx);
 }
 
 /// AppContext::ocrImage: the text in `image`, a barcode's payload first, to the clipboard,
@@ -64,14 +87,37 @@ pub fn read_text(image: impl Into<std::sync::Arc<Image>>, cx: &mut gpui::App) {
 }
 
 impl Capture {
-    /// What an upload of this capture is found by: its file, else a stand-in no file has,
-    /// named by its history entry. The image's address alone is reused once it is freed,
-    /// and a later capture there would take this one's scratch PNG and upload state.
+    /// What an upload of this capture is found by: its file, else its scratch PNG's path.
     pub fn key(&self) -> PathBuf {
-        self.file.clone().unwrap_or_else(|| {
-            let id = self.entry.as_ref().map_or(0, Entry::id);
-            std::env::temp_dir().join(format!("unisic-capture-{}-{id}-{:p}.png", std::process::id(), Arc::as_ptr(&self.image)))
+        self.file.clone().unwrap_or_else(|| self.scratch())
+    }
+
+    /// Where `handover_file` writes the scratch PNG, named by the history entry. The image's
+    /// address alone is reused once it is freed, and a later capture there would take this
+    /// one's PNG and upload state. `scratch_pid` reads the name back.
+    fn scratch(&self) -> PathBuf {
+        let id = self.entry.as_ref().map_or(0, Entry::id);
+        std::env::temp_dir().join(format!("unisic-capture-{}-{id}-{:p}.png", std::process::id(), Arc::as_ptr(&self.image)))
+    }
+
+    /// The card of this capture is gone: its scratch PNG goes once it has been out of use,
+    /// no preview showing it, for all of `KEEP`.
+    pub(crate) fn drop_scratch(&self, cx: &mut App) {
+        let file = self.scratch();
+        if !file.exists() {
+            return;
+        }
+        cx.spawn(async move |cx| {
+            loop {
+                let used = cx.update(|cx| crate::preview::shows(&file, cx));
+                cx.background_executor().timer(KEEP).await;
+                if !used && !cx.update(|cx| crate::preview::shows(&file, cx)) {
+                    break;
+                }
+            }
+            let _ = std::fs::remove_file(file);
         })
+        .detach();
     }
 
     /// The upload of this capture to the active server: its pixels, under its file's
@@ -97,7 +143,7 @@ impl Capture {
         if let Some(file) = self.file.clone().filter(|f| f.exists()) {
             return Some((file, true));
         }
-        let file = self.key();
+        let file = self.scratch();
         if !file.exists() {
             let mut open = std::fs::OpenOptions::new();
             open.write(true).create_new(true);
@@ -109,6 +155,9 @@ impl Capture {
                 let _ = std::fs::remove_file(&file);
                 return None;
             }
+        } else if let Ok(png) = std::fs::File::options().write(true).open(&file) {
+            // Handed over again: `sweep` spares it for another `KEEP`.
+            let _ = png.set_modified(std::time::SystemTime::now());
         }
         Some((file, false))
     }
@@ -275,6 +324,9 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         // The shutter the moment it lands: a full screen shot shows nothing else.
         unisic_shell::sound::capture(cx);
         let mut options = crate::options_for(task, cx);
+        if options.template.contains("%i%") {
+            unisic_kit::settings::set(cx, "filenameCounter", options.counter.saturating_add(1));
+        }
         let front = cx.try_global::<crate::Front>().and_then(|f| f.0.clone()).unwrap_or_default();
         options.template = template::with_app(&options.template, &front.title, &front.process);
         options.copy |= cx.try_global::<crate::region::CopyAsked>().is_some_and(|c| c.0);
@@ -333,10 +385,6 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         unisic_history::cap(list);
         cx.notify();
         page_settings::stats_changed(cx);
-        // %i% counts the captures, saved or not.
-        if options.template.contains("%i%") {
-            unisic_kit::settings::set(cx, "filenameCounter", options.counter.saturating_add(1));
-        }
         if let Ok(png) = png {
             copy_fallback(png, cx);
         }
@@ -356,6 +404,38 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
     if let Some(png) = last.await {
         history.update(cx, |_, cx| cx.set_global(LastCapture(png.into())));
     }
+}
+
+/// The scratch PNGs no card is left to remove: those of dead processes now, this one's at
+/// its quit.
+pub(crate) fn sweep_scratch(cx: &mut App) {
+    cx.background_spawn(async { sweep(&std::env::temp_dir(), KEEP, |pid| !unisic_settings::alive(pid)) }).detach();
+    cx.on_app_quit(|_| {
+        sweep(&std::env::temp_dir(), KEEP, |pid| pid == std::process::id());
+        async {}
+    })
+    .detach();
+}
+
+/// Removes the scratch PNGs in `dir` of every process that is `gone`, but none written
+/// within `keep`: one dropped on a program just before the quit may still be read, and the
+/// next start takes it.
+fn sweep(dir: &Path, keep: Duration, gone: impl Fn(u32) -> bool) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = || entry.metadata().is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t.elapsed().is_ok_and(|age| age >= keep)));
+        if entry.file_name().to_str().and_then(scratch_pid).is_some_and(&gone) && old() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// The process a scratch PNG is named after, None for any other file.
+fn scratch_pid(name: &str) -> Option<u32> {
+    let mut parts = name.strip_prefix("unisic-capture-")?.strip_suffix(".png")?.splitn(3, '-');
+    let pid = parts.next()?.parse().ok()?;
+    parts.next()?.parse::<i128>().ok()?;
+    u64::from_str_radix(parts.next()?.strip_prefix("0x")?, 16).ok()?;
+    Some(pid)
 }
 
 /// AppContext::showCaptureNotification's choice: Some(true) the card, Some(false) the
@@ -383,8 +463,51 @@ fn an_unsaved_capture_is_handed_over_as_a_png_only_its_owner_reads() {
     assert_eq!(unisic_capture::image::open(&file).unwrap().to_rgba8(), *capture.image);
     #[cfg(unix)]
     assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions()) & 0o777, 0o600);
+    let png = std::fs::File::options().write(true).open(&file).unwrap();
+    png.set_modified(std::time::SystemTime::now() - KEEP * 2).unwrap();
     assert_eq!(capture.handover_file().unwrap().0, file);
+    assert!(png.metadata().unwrap().modified().unwrap().elapsed().unwrap() < KEEP, "a second drag keeps it from the sweep");
     std::fs::remove_file(file).unwrap();
+}
+
+#[gpui::test]
+fn a_scratch_png_outlives_its_card_by_a_while_and_a_saved_file_for_good(cx: &mut gpui::TestAppContext) {
+    let image = Arc::new(Image::from_pixel(3, 2, unisic_capture::image::Rgba([9, 8, 7, 255])));
+    let mut capture = Capture { image, file: None, entry: None, name: String::new() };
+    let (scratch, _) = capture.handover_file().unwrap();
+    // Saved after it was handed over.
+    let saved = std::env::temp_dir().join(format!("unisic saved capture test {}.png", std::process::id()));
+    std::fs::copy(&scratch, &saved).unwrap();
+    capture.file = Some(saved.clone());
+    cx.update(|cx| capture.drop_scratch(cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(KEEP - Duration::from_secs(1));
+    assert!(scratch.exists());
+    cx.executor().advance_clock(Duration::from_secs(2));
+    assert!(!scratch.exists() && saved.exists());
+    // A saved file that is gone is not written again in its place.
+    std::fs::remove_file(&saved).unwrap();
+    assert_eq!(capture.handover_file().unwrap(), (scratch.clone(), false));
+    assert!(!saved.exists());
+    std::fs::remove_file(scratch).unwrap();
+}
+
+#[test]
+fn the_sweep_takes_only_old_scratch_pngs_of_processes_that_are_gone() {
+    let dir = std::env::temp_dir().join(format!("unisic-page-capture-sweep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ours = "unisic-capture-7-1790000000000000000-0x7f00aa.png";
+    let kept = ["unisic-capture-8-0-0x7f00aa.png", "unisic-capture-7-notes.png", "unisic-capture-test-7", "unisic-capture-7-0-0x7f00aa.png.bak", "shot.png"];
+    for name in kept.into_iter().chain([ours]) {
+        std::fs::write(dir.join(name), "x").unwrap();
+    }
+    sweep(&dir, KEEP, |pid| pid == 7);
+    assert!(dir.join(ours).exists(), "just written");
+    sweep(&dir, Duration::ZERO, |pid| pid == 7);
+    assert!(!dir.join(ours).exists());
+    assert!(kept.iter().all(|name| dir.join(name).exists()));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

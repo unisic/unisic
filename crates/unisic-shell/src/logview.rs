@@ -30,9 +30,9 @@ fn shown<'a>(lines: &'a [SharedString], query: &str, problems_only: bool) -> Vec
     lines.iter().filter(|l| (!problems_only || is_problem(l)) && (q.is_empty() || l.to_lowercase().contains(&q))).collect()
 }
 
-/// What "Copy with log" puts on the clipboard (AppContext::diagnosticsWithLog).
-pub fn diagnostics_with_log(cx: &gpui::App) -> String {
-    let mut out = crate::dialogs::diagnostics_text(Some(cx));
+/// What "Copy with log" puts on the clipboard (AppContext::diagnosticsWithLog): the
+/// diagnostics `out`, then the last crash and the recent log.
+pub(crate) fn with_log(mut out: String) -> String {
     if let unisic_log::PreviousRun::Crashed { report, .. } = unisic_log::previous_run() {
         out += &format!("\n\n[Crash report from the previous run]\n{report}");
     }

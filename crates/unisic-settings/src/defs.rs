@@ -85,6 +85,8 @@ settings! {
     str last_seen_version set_last_seen_version "lastSeenVersion" "ui/lastSeenVersion" = "";
     int editor_font_size set_editor_font_size "editorFontSize" "editor/fontSize" = 22, 8..=144;
     int editor_step_size set_editor_step_size "editorStepSize" "editor/stepSize" = 22, 0..=i32::MAX;
+    int editor_magnify_zoom set_editor_magnify_zoom "editorMagnifyZoom" "editor/magnifyZoom" = 2, 2..=10;
+    int editor_blur_strength set_editor_blur_strength "editorBlurStrength" "editor/blurStrength" = 10, 10..=100;
     str editor_fill_color set_editor_fill_color "editorFillColor" "editor/fillColor" = "#66C8ACD6";
     bool editor_fill_enabled set_editor_fill_enabled "editorFillEnabled" "editor/fillEnabled" = false;
     str editor_font_family set_editor_font_family "editorFontFamily" "editor/fontFamily" = "";
@@ -115,12 +117,18 @@ settings! {
     str video_format set_video_format "videoFormat" "video/format" = "mp4";
     int video_quality_percent set_video_quality_percent "videoQualityPercent" "video/qualityPercent" = 50, 0..=100;
     int video_max_duration_sec set_video_max_duration_sec "videoMaxDurationSec" "video/maxDurationSec" = 0, 0..=i32::MAX;
+    bool record_system_audio set_record_system_audio "recordSystemAudio" "audio/recordSystemAudio" = true;
     bool record_microphone set_record_microphone "recordMicrophone" "audio/recordMicrophone" = false;
     list record_app_audio_apps set_record_app_audio_apps "recordAppAudioApps" "audio/recordAppAudioApps";
     str microphone_source set_microphone_source "microphoneSource" "audio/microphoneSource" = "";
     bool separate_audio_tracks set_separate_audio_tracks "separateAudioTracks" "audio/separateTracks" = true;
     str video_encoder set_video_encoder "videoEncoder" "video/encoder" = "auto";
     int instant_replay_seconds set_instant_replay_seconds "instantReplaySeconds" "video/instantReplaySeconds" = 30, 10..=3600;
+    // The lengths of the clips the four clip hotkeys save.
+    int clip_length_1 set_clip_length_1 "clipLength1" "clips/length1" = 30, 10..=3600;
+    int clip_length_2 set_clip_length_2 "clipLength2" "clips/length2" = 60, 10..=3600;
+    int clip_length_3 set_clip_length_3 "clipLength3" "clips/length3" = 120, 10..=3600;
+    int clip_length_4 set_clip_length_4 "clipLength4" "clips/length4" = 300, 10..=3600;
     str instant_replay_auto set_instant_replay_auto "instantReplayAuto" "video/instantReplayAuto" = "off";
     bool replay_watermark_enabled set_replay_watermark_enabled "replayWatermarkEnabled" "video/replayWatermarkEnabled" = false;
     str replay_watermark_text set_replay_watermark_text "replayWatermarkText" "video/replayWatermarkText" = "Unisic";
@@ -153,6 +161,10 @@ settings! {
     bool game_art_wikipedia set_game_art_wikipedia "gameArtWikipedia" "clips/gameArtWikipedia" = false;
     str hotkey_replay_toggle set_hotkey_replay_toggle "hotkeyReplayToggle" "hotkeys/replayToggle" = "";
     str hotkey_instant_replay set_hotkey_instant_replay "hotkeyInstantReplay" "hotkeys/instantReplay" = "Meta+Shift+I";
+    str hotkey_clip_1 set_hotkey_clip_1 "hotkeyClip1" "hotkeys/clip1" = "";
+    str hotkey_clip_2 set_hotkey_clip_2 "hotkeyClip2" "hotkeys/clip2" = "";
+    str hotkey_clip_3 set_hotkey_clip_3 "hotkeyClip3" "hotkeys/clip3" = "";
+    str hotkey_clip_4 set_hotkey_clip_4 "hotkeyClip4" "hotkeys/clip4" = "";
     str hotkey_record set_hotkey_record "hotkeyRecord" "hotkeys/record" = if cfg!(windows) { "Shift+Print" } else { "Meta+Shift+R" };
     str hotkey_ocr set_hotkey_ocr "hotkeyOcr" "hotkeys/ocrRegion" = if cfg!(windows) { "Meta+Shift+O" } else { "Meta+Shift+T" };
     // The original's fixed emergency stop, with no row in the UI. "" binds none: on a
@@ -171,6 +183,7 @@ settings! {
     bool desktop_shortcuts_installed set_desktop_shortcuts_installed "desktopShortcutsInstalled" "hotkeys/desktopShortcutsInstalled" = false;
     bool show_capture_popup set_show_capture_popup "showCapturePopup" "showCapturePopup" = true;
     str capture_popup_position set_capture_popup_position "capturePopupPosition" "capturePopupPosition" = "bottom-right";
+    str capture_popup_screen set_capture_popup_screen "capturePopupScreen" "capturePopupScreen" = "pointer";
     str capture_popup_style set_capture_popup_style "capturePopupStyle" "capturePopupStyle" = "casual";
     int capture_popup_duration_sec set_capture_popup_duration_sec "capturePopupDurationSec" "capturePopupDurationSec" = 8, 0..=600;
     int capture_popup_margin set_capture_popup_margin "capturePopupMargin" "capturePopupMargin" = 8, 0..=400;
@@ -195,7 +208,7 @@ settings! {
     str tray_icon_path set_tray_icon_path "trayIconPath" "ui/trayIconPath" = "";
     str hidden_tray_items set_hidden_tray_items "hiddenTrayItems" "ui/hiddenTrayItems" = "";
     bool auto_check_updates set_auto_check_updates "autoCheckUpdates" "updates/autoCheck" = true;
-    str update_channel set_update_channel "updateChannel" "updates/channel" = "stable";
+    str update_channel set_update_channel "updateChannel" "updates/channel" = if unisic_log::BUILD.is_empty() { "stable" } else { "test" };
     int record_countdown_sec set_record_countdown_sec "recordCountdownSec" "record/countdownSec" = 0, 0..=10;
     int sound_volume set_sound_volume "soundVolume" "soundVolume" = 75, 0..=100;
     bool ask_where_to_save set_ask_where_to_save "askWhereToSave" "askWhereToSave" = false;

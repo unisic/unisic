@@ -56,12 +56,14 @@ pub fn expand(command: &str, input: &Path) -> Result<(PathBuf, Vec<String>, Path
     let suffix = input.extension().map_or("png".into(), |s| s.to_string_lossy());
     let stem = input.file_stem().unwrap_or_default().to_string_lossy();
     let dir = std::path::absolute(input).ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();
-    let mut output = dir.join(format!("{stem}-action.{suffix}"));
+    // The stem gives way to what follows it: a file name takes 255 bytes.
+    let beside = |number: String| dir.join(crate::save::fitted(&stem, &format!("-action{number}.{suffix}")));
+    let mut output = beside(String::new());
     for copy in 2.. {
         if !output.exists() {
             break;
         }
-        output = dir.join(format!("{stem}-action-{copy}.{suffix}"));
+        output = beside(format!("-{copy}"));
     }
     let program = find(&exe).ok_or_else(|| arg(tr("the program \"%1\" was not found. Check the spelling, or install it first."), &[&exe]))?;
     let (input, out) = (input.to_string_lossy(), output.to_string_lossy());
@@ -69,18 +71,21 @@ pub fn expand(command: &str, input: &Path) -> Result<(PathBuf, Vec<String>, Path
     Ok((program, args, output))
 }
 
-// QStandardPaths::findExecutable: an absolute path as it is, anything else on PATH. On
-// Windows a name without an extension is also tried as .exe, so "magick" finds magick.exe.
+// QStandardPaths::findExecutable: an absolute path as it is, anything else on PATH.
 fn find(exe: &str) -> Option<PathBuf> {
+    const SUFFIXES: &[&str] = if cfg!(windows) { &["exe", "cmd", "bat", "com"] } else { &[] };
     let path = Path::new(exe);
-    let named = |p: &Path| {
-        let with_exe = (path.extension().is_none() && !std::env::consts::EXE_SUFFIX.is_empty()).then(|| p.with_extension(&std::env::consts::EXE_SUFFIX[1..]));
-        std::iter::once(p.to_path_buf()).chain(with_exe).find(|p| executable(p))
-    };
     if path.is_absolute() {
-        return named(path);
+        return named(path, SUFFIXES);
     }
-    std::env::split_paths(&std::env::var_os("PATH")?).find_map(|dir| named(&dir.join(exe)))
+    std::env::split_paths(&std::env::var_os("PATH")?).find_map(|dir| named(&dir.join(exe), SUFFIXES))
+}
+
+// A name without an extension takes each of `suffixes` first, so "magick" finds magick.exe
+// and "npm" finds npm.cmd, not the shell script of that name installed beside it.
+fn named(path: &Path, suffixes: &[&str]) -> Option<PathBuf> {
+    let suffixed = suffixes.iter().filter(|_| path.extension().is_none()).map(|s| path.with_extension(s));
+    suffixed.chain(std::iter::once(path.to_path_buf())).find(|p| executable(p))
 }
 
 fn executable(path: &Path) -> bool {
@@ -117,17 +122,26 @@ pub fn start(command: &str, input: &Path, remove_input: bool, timeout: Duration)
         // The pipe ends only once no copy of its writing end is left here.
         drop(cmd);
         let (tell, told) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut all = Vec::new();
-            let _ = said.read_to_end(&mut all);
-            let _ = tell.send(all);
-        });
+        std::thread::spawn(move || drain(&mut said, tell));
         Ok(Running { child, input: input.into(), remove_input, output, deadline: Instant::now() + timeout, timeout, said: told })
     });
     if started.is_err() && remove_input {
         let _ = std::fs::remove_file(input);
     }
     started
+}
+
+/// Enough of the program's words for the message, whatever their script.
+const SAID_BYTES: u64 = 8192;
+
+/// Sends the first [`SAID_BYTES`] of `said`, then reads on to its end and throws the rest
+/// away. A program left behind (`gimp $input &`) keeps the pipe, and this thread, for as
+/// long as it lives: closing our end would break it at its next word.
+fn drain(mut said: impl Read, tell: mpsc::Sender<Vec<u8>>) {
+    let mut head = Vec::new();
+    let _ = (&mut said).take(SAID_BYTES).read_to_end(&mut head);
+    let _ = tell.send(head);
+    let _ = std::io::copy(&mut said, &mut std::io::sink());
 }
 
 impl Running {
@@ -226,6 +240,38 @@ mod tests {
         assert_eq!(find(dir.join("tool").to_str().unwrap()), Some(tool));
         assert_eq!(find(dir.join("tool.png").to_str().unwrap()), None);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_executable_suffix_wins_over_the_bare_name() {
+        let dir = temp("suffix");
+        for name in ["tool", "tool.cmd"] {
+            std::fs::write(dir.join(name), "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(dir.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(named(&dir.join("tool"), &["exe", "cmd"]), Some(dir.join("tool.cmd")));
+        assert_eq!(named(&dir.join("tool"), &[]), Some(dir.join("tool")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_window_title_cannot_become_shell_code() {
+        let dir = temp("title");
+        let title = "-$(touch x)`id`;a&b'c!{d}[e]~f#g%h^i=j\u{2019}";
+        let template = unisic_settings::filename::with_app("%window%_%process%", title, "$HOME");
+        let stem = unisic_settings::filename::expand(&template, 1, &jiff::Zoned::now());
+        let (_, args, _) = expand(r#"sh -c "cp $input $output""#, &dir.join(format!("{stem}.png"))).unwrap();
+        let line = args[1].replace(&*dir.to_string_lossy(), "");
+        assert!(line.starts_with("cp /_") && !line.contains(|c| "$`();&'!{}[]~#%^=\u{2019}".contains(c)), "{line}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_a_program_says_is_capped_and_still_read() {
+        let mut said = std::io::Cursor::new(vec![b'x'; 100_000]);
+        let (tell, told) = mpsc::channel();
+        drain(&mut said, tell);
+        assert_eq!((told.recv().unwrap().len() as u64, said.position()), (SAID_BYTES, 100_000));
     }
 
     #[test]

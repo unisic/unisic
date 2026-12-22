@@ -29,7 +29,7 @@ pub fn from_original() {
         return;
     }
     if !ours.0.join("unisic.conf").exists() {
-        let report = copy_all(&original, &ours);
+        let report = copy_all(&original, &ours).unwrap_or_else(|report| report);
         unisic_log::info(&format!("first start: copied from the original app: {report}"));
         return;
     }
@@ -45,37 +45,39 @@ pub fn from_original() {
 /// first would hide the beta's own, which comes in only where the file lacks a key.
 fn into_shared(beta: Option<(PathBuf, PathBuf)>, ours: &(PathBuf, PathBuf)) {
     if let Some(beta) = beta.filter(|beta| beta != ours && beta.0.join("settings.json").is_file()) {
-        let report = copy_all(&beta, ours);
-        // Done once: the beta's file stays, under a name that says it was taken in.
-        let _ = fs::rename(beta.0.join("settings.json"), beta.0.join("settings.json.migrated"));
-        unisic_log::info(&format!("took in the 0.9.0-beta files: {report}"));
+        match copy_all(&beta, ours) {
+            Ok(report) => {
+                // Done once: the beta's file stays, under a name that says it was taken in.
+                let _ = fs::rename(beta.0.join("settings.json"), beta.0.join("settings.json.migrated"));
+                unisic_log::info(&format!("took in the 0.9.0-beta files: {report}"));
+            }
+            Err(report) => unisic_log::info(&format!("taking in the 0.9.0-beta files failed, tried again at the next start: {report}")),
+        }
     }
     unisic_settings::adopt_original(&ours.0.join("unisic.conf"));
 }
 
 /// `old` and `new`: the config and the data folder each. Settings come from old's
-/// unisic.conf, or from the settings.json of a beta build.
-fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf)) -> String {
-    let mut done = Vec::new();
+/// unisic.conf, or from the settings.json of a beta build. The report, as Err when a part
+/// failed; run again, it copies only what is still missing.
+fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf)) -> Result<String, String> {
+    let (mut done, mut failed) = (Vec::new(), Vec::new());
     for name in ["themes", "sounds", "tray-icons"] {
         match copy_files(&old.0.join(name), &new.0.join(name)) {
             Ok(0) => {}
             Ok(n) => done.push(format!("{n} {name}")),
-            Err(e) => done.push(format!("{name} failed: {e}")),
+            Err(e) => failed.push(format!("{name} failed: {e}")),
         }
     }
-    if let Err(e) = fs::create_dir_all(&new.1) {
-        return format!("nothing, {}: {e}", new.1.display());
-    }
-    match history(&old.1, &new.1) {
+    match fs::create_dir_all(&new.1).and_then(|()| history(&old.1, &new.1)) {
         Ok(Some(n)) => done.push(format!("{n} history entries")),
         Ok(None) => {}
-        Err(e) => done.push(format!("history failed: {e}")),
+        Err(e) => failed.push(format!("history failed: {e}")),
     }
     match unisic_history::stats::merge(&old.1.join("unisic.stats"), &new.1.join("unisic.stats")) {
         Ok(true) => done.push("screenshot counts".into()),
         Ok(false) => {}
-        Err(e) => done.push(format!("screenshot counts failed: {e}")),
+        Err(e) => failed.push(format!("screenshot counts failed: {e}")),
     }
     // 181 MB, copied here and not on a thread: a batch flag exits right after this and
     // would cut the copy short, and the migration never runs again. fs::copy goes through
@@ -89,7 +91,7 @@ fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf)) -> String {
             Ok(()) => done.push("the background-removal model".into()),
             Err(e) => {
                 let _ = fs::remove_file(&part);
-                done.push(format!("the background-removal model failed: {e}"));
+                failed.push(format!("the background-removal model failed: {e}"));
             }
         }
     }
@@ -97,7 +99,13 @@ fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf)) -> String {
     let mut settings = unisic_settings::Settings::open(&conf);
     let mut values = match fs::read_to_string(old.0.join("unisic.conf")) {
         Ok(text) => ini::read(&text),
-        Err(_) => fs::read_to_string(old.0.join("settings.json")).ok().and_then(|t| unisic_settings::Settings::exported(&t)).unwrap_or_default(),
+        Err(_) => {
+            let beta = fs::read_to_string(old.0.join("settings.json")).map_err(|e| e.to_string());
+            beta.and_then(|t| unisic_settings::Settings::exported(&t).ok_or("not a settings file".into())).unwrap_or_else(|e| {
+                failed.push(format!("settings not read: {e}"));
+                Default::default()
+            })
+        }
     };
     // A value the file already has stays: the other app's, and the newer one as likely.
     let have = ini::read(&fs::read_to_string(&conf).unwrap_or_default());
@@ -126,23 +134,38 @@ fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf)) -> String {
         done.push("the external action switched off until checked".into());
     }
     // Servers by name: one the target lacks is added, at the end.
-    let servers = |dir: &Path| -> Vec<Value> { fs::read(dir.join("destinations.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() };
-    let mut list = servers(&new.0);
-    let names: HashSet<String> = list.iter().filter_map(|d| d["name"].as_str().map(String::from)).collect();
-    let theirs = [servers(&old.0), servers(&old.1)].into_iter().find(|l| !l.is_empty()).unwrap_or_default();
-    let more: Vec<Value> = theirs.into_iter().filter(|d| d["name"].as_str().is_some_and(|n| !names.contains(n))).collect();
-    if !more.is_empty() {
-        let n = more.len();
-        list.extend(more);
-        match unisic_upload::Uploads::open(&new.0).replace_all(list, &settings.active_destination()) {
-            Ok(()) => done.push(format!("{n} upload servers")),
-            Err(e) => done.push(format!("upload servers failed: {e}")),
+    let servers = |dir: &Path| -> io::Result<Vec<Value>> {
+        match fs::read(dir.join("destinations.json")) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e),
         }
+    };
+    let merged = (|| {
+        let mut list = servers(&new.0)?;
+        let names: HashSet<String> = list.iter().filter_map(|d| d["name"].as_str().map(String::from)).collect();
+        let theirs = [servers(&old.0)?, servers(&old.1)?].into_iter().find(|l| !l.is_empty()).unwrap_or_default();
+        let more: Vec<Value> = theirs.into_iter().filter(|d| d["name"].as_str().is_some_and(|n| !names.contains(n))).collect();
+        let n = more.len();
+        if n > 0 {
+            list.extend(more);
+            unisic_upload::Uploads::open(&new.0).replace_all(list, &settings.active_destination()).map_err(io::Error::other)?;
+        }
+        io::Result::Ok(n)
+    })();
+    match merged {
+        Ok(0) => {}
+        Ok(n) => done.push(format!("{n} upload servers")),
+        Err(e) => failed.push(format!("upload servers failed: {e}")),
     }
     if let Err(e) = settings.save() {
-        done.push(format!("settings not saved: {e}"));
+        failed.push(format!("settings not saved: {e}"));
     }
-    done.join(", ")
+    if failed.is_empty() {
+        return Ok(done.join(", "));
+    }
+    done.append(&mut failed);
+    Err(done.join(", "))
 }
 
 /// A path into the original's folders, as one into ours: a custom tray icon or sound.
@@ -177,7 +200,24 @@ fn copy_new(from: &Path, to: &Path) -> io::Result<bool> {
     if !from.is_file() || to.exists() {
         return Ok(false);
     }
-    fs::copy(from, to).map(|_| true)
+    // What a failed copy leaves would pass for the file the next time.
+    fs::copy(from, to).map(|_| true).inspect_err(|_| drop(fs::remove_file(to)))
+}
+
+/// What tells a history entry from the others: its file, or without one (uploaded and
+/// never saved, or trashed after the upload) its time, else its link. The time as the store
+/// writes it, local, so it stays the same in another time zone.
+fn key(entry: &Value) -> Option<String> {
+    let file = entry.get("file")?.as_str()?;
+    if !file.is_empty() {
+        // Qt writes "C:/..." where this app writes "C:\...".
+        return Some(file.replace('\\', "/"));
+    }
+    let entry: unisic_history::Entry = serde_json::from_value(entry.clone()).ok()?;
+    if entry.id() == 0 {
+        return Some(entry.url).filter(|url| !url.is_empty());
+    }
+    Some(format!("ts:{}", serde_json::to_value(&entry).ok()?["ts"].as_str()?))
 }
 
 /// history.json as it is, which unisic_history reads, with each thumbnail copied into
@@ -196,10 +236,8 @@ fn history(old: &Path, new: &Path) -> io::Result<Option<usize>> {
     let ours = if to.exists() { read(&to)? } else { Vec::new() };
     // The original's files copied before: one removed from this app's list since stays out.
     let mut seen: std::collections::HashSet<String> = fs::read(&taken).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    // Qt writes "C:/..." where this app writes "C:\...".
-    let file = |entry: &Value| entry.get("file").and_then(Value::as_str).map(|f| f.replace('\\', "/"));
-    let have: std::collections::HashSet<String> = ours.iter().filter_map(file).collect();
-    list.retain(|entry| file(entry).is_some_and(|f| !have.contains(&f) && !seen.contains(&f)));
+    let have: std::collections::HashSet<String> = ours.iter().filter_map(key).collect();
+    list.retain(|entry| key(entry).is_some_and(|k| !have.contains(&k) && !seen.contains(&k)));
     if list.is_empty() {
         return Ok(None);
     }
@@ -218,7 +256,7 @@ fn history(old: &Path, new: &Path) -> io::Result<Option<usize>> {
         }
     }
     let added = list.len();
-    seen.extend(list.iter().filter_map(file));
+    seen.extend(list.iter().filter_map(key));
     // Newest first, as the store keeps it; an entry whose time does not read goes last.
     let mut all: Vec<Value> = ours.into_iter().chain(list).collect();
     all.sort_by_cached_key(|entry| std::cmp::Reverse(serde_json::from_value::<unisic_history::Entry>(entry.clone()).ok().map(|e| e.time)));
@@ -260,7 +298,7 @@ mod tests {
         fs::write(old.1.join("history.json"), list.to_string()).unwrap();
         unisic_history::stats::record(&old.1.join("unisic.stats"), "2026-03-01".parse().unwrap()).unwrap();
 
-        let report = copy_all(&old, &new);
+        let report = copy_all(&old, &new).unwrap();
         assert!(report.contains("2 history entries") && report.contains("2 upload servers"), "{report}");
         let s = unisic_settings::Settings::open(new.0.join("unisic.conf"));
         assert!(!s.auto_save());
@@ -279,7 +317,7 @@ mod tests {
 
         // Once: a second run changes nothing this app already has.
         fs::write(old.1.join("history.json"), "[]").unwrap();
-        copy_all(&old, &new);
+        copy_all(&old, &new).unwrap();
         assert_eq!(unisic_history::Store::new(new.1.clone()).load().unwrap().len(), 2);
 
         // The history on every start: a newer capture of the original comes in, in time
@@ -319,7 +357,7 @@ mod tests {
             unisic_history::stats::record(&dir.join("unisic.stats"), format!("2026-03-0{day}").parse().unwrap()).unwrap();
         }
 
-        let report = copy_all(&beta, &shared);
+        let report = copy_all(&beta, &shared).unwrap();
         assert!(report.contains("1 upload servers") && report.contains("screenshot counts"), "{report}");
         let s = unisic_settings::Settings::open(shared.0.join("unisic.conf"));
         assert!(!s.auto_save() && !s.desktop_shortcuts_installed());
@@ -329,6 +367,64 @@ mod tests {
         let names: Vec<_> = servers.iter().filter_map(|d| d["name"].as_str()).collect();
         assert!(names.contains(&"mine") && servers.iter().any(|d| d["requestURL"] == "https://shared"), "{names:?}");
         assert_eq!(unisic_history::stats::read(&shared.1.join("unisic.stats"), "2026-03-02".parse().unwrap()).total, 2);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_import_is_tried_again_and_doubles_nothing() {
+        let root = std::env::temp_dir().join(format!("unisic-migrate-retry-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let beta = (root.join("beta/config"), root.join("beta/data"));
+        let shared = (root.join("shared/config"), root.join("shared/data"));
+        for dir in [&beta.0, &beta.1, &shared.0, &shared.1] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let shot = root.join("x.png");
+        fs::write(&shot, b"x").unwrap();
+        fs::write(beta.0.join("settings.json"), r#"{"app":"unisic","settings":{"autoSave":false}}"#).unwrap();
+        fs::write(beta.0.join("destinations.json"), r#"[{"name":"mine","type":"Custom"}]"#).unwrap();
+        fs::write(beta.1.join("history.json"), serde_json::json!([{"file": shot, "ts": "2026-12-16T20:55:34"}]).to_string()).unwrap();
+        fs::write(shared.1.join("history.json"), "{}").unwrap();
+        into_shared(Some(beta.clone()), &shared);
+        assert!(beta.0.join("settings.json").is_file());
+        assert!(!unisic_settings::Settings::open(shared.0.join("unisic.conf")).auto_save());
+
+        // Servers that cannot be read are a failure too, not an empty list.
+        fs::write(shared.1.join("history.json"), "[]").unwrap();
+        let servers = fs::read(beta.0.join("destinations.json")).unwrap();
+        fs::write(beta.0.join("destinations.json"), "[").unwrap();
+        into_shared(Some(beta.clone()), &shared);
+        assert!(beta.0.join("settings.json").is_file());
+
+        fs::write(beta.0.join("destinations.json"), servers).unwrap();
+        into_shared(Some(beta.clone()), &shared);
+        assert!(!beta.0.join("settings.json").exists() && beta.0.join("settings.json.migrated").is_file());
+        // The marker gone, as when it could not be renamed: nothing comes in twice.
+        copy_all(&beta, &shared).unwrap_err();
+        assert_eq!(unisic_history::Store::new(shared.1.clone()).load().unwrap().len(), 1);
+        let servers: Vec<Value> = serde_json::from_slice(&fs::read(shared.0.join("destinations.json")).unwrap()).unwrap();
+        assert_eq!(servers.iter().filter(|d| d["name"] == "mine").count(), 1);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn entries_without_a_file_are_told_apart_by_time() {
+        let root = std::env::temp_dir().join(format!("unisic-migrate-links-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (old, new) = (root.join("old"), root.join("new"));
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        let link = |ts: &str, url: &str| serde_json::json!({"file": "", "ts": ts, "url": url});
+        let (a, b, c) = (link("2026-12-16T20:55:34", "https://a"), link("2026-12-16T20:55:35", ""), link("", "https://c"));
+        // Its link changed here since: still the same entry.
+        fs::write(new.join("history.json"), serde_json::json!([link("2026-12-16T20:55:34.000", "https://a2")]).to_string()).unwrap();
+        // "" is what builds before this one noted for every one of them.
+        fs::write(new.join("history.original.json"), r#"[""]"#).unwrap();
+        fs::write(old.join("history.json"), serde_json::json!([a, b, c]).to_string()).unwrap();
+        assert_eq!(history(&old, &new).unwrap(), Some(2));
+        fs::write(new.join("history.json"), "[]").unwrap();
+        assert_eq!(history(&old, &new).unwrap(), Some(1), "only the one that was here before");
+        assert_eq!(history(&old, &new).unwrap(), None);
         fs::remove_dir_all(&root).unwrap();
     }
 

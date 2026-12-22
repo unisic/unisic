@@ -88,7 +88,18 @@ fn svg(size: f32, anchor: &str, face: &str, body: &str) -> Option<usvg::Tree> {
 }
 
 fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            // XML 1.0 rejects other C0 controls and U+FFFE/U+FFFF, which would fail the whole SVG.
+            '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}' => out.push(c),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Bold lines, each with its baseline's start (or middle, with `middle`) in item
@@ -124,12 +135,17 @@ pub fn measure(text: &str, size: f32) -> [f32; 3] {
     measure_in(text, size, plain())
 }
 
+const MAX_CACHED_TEXT: usize = 256;
+type MeasureCache = HashMap<(String, u32, String), [f32; 3]>;
+static SEEN: LazyLock<Mutex<MeasureCache>> = LazyLock::new(Default::default);
+
 fn measure_in(text: &str, size: f32, face: &str) -> [f32; 3] {
-    static SEEN: LazyLock<Mutex<HashMap<(String, u32, String), [f32; 3]>>> = LazyLock::new(Default::default);
-    let key = (text.to_owned(), size.to_bits(), face.to_owned());
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(m) = seen.get(&key) {
-        return *m;
+    let key = (text.len() <= MAX_CACHED_TEXT && face.len() <= MAX_CACHED_TEXT).then(|| (text.to_owned(), size.to_bits(), face.to_owned()));
+    if let Some(key) = &key {
+        let seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(m) = seen.get(key) {
+            return *m;
+        }
     }
     fn text_box(group: &usvg::Group) -> Option<usvg::Rect> {
         group.children().iter().find_map(|n| match n {
@@ -147,10 +163,13 @@ fn measure_in(text: &str, size: f32, face: &str) -> [f32; 3] {
         Some(b) => [b.right().max(0.), -b.top(), b.height()],
         None => layout("Ag").map_or([0., size * 0.8, size * 1.3], |b| [0., -b.top(), b.height()]),
     };
-    if seen.len() > 4096 {
-        seen.clear();
+    if let Some(key) = key {
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if seen.len() >= 4096 {
+            seen.clear();
+        }
+        seen.insert(key, m);
     }
-    seen.insert(key, m);
     m
 }
 
@@ -204,20 +223,103 @@ fn wrap(text: &str, size: f32, width: f32) -> Vec<String> {
 }
 
 /// The lines a callout's words wrap into, each with the byte it starts at: a paragraph's
-/// first line at the paragraph, the others at their first word.
+/// first line at the paragraph, the others at their first word. The lines come out about
+/// as long as each other: the narrowest width that needs no more lines than `width` does
+/// and holds the longest word. Past eight lines the words are left as they fall.
 fn wrap_at(text: &str, size: f32, width: f32) -> Vec<(String, usize)> {
+    let lines = greedy(text, size, width);
+    if !(2..=8).contains(&lines.len()) {
+        return lines;
+    }
+    let (mut lo, mut hi) = ((width / 2.).max(widest_word(text, size)), width);
+    if lo >= width {
+        return lines;
+    }
+    for _ in 0..8 {
+        let mid = (lo + hi) / 2.;
+        if greedy(text, size, mid).len() <= lines.len() { hi = mid } else { lo = mid }
+    }
+    greedy(text, size, hi)
+}
+
+fn widest_word(text: &str, size: f32) -> f32 {
+    text.split_whitespace().map(|word| measure(word, size)[0]).fold(0., f32::max)
+}
+
+/// Byte index where `word` must break to fit in `width` (at least one char), or None when
+/// the whole word fits. Probes only bounded prefixes so a huge unbroken word wraps in linear time.
+fn break_word(word: &str, size: f32, width: f32) -> Option<usize> {
+    let mut ends = Vec::new();
+    let mut chars = word.char_indices().peekable();
+    let mut step = ((width / (size.max(1.) * 0.4)).ceil() as usize).clamp(1, 256);
+    let mut lo = 0;
+    loop {
+        for _ in 0..step {
+            let Some((i, c)) = chars.next() else { break };
+            ends.push(i + c.len_utf8());
+        }
+        if ends.len() == lo {
+            return None;
+        }
+        let end = *ends.last().unwrap();
+        if measure(&word[..end], size)[0] > width {
+            break;
+        }
+        chars.peek()?;
+        lo = ends.len();
+        step = step.saturating_mul(2);
+    }
+    let mut hi = ends.len();
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if measure(&word[..ends[mid - 1]], size)[0] <= width {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let cut = ends[lo.max(1) - 1];
+    (cut < word.len()).then_some(cut)
+}
+
+/// As many words to a line as fit in `width`; a word longer than a line breaks between letters.
+fn greedy(text: &str, size: f32, width: f32) -> Vec<(String, usize)> {
+    let at = |s: &str| s.as_ptr() as usize - text.as_ptr() as usize;
+    // A box made as wide as its widest line gets it back a hair narrower.
+    let width = width + 0.5;
+    let probe_cap = ((width / (size.max(1.) * 0.4)).ceil() as usize).clamp(1, 256);
     let mut lines = Vec::new();
     let mut from = 0;
     for paragraph in text.split('\n') {
         let (mut line, mut start) = (String::new(), from);
-        for word in paragraph.split_whitespace() {
-            let longer = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
-            if !line.is_empty() && measure(&longer, size)[0] > width {
-                lines.push((std::mem::replace(&mut line, word.to_owned()), start));
-                start = word.as_ptr() as usize - text.as_ptr() as usize;
-            } else {
-                line = longer;
+        for mut word in paragraph.split_whitespace() {
+            let mut cut = None;
+            if !line.is_empty() {
+                // Skip formatting and measuring a huge word onto the current line.
+                if word.len() > probe_cap {
+                    cut = break_word(word, size, width);
+                }
+                if cut.is_none() {
+                    let longer = format!("{line} {word}");
+                    if measure(&longer, size)[0] <= width {
+                        line = longer;
+                        continue;
+                    }
+                }
+                lines.push((std::mem::take(&mut line), start));
+                start = at(word);
+                if cut.is_none() && word.len() > probe_cap {
+                    line = word.to_owned();
+                    continue;
+                }
             }
+            while let Some(c) = cut.take().or_else(|| break_word(word, size, width)) {
+                start = at(word);
+                lines.push((word[..c].to_owned(), start));
+                word = &word[c..];
+                start = at(word);
+            }
+            line = word.to_owned();
         }
         lines.push((line, start));
         from += paragraph.len() + 1;
@@ -275,7 +377,8 @@ impl Layout {
     /// The bytes of each line, without the break that ends it.
     pub fn lines(&self) -> Vec<std::ops::Range<usize>> {
         let starts: Vec<usize> = self.lines.iter().map(|l| l.0).collect();
-        let end = |i: usize| starts.get(i + 1).map_or(self.text.len(), |&next| self.text[..next].char_indices().next_back().map_or(0, |(c, _)| c));
+        // A word broken between letters has nothing between its lines.
+        let end = |i: usize| starts.get(i + 1).map_or(self.text.len(), |&next| self.text[..next].strip_suffix(char::is_whitespace).map_or(next, str::len));
         (0..starts.len()).map(|i| starts[i]..end(i).max(starts[i])).collect()
     }
 
@@ -355,7 +458,7 @@ fn callout_font(text: &str, size: f32, [l, t, r, btm]: [f32; 4]) -> f32 {
         font = px.floor().max(8.);
         let need = block(&wrap(text, font, r - l), font);
         let fit = ((r - l) / need.0.max(1.)).min((btm - t) / need.1.max(1.));
-        if fit >= 1. || px <= 8. {
+        if fit >= 0.995 || px <= 8. {
             break;
         }
         px = (px * fit.max(0.5)).max(8.);
@@ -385,12 +488,14 @@ pub fn fit_callout(item: &mut Item, bounds: [f32; 4]) {
     let inner = callout_text_box([l, t, r, btm], width);
     let (box_w, box_h) = (inner[2] - inner[0], inner[3] - inner[1]);
     let need = block(&wrap(text, *size, box_w.max(1.)), *size);
-    if need.0 <= box_w && need.1 <= box_h {
+    let (full_w, full_h) = (bounds[2] - bounds[0], bounds[3] - bounds[1]);
+    // A word broken between letters does not fit while the box can grow.
+    let word = widest_word(text, *size).min(full_w * 0.7);
+    if need.0 <= box_w && need.1 <= box_h && word <= box_w + 0.5 {
         return;
     }
-    let (full_w, full_h) = (bounds[2] - bounds[0], bounds[3] - bounds[1]);
     let long = measure(&text.replace('\n', " "), *size)[0] * measure("", *size)[2];
-    let wrap_w = box_w.max((2.5 * long).max(1.).sqrt()).min(box_w.max(full_w * 0.7));
+    let wrap_w = box_w.max((2.5 * long).max(1.).sqrt()).max(word).min(box_w.max(full_w * 0.7));
     let need = block(&wrap(text, *size, wrap_w), *size);
     let pad = 2. * callout_pad(width);
     let (w, h) = ((r - l).max(need.0 + pad).min(full_w), (btm - t).max(need.1 + pad).min(full_h));
@@ -414,5 +519,71 @@ mod emoji_tests {
         // Black text with a black shadow: only the emoji's own colors are not gray.
         let colored = pixmap.pixels().iter().filter(|p| p.alpha() > 200 && p.red().abs_diff(p.blue()) > 60).count();
         assert!(colored > 100, "{colored} colored pixels");
+    }
+
+    #[test]
+    fn callout_lines_come_out_even_and_a_long_word_breaks() {
+        let lines = wrap_at("To jest dość długi komentarz o rzeczy, na którą wskazuje ogon dymka", 22., 250.);
+        let widths: Vec<f32> = lines.iter().map(|(l, _)| measure(l, 22.)[0]).collect();
+        assert_eq!(lines.len(), greedy("To jest dość długi komentarz o rzeczy, na którą wskazuje ogon dymka", 22., 250.).len());
+        assert!(widths.iter().fold(0., |a: f32, &w| a.max(w)) < 230., "{widths:?}");
+        let word = "Superdlugiewyrazbezspacji";
+        let broken = wrap_at(word, 22., 100.);
+        assert!(broken.len() > 2 && broken.iter().all(|(l, _)| measure(l, 22.)[0] <= 100.5), "{broken:?}");
+        assert_eq!(broken.iter().map(|(l, _)| l.as_str()).collect::<String>(), word);
+        assert!(broken.iter().all(|(l, start)| word[*start..].starts_with(l.as_str())));
+    }
+
+    #[test]
+    fn a_word_that_fits_is_never_broken_to_even_the_lines() {
+        for text in ["Unsubscribe button", "Konfiguracja serwera", "a internationalization b"] {
+            let word = widest_word(text, 22.);
+            for width in [word + 1., word * 1.2, word * 1.7] {
+                let words: Vec<String> = wrap(text, 22., width);
+                assert_eq!(words.join(" "), text, "{width}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_callout_grows_for_a_long_word_and_its_lines_keep_every_letter() {
+        let word = "Superdlugiewyrazbezspacji";
+        let mut item = Item::new(Shape::Callout { a: [10., 10.], b: [90., 200.], text: word.into() }, [0, 0, 0, 255], 4.);
+        item.size = 22.;
+        // No room to grow into: the word breaks, and each line has all of its letters.
+        let narrow = Layout::of(&item).unwrap();
+        let parts: Vec<&str> = narrow.lines().into_iter().map(|l| &word[l]).collect();
+        assert!(parts.len() > 1 && parts.concat() == word, "{parts:?}");
+        fit_callout(&mut item, [0., 0., 2000., 1000.]);
+        assert_eq!(Layout::of(&item).unwrap().lines(), [0..word.len()]);
+        let grown = item.clone();
+        fit_callout(&mut item, [0., 0., 2000., 1000.]);
+        assert_eq!(item, grown);
+    }
+
+    #[test]
+    fn invalid_xml_characters_are_dropped_instead_of_hiding_the_text() {
+        let dirty = "Hi\x00\x0c\x1b\u{FFFE}\u{FFFF}!";
+        assert_eq!(escape(dirty), "Hi!");
+        assert_eq!(measure(dirty, 22.), measure("Hi!", 22.));
+        assert!(measure(dirty, 22.)[0] > 10.);
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(80, 40).unwrap();
+        draw_text(&mut pixmap.as_mut(), Transform::identity(), [4., 4.], dirty, 22., [255, 0, 0, 255], &TextStyle::default());
+        assert!(pixmap.pixels().iter().any(|p| p.red() > 200));
+    }
+
+    #[test]
+    fn long_unbroken_words_wrap_without_caching_huge_keys() {
+        let long: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".repeat(40);
+        let text = format!("key {long}");
+        let lines = wrap_at(&text, 16., 120.);
+        assert!(lines.len() > 100);
+        assert_eq!(lines[0].0, "key");
+        let rest: String = lines[1..].iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(rest, long);
+        assert!(lines[1..].iter().all(|(l, start)| text[*start..].starts_with(l.as_str()) && measure(l, 16.)[0] <= 120.5));
+        assert!(measure(&long, 16.)[0] > 1000.);
+        let seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(seen.keys().all(|(k, _, _)| k.len() <= MAX_CACHED_TEXT));
     }
 }

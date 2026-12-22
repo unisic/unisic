@@ -15,7 +15,7 @@ use windows_sys::Win32::{
             GetMenuItemCount, GetMessageW, GetSystemMetrics, HICON, HMENU, MENUITEMINFOW, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MIIM_BITMAP,
             PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SendMessageW, SetForegroundWindow, SetMenuItemInfoW,
             TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, UnregisterClassW, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP,
-            WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
+            WM_NULL, WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASSW, WS_POPUP,
         },
     },
 };
@@ -145,6 +145,20 @@ fn drop_glyphs(state: &mut State) {
 /// Pop-up menus dark or light with the scheme, through uxtheme's unnamed exports that
 /// Explorer and Notepad use: SetPreferredAppMode (135; ForceDark 2, ForceLight 3) and
 /// FlushMenuThemes (136), from Windows 10 1903. Older or missing ones leave the menu light.
+/// The taskbar's scheme, which the notification area's icon and menu follow as Windows'
+/// own do: Windows 10 ships a dark taskbar with light apps.
+fn taskbar_dark() -> bool {
+    windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_u32("SystemUsesLightTheme"))
+        .is_ok_and(|light| light == 0)
+}
+
+/// Whether the NUL-terminated `text`, which may be null, is `name`.
+unsafe fn names(text: *const u16, name: &str) -> bool {
+    !text.is_null() && name.encode_utf16().chain([0]).enumerate().all(|(i, c)| unsafe { *text.add(i) } == c)
+}
+
 fn menu_scheme(dark: bool) {
     type Mode = unsafe extern "system" fn(i32) -> i32;
     type Flush = unsafe extern "system" fn();
@@ -289,6 +303,10 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
                 Some(())
             });
         }
+        // Sent to every top-level window when Personalize, Colors changes.
+        WM_SETTINGCHANGE if unsafe { names(lparam as *const u16, "ImmersiveColorSet") } => {
+            send(Event::Scheme(taskbar_dark()));
+        }
         WM_DESTROY => {
             if let Some(mut state) = state(Option::take) {
                 unsafe {
@@ -330,6 +348,7 @@ fn run(hidden: Vec<Action>, supported: &'static [Action], ready: mpsc::Sender<Op
             state.taskbar_created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
             show(window, &mut state);
             STATE.set(Some(state));
+            send(Event::Scheme(taskbar_dark()));
         }
         let _ = ready.send((!window.is_null()).then_some(window as usize));
         let mut message = std::mem::zeroed();

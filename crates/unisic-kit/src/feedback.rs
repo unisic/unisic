@@ -104,6 +104,7 @@ impl Render for Tip {
             .text_size(px(FONT_S))
             .text_color(rgb(TOOLTIP_TEXT))
             .child(self.0.clone())
+            .debug_selector(|| "tip".into())
     }
 }
 

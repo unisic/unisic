@@ -116,8 +116,8 @@ pub(crate) fn start(spot: Spot, cx: &mut App, done: impl FnOnce(Picked, &mut App
     .detach();
 }
 
-/// The region in logical pixels of its monitor, rounded outwards as
-/// ScrollCaptureController::start does, and the bottom rows the badge covers when it has
+/// The region in the pixels its monitor's geometry counts in (see `unit`), rounded outwards
+/// as ScrollCaptureController::start does, and the bottom rows the badge covers when it has
 /// no room above or below.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Region {
@@ -129,14 +129,16 @@ struct Region {
 }
 
 impl Region {
-    fn new(spot: &Spot) -> Self {
+    /// `k` of those pixels to a logical one: the badge is drawn in logical pixels.
+    fn new(spot: &Spot, k: f32) -> Self {
         let [_, _, gw, gh] = spot.geometry;
+        let room = (BADGE_ROOM as f32 * k).round() as i32;
         let (sx, sy) = (spot.size.0 as f64 / gw.max(1) as f64, spot.size.1 as f64 / gh.max(1) as f64);
         let r = spot.rect;
         let (left, top) = ((r.left as f64 / sx).floor() as i32, (r.top as f64 / sy).floor() as i32);
         let right = (r.right as f64 / sx).ceil() as i32;
         let bottom = ((r.bottom as f64 / sy).ceil() as i32).min(gh);
-        let covered = if top < BADGE_ROOM && gh - bottom < BADGE_ROOM { bottom - (gh - BADGE_ROOM) } else { 0 };
+        let covered = if top < room && gh - bottom < room { bottom - (gh - room) } else { 0 };
         Region { x: left, y: top, w: right - left, h: bottom - top, covered }
     }
 }
@@ -242,7 +244,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
         }
     };
     cx.spawn(async move |cx| {
-        let window = match open_window("", monitor, region, true, cx).await {
+        let window = match open_window("", monitor, 1., region, true, cx).await {
             Ok(window) => window,
             Err(e) => {
                 eprintln!("unisic-gpui: helper: {e}");
@@ -551,6 +553,10 @@ impl Worker {
                     let grabbed = t.elapsed();
                     step = self.ctl.frame(frame);
                     if let Step::Go(Some(outcome)) = step {
+                        if self.stats.grab_ms.len() == 256 {
+                            self.stats.grab_ms.remove(0);
+                            self.stats.stitch_ms.remove(0);
+                        }
                         self.stats.grab_ms.push(grabbed.as_secs_f32() * 1000.);
                         self.stats.stitch_ms.push((t.elapsed() - grabbed).as_secs_f32() * 1000.);
                         self.stats.outcomes[outcome as usize] += 1;
@@ -632,9 +638,29 @@ async fn answer(answers: Receiver<Tick>, cx: &AsyncApp) -> (Receiver<Tick>, Tick
     .await
 }
 
+/// How many pixels of a monitor's `geometry` make a logical one: Windows gives geometry in
+/// physical pixels, X11 in root pixels, Wayland and macOS in logical ones.
+async fn unit(spot: &Spot, x11: bool, cx: &mut AsyncApp) -> f32 {
+    if cfg!(windows) {
+        let display = cx.update(|cx| region::display_for(&spot.name, spot.geometry, &cx.displays()));
+        display.map_or(1., |d| spot.geometry[2] as f32 / f32::from(d.bounds().size.width))
+    } else if x11 {
+        cx.background_spawn(async { unisic_capture::primary_screen() }).await.map_or(1., |(.., scale)| scale)
+    } else {
+        1.
+    }
+}
+
+/// `rect` in logical pixels, `k` of its own to each.
+fn logical(rect: [i32; 4], k: f32) -> Bounds<Pixels> {
+    let [x, y, w, h] = rect.map(|v| px(v as f32 / k));
+    Bounds::new(point(x, y), size(w, h))
+}
+
 async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
-    let region = Region::new(&spot);
     let x11 = cx.update(|cx| cx.compositor_name()) == "X11";
+    let k = unit(&spot, x11, cx).await;
+    let region = Region::new(&spot, k);
     let [gx, gy, ..] = spot.geometry;
     let area = [gx + region.x, gy + region.y, region.w, region.h];
     let dev = dev_end();
@@ -657,7 +683,7 @@ async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
         #[cfg(not(target_os = "linux"))]
         unreachable!()
     } else {
-        Host::Window(open_window(&spot.name, spot.geometry, region, x11, cx).await?)
+        Host::Window(open_window(&spot.name, spot.geometry, k, region, x11, cx).await?)
     };
     let began = Instant::now();
     let mut ticks = 0u32;
@@ -730,9 +756,8 @@ async fn run(spot: Spot, cx: &mut AsyncApp) -> Picked {
 /// A transparent layer surface over the whole monitor, on top of everything, that takes
 /// input only on the badge and the preview card. The keyboard only after a click on them,
 /// so the scrolled window keeps it otherwise. On X11 an override-redirect window, which
-/// XShape cuts down instead.
-async fn open_window(screen: &str, geometry: [i32; 4], region: Region, x11: bool, cx: &mut AsyncApp) -> Result<WindowHandle<Overlay>, String> {
-    let [x, y, w, h] = geometry.map(|v| v as f32);
+/// XShape cuts down instead. `k` is `unit`'s; Shape::new places an X11 window by itself.
+async fn open_window(screen: &str, geometry: [i32; 4], k: f32, region: Region, x11: bool, cx: &mut AsyncApp) -> Result<WindowHandle<Overlay>, String> {
     let display = cx.update(|cx| region::display_for(screen, geometry, &cx.displays()));
     #[cfg(target_os = "linux")]
     let kind = if x11 {
@@ -753,7 +778,7 @@ async fn open_window(screen: &str, geometry: [i32; 4], region: Region, x11: bool
     #[cfg(not(target_os = "linux"))]
     let kind = gpui::WindowKind::PopUp;
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(h))))),
+        window_bounds: Some(WindowBounds::Windowed(logical(geometry, k))),
         kind,
         display_id: display.map(|d| d.id()),
         focus: false,
@@ -772,13 +797,12 @@ async fn open_window(screen: &str, geometry: [i32; 4], region: Region, x11: bool
             crate::through::no_frame(window);
             #[cfg(target_os = "linux")]
             let shape = x11.then(|| shape::Shape::new(window, geometry).map(Rc::new));
-            #[cfg(not(target_os = "linux"))]
-            let _ = (x11, geometry);
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
                 Overlay {
                     region,
+                    device: x11 || cfg!(windows),
                     status: Status::default(),
                     preview: None,
                     ask: None,
@@ -809,6 +833,8 @@ enum Ask {
 
 struct Overlay {
     region: Region,
+    /// The region is in device pixels, not logical ones.
+    device: bool,
     status: Status,
     preview: Option<Arc<RenderImage>>,
     ask: Option<Ask>,
@@ -852,15 +878,13 @@ impl Render for Overlay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = window.viewport_size();
         let (vw, vh) = (f32::from(view.width), f32::from(view.height));
-        // On X11 the region is in root pixels, and XShape stands in for the input region.
+        // On X11 XShape stands in for the input region.
         #[cfg(target_os = "linux")]
         let shape = self.shape.as_ref().and_then(|s| s.as_ref().ok()).cloned();
-        #[cfg(target_os = "linux")]
-        let k = if shape.is_some() { window.scale_factor() } else { 1. };
-        #[cfg(not(target_os = "linux"))]
-        let k = 1.;
+        let k = if self.device { window.scale_factor() } else { 1. };
         let Region { x, y, w, h, covered } = self.region;
-        let (x, y, w, h, covered) = (x as f32 / k, y as f32 / k, w as f32 / k, h as f32 / k, covered as f32 / k);
+        let (at, covered) = (logical([x, y, w, h], k), covered as f32 / k);
+        let [x, y, w, h] = [at.origin.x, at.origin.y, at.size.width, at.size.height].map(f32::from);
         let s = self.status;
         self.parts.set([None; 2]);
         // Finishing hides the whole window, as the original does.
@@ -898,7 +922,7 @@ impl Render for Overlay {
             .bg(rgb(PRIMARY))
             .border_1()
             .border_color(DIVIDER)
-            .child(kit::icon("chevron-down", 16.).text_color(rgb(if s.lost { DANGER } else { ACCENT })))
+            .child(kit::icon("line-scroll", 16.).text_color(rgb(if s.lost { DANGER } else { ACCENT })))
             .child(
                 kit::txt(FONT_M)
                     .font_weight(FontWeight::SEMIBOLD)
@@ -1044,6 +1068,7 @@ pub fn look(state: &str, cx: &mut App) -> Result<(), String> {
     let opened = cx.open_window(options, move |_, cx| {
         let overlay = cx.new(|cx| Overlay {
             region,
+            device: false,
             status,
             preview,
             ask: None,
@@ -1168,12 +1193,28 @@ mod tests {
 
     #[test]
     fn region_rounds_outwards_and_covers_the_full_height() {
-        let r = Region::new(&spot([0, 0, 1000, 800], (1250, 1000), [10, 20, 1011, 501]));
+        let r = Region::new(&spot([0, 0, 1000, 800], (1250, 1000), [10, 20, 1011, 501]), 1.);
         assert_eq!(r, Region { x: 8, y: 16, w: 801, h: 385, covered: 0 });
-        let r = Region::new(&spot([2560, 0, 1000, 800], (1000, 800), [100, 0, 600, 800]));
+        let r = Region::new(&spot([2560, 0, 1000, 800], (1000, 800), [100, 0, 600, 800]), 1.);
         assert_eq!(r, Region { x: 100, y: 0, w: 500, h: 800, covered: BADGE_ROOM });
         // Room below is enough.
-        assert_eq!(Region::new(&spot([0, 0, 1000, 800], (1000, 800), [0, 0, 500, 700])).covered, 0);
+        assert_eq!(Region::new(&spot([0, 0, 1000, 800], (1000, 800), [0, 0, 500, 700]), 1.).covered, 0);
+    }
+
+    /// Windows and X11 geometry is in device pixels: gpui, given the logical bounds, must land
+    /// on the same ones, and the badge needs its room in them. Wayland and macOS are logical.
+    #[test]
+    fn device_pixel_geometry_survives_the_way_through_logical_bounds() {
+        for k in [1., 1.25, 1.5, 1.75, 2.] {
+            for rect in [[0, 0, 2560, 1440], [-1920, 37, 1921, 1079], [2560, -300, 3840, 2160]] {
+                let back = logical(rect, k).to_device_pixels(k);
+                assert_eq!([back.origin.x, back.origin.y, back.size.width, back.size.height].map(i32::from), rect, "at {k}");
+            }
+        }
+        assert_eq!(logical([1920, 0, 1512, 982], 1.), Bounds::new(point(px(1920.), px(0.)), size(px(1512.), px(982.))));
+        let tall = spot([2560, 0, 2560, 1440], (2560, 1440), [300, 60, 900, 1440]);
+        assert_eq!(Region::new(&tall, 1.5), Region { x: 300, y: 60, w: 600, h: 1380, covered: 87 });
+        assert_eq!(Region::new(&tall, 1.).covered, 0);
     }
 
     #[test]

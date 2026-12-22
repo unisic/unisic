@@ -23,6 +23,8 @@ fn options(d: &Drawing) -> Vec<(&'static str, Value)> {
         ("editorHighlightMode", Value::from(MODES.iter().position(|&m| m == d.highlight_mode).unwrap_or(2))),
         ("editorFontSize", Value::from(d.font_size.round() as i64)),
         ("editorStepSize", Value::from(d.step_size.round() as i64)),
+        ("editorMagnifyZoom", Value::from(d.zoom.round() as i64)),
+        ("editorBlurStrength", Value::from(d.blur.round() as i64)),
         ("editorFillColor", Value::from(to_hex(d.fill_color))),
         ("editorFillEnabled", Value::from(d.fill)),
         ("editorFontFamily", Value::from(t.family.clone())),
@@ -67,6 +69,8 @@ impl Memory {
         d.highlight_mode = MODES[int("editorHighlightMode").clamp(0, 3) as usize];
         d.font_size = int("editorFontSize").clamp(8, 144) as f32;
         d.step_size = int("editorStepSize").max(1) as f32;
+        d.zoom = int("editorMagnifyZoom").clamp(2, 10) as f32;
+        d.blur = int("editorBlurStrength").clamp(10, 100) as f32;
         d.fill_color = color("editorFillColor", d.fill_color);
         d.fill = flag("editorFillEnabled");
         let t = &mut d.text_style;

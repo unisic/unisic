@@ -26,6 +26,8 @@ const UNCLIP: f64 = 1.6; // Det.unclip_ratio
 const MIN_BOX: i32 = 3; // DBPostProcess.min_size
 const REC_HEIGHT: usize = 48; // Rec.rec_img_shape [3, 48, 320]
 const REC_WIDTH: usize = 320;
+// A crop of extreme shape is squeezed to this: a batch of six stays under 60 MB of input.
+const MAX_REC_WIDTH: usize = 16_384;
 const REC_BATCH: usize = 6; // Rec.rec_batch_num
 const TEXT_SCORE: f32 = 0.5; // Global.text_score
 
@@ -414,6 +416,54 @@ pub fn group_rows(boxes: &[Rect]) -> Vec<Vec<usize>> {
     rows
 }
 
+/// The part of a crop the letters fill. The unclip grew it past them by about half its margin `pad`
+/// (DB shrinks text by 0.84 * area / perimeter when it trains and the unclip grows by 1.6). Rows
+/// and glyph boxes use this part: with the margin, a small line set tight under a big one (a hash
+/// under a link) shared its row and the two read interleaved.
+fn inner(rect: Rect, pad: f32) -> Rect {
+    let [left, top, width, height] = rect;
+    let inset = ((pad / 2.0) as i32).min((height - 1) / 2);
+    [left, top + inset, width, height - 2 * inset]
+}
+
+/// Cuts each row where its boxes stand further apart than a line is tall: two file names side by
+/// side, or columns, are texts of their own, not one line with a wide space.
+fn split_rows(rows: Vec<Vec<usize>>, rects: &[Rect]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for row in rows {
+        let mut prev: Option<Rect> = None;
+        for i in row {
+            let r = rects[i];
+            match (prev, out.last_mut()) {
+                (Some(p), Some(run)) if r[0] - (p[0] + p[2]) <= p[3].max(r[3]) => run.push(i),
+                _ => out.push(vec![i]),
+            }
+            prev = Some(r);
+        }
+    }
+    out
+}
+
+/// The size of a picture whose short side is under `MIN_SIDE`, scaled up. The long side stops at
+/// `MAX_SIDE`: a picture one pixel high would otherwise grow to gigabytes with its padding.
+fn upscale_size(w: usize, h: usize) -> (usize, usize) {
+    let r = (MIN_SIDE as f64 / w.min(h) as f64).min(MAX_SIDE as f64 / w.max(h) as f64);
+    (round32((w as f64 * r).trunc()), round32((h as f64 * r).trunc()))
+}
+
+/// The black rows added above and below a picture that is short or very wide.
+fn pad_rows(w: usize, h: usize) -> usize {
+    if h > MIN_HEIGHT && w as f64 / h as f64 <= WIDE_RATIO {
+        return 0;
+    }
+    (((w as f64 / WIDE_RATIO) as usize).max(MIN_HEIGHT) * 2).abs_diff(h) / 2
+}
+
+/// Width over height of a crop as recognition sees it.
+fn rec_ratio(w: usize, h: usize) -> f64 {
+    (w as f64 / h as f64).min(MAX_REC_WIDTH as f64 / REC_HEIGHT as f64)
+}
+
 struct Read {
     rect: Rect,    // the crop, image pixels
     pad: f32,      // unclip margin in image pixels
@@ -438,22 +488,20 @@ pub(crate) fn recognize(
     // Alpha is dropped, as a screenshot has none.
     let src = Rgb { w, h, px: img.pixels().flat_map(|p| [p[0], p[1], p[2]]).collect() };
 
-    // Global pre-processing: long side down to 2000, short side up to 30, both rounded to
-    // multiples of 32; then black bands above and below a picture that is short or wider than 8:1.
+    // Global pre-processing: long side down to 2000, short side up to 30 (as far as that
+    // limit on the long one allows), both rounded to multiples of 32; then black bands above and below a picture that is short or wider than 8:1.
     let mut pre = src.clone();
     if w.max(h) > MAX_SIDE {
         let r = MAX_SIDE as f64 / w.max(h) as f64;
         pre = resize_linear(&pre, round32((w as f64 * r).trunc()), round32((h as f64 * r).trunc()));
     }
     if pre.w.min(pre.h) < MIN_SIDE {
-        let r = MIN_SIDE as f64 / pre.w.min(pre.h) as f64;
-        pre = resize_linear(&pre, round32((pre.w as f64 * r).trunc()), round32((pre.h as f64 * r).trunc()));
+        let (nw, nh) = upscale_size(pre.w, pre.h);
+        pre = resize_linear(&pre, nw, nh);
     }
     let (rw, rh) = (w as f64 / pre.w as f64, h as f64 / pre.h as f64);
-    let mut pad_top = 0usize;
-    if pre.h <= MIN_HEIGHT || pre.w as f64 / pre.h as f64 > WIDE_RATIO {
-        let new_h = ((pre.w as f64 / WIDE_RATIO) as usize).max(MIN_HEIGHT) * 2;
-        pad_top = new_h.abs_diff(pre.h) / 2;
+    let pad_top = pad_rows(pre.w, pre.h);
+    if pad_top > 0 {
         let mut px = vec![0u8; pre.w * (pre.h + 2 * pad_top) * 3];
         px[pad_top * pre.w * 3..(pad_top + pre.h) * pre.w * 3].copy_from_slice(&pre.px);
         pre = Rgb { w: pre.w, h: pre.h + 2 * pad_top, px };
@@ -504,7 +552,7 @@ pub(crate) fn recognize(
         }
         crops.push(c);
     }
-    let ratio: Vec<f64> = crops.iter().map(|c| c.w as f64 / c.h as f64).collect();
+    let ratio: Vec<f64> = crops.iter().map(|c| rec_ratio(c.w, c.h)).collect();
     let mut order: Vec<usize> = (0..reads.len()).collect();
     order.sort_by(|&a, &b| ratio[a].total_cmp(&ratio[b]));
     for batch in order.chunks(REC_BATCH) {
@@ -536,8 +584,8 @@ pub(crate) fn recognize(
 
     // Lines read with too little confidence, or nothing at all, are dropped.
     let kept: Vec<Read> = reads.into_iter().filter(|r| r.line.score >= TEXT_SCORE && !r.line.text().trim().is_empty()).collect();
-    let rects: Vec<Rect> = kept.iter().map(|r| r.rect).collect();
-    let rows = group_rows(&rects);
+    let rects: Vec<Rect> = kept.iter().map(|r| inner(r.rect, r.pad)).collect();
+    let rows = split_rows(group_rows(&rects), &rects);
 
     let text = rows
         .iter()
@@ -552,10 +600,6 @@ pub(crate) fn recognize(
         for (k, &i) in row.iter().enumerate() {
             let r = &kept[i];
             let [left, top, width, height] = r.rect;
-            // The unclip grew the crop past the letters by about half its margin (DB shrinks text
-            // by 0.84 * area / perimeter when it trains and the unclip grows by 1.6), so glyph
-            // boxes keep the inner part and adjacent lines do not overlap.
-            let inset = ((r.pad / 2.0) as i32).min((height - 1) / 2);
             if r.rotated {
                 // rotate_ccw puts source row y in rotated column y, so the glyphs read top to
                 // bottom: one box per glyph.
@@ -567,9 +611,10 @@ pub(crate) fn recognize(
                 }
             } else {
                 let first = glyphs.len();
-                append_glyphs(&mut glyphs, &r.line, [left, top + inset, width, height - 2 * inset], r.steps, ri as i32, k > 0);
+                append_glyphs(&mut glyphs, &r.line, rects[i], r.steps, ri as i32, k > 0);
                 // A timestep marks a letter's middle, not its ink: a wide letter at the line's ends
                 // (an italic V) reaches past half the pitch. The detected box holds all the ink.
+                let inset = rects[i][1] - top;
                 reach_line_ends(&mut glyphs[first..], left + inset, left + width - inset);
             }
         }
@@ -580,6 +625,21 @@ pub(crate) fn recognize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_very_thin_picture_stays_small() {
+        for (w, h) in [(2000, 1), (1500, 1), (1, 2000)] {
+            let (w, h) = upscale_size(w, h);
+            assert!(w * (h + 2 * pad_rows(w, h)) * 3 <= 8 << 20, "{w}x{h}");
+        }
+        // Ordinary small pictures are scaled as before.
+        assert_eq!(upscale_size(200, 20), (288, 32));
+        assert_eq!(upscale_size(20, 200), (32, 288));
+        assert_eq!(pad_rows(800, 600), 0);
+        assert_eq!(pad_rows(288, 32), 20);
+        assert_eq!(rec_ratio(3840, 20), 192.0);
+        assert!(48.0 * rec_ratio(100_000, 1) <= MAX_REC_WIDTH as f64);
+    }
 
     #[test]
     fn round32_is_half_to_even_and_at_least_32() {
@@ -751,5 +811,22 @@ mod tests {
         let r = group_rows(&[[60, 2, 40, 10], [0, 30, 50, 10], [0, 0, 50, 10]]);
         assert_eq!(r, [vec![2, 0], vec![1]]);
         assert!(group_rows(&[]).is_empty());
+    }
+
+    // Boxes the detector found for an 18 px link with an 11 px hash 10 px below it, at 1920 x
+    // 1080, and for the link's last word: with the unclip's margin the hash joined the link's row.
+    #[test]
+    fn a_small_line_tight_under_a_big_one_is_its_own_row() {
+        let crops = [([55, 220, 181, 27], 8.2), ([236, 226, 40, 18], 5.0), ([58, 237, 217, 17], 5.4)];
+        assert_eq!(group_rows(&crops.map(|c| c.0)), [vec![0, 2, 1]]);
+        assert_eq!(group_rows(&crops.map(|(r, pad)| inner(r, pad))), [vec![0, 1], vec![2]]);
+    }
+
+    // Two file names side by side in a file manager, 52 px apart at 16 px high, and two words of
+    // one line the detector boxed apart.
+    #[test]
+    fn boxes_far_apart_in_a_row_are_lines_of_their_own() {
+        let rects = [[749, 298, 123, 16], [924, 297, 140, 17], [55, 220, 181, 19], [236, 226, 40, 13]];
+        assert_eq!(split_rows(vec![vec![0, 1], vec![2, 3]], &rects), [vec![0], vec![1], vec![2, 3]]);
     }
 }

@@ -128,7 +128,7 @@ pub struct Options {
     pub audio: audio::Audio,
     /// How much an instant replay keeps, 10 to 3600 s.
     pub replay_secs: u32,
-    /// Settings::videoEncoder: "auto", "software", "nvenc" or "vaapi".
+    /// Settings::videoEncoder: "auto", "software", "nvenc", "vaapi", "amf" or "qsv".
     pub video_encoder: String,
     pub stamp: Option<Stamp>,
     /// Settings::clipKeepSession, for an instant replay: the sessions folder. The ring
@@ -492,7 +492,7 @@ pub fn signalled() -> bool {
 /// does, so the file is finished and nothing is left behind. For the CLI; a window
 /// that wants to keep its own signal handling does not call this.
 pub fn stop_on_signals() {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         extern "C" fn on_signal(_: libc::c_int) {
             SIGNALLED.store(true, Relaxed);
@@ -1133,6 +1133,7 @@ fn run(
         input = path_str(&cut);
     }
     let mut partial = Partial(path, false);
+    let mut software = None;
     let passes: Vec<Vec<String>> = if output == Output::Gif {
         // Two commands, not one split graph: palettegen holds every frame until EOF, gigabytes for a long recording.
         vec![
@@ -1140,18 +1141,33 @@ fn run(
             strings(&["-i", &input, "-i", &path_str(&palette), "-lavfi", &ffmpeg::gif_palette_use(fps, options.gif_quality), &path_str(path)]),
         ]
     } else {
-        let mut args = strings(&["-i", &input]);
-        args.extend(ffmpeg::video_args(output == Output::WebM, options.video_quality_percent, ffmpeg::resolve_encoder(&options.video_encoder, output == Output::WebM, (width, height))));
-        if sound.has_audio() {
-            args.extend(strings(&["-map", "0:v:0"]));
-            args.extend(audio::final_args(output == Output::WebM, &sound.tracks.finals()));
+        let webm = output == Output::WebM;
+        let build = |encoder: &str| {
+            let mut args = strings(&["-i", &input]);
+            args.extend(ffmpeg::video_args(webm, options.video_quality_percent, encoder));
+            if sound.has_audio() {
+                args.extend(strings(&["-map", "0:v:0"]));
+                args.extend(audio::final_args(webm, &sound.tracks.finals()));
+            }
+            args.push(path_str(path));
+            args
+        };
+        let encoder = ffmpeg::resolve_encoder(&options.video_encoder, webm, (width, height));
+        if encoder != "software" {
+            software = Some(build("software"));
         }
-        args.push(path_str(path));
-        vec![args]
+        vec![build(encoder)]
     };
     let failed = if output == Output::Gif { tr("GIF conversion failed") } else { tr("Video conversion failed") };
     for args in passes {
-        if wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared).map_err(logged(failed))?.is_none() {
+        let mut ended = wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared);
+        // A hardware encoder that passed its probe can still fail on this frame or a busy
+        // session: software once, while the lossless intermediate is still there.
+        if let Err(e) = &ended && let Some(args) = software.take() {
+            eprintln!("unisic-record: {e}");
+            ended = wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared);
+        }
+        if ended.map_err(logged(failed))?.is_none() {
             return Ok(None);
         }
     }

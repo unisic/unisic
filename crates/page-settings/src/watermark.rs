@@ -10,8 +10,9 @@ use resvg::{
     usvg,
 };
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, OnceLock},
+    time::SystemTime,
 };
 
 const FAMILY: &str = "Noto Sans, DejaVu Sans, Segoe UI, Arial, sans-serif";
@@ -357,6 +358,18 @@ pub fn load_logo(path: &Path) -> Option<Pixmap> {
     Pixmap::from_vec(rgba.into_raw(), size)
 }
 
+/// The last logo loaded, with the file and time it was read at: None where it did not load.
+pub type LogoCache = Option<(PathBuf, Option<SystemTime>, Option<Pixmap>)>;
+
+/// `load_logo` through one slot, so a slider drag over the preview decodes nothing.
+pub fn cached_logo<'a>(slot: &'a mut LogoCache, path: &Path) -> Option<&'a Pixmap> {
+    let changed = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    if slot.as_ref().is_none_or(|(was, at, _)| was != path || *at != changed) {
+        *slot = Some((path.to_owned(), changed, load_logo(path)));
+    }
+    slot.as_ref()?.2.as_ref()
+}
+
 fn fill(out: &mut Pixmap, r: [i32; 4], color: u32) {
     let mut paint = sk::Paint::default();
     paint.set_color_rgba8((color >> 16) as u8, (color >> 8) as u8, color as u8, 255);
@@ -442,6 +455,21 @@ mod tests {
     fn white(p: &Pixmap, x: i32, y: i32, w: i32, h: i32) -> usize {
         let px = p.pixels();
         (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x, y))).filter(|&(x, y)| px[(y * p.width() as i32 + x) as usize].red() > 250).count()
+    }
+
+    #[test]
+    fn the_logo_is_decoded_again_only_for_another_file_or_time() {
+        let file = std::env::temp_dir().join(format!("unisic-page-settings-logo-{}.png", std::process::id()));
+        image::RgbaImage::new(4, 2).save(&file).unwrap();
+        let mut slot = None;
+        assert_eq!(cached_logo(&mut slot, &file).map(Pixmap::width), Some(4));
+        // The slot's own picture answers while the file is as it was.
+        slot.as_mut().unwrap().2 = Pixmap::new(7, 7);
+        assert_eq!(cached_logo(&mut slot, &file).map(Pixmap::width), Some(7));
+        slot.as_mut().unwrap().1 = None;
+        assert_eq!(cached_logo(&mut slot, &file).map(Pixmap::width), Some(4));
+        std::fs::remove_file(&file).unwrap();
+        assert!(cached_logo(&mut slot, &file).is_none());
     }
 
     #[test]

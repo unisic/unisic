@@ -10,7 +10,8 @@ pub const USAGE: &str = "       unisic-gpui (--gif | --record) [--fullscreen | -
                    [--source auto|kwin-cast|kwin-shot|portal] [--audio system,mic,app=<binary>,tracks]
                    [--highlight] [--keys] [--countdown <seconds>]
   --record takes the format from the path: .mp4 or .webm. Recording ends after --duration,
-  at the duration limit, or on Ctrl+C (SIGINT, SIGTERM), and the file is finished either way.
+  at the duration limit, or on Ctrl+C (SIGINT, SIGTERM), and the file is finished either way;
+  on Windows Ctrl+C does not finish it, give --duration there.
   --quality is 0..2 for a GIF (palette) and 0..100 for a video. --audio is for a video:
   the system output, the default microphone, the streams of an application, each on its own track.
   --highlight draws the pointer with a halo and click ripples, --keys the keys pressed; the
@@ -124,7 +125,7 @@ pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
 pub fn run(request: Request, app: Application) -> i32 {
     unisic_record::stop_on_signals();
     let code = Rc::new(Cell::new(1));
-    let result = code.clone();
+    let (result, canceled) = (code.clone(), code.clone());
     app.with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
         unisic_kit::chrome::exit_on_quit(code.clone(), cx);
         session::start(request, None, cx, move |ended, cx| {
@@ -177,6 +178,8 @@ pub fn run(request: Request, app: Application) -> i32 {
                     cx.update(|cx| session::stop(cx));
                     cx.background_executor().timer(Duration::from_millis(1500)).await;
                     if cx.update(|cx| session::status(cx)).is_some_and(|s| s.phase == unisic_record::Phase::Starting) {
+                        // `start`'s callback will not run to say so.
+                        canceled.set(3);
                         cx.update(|cx| cx.quit());
                     }
                 }

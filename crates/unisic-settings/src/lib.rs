@@ -290,10 +290,6 @@ pub struct Imported {
     pub destinations: Option<Vec<Value>>,
 }
 
-/// Recordings had a system sound switch of their own; it folded into the clips' one,
-/// which is on when either was.
-const OLD_SYSTEM_AUDIO: &str = "recordSystemAudio";
-
 impl Settings {
     /// The settings of `unisic.conf` in [`config_dir`].
     pub fn load() -> Self {
@@ -355,7 +351,14 @@ impl Settings {
     /// default when none was set; None when there is no such setting.
     pub fn get(&self, name: &str) -> Option<Value> {
         let d = def(name)?;
-        Some(self.values.get(name).and_then(|v| d.coerce(v)).unwrap_or_else(|| d.default()))
+        let v = self.values.get(name).and_then(|v| d.coerce(v)).unwrap_or_else(|| d.default());
+        // The original on Windows keeps a folder or file with forward slashes; a URL and
+        // a resource (":/resources/icons/...") stay.
+        let path = ["Directory", "Path", "Folder"].iter().any(|end| name.ends_with(end));
+        Some(match v {
+            Value::String(p) if cfg!(windows) && path && !p.contains("://") && !p.starts_with(':') => Value::String(p.replace('/', "\\")),
+            v => v,
+        })
     }
 
     fn value(&self, name: &str) -> Value {
@@ -391,11 +394,6 @@ impl Settings {
         for name in &self.changed {
             let (Some(d), Some(v)) = (def(name), self.values.get(name)) else { continue };
             text = ini::set(&text, d.key, &ini::value(v));
-            // The recordings' own switch, folded into this one at load: kept equal, or
-            // it would turn this back on at the next start.
-            if name == "clipSystemAudio" {
-                text = ini::set(&text, "audio/recordSystemAudio", &ini::value(v));
-            }
         }
         let done = write_private(&self.path, &text);
         self.problem = done.as_ref().err().map(|e| format!("cannot write {}: {e}", self.path.display()));
@@ -448,18 +446,13 @@ impl Settings {
     // The settings `file` names, by name or QSettings key, with the original's own
     // conversions of older keys.
     fn take(&mut self, file: &Map<String, Value>) -> Imported {
-        let (mut done, mut system_audio) = (Imported::default(), false);
+        let mut done = Imported::default();
         for (k, v) in file {
             // Old exports name a setting by its QSettings key, the General ones under
             // a "general" group the original has since folded to the top level.
             let raw = k.strip_prefix("general/").or_else(|| k.strip_prefix("General/")).unwrap_or(k);
             let (name, v) = match DEFS.iter().find(|d| d.name == k || (k.contains('/') && d.key == raw)) {
                 Some(d) => (d.name, v.clone()),
-                None if k == OLD_SYSTEM_AUDIO || raw == "audio/recordSystemAudio" => {
-                    system_audio |= *v == Value::Bool(true) || *v == "true";
-                    done.applied += 1;
-                    continue;
-                }
                 None if raw == "video/quality" && !file.contains_key("video/qualityPercent") => {
                     ("videoQualityPercent", v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()).map(percent_from_crf).into())
                 }
@@ -475,11 +468,6 @@ impl Settings {
                 }
                 None => done.skipped.push(k.clone()),
             }
-        }
-        // On when recordings or clips had it on; after the loop, which may meet the
-        // clips' own key later.
-        if system_audio {
-            self.set_clip_system_audio(true);
         }
         // As the original's first run over an old config: languages picked by hand
         // mean automatic detection was never on.

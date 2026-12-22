@@ -109,7 +109,12 @@ pub fn show_capture(capture: Capture, act: impl FnMut(&str, &mut App) + 'static,
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (capture, act, cx);
+        use unisic_i18n::{tr, trc};
+        // A tray balloon and osascript take no buttons and tell of no close; a click on the
+        // balloon brings the window up. An empty text would take the balloon down.
+        let _ = act;
+        let text = if capture.name.is_empty() { tr("Screenshot").into() } else { capture.name };
+        send(trc("DesktopNotifier", "Capture ready").into(), text, "dialog-information", cx);
         closed();
     }
 }

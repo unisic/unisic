@@ -23,9 +23,13 @@ use unisic_annotate::{
 
 pub const OCR_HINT: &str = "Text recognized - click a line, double-click a word, or drag for letters · Ctrl+A all · Ctrl+C copy";
 pub const INSERT_TITLE: &str = "Insert a picture";
-// shortcut: no svg, which the original's filter offers: this build has no SVG image
-// decoder, so offering it would only end in the "Could not open" toast.
-pub const INSERT_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
+
+/// The Insert dialog's filter: what this build can open, under the name the save dialogs'
+/// filter already has in every language.
+pub fn insert_filter() -> String {
+    let name = tr("Images (*.png *.jpg *.jpeg *.webp)").rsplit_once('(').map_or("", |(name, _)| name);
+    format!("{name}(*.{})", ops::OPEN_EXTENSIONS.join(" *."))
+}
 
 /// A base picture's identity: the words recognised on one are good for that one only.
 type Base = Arc<RgbaImage>;
@@ -509,6 +513,15 @@ mod tests {
 
     fn links(url: &str) -> unisic_upload::Links {
         unisic_upload::Links { url: url.into(), copy: true, ..Default::default() }
+    }
+
+    #[test]
+    fn the_insert_dialog_offers_what_can_be_opened() {
+        let filters = unisic_kit::dialog::name_filters(&insert_filter());
+        assert!(filters.len() == 1 && !filters[0].name.is_empty());
+        let offered: Vec<String> = filters[0].patterns.iter().map(|p| p.to_string()).collect();
+        assert_eq!(offered, ops::OPEN_EXTENSIONS.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>());
+        assert!(ops::OPEN_EXTENSIONS.iter().all(|e| image::ImageFormat::from_extension(e).is_some_and(|f| f.reading_enabled())));
     }
 
     #[test]

@@ -67,6 +67,10 @@ const FLAGS: [&str; 12] = [
 ];
 const VALUED: [&str; 8] =
     ["--screen", "--delay", "--output", "--format", "--export-settings", "--import-settings", "--hotkey", "--upload"];
+/// What makes a `--gif` or `--record` a recording to a file, page_record::cli's.
+const RECORDING: [&str; 11] = [
+    "--output", "--area", "--duration", "--fps", "--quality", "--cursor", "--highlight", "--keys", "--countdown", "--audio", "--source",
+];
 // The ones the original also takes as `--option=value`.
 const JOINED: [&str; 4] = ["--screen", "--delay", "--output", "--format"];
 
@@ -82,7 +86,7 @@ const CAPTURES: [(&str, Action); 7] = [
 ];
 
 /// cliValue: the first `--name VALUE` or `--name=VALUE`.
-fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+pub fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter().enumerate().find_map(|(i, arg)| match arg.strip_prefix(name) {
         Some("") => args.get(i + 1).map(String::as_str),
         Some(joined) => joined.strip_prefix('='),
@@ -124,6 +128,9 @@ pub fn parse(args: &[String]) -> Result<Cli, String> {
         }
     }
     let has = |flag: &str| args.iter().any(|a| a == flag);
+    if has("--upload") && args.len() != 2 {
+        return Err("--upload takes one file and nothing else".into());
+    }
     let delay_ms = match value(args, "--delay") {
         None => None,
         Some(secs) => match secs.parse::<u32>() {
@@ -156,6 +163,9 @@ pub fn parse(args: &[String]) -> Result<Cli, String> {
     // Without --output a recording flag picks its source among the capture flags.
     let (gif, video) = (has("--gif"), has("--record"));
     if gif || video {
+        if delay_ms.is_some() {
+            return Err("--delay does not go with --gif or --record".into());
+        }
         let action = match (gif, video, capture.map(|run| run.action)) {
             (true, true, _) => return Err("pick one of --gif and --record".into()),
             (true, _, None | Some(Action::CaptureRegion)) => Action::RecordGif,
@@ -184,9 +194,9 @@ pub fn parse(args: &[String]) -> Result<Cli, String> {
 }
 
 /// Whether page_record::cli takes these arguments: a recording to a file. `--gif` or
-/// `--record` with no more than a source records in the app, as the original's `--gif` does.
+/// `--record` with none of its options records in the app, as the original's `--gif` does.
 pub fn records(args: &[String]) -> bool {
-    page_record::cli::parse(args).is_some()
+    args.iter().any(|a| a == "--gif" || a == "--record") && args.iter().any(|a| RECORDING.contains(&a.split('=').next().unwrap_or(a)))
 }
 
 #[cfg(test)]
@@ -194,7 +204,10 @@ mod tests {
     use super::*;
 
     fn parse(args: &[&str]) -> Result<Cli, String> {
-        super::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+        let args: Vec<_> = args.iter().map(|a| a.to_string()).collect();
+        // main asks this first: a line it sends to the recorder never reaches `parse`.
+        assert!(!records(&args), "{args:?}");
+        super::parse(&args)
     }
 
     fn launch(action: Action) -> Result<Cli, String> {
@@ -275,6 +288,9 @@ mod tests {
         assert!(err(&["--gif", "--delay", "3"]).starts_with("--delay requires --fullscreen"));
         assert_eq!(err(&["--gif", "--window"]), "--gif records a region or the full screen, --record also a window");
         assert_eq!(err(&["--gif", "--scroll"]), "--gif records a region or the full screen, --record also a window");
+        assert_eq!(err(&["--gif", "--region", "--delay", "3"]), "--delay does not go with --gif or --record");
+        assert_eq!(err(&["--gif", "--bogus"]), "Unknown option: --bogus");
+        assert_eq!(err(&["--upload", "a.png", "--region"]), "--upload takes one file and nothing else");
         assert_eq!(err(&["--gif", "--record"]), "pick one of --gif and --record");
         assert!(err(&["--output", "a.png"]).starts_with("--output requires --fullscreen"));
         assert_eq!(err(&["--region", "--format", "jpg"]), "--format requires --output");
@@ -290,6 +306,12 @@ mod tests {
         assert!(!records(&args(&["--gif"])));
         assert!(!records(&args(&["--record", "--window"])));
         assert!(!records(&args(&["--region", "--output", "a.png"])));
+        assert!(records(&args(&["--gif", "--output=a.gif"])));
+        // Every option only the recorder knows goes to it, whatever stands beside it.
+        let words = page_record::cli::USAGE.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'));
+        for option in words.filter(|w| w.starts_with("--") && !FLAGS.contains(w) && !VALUED.contains(w)) {
+            assert!(records(&args(&["--tray-only", "--gif", option])), "{option}");
+        }
     }
 
     #[test]

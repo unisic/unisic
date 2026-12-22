@@ -2,6 +2,7 @@
 //! the badge, the frame colour, the hint and the confirm button (OverlayWindow.qml).
 
 use unisic_i18n::{tr, trc};
+use unisic_kit::kit::chords;
 use unisic_kit::theme::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,7 +36,7 @@ impl Purpose {
             Self::Ocr => "ocr",
             Self::Gif => "gif",
             Self::Video => "media-record",
-            Self::Scroll => "chevron-down",
+            Self::Scroll => "line-scroll",
         }
     }
 
@@ -77,7 +78,7 @@ impl Purpose {
 /// the loupe's colour.
 pub fn hint(purpose: Purpose, measuring: bool, window: bool, loupe: bool) -> String {
     if measuring {
-        return tr("Drag to measure · Tab: distance/size · Ctrl+C copies the sizes · Esc to close").into();
+        return chords(tr("Drag to measure · Tab: distance/size · Ctrl+C copies the sizes · Esc to close"));
     }
     let mut text = String::from(tr("Drag to select"));
     if window {
@@ -95,7 +96,7 @@ pub fn hint(purpose: Purpose, measuring: bool, window: bool, loupe: bool) -> Str
             tr(" · click for the whole screen · Ctrl+drag to move · annotate with the toolbar · Space/Enter or double-click to capture · Esc to cancel")
         }
     };
-    text
+    chords(&text)
 }
 
 #[cfg(test)]
@@ -114,7 +115,7 @@ mod tests {
                 ("Read text", "Read text", "ocr"),
                 ("Record GIF", "Record GIF", "gif"),
                 ("Record video", "Record video", "media-record"),
-                ("Scrolling screenshot", "Start scrolling", "chevron-down"),
+                ("Scrolling screenshot", "Start scrolling", "line-scroll"),
             ]
         );
         assert_eq!(all.map(Purpose::colour), [MODE_SHOT, MODE_MEASURE, MODE_OCR, MODE_GIF, MODE_VIDEO, MODE_SHOT]);
@@ -126,10 +127,10 @@ mod tests {
     fn the_hint_names_what_confirm_does() {
         assert_eq!(
             hint(Purpose::Shot, false, true, true),
-            "Drag to select · W selects the active window · C copies the color · click for the whole screen · Ctrl+drag to move · annotate with the toolbar · Space/Enter or double-click to capture · Esc to cancel"
+            chords("Drag to select · W selects the active window · C copies the color · click for the whole screen · Ctrl+drag to move · annotate with the toolbar · Space/Enter or double-click to capture · Esc to cancel")
         );
-        assert_eq!(hint(Purpose::Gif, false, false, false), "Drag to select · Ctrl+drag to move · Space/Enter starts the GIF · Esc to cancel");
-        assert_eq!(hint(Purpose::Ocr, false, false, true), "Drag to select · C copies the color · Ctrl+drag to move · Space/Enter reads the text · Esc to cancel");
+        assert_eq!(hint(Purpose::Gif, false, false, false), chords("Drag to select · Ctrl+drag to move · Space/Enter starts the GIF · Esc to cancel"));
+        assert_eq!(hint(Purpose::Ocr, false, false, true), chords("Drag to select · C copies the color · Ctrl+drag to move · Space/Enter reads the text · Esc to cancel"));
         assert!(hint(Purpose::Shot, true, true, true).starts_with("Drag to measure · Tab"));
     }
 }

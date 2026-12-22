@@ -42,6 +42,10 @@ pub fn init(linked: Linked, cx: &mut App) {
     settings::observe(cx, follow).detach();
 }
 
+/// Uploads of the watched folder at once: each holds a background thread until its
+/// transfer ends.
+const WATCH_UPLOADS: usize = 2;
+
 /// Scans the folder of the setting every `SETTLE` until nothing is watched: the
 /// setting emptied or naming no folder. `Hook::watching` goes false as it ends.
 // ponytail: a path that is no folder is tried again on any settings change, one read_dir each.
@@ -71,13 +75,16 @@ fn watch_folder(cx: &mut App) {
             }
             let apply = (folder != asked).then(|| folder.clone());
             asked = folder;
+            // An upload holds its job until it is over.
+            jobs.retain(|job| Arc::strong_count(job) > 1);
+            let room = WATCH_UPLOADS.saturating_sub(jobs.len());
             let scanned = cx.background_spawn(async move {
                 let before = watch.canonical_path().to_owned();
                 if let Some(folder) = apply {
                     watch.set_path(&folder);
                 }
                 let moved = watch.canonical_path() != before;
-                let mut ready = watch.scan();
+                let mut ready = watch.scan(room);
                 // A capture saved into the watched folder is in History already, and
                 // "Upload to the server" decides its upload: not twice.
                 if !ready.is_empty()
@@ -94,8 +101,6 @@ fn watch_folder(cx: &mut App) {
             if moved {
                 jobs.drain(..).for_each(|job| job.cancel());
             }
-            // An upload holds its job until it is over.
-            jobs.retain(|job| Arc::strong_count(job) > 1);
             let dir = watch.canonical_path().to_owned();
             for path in ready {
                 eprintln!("unisic-gpui: watched folder: uploading {}", path.display());

@@ -11,7 +11,7 @@ pub const MENU: &[(&str, Action, &str, u8)] = &[
     ("monitor", Action::CaptureScreen, "Capture screen under cursor", 0),
     ("monitor", Action::CaptureMonitor, "Capture monitor", 0),
     ("window", Action::CaptureWindow, "Capture window", 0),
-    ("chevron-down", Action::CaptureScroll, "Capture scrolling region", 0),
+    ("line-scroll", Action::CaptureScroll, "Capture scrolling region", 0),
     ("region", Action::Recapture, "Re-capture last region", 0),
     ("measure", Action::Measure, "Measure", 0),
     ("ocr", Action::OcrRegion, "Select text…", 0),
@@ -439,7 +439,7 @@ mod draw {
             "region" => include_str!("../../../assets/icons/region.svg"),
             "monitor" => include_str!("../../../assets/icons/monitor.svg"),
             "window" => include_str!("../../../assets/icons/window.svg"),
-            "chevron-down" => include_str!("../../../assets/icons/chevron-down.svg"),
+            "line-scroll" => include_str!("../../../assets/icons/line-scroll.svg"),
             "measure" => include_str!("../../../assets/icons/measure.svg"),
             "ocr" => include_str!("../../../assets/icons/ocr.svg"),
             "media-record" => include_str!("../../../assets/icons/media-record.svg"),
@@ -645,9 +645,20 @@ mod linux {
 
     impl Menu {
         fn pngs(&self) -> Arc<Pngs> {
+            let (dark, cached) = {
+                let state = self.0.lock().unwrap();
+                (state.dark, state.pngs.clone())
+            };
+            if let Some(pngs) = cached {
+                return pngs;
+            }
+            let rendered = Arc::new(menu_icons(menu_ink(dark)));
             let mut state = self.0.lock().unwrap();
-            let dark = state.dark;
-            state.pngs.get_or_insert_with(|| Arc::new(menu_icons(menu_ink(dark)))).clone()
+            // The look changed meanwhile: these are in the old ink, the next call draws anew.
+            if state.dark != dark {
+                return rendered;
+            }
+            state.pngs.get_or_insert(rendered).clone()
         }
 
         /// Rows under the ids dbusmenu wants unique and positive: separators count up

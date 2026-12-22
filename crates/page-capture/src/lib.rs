@@ -24,10 +24,68 @@ use gpui::{
 };
 use std::{path::Path, time::Duration};
 
-/// Set while a full screen shot is taken: the main window then draws nothing, see `shoot`.
-pub struct HiddenForCapture(pub bool);
+/// What the captures under way have the main window do (src/main.rs follows it).
+pub struct HiddenForCapture {
+    now: Aside,
+    /// What it goes back to: a shot may take down the window a recording only left out.
+    beneath: Aside,
+}
+
+impl HiddenForCapture {
+    pub const NO: Self = Self { now: Aside::Stays, beneath: Aside::Stays };
+}
 
 impl Global for HiddenForCapture {}
+
+/// What a capture does with the main window, see `aside`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Aside {
+    Stays,
+    /// In its place on the user's screen, kept out of the picture by the system.
+    LeftOut,
+    /// Off the screen.
+    Down,
+}
+
+/// The last `step_aside`'s answer, which `set_aside(true)` carries out. It is kept after
+/// that: a recording and a shot that switches to scrolling do so again on one answer.
+struct Answer {
+    how: Aside,
+    in_front: bool,
+}
+
+impl Global for Answer {}
+
+/// What the capture under way asks of the main window.
+pub fn asked_aside(cx: &App) -> Aside {
+    cx.try_global::<HiddenForCapture>().map_or(Aside::Stays, |hidden| hidden.now)
+}
+
+/// Has the main window step aside as `step_aside` answered, or ends the last of it.
+pub fn set_aside(on: bool, cx: &mut App) {
+    let HiddenForCapture { now, beneath } = *cx.try_global::<HiddenForCapture>().unwrap_or(&HiddenForCapture::NO);
+    let how = cx.try_global::<Answer>().map_or(Aside::Stays, |answer| answer.how);
+    let next = match on {
+        true if how == now || how == Aside::Stays => return,
+        true => HiddenForCapture { now: how, beneath: now },
+        false => HiddenForCapture { now: beneath, beneath: Aside::Stays },
+    };
+    cx.set_global(next);
+}
+
+/// For the scrolling capture a shot turned into, the window being back by now: aside again
+/// as for the shot. One that was in front goes down whatever the setting says, or it would
+/// take the scrolling. False when nothing is left to do.
+fn aside_again(cx: &mut App) -> bool {
+    let now = asked_aside(cx);
+    let Some(answer) = cx.try_global::<Answer>() else { return false };
+    let how = if answer.in_front { Aside::Down } else { answer.how };
+    if now == Aside::Down || how == now || how == Aside::Stays {
+        return false;
+    }
+    cx.global_mut::<Answer>().how = how;
+    true
+}
 
 /// UNISIC_GPUI_OPTIONS for this run: "key=value;..." laid over the settings, see Options::set.
 #[derive(Default)]
@@ -56,6 +114,7 @@ pub fn options(cx: &App) -> unisic_after::Options {
         fullscreen_scope: text("fullscreenScope"),
         popup: flag("showCapturePopup"),
         popup_position: text("capturePopupPosition"),
+        popup_on_primary: text("capturePopupScreen") == "primary",
         popup_secs: int("capturePopupDurationSec"),
         popup_margin: int("capturePopupMargin"),
         popup_over_dock: flag("capturePopupOverDock"),
@@ -120,6 +179,7 @@ pub fn dev_options(cx: &mut App) {
     if let Ok(list) = std::env::var("UNISIC_GPUI_OPTIONS") {
         cx.set_global(DevOptions(list));
     }
+    after::sweep_scratch(cx);
     tray_state(cx);
 }
 
@@ -163,8 +223,10 @@ fn crop_logical(monitor: &unisic_capture::Monitor, rect: [i32; 4]) -> Result<Ima
 }
 
 /// AppContext::recaptureLastRegion: the same rectangle of the same screen, no overlay.
-pub fn recapture(screen: &str, rect: [i32; 4]) -> Result<Image, String> {
-    let monitors = region::freeze().map_err(|e| e.to_string())?;
+pub fn recapture(screen: &str, rect: [i32; 4], cursor: bool) -> Result<Image, String> {
+    let frozen = region::freeze(cursor);
+    region::discard_active_window();
+    let monitors = frozen.map_err(|e| e.to_string())?;
     let monitor = monitors.iter().find(|m| m.name == screen).ok_or(tr("The screen that region was on is no longer connected"))?;
     crop_logical(monitor, rect)
 }
@@ -197,17 +259,18 @@ enum Shot {
 }
 
 /// m_captureInFlight with the overlay's active(): from the press until the shot or the
-/// picked region arrives, wherever the capture started. One more meanwhile is dropped.
+/// picked region arrives, wherever the capture started, and while a recording's region is
+/// picked. One more meanwhile is dropped.
 #[derive(Default)]
 struct InFlight(bool);
 
 impl Global for InFlight {}
 
-fn in_flight(cx: &mut App) -> bool {
+pub fn in_flight(cx: &mut App) -> bool {
     cx.default_global::<InFlight>().0
 }
 
-fn set_in_flight(on: bool, cx: &mut App) {
+pub fn set_in_flight(on: bool, cx: &mut App) {
     cx.set_global(InFlight(on));
     unisic_shell::instance::CAPTURING.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -338,32 +401,26 @@ impl CapturePage {
         let inhibited = unisic_shell::notify::capture_begins(cx);
         let owner = window.window_handle();
         let history = self.history.clone();
+        let tray = unisic_shell::from_tray(cx);
         cx.spawn_in(window, async move |this, cx| {
             wait(delay, cx).await;
+            // In front it goes down whatever the setting says, or it would take the scrolling.
             let hide = cx
                 .update(|window, cx| {
-                    let hide = window.is_window_active();
-                    if hide {
-                        cx.set_global(HiddenForCapture(true));
-                        window.set_input_region(Some(&[]));
-                        window.refresh();
-                    }
-                    hide
+                    let hide_window = options(cx).hide_window || window.is_window_active();
+                    step_aside(window, hide_window, false, tray, cx)
                 })
                 .unwrap_or(false);
             if hide {
+                AsyncApp::update(cx, |cx| hide_owner(Some(owner), true, cx));
                 cx.background_executor().timer(Duration::from_millis(180)).await;
             }
-            let frozen = cx.background_spawn(async { unisic_capture::capture_monitors() }).await;
+            let frozen = cx.background_spawn(async { region::freeze(false) }).await;
             // Through the app, not the window: a window closed meanwhile must not leave the capture in flight.
             AsyncApp::update(cx, |cx| {
                 let done = move |picked, cx: &mut App| {
                     if hide {
-                        let _ = owner.update(cx, |_, window, cx| {
-                            cx.set_global(HiddenForCapture(false));
-                            window.set_input_region(None);
-                            window.refresh();
-                        });
+                        hide_owner(Some(owner), false, cx);
                     }
                     cx.spawn(async move |cx| keep(this, history, None, picked, inhibited, cx).await).detach()
                 };
@@ -398,26 +455,19 @@ impl CapturePage {
         let history = self.history.clone();
         let tray = unisic_shell::from_tray(cx);
         cx.spawn_in(window, async move |this, cx| {
+            let quiet = delay < 1000;
             // A wait under a second shows nothing: the window goes down first, and the wait
             // is its settle time too, instead of the two one after the other.
-            let quiet = delay < 1000;
             if !quiet {
                 wait(delay, cx).await;
             }
-            // AppContext::hideOwnWindowForCapture: the main window sees the flag and goes
-            // off the screen (src/main.rs); where the platform cannot take it away it draws
-            // nothing instead.
-            let hide = cx
-                .update(|window, cx| {
-                    let front = fronted(window.is_visible(), window.is_window_active(), cx.active_window().is_some(), tray);
-                    let hide = hides(options.hide_window, Some(&shot), front, window.is_window_active());
-                    if hide {
-                        cx.set_global(HiddenForCapture(true));
-                        window.refresh();
-                    }
-                    hide
-                })
-                .unwrap_or(false);
+            // AppContext::hideOwnWindowForCapture: the main window sees the flag and steps
+            // aside (src/main.rs).
+            let of_active = shot == Shot::Now(Target::ActiveWindow);
+            let hide = cx.update(|window, cx| step_aside(window, options.hide_window, of_active, tray, cx)).unwrap_or(false);
+            if hide {
+                AsyncApp::update(cx, |cx| hide_owner(None, true, cx));
+            }
             // kSelfHideSettleMs: let the compositor show a frame without us, or without the
             // tray menu the click came from, which fades out. KWin and Mutter animate a
             // window away; macOS and Windows (transitions off) take it at once.
@@ -425,23 +475,20 @@ impl CapturePage {
             let settle = if tray { 180 } else if hide { gone } else { 0 };
             let left = if quiet { delay.max(settle) } else { settle };
             cx.background_executor().timer(Duration::from_millis(left.into())).await;
-            // Through the window, not the page: the page may be gone by now, the window must come back.
-            let unhide = |cx: &mut AsyncWindowContext| {
-                let _ = cx.update(|window, cx| {
-                    cx.set_global(HiddenForCapture(false));
-                    window.refresh();
-                });
-            };
+            // After our own window stepped aside, or it would be the one in front.
+            note_front(cx).await;
+            // Through the app: the page or the window may be gone by now, the flag must clear.
+            let unhide = |cx: &mut AsyncWindowContext| AsyncApp::update(cx, |cx| hide_owner(None, false, cx));
             let cursor = options.cursor;
             let shot = match (shot, last) {
                 (Shot::Now(target), _) => cx.background_spawn(async move { taken(unisic_capture::capture_with(target, cursor)) }),
-                (Shot::Last, Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect).map(Some) }),
+                (Shot::Last, Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect, cursor).map(Some) }),
                 (shot, _) => {
                     let purpose = match shot {
                         Shot::Region(purpose) => purpose,
                         _ => region::Purpose::Shot,
                     };
-                    let frozen = cx.background_spawn(async { region::freeze() }).await;
+                    let frozen = cx.background_spawn(async move { region::freeze(cursor && purpose.remembered()) }).await;
                     if hide {
                         unhide(cx);
                     }
@@ -530,7 +577,11 @@ pub async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
             cx.background_executor().timer(Duration::from_secs(1)).await;
         }
     }
-    // The window in front when the shot is taken, asked only for a template that names it.
+    note_front(cx).await;
+}
+
+/// Keeps the window in front when the shot is taken, asked only for a template that names it.
+async fn note_front(cx: &gpui::AsyncApp) {
     let template = cx.update(|cx| settings::text(cx, "filenameTemplate"));
     let front = match template.contains("%window%") || template.contains("%process%") {
         true => cx.background_spawn(async { unisic_capture::focused_app() }).await,
@@ -548,6 +599,10 @@ impl Global for Front {}
 /// another page (`owner`, hidden for the shot as the page hides it). A failure goes to
 /// the toast and stderr.
 pub fn headless(action: Action, history: Entity<Vec<Entry>>, owner: Option<AnyWindowHandle>, cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    if action == Action::CaptureScroll && scroll::without_x() {
+        return unisic_kit::feedback::show_toast(cx, tr("Needs XWayland (Flatpak: --socket=x11)"), true);
+    }
     let page = WeakEntity::new_invalid();
     let shot = shot_of(action, cx);
     let (delay, task) = delay_now(cx);
@@ -573,35 +628,49 @@ fn fronted(visible: bool, active: bool, ours_active: bool, tray: bool) -> bool {
     visible && (active || (!ours_active && tray))
 }
 
-/// `fronted` for `owner`, the main window, asked from outside it.
-pub fn in_front(owner: AnyWindowHandle, tray: bool, cx: &mut App) -> bool {
-    let ours_active = cx.active_window().is_some();
-    owner.update(cx, |_, window, _| fronted(window.is_visible(), window.is_window_active(), ours_active, tray)).unwrap_or(false)
-}
-
-/// AppContext::hideOwnWindowForCapture's condition: the setting and the main window in
-/// front (`fronted`). Window takes whatever is `active`, which is ours after a click on its
+/// AppContext::hideOwnWindowForCapture's condition: with the setting on the main window
+/// goes down when it is in front (`fronted`). Behind another window it would come back on
+/// top of the user's work, so there it is only left out of the picture, where the system
+/// can do that. `now` is what a recording under way has it do already: nothing is added to
+/// that, but a window only left out may have come to the front since, and then goes down.
+/// Window (`of_active`) takes whatever is `active`, which is ours after a click on its
 /// tile: down, it hands the focus back to the window before it, which only KWin's script
 /// could find otherwise; the setting has no say, the shot would be of the wrong window.
-fn hides(hide_window: bool, shot: Option<&Shot>, in_front: bool, active: bool) -> bool {
-    match shot {
-        Some(Shot::Now(Target::ActiveWindow)) => active,
-        _ => hide_window && in_front,
+fn aside(now: Aside, hide_window: bool, of_active: bool, in_front: bool, active: bool, can_leave_out: bool) -> Aside {
+    if now == Aside::Down || (of_active && !active) || (!of_active && !hide_window) {
+        Aside::Stays
+    } else if of_active || in_front {
+        Aside::Down
+    } else if can_leave_out && now == Aside::Stays {
+        Aside::LeftOut
+    } else {
+        Aside::Stays
     }
 }
 
-/// The smoke test's hide while capturing step on `owner`, the open main window: left
-/// alone behind another window of ours, otherwise down for the settle time and back.
+/// Whether `window`, the main one, has to step aside for a capture, and notes how for the
+/// `set_aside(true)` that is to follow.
+pub fn step_aside(window: &Window, hide_window: bool, of_active: bool, tray: bool, cx: &mut App) -> bool {
+    let active = window.is_window_active();
+    let in_front = fronted(window.is_visible(), active, cx.active_window().is_some(), tray);
+    let how = aside(asked_aside(cx), hide_window, of_active, in_front, active, unisic_kit::chrome::can_leave_out());
+    cx.set_global(Answer { how, in_front });
+    how != Aside::Stays
+}
+
+/// The smoke test's hide while capturing step on `owner`, the open main window: never
+/// taken down behind another window of ours, otherwise down for the settle time and back.
 pub fn hide_check(owner: AnyWindowHandle, cx: &mut App) -> gpui::Task<String> {
     let hide_window = options(cx).hide_window;
     if !hide_window {
         return gpui::Task::ready("SKIP (hide while capturing is off)".into());
     }
-    if hides(hide_window, None, false, false) {
+    if aside(Aside::Stays, hide_window, false, false, false, unisic_kit::chrome::can_leave_out()) == Aside::Down {
         return gpui::Task::ready("FAIL (window hidden while another Unisic window had focus)".into());
     }
-    let down = |cx: &App| cx.try_global::<HiddenForCapture>().is_some_and(|hidden| hidden.0);
-    hide_owner(Some(owner), hides(hide_window, None, true, false), cx);
+    let down = |cx: &App| asked_aside(cx) == Aside::Down;
+    cx.set_global(Answer { how: Aside::Down, in_front: true });
+    hide_owner(Some(owner), aside(Aside::Stays, hide_window, false, true, false, false) == Aside::Down, cx);
     let went_down = down(cx);
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_millis(180)).await;
@@ -616,12 +685,13 @@ pub fn hide_check(owner: AnyWindowHandle, cx: &mut App) -> gpui::Task<String> {
     })
 }
 
-/// Takes the main window off the screen for a capture, clicks passing through it, or
-/// brings it back.
+/// Has the main window step aside for a capture as `step_aside` noted, clicks passing
+/// through one that goes down, or brings it back.
 fn hide_owner(owner: Option<AnyWindowHandle>, on: bool, cx: &mut App) {
-    cx.set_global(HiddenForCapture(on));
+    set_aside(on, cx);
+    let down = asked_aside(cx) == Aside::Down;
     if let Some(owner) = owner {
-        let _ = owner.update(cx, |_, window, _| window.set_input_region(if on { Some(&[]) } else { None }));
+        let _ = owner.update(cx, |_, window, _| window.set_input_region(if down { Some(&[]) } else { None }));
     }
     cx.refresh_windows();
 }
@@ -658,10 +728,15 @@ fn alone(
     let tray = unisic_shell::from_tray(cx);
     cx.spawn(async move |cx| {
         wait(delay, cx).await;
-        let (in_front, active) = cx.update(|cx| {
-            owner.map_or((false, false), |w| (in_front(w, tray, cx), w.update(cx, |_, window, _| window.is_window_active()).unwrap_or(false)))
+        let of_active = shot == Some(Shot::Now(Target::ActiveWindow));
+        let hide = cx.update(|cx| {
+            let asks = |window: &mut Window, cx: &mut App| {
+                // In front of a scrolling capture it goes down whatever the setting says, as the page's does.
+                let hide_window = options.hide_window || (action == Action::CaptureScroll && window.is_window_active());
+                step_aside(window, hide_window, of_active, tray, cx)
+            };
+            owner.is_some_and(|w| w.update(cx, |_, window, cx| asks(window, cx)).unwrap_or(false))
         });
-        let hide = hides(options.hide_window, shot.as_ref(), in_front, active);
         let hidden = |on: bool, cx: &gpui::AsyncApp| cx.update(|cx| hide_owner(owner, on, cx));
         if hide {
             hidden(true, cx);
@@ -670,15 +745,15 @@ fn alone(
         let cursor = options.cursor;
         let shot = match (shot, options.last_region) {
             (Some(Shot::Now(target)), _) => cx.background_spawn(async move { taken(unisic_capture::capture_with(target, cursor)) }).await,
-            (Some(Shot::Last), Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect).map(Some) }).await,
+            (Some(Shot::Last), Some((screen, rect))) => cx.background_spawn(async move { recapture(&screen, rect, cursor).map(Some) }).await,
             (Some(Shot::Last), None) => Err(tr("No region to re-capture yet - take a region screenshot first").into()),
             (shot, _) => {
                 let purpose = match shot {
                     Some(Shot::Region(purpose)) => purpose,
                     _ => region::Purpose::Scroll,
                 };
-                let frozen = cx.background_spawn(async { region::freeze() }).await;
-                // A scrolling capture keeps the window down until it ends, as the page's does.
+                let frozen = cx.background_spawn(async move { region::freeze(cursor && purpose.remembered()) }).await;
+                // A scrolling capture keeps the window aside until it ends, as the page's does.
                 let down = hide && action == Action::CaptureScroll;
                 if hide && !down {
                     hidden(false, cx);
@@ -691,10 +766,7 @@ fn alone(
                     done(picked, cx)
                 };
                 return cx.update(|cx| match frozen {
-                    Ok(monitors) => {
-                        let owner = owner.filter(|_| purpose == region::Purpose::Scroll).map(|w| w.window_id());
-                        region::open(purpose, monitors, owner, cx, done)
-                    }
+                    Ok(monitors) => region::open(purpose, monitors, owner.map(|w| w.window_id()), cx, done),
                     Err(e) => done(Err(e.to_string()), cx),
                 });
             }
@@ -720,7 +792,7 @@ fn taken(shot: Result<Image, unisic_capture::CaptureError>) -> Result<Option<Ima
 /// backend or a refusal, what to do about it on `desktop` (XDG_CURRENT_DESKTOP).
 fn guidance(err: &str, desktop: &str) -> String {
     let text = arg(tr("Capture failed: %1"), &[&err]);
-    if !(err.to_lowercase().contains("portal") || err.contains("NoAuthorized") || err.to_lowercase().contains("denied")) {
+    if !cfg!(target_os = "linux") || !(err.to_lowercase().contains("portal") || err.contains("NoAuthorized") || err.to_lowercase().contains("denied")) {
         return text;
     }
     let desktop = desktop.to_uppercase();
@@ -1549,7 +1621,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_window_hides_only_on_screen_with_the_user_in_it_or_in_its_tray_menu() {
+    fn the_window_goes_down_only_in_front_and_behind_another_is_left_out_where_it_can_be() {
         assert!(fronted(true, true, true, false));
         // The tray menu took the focus from every window of ours.
         assert!(fronted(true, false, false, true));
@@ -1559,12 +1631,52 @@ mod tests {
         // Minimized: show() afterwards would pull it out of the task bar.
         assert!(!fronted(false, true, true, false));
         assert!(!fronted(false, false, false, true));
-        assert!(hides(true, Some(&Shot::Now(Target::Screen(String::new()))), true, true));
-        assert!(!hides(false, None, true, true));
-        assert!(!hides(true, None, false, false));
-        // Window: down only when ours is the active one, whatever the setting says.
-        assert!(hides(false, Some(&Shot::Now(Target::ActiveWindow)), false, true));
-        assert!(!hides(true, Some(&Shot::Now(Target::ActiveWindow)), true, false));
+        for can_leave_out in [false, true] {
+            let during = |now, hide_window, of_active, in_front, active| aside(now, hide_window, of_active, in_front, active, can_leave_out);
+            let how = |hide_window, of_active, in_front, active| during(Aside::Stays, hide_window, of_active, in_front, active);
+            assert_eq!(how(true, false, true, true), Aside::Down);
+            assert_eq!(how(false, false, true, true), Aside::Stays);
+            // Behind another window: never down, it would come back on top.
+            assert_eq!(how(true, false, false, false), if can_leave_out { Aside::LeftOut } else { Aside::Stays });
+            assert_eq!(how(false, false, false, false), Aside::Stays);
+            // Window: down only when ours is the active one, whatever the setting says.
+            assert_eq!(how(false, true, false, true), Aside::Down);
+            assert_eq!(how(true, true, true, false), Aside::Stays);
+            // A screenshot during a recording that has the window down must not end that.
+            assert_eq!(during(Aside::Down, true, false, true, true), Aside::Stays);
+            assert_eq!(during(Aside::Down, true, true, false, true), Aside::Stays);
+            // One that only left it out: still so behind, down once it came to the front.
+            assert_eq!(during(Aside::LeftOut, true, false, false, false), Aside::Stays);
+            assert_eq!(during(Aside::LeftOut, true, false, true, true), Aside::Down);
+            assert_eq!(during(Aside::LeftOut, false, true, false, true), Aside::Down);
+        }
+    }
+
+    #[gpui::test]
+    fn a_shot_during_a_recording_gives_the_window_back_as_the_recording_has_it(cx: &mut gpui::TestAppContext) {
+        let answered = |how, in_front, cx: &mut App| cx.set_global(Answer { how, in_front });
+        let after = |on, cx: &mut App| {
+            set_aside(on, cx);
+            asked_aside(cx)
+        };
+        cx.update(|cx| {
+            answered(Aside::LeftOut, false, cx);
+            assert_eq!(after(true, cx), Aside::LeftOut, "the recording");
+            answered(Aside::Down, true, cx);
+            assert_eq!(after(true, cx), Aside::Down, "the shot, the window being in front by now");
+            assert_eq!(after(false, cx), Aside::LeftOut);
+            assert_eq!(after(false, cx), Aside::Stays);
+            assert_eq!(after(false, cx), Aside::Stays);
+            // The shot turns into a scrolling one: down when it was in front, setting or not.
+            answered(Aside::Stays, true, cx);
+            assert_eq!(after(true, cx), Aside::Stays);
+            assert!(aside_again(cx));
+            assert_eq!(after(true, cx), Aside::Down);
+            assert!(!aside_again(cx));
+            assert_eq!(after(false, cx), Aside::Stays);
+            answered(Aside::Stays, false, cx);
+            assert!(!aside_again(cx));
+        });
     }
 
     #[test]
@@ -1573,9 +1685,11 @@ mod tests {
         assert_eq!(failed(vec![("KWin ScreenShot2", "denied".into()), ("xdg-desktop-portal Screenshot", "cancelled".into())]), Ok(None));
         let err = failed(vec![("xdg-desktop-portal Screenshot", "no reply".into())]).unwrap_err();
         assert_eq!(err, "screenshot failed; xdg-desktop-portal Screenshot: no reply");
-        assert!(guidance(&err, "KDE").ends_with("check that xdg-desktop-portal-kde is running."));
-        assert!(guidance(&err, "ubuntu:GNOME").contains("flatpak permission-reset screenshot"));
-        assert!(guidance(&err, "sway").ends_with(". Install an xdg-desktop-portal backend for your desktop."));
+        if cfg!(target_os = "linux") {
+            assert!(guidance(&err, "KDE").ends_with("check that xdg-desktop-portal-kde is running."));
+            assert!(guidance(&err, "ubuntu:GNOME").contains("flatpak permission-reset screenshot"));
+            assert!(guidance(&err, "sway").ends_with(". Install an xdg-desktop-portal backend for your desktop."));
+        }
         // Nothing about the desktop where nothing points at it.
         assert_eq!(guidance("The screen that region was on is no longer connected", "KDE"), "Capture failed: The screen that region was on is no longer connected");
     }

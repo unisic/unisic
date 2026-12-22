@@ -181,7 +181,7 @@ fn args(player: &str, file: &Path, volume: i32) -> Vec<String> {
             "pw-play" => args.extend(["--volume".into(), format!("{:.2}", volume as f64 / 100.)]),
             // aplay has no volume flag: it plays at the sample's own level.
             "paplay" => args.extend(["--volume".into(), (volume as f64 / 100. * 65536.).round().to_string()]),
-            // macOS: 1 is the file's own level. It plays no OGG.
+            // macOS: 1 is the file's own level.
             "afplay" => args.extend(["-v".into(), format!("{:.2}", volume as f64 / 100.)]),
             _ => {}
         }
@@ -226,12 +226,12 @@ fn wav_ms(head: &[u8; 44], total: u64) -> Option<u64> {
 /// addCustomSound: copies `path` into the sounds folder under a name that overwrites
 /// nothing. Ok is the new cue's id, Err what to tell the user.
 pub fn add(path: &Path) -> Result<String, String> {
-    add_to(path, &dir())
+    add_to(path, &dir(), takes_ogg())
 }
 
-fn add_to(path: &Path, dir: &Path) -> Result<String, String> {
+fn add_to(path: &Path, dir: &Path, ogg: bool) -> Result<String, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
-    if !["wav", "ogg", "oga"].contains(&ext.as_str()) {
+    if ext != "wav" && !(ogg && ["ogg", "oga"].contains(&ext.as_str())) {
         return Err(tr("Unsupported sound format (use WAV or OGG)").into());
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -277,10 +277,11 @@ mod tests {
         for name in ["My cue.WAV", "b.ogg", "notes.txt"] {
             fs::write(from.join(name), b"RIFF").unwrap();
         }
-        assert_eq!(add_to(&from.join("My cue.WAV"), &dir).unwrap(), "My cue.WAV");
-        assert_eq!(add_to(&from.join("My cue.WAV"), &dir).unwrap(), "My cue-1.WAV");
-        assert_eq!(add_to(&from.join("b.ogg"), &dir).unwrap(), "b.ogg");
-        assert!(add_to(&from.join("notes.txt"), &dir).unwrap_err().starts_with("Unsupported"));
+        assert_eq!(add_to(&from.join("My cue.WAV"), &dir, false).unwrap(), "My cue.WAV");
+        assert_eq!(add_to(&from.join("My cue.WAV"), &dir, false).unwrap(), "My cue-1.WAV");
+        assert!(add_to(&from.join("b.ogg"), &dir, false).unwrap_err().starts_with("Unsupported"));
+        assert_eq!(add_to(&from.join("b.ogg"), &dir, true).unwrap(), "b.ogg");
+        assert!(add_to(&from.join("notes.txt"), &dir, true).unwrap_err().starts_with("Unsupported"));
         fs::copy(from.join("notes.txt"), dir.join("notes.txt")).unwrap();
         assert_eq!(user_ids(&dir, false), ["My cue-1.WAV", "My cue.WAV"]);
         assert_eq!(user_ids(&dir, true), ["My cue-1.WAV", "My cue.WAV", "b.ogg"]);

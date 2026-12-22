@@ -153,6 +153,11 @@ pub fn show_qr(text: &str, cx: &mut App) {
     }
 }
 
+/// Whether a preview of `file` is open.
+pub(crate) fn shows(file: &Path, cx: &App) -> bool {
+    cx.windows().into_iter().filter_map(|w| w.downcast::<Preview>()).any(|w| w.read(cx).is_ok_and(|p| p.s.file == file))
+}
+
 fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
     let min_w = if actions { MIN_W } else { MIN_W_BARE };
     let file = file.to_path_buf();

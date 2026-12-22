@@ -44,6 +44,10 @@ pub enum Prop {
     HighlightMode,
     SpotlightShape,
     StepSize,
+    /// The magnifier's power.
+    Zoom,
+    /// The blur's strength.
+    Blur,
     Sticker,
 }
 
@@ -94,10 +98,10 @@ pub const TOOLS: [Spec; 21] = [
     spec(Tool::Callout, "callout", "Callout", 'd', ["callout", "line-callout"], true, &[Stroke, Width, Fill]),
     spec(Tool::Text, "text", "Text", 't', ["draw-text", "line-text"], false, &[Stroke, Font]),
     spec(Tool::Highlight, "highlight", "Highlight", 'h', ["draw-highlight", "line-highlight"], false, &[HighlightMode, Stroke, Width]),
-    spec(Tool::Blur, "blur", "Blur", 'b', ["blur", "line-blur"], false, &[]),
+    spec(Tool::Blur, "blur", "Blur", 'b', ["blur", "line-blur"], false, &[Blur]),
     spec(Tool::Pixelate, "pixelate", "Pixelate", 'x', ["pixelate", "line-pixelate"], false, &[Width]),
     spec(Tool::SmartErase, "smarterase", "Smart eraser", 'e', ["draw-eraser", "line-eraser"], false, &[]),
-    spec(Tool::Magnify, "magnify", "Magnifier", 'z', ["magnify", "line-magnify"], false, &[Stroke, Width]),
+    spec(Tool::Magnify, "magnify", "Magnifier", 'z', ["magnify", "line-magnify"], false, &[Stroke, Width, Zoom]),
     spec(Tool::Spotlight, "spotlight", "Spotlight", 's', ["spotlight", "line-spotlight"], false, &[SpotlightShape]),
     spec(Tool::Eyedropper, "eyedropper", "Eyedropper", 'i', ["color-picker", "line-eyedropper"], false, &[Stroke]),
     spec(Tool::Step, "step", "Step marker", 'n', ["number", "line-step"], false, &[Stroke, StepSize]),
@@ -441,7 +445,7 @@ mod tests {
         assert_eq!((Tool::for_key("c"), Tool::editor_key("C"), Tool::editor_key("k"), Tool::editor_key("g")), (None, Some(Tool::Crop), Some(Tool::CutOut), Some(Tool::Sticker)));
         assert_eq!(Tool::Arrow.spec().props, [Prop::Stroke, Prop::Width, Prop::Arrowhead]);
         assert_eq!(Tool::Highlight.spec().props, [Prop::HighlightMode, Prop::Stroke, Prop::Width]);
-        assert!([Tool::Blur, Tool::SmartErase, Tool::Crop, Tool::CutOut, Tool::Edit, Tool::Select].iter().all(|t| t.spec().props.is_empty()));
+        assert!([Tool::SmartErase, Tool::Crop, Tool::CutOut, Tool::Edit, Tool::Select].iter().all(|t| t.spec().props.is_empty()));
         assert!(Tool::Pixelate.has_width() && !Tool::Pixelate.has_stroke() && Tool::Callout.has_fill() && !Tool::Step.has_width());
         assert_eq!(context_props(Tool::Edit, None), []);
         assert_eq!(context_props(Tool::Pen, Some(Tool::Text)), [Prop::Stroke, Prop::Font]);

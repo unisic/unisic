@@ -25,8 +25,18 @@ pub fn with_app(template: &str, window: &str, process: &str) -> String {
     let mut t = template.to_owned();
     for (token, value) in [("%window%", window), ("%process%", process)] {
         // A title can hold anything; a name stays one line and short enough for a path.
-        let value: String = value.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-        let value: String = value.trim().chars().take(80).collect();
+        // Whoever owns the window picks it, and an after-capture command such as
+        // `sh -c "cp $input $output"` reads the name as code, so shell characters go too.
+        // The curly quotes are quotes to PowerShell.
+        const SHELL: &str = "$`();&'!{}[]~#%^=\u{2018}\u{2019}\u{201a}\u{201b}\u{201c}\u{201d}\u{201e}";
+        let value: String = value.chars().map(|c| if c.is_control() { ' ' } else if SHELL.contains(c) { '_' } else { c }).collect();
+        let mut value: String = value.trim().chars().take(80).collect();
+        // A name that starts with "-" would read as an option, and `expand` trims the
+        // dots and spaces before it.
+        let first = value.len() - value.trim_start_matches(['.', ' ']).len();
+        if value[first..].starts_with('-') {
+            value.replace_range(first..=first, "_");
+        }
         let value = value.trim_end();
         if !value.is_empty() {
             t = t.replace(token, value);
@@ -81,7 +91,8 @@ pub fn expand(template: &str, counter: i32, now: &jiff::Zoned) -> String {
         .replace("%rand%", &format!("{rand:08x}"))
         .replace("%i%", &counter.to_string())
         .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-    let t = t.trim_matches(['.', ' ']);
+    // A file name takes 255 bytes; the rest is for a clash number, "-action" and the extension.
+    let t = t[..t.floor_char_boundary(200)].trim_matches(['.', ' ']);
     if t.is_empty() {
         return "Unisic".into();
     }
@@ -310,6 +321,14 @@ mod tests {
         let now = jiff::Zoned::now();
         assert_eq!(expand("%window%_%i%", 3, &now), "3");
         assert_eq!(expand(&with_app("%process%_%window%", "a/b: c", "kate"), 3, &now), "kate_a_b_ c");
+        assert_eq!(expand(&with_app("%window%", "...-rf", ""), 3, &now), "_rf");
+    }
+
+    #[test]
+    fn a_long_name_is_cut_in_bytes_at_a_char() {
+        let now = jiff::Zoned::now();
+        let title = "\u{6f22}".repeat(80);
+        assert_eq!(expand(&with_app("%window%", &title, ""), 0, &now), "\u{6f22}".repeat(66));
     }
 
     #[test]

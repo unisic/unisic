@@ -5,7 +5,8 @@ edition.workspace = true
 
 [dependencies]
 # gpui already builds resvg with these features: tiny-skia strokes the shapes and usvg
-# lays out the step numbers in a system font, so nothing new is compiled.
-resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts"] }
+# lays out the step numbers in a system font. raster-images draws the emoji of fonts that
+# keep them as pictures: Apple Color Emoji, and Noto Color Emoji on older distributions.
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 # usvg's own version: asks a font whether it has a character, as usvg does inside.
 skrifa = { version = "0.44", default-features = false, features = ["std"] }

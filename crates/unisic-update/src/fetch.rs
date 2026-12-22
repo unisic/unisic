@@ -12,7 +12,7 @@ use sha2::Digest;
 use unisic_i18n::tr;
 
 const USER_AGENT: &str = concat!("Unisic/", env!("CARGO_PKG_VERSION"), " (screenshot tool)");
-/// The original's transfer timeout for the feed and the installer script.
+/// The original's transfer timeout for the feed.
 const SMALL_SECS: u64 = 30;
 /// A download ends after an hour whatever its speed, and after a minute without a byte.
 const DOWNLOAD_SECS: u64 = 3600;
@@ -33,6 +33,7 @@ fn curl(url: &str, secs: u64, limit: u64) -> Result<Command, String> {
     let proto = protocols(url).ok_or(tr("only https addresses are read"))?;
     let program = unisic_upload::find_curl().ok_or(tr("the curl program was not found"))?;
     let mut cmd = Command::new(program);
+    unisic_upload::die_with_parent(&mut cmd);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
     // -q first: no ~/.curlrc. --globoff: brackets in a release's address are not a range.
@@ -133,12 +134,19 @@ pub(crate) mod tests {
     /// Answers every request on a loopback port with `status` and `body`, for as long
     /// as the test binary lives; `declare` is the Content-Length it claims.
     pub fn serve(status: &'static str, body: Vec<u8>, declare: Option<usize>) -> String {
+        serve_each(declare, move |_| (status, body.clone()))
+    }
+
+    /// The same with an answer for each path asked for.
+    pub fn serve_each(declare: Option<usize>, answer: impl Fn(&str) -> (&'static str, Vec<u8>) + Send + 'static) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let mut request = [0u8; 2048];
-                let _ = stream.read(&mut request);
+                let read = stream.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]);
+                let (status, body) = answer(request.split(' ').nth(1).unwrap_or_default());
                 let length = declare.map(|n| format!("Content-Length: {n}\r\n")).unwrap_or_default();
                 let _ = stream.write_all(format!("HTTP/1.1 {status}\r\n{length}Connection: close\r\n\r\n").as_bytes());
                 let _ = stream.write_all(&body);

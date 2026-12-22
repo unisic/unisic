@@ -93,7 +93,7 @@ pub const PROBES: &[(&str, Probe)] = &[
     ("share sources", |cx| Task::ready(page_servers::sources::share_check(&page_servers::sources::upload_name("txt", cx)))),
     ("link shortener", |_| Task::ready(link_shortener())),
     ("print layout", |cx| bg(cx, print_layout)),
-    ("trash after upload", |cx| live(cx, |cx| Task::ready(trash_after_upload(cx)))),
+    ("trash after upload", |cx| live(cx, trash_after_upload)),
     ("watched folder", desk::watched_folder),
     ("background removal", |cx| bg(cx, ocr::background_removal)),
     ("external action timeout", external_action_timeout),
@@ -201,9 +201,9 @@ fn with_mark<T: Send + 'static>(cx: &mut App, f: fn(bool, &str, &page_settings::
         s.watermark_text(),
     );
     cx.background_spawn(async move {
-        use page_settings::watermark::{Mark, load_logo};
-        let logo = logo.and_then(|path| load_logo(Path::new(&path)));
-        f(on, &pattern, &Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale })
+            use page_settings::watermark::{Mark, load_logo};
+            let logo = logo.and_then(|path| load_logo(Path::new(&path)));
+            f(on, &pattern, &Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale })
     })
 }
 
@@ -668,19 +668,13 @@ fn yn(b: bool) -> &'static str {
 }
 
 fn hardware_encoder(cx: &mut App) -> Task<String> {
-    use unisic_record::ffmpeg::{hw_available, hw_works, resolve_encoder};
+    use unisic_record::ffmpeg::{HARDWARE, hw_available, hw_works, resolve_encoder};
     let choice = unisic_kit::settings::get(cx).video_encoder();
     cx.background_spawn(async move {
-        let (vaapi, nvenc) = (hw_available("vaapi"), hw_available("nvenc"));
-        let any = if vaapi || nvenc { "PASS" } else { "SKIP" };
+        let any = if HARDWARE.into_iter().any(hw_available) { "PASS" } else { "SKIP" };
         let auto = resolve_encoder(&choice, false, (1920, 1080));
-        format!(
-            "{any} (VAAPI={} NVENC={})\nencoder auto→{auto} (nvenc works={}, vaapi works={})",
-            yn(vaapi),
-            yn(nvenc),
-            yn(hw_works("nvenc")),
-            yn(hw_works("vaapi"))
-        )
+        let each: Vec<String> = HARDWARE.into_iter().map(|id| format!("{id} listed={} works={}", yn(hw_available(id)), yn(hw_works(id)))).collect();
+        format!("{any} encoder {choice}→{auto}\n{}", each.join(", "))
     })
 }
 
@@ -834,7 +828,7 @@ fn recapture_region(cx: &mut App) -> Task<String> {
         if !screens().iter().any(|s| s.0 == screen) {
             return format!("SKIP (screen \"{screen}\" not connected)");
         }
-        match page_capture::recapture(&screen, rect) {
+        match page_capture::recapture(&screen, rect, false) {
             Err(e) => format!("…\n  re-capture: FAIL ({e})"),
             Ok(img) => {
                 let verdict = if img.width() > 1 && img.height() > 1 { "PASS" } else { "FAIL (rect off-screen)" };
@@ -889,27 +883,27 @@ fn preview_window(cx: &mut App) -> Task<String> {
 /// page_capture::upload::trash_after_upload with the setting off, with a program set up,
 /// then for real. History's load is the port's prune (pruneMissing), so it runs on the
 /// whole list, as every load does.
-fn trash_after_upload(cx: &mut App) -> String {
+fn trash_after_upload(cx: &mut App) -> Task<String> {
     use unisic_kit::settings;
     let store = match unisic_history::Store::default_location() {
         Ok(store) => store,
-        Err(e) => return format!("FAIL ({e})"),
+        Err(e) => return Task::ready(format!("FAIL ({e})")),
     };
     if store.load().map_or(0, |l| l.len()) >= unisic_history::LIMIT {
-        return "SKIP (history is full, the fixture would evict a capture)".into();
+        return Task::ready("SKIP (history is full, the fixture would evict a capture)".into());
     }
     let name = format!("smoke-trash-{}-{}.png", std::process::id(), std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos()));
     let path = store.dir().join(&name);
     let image = dev_image();
     if std::fs::create_dir_all(store.dir()).is_err() || image.save(&path).is_err() {
-        return format!("FAIL (cannot write {})", path.display());
+        return Task::ready(format!("FAIL (cannot write {})", path.display()));
     }
     let link = "https://example.invalid/smoke-trash.png";
     let id = match store.add(&path, &image).and_then(|e| store.set_links(&path, link, "").map(|_| e.id())) {
         Ok(id) => id,
         Err(e) => {
             let _ = std::fs::remove_file(&path);
-            return format!("FAIL ({e})");
+            return Task::ready(format!("FAIL ({e})"));
         }
     };
     let card = page_capture::after::Capture { image: std::sync::Arc::new(image), file: Some(path.clone()), entry: None, name: String::new() };
@@ -929,7 +923,12 @@ fn trash_after_upload(cx: &mut App) -> String {
         fails.push("trashed while a program had the file");
     }
     settings::set(cx, "externalActionEnabled", false);
-    page_capture::upload::trash_after_upload(&path, cx);
+    let moved = page_capture::upload::trashing(&path, cx);
+    settings::set(cx, "afterUploadTrashFile", was_on);
+    settings::set(cx, "externalActionEnabled", ext_on);
+    settings::set(cx, "externalActionCommand", ext_cmd);
+    cx.background_spawn(async move {
+    moved.await;
     if path.exists() {
         fails.push("not moved to the trash");
     }
@@ -944,9 +943,6 @@ fn trash_after_upload(cx: &mut App) -> String {
         fails.push("card kept the path");
     }
 
-    settings::set(cx, "afterUploadTrashFile", was_on);
-    settings::set(cx, "externalActionEnabled", ext_on);
-    settings::set(cx, "externalActionCommand", ext_cmd);
     let _ = store.remove(&[id]);
     let _ = std::fs::remove_file(&path);
     // The freedesktop home trash the trash crate moves it to; a name taken there gets
@@ -961,6 +957,7 @@ fn trash_after_upload(cx: &mut App) -> String {
     } else {
         format!("FAIL ({})", fails.join(", "))
     }
+    })
 }
 
 fn qr_preview() -> String {

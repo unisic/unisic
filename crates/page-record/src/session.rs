@@ -4,7 +4,7 @@
 
 use crate::border::{self, Mode};
 use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, Entity, Global};
-use page_capture::{HiddenForCapture, after::Capture, region};
+use page_capture::{after::Capture, region};
 use page_settings::previews::Tone;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use unisic_capture::{Image, Monitor};
@@ -12,6 +12,7 @@ use unisic_history::Entry;
 use unisic_i18n::{arg, tr};
 use unisic_kit::settings;
 use unisic_record::{
+    audio::Audio,
     Finished, Options, Output, Phase, Recorder,
     source::{self, Backend, Target},
 };
@@ -48,6 +49,20 @@ pub struct Session {
     output: Option<Output>,
     /// The number the countdown shows; 0 when none runs.
     countdown: u32,
+    /// Which `start` this state belongs to.
+    run: u64,
+}
+
+impl Session {
+    /// Clears what the recording `run` left, but not the state of one started since: the
+    /// recorder is gone, so `status` says idle, while `run` still waits for its file.
+    fn end(&mut self, run: u64) -> bool {
+        let own = self.run == run;
+        if own {
+            *self = Session { run, ..Session::default() };
+        }
+        own
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -224,20 +239,26 @@ pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, don
     if status(cx).is_some() {
         return done(Err(tr("a recording is already running").into()), cx);
     }
-    if request.output != Output::Gif {
-        crate::warn_silent_mic(&request.options.audio, cx);
+    // OverlayController::pickRegion: never over the overlay of a capture under way.
+    if request.kind != Kind::Screen && page_capture::in_flight(cx) {
+        return done(Ok(None), cx);
     }
-    session.update(cx, |s, cx| {
-        (s.preparing, s.output) = (true, Some(request.output));
+    let id = session.update(cx, |s, cx| {
+        (s.preparing, s.output, s.run) = (true, Some(request.output), s.run + 1);
         cx.notify();
+        s.run
     });
     cx.spawn(async move |cx| {
         let ended = run(request, owner, &session, cx).await;
-        hide(owner, false, cx);
+        // A newer recording has the main window aside for itself.
+        if session.read_with(cx, |s, _| s.run == id) {
+            hide(owner, false, cx);
+        }
         cx.update(|cx| {
             session.update(cx, |s, cx| {
-                *s = Session::default();
-                cx.notify();
+                if s.end(id) {
+                    cx.notify();
+                }
             });
             done(ended, cx)
         });
@@ -245,12 +266,21 @@ pub fn start(request: Request, owner: Option<AnyWindowHandle>, cx: &mut App, don
     .detach();
 }
 
+/// Waits out one second of the countdown; false as soon as the recorder is `armed` no more.
+async fn second(mut armed: impl FnMut(&mut AsyncApp) -> bool, cx: &mut AsyncApp) -> bool {
+    for _ in 0..10 {
+        cx.background_executor().timer(Duration::from_millis(100)).await;
+        if !armed(cx) {
+            return false;
+        }
+    }
+    true
+}
+
 fn hide(owner: Option<AnyWindowHandle>, on: bool, cx: &mut AsyncApp) {
-    let Some(owner) = owner else { return };
-    let _ = owner.update(cx, |_, window, cx| {
-        cx.set_global(HiddenForCapture(on));
-        window.refresh();
-    });
+    if owner.is_some() {
+        cx.update(|cx| page_capture::set_aside(on, cx));
+    }
 }
 
 /// The monitor `rect` starts on, else the first.
@@ -271,7 +301,7 @@ pub(crate) fn screens() -> Result<Vec<Monitor>, String> {
         let monitor = |(name, geometry): (String, [i32; 4])| Monitor { name, geometry, image: Image::new(geometry[2] as u32, 1) };
         return Ok(unisic_record::x11::monitors(None)?.into_iter().map(monitor).collect());
     }
-    let mut monitors = unisic_capture::capture_monitors().map_err(|e| e.to_string())?;
+    let mut monitors = unisic_capture::capture_monitors(false).map_err(|e| e.to_string())?;
     pointer_first(&mut monitors, unisic_capture::pointer_screen().map(|(name, ..)| name).as_deref());
     Ok(monitors)
 }
@@ -298,8 +328,20 @@ fn scale_of(monitor: &Monitor) -> f64 {
     monitor.image.width() as f64 / monitor.geometry[2].max(1) as f64
 }
 
+/// The sound switches that went from `asked` to `now` while the area was picked (the
+/// overlay's chips) count for this recording; one left alone keeps the request's (`--audio`).
+fn switched(audio: &mut Audio, asked: &Audio, now: &Audio) {
+    if asked.system != now.system {
+        audio.system = now.system;
+    }
+    if asked.microphone != now.microphone {
+        audio.microphone = now.microphone;
+    }
+}
+
 async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<Session>, cx: &mut AsyncApp) -> Ended {
-    let Request { kind, output, options, path, backend, area, screen } = request;
+    let Request { kind, output, mut options, path, backend, area, screen } = request;
+    let asked = cx.update(|cx| crate::options(cx).audio);
     let mut place = None;
     // Where the countdown of a screen or window recording shows: that screen, else the first.
     let mut whole = None;
@@ -363,6 +405,12 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             target
         }
     };
+    cx.update(|cx| {
+        switched(&mut options.audio, &asked, &crate::options(cx).audio);
+        if output != Output::Gif {
+            crate::warn_silent_mic(&options.audio, cx);
+        }
+    });
     let videos = cx.update(|cx| {
         use unisic_kit::settings::{flag, text};
         let month = jiff::Zoned::now().strftime("%Y-%m").to_string();
@@ -444,8 +492,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             };
             say(countdown, cx);
             for left in (0..countdown).rev() {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                if phase(cx) != Some(Phase::Armed) {
+                if !second(|cx| phase(cx) == Some(Phase::Armed), cx).await {
                     break;
                 }
                 set(left, cx);
@@ -457,19 +504,24 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
                 over.remove(cx);
             }
             set(0, cx);
-            hide(owner, true, cx);
-            // The compositor has to show a frame without the number before the first one is
-            // taken, and the start cue has to end before it, or a recording of the system's
-            // sound would have it.
-            let tail = if cue { cx.update(|cx| unisic_shell::sound::record_start(cx)) } else { Duration::from_millis(150) };
-            cx.background_executor().timer(tail).await;
-            session.update(cx, |s, _| s.recorder.iter().for_each(Recorder::commit));
+            // Canceled in the countdown: nothing starts.
+            if phase(cx) == Some(Phase::Armed) {
+                hide(owner, true, cx);
+                // The compositor has to show a frame without the number before the first one is
+                // taken, and the start cue has to end before it, or a recording of the system's
+                // sound would have it.
+                let tail = if cue { cx.update(|cx| unisic_shell::sound::record_start(cx)) } else { Duration::from_millis(150) };
+                cx.background_executor().timer(tail).await;
+                session.update(cx, |s, _| s.recorder.iter().for_each(Recorder::commit));
+            }
         }
     }
-    // Not at the trigger: the countdown may show as a toast inside that window.
-    hide(owner, true, cx);
-    if let (None, Some(place)) = (&frame, place) {
-        frame = open(place, Mode::Frame, None, cx).await;
+    if phase(cx) != Some(Phase::Done) {
+        // Not at the trigger: the countdown may show as a toast inside that window.
+        hide(owner, true, cx);
+        if let (None, Some(place)) = (&frame, place) {
+            frame = open(place, Mode::Frame, None, cx).await;
+        }
     }
     // A whole screen gets the badge alone, once the source says its frames leave the badge out.
     let mut badge = whole;
@@ -535,10 +587,15 @@ fn folder(videos: &str, month: Option<&String>) -> Option<PathBuf> {
 /// `windows`: the place picked, the frame of the window a click picked, and every
 /// monitor's geometry; None when cancelled.
 async fn pick_area(output: Output, windows: bool, owner: Option<AnyWindowHandle>, cx: &mut AsyncApp) -> Result<Option<(region::Place, Option<[i32; 4]>, Vec<[i32; 4]>)>, String> {
+    // A capture may have begun since the start.
+    if cx.update(page_capture::in_flight) {
+        return Ok(None);
+    }
+    cx.update(|cx| page_capture::set_in_flight(true, cx));
     hide(owner, true, cx);
     // kSelfHideSettleMs: let the compositor show a frame without us.
     cx.background_executor().timer(Duration::from_millis(180)).await;
-    let (frozen, windows) = cx.background_spawn(async move { (region::freeze(), if windows { listed_windows() } else { Vec::new() }) }).await;
+    let (frozen, windows) = cx.background_spawn(async move { (region::freeze(false), if windows { listed_windows() } else { Vec::new() }) }).await;
     let (tx, rx) = futures_channel();
     let all = frozen.as_ref().map(|m| m.iter().map(|m| m.geometry).collect()).unwrap_or_default();
     match frozen {
@@ -546,6 +603,7 @@ async fn pick_area(output: Output, windows: bool, owner: Option<AnyWindowHandle>
         Err(e) => tx(Err(e.to_string())),
     }
     let picked = rx.await;
+    cx.update(|cx| page_capture::set_in_flight(false, cx));
     hide(owner, false, cx);
     Ok(picked?.map(|(place, window)| (place, window, all)))
 }
@@ -600,6 +658,53 @@ mod tests {
         assert_eq!(monitor_of(&monitors, [2559, 1439, 50, 50]).unwrap().name, "left");
         assert_eq!(monitor_of(&monitors, [9000, 0, 1, 1]).unwrap().name, "left");
         assert_eq!(scale_of(&monitors[0]), 2.);
+    }
+
+    #[gpui::test]
+    fn a_sound_switch_turned_on_the_overlay_counts_for_the_recording(cx: &mut gpui::TestAppContext) {
+        let file = std::env::temp_dir().join(format!("unisic-record-sound-{}.conf", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(file.clone()));
+            let mut audio = crate::options(cx).audio;
+            let asked = audio.clone();
+            assert!(audio.system && !audio.microphone, "the defaults");
+            settings::toggle(cx, "recordSystemAudio");
+            settings::toggle(cx, "recordMicrophone");
+            let now = crate::options(cx).audio;
+            switched(&mut audio, &asked, &now);
+            assert!(!audio.system && audio.microphone);
+            // --audio system with the switches left alone.
+            let mut audio = Audio { system: true, ..Audio::default() };
+            switched(&mut audio, &now, &now);
+            assert!(audio.system && !audio.microphone);
+        });
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[gpui::test]
+    async fn a_cancel_ends_the_countdown_within_its_second(cx: &mut gpui::TestAppContext) {
+        let armed = std::rc::Rc::new(std::cell::Cell::new(true));
+        let count = |cx: &mut gpui::TestAppContext| {
+            let armed = armed.clone();
+            cx.update(|cx| cx.spawn(async move |cx| second(|_| armed.get(), cx).await))
+        };
+        let whole = count(cx);
+        cx.executor().advance_clock(Duration::from_millis(900));
+        assert!(!whole.is_ready());
+        cx.executor().advance_clock(Duration::from_millis(100));
+        assert!(whole.await);
+        let cut = count(cx);
+        armed.set(false);
+        cx.executor().advance_clock(Duration::from_millis(100));
+        assert!(cut.is_ready() && !cut.await);
+    }
+
+    #[test]
+    fn an_ended_recording_leaves_a_newer_ones_state() {
+        let mut s = Session { preparing: true, output: Some(Output::Gif), run: 2, ..Session::default() };
+        assert!(!s.end(1) && s.preparing && s.output.is_some());
+        assert!(s.end(2) && !s.preparing && s.output.is_none() && s.run == 2);
     }
 
     #[test]

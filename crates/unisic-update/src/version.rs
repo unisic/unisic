@@ -21,33 +21,37 @@ fn numeric_part(s: &str) -> Option<(Vec<u64>, &str)> {
     if numbers.is_empty() { None } else { Some((numbers, rest)) }
 }
 
-/// A suffix as a word and a number, either optional: "-test8" is ("test", 8).
-fn suffix_parts(suffix: &str) -> Option<(String, u64)> {
+/// A suffix as its word's rank, its number and its build stamp, each optional:
+/// "-beta2-202612220100" is (2, 2, 202612220100). alpha < beta < rc < a stamp alone (a
+/// build of the final version); any other word ("test") ranks with beta.
+fn suffix_parts(suffix: &str) -> Option<(u8, u64, u64)> {
     let lower = suffix.to_lowercase();
     let separator = |c: char| matches!(c, '-' | '.' | '_');
-    let rest = lower.strip_prefix(separator).unwrap_or(&lower);
-    let word: String = rest.chars().take_while(char::is_ascii_alphabetic).collect();
-    let rest = &rest[word.len()..];
-    let rest = rest.strip_prefix(separator).unwrap_or(rest);
-    if !rest.chars().all(|c| c.is_ascii_digit()) {
-        return None;
+    let rest = lower.trim_start_matches(separator);
+    let word = &rest[..rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_alphabetic()).len()];
+    let (mut n, mut stamp) = (None, None);
+    for part in rest[word.len()..].split(separator).filter(|part| !part.is_empty()) {
+        if !part.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        // YYYYMMDDHHMM: no release counts that far.
+        let slot = if part.len() >= 12 { &mut stamp } else { &mut n };
+        if slot.replace(part.parse().ok()?).is_some() {
+            return None;
+        }
     }
-    Some((word, rest.parse().unwrap_or(0)))
-}
-
-/// alpha < beta < rc; any other word ("test", the tester builds) ranks with beta, and
-/// within one rank the higher number wins (no number counts as 0).
-fn suffix_newer(remote: &str, local: &str) -> bool {
-    let rank = |word: &str| match word {
+    let rank = match word {
         "a" | "alpha" => 1,
         "rc" => 3,
+        "" if stamp.is_some() => 4,
         _ => 2,
     };
-    let (Some((r_word, r_n)), Some((l_word, l_n))) = (suffix_parts(remote), suffix_parts(local)) else { return false };
-    if rank(&r_word) != rank(&l_word) {
-        return rank(&r_word) > rank(&l_word);
-    }
-    r_n > l_n
+    Some((rank, n.unwrap_or(0), stamp.unwrap_or(0)))
+}
+
+/// By rank, then the number (none counts as 0), then the build.
+fn suffix_newer(remote: &str, local: &str) -> bool {
+    matches!((suffix_parts(remote), suffix_parts(local)), (Some(r), Some(l)) if r > l)
 }
 
 /// True when `remote` supersedes the running `local`. Equal numbers: a final release
@@ -86,10 +90,31 @@ mod tests {
     }
 
     #[test]
+    fn a_stamped_build_counts_after_the_prerelease_it_is_of() {
+        let order = ["0.9.0-beta", "0.9.0-beta-202612220100", "0.9.0-beta-202612230100", "0.9.0-beta2", "0.9.0-beta2-202612220100", "0.9.0-rc1-202612220100", "0.9.0-202612220100", "0.9.0"];
+        for (i, a) in order.iter().enumerate() {
+            for (j, b) in order.iter().enumerate() {
+                assert_eq!(is_newer(a, b), i > j, "{a} over {b}");
+            }
+        }
+        assert!(!is_newer("0.9.0-beta-202612230100-202612240100", "0.9.0-beta-202612220100"));
+    }
+
+    #[test]
     fn a_final_release_supersedes_its_prereleases_and_never_the_reverse() {
         assert!(is_newer("0.5.1", "0.5.1b"));
         assert!(!is_newer("0.5.1b", "0.5.1"));
         assert!(!is_newer("0.5.1-rc1", "0.5.1"));
+    }
+
+    #[test]
+    fn a_later_test_build_is_newer_and_the_release_newer_still() {
+        let order = ["0.9.0-beta", "0.9.0-beta-202612220100", "0.9.0-beta-202612230100", "0.9.0-202612240100", "0.9.0", "0.9.1-beta-202601010000"];
+        for (i, a) in order.iter().enumerate() {
+            for (j, b) in order.iter().enumerate() {
+                assert_eq!(is_newer(b, a), j > i, "{b} over {a}");
+            }
+        }
     }
 
     #[test]

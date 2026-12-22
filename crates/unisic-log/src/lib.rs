@@ -21,6 +21,11 @@ use std::{
     sync::{LazyLock, Mutex, PoisonError},
 };
 
+/// The version this copy reports, with the stamp of a test build in it (build.rs).
+pub const VERSION: &str = env!("UNISIC_VERSION");
+/// The stamp alone (UNISIC_BUILD), "" for any other build.
+pub const BUILD: &str = env!("UNISIC_BUILD_STAMP");
+
 const RING_LINES: usize = 500;
 const MAX_LINE_CHARS: usize = 1000;
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -224,13 +229,13 @@ fn now() -> String {
 /// For the window process only: a batch mode's stderr is its output.
 pub fn install() {
     if std::env::var("UNISIC_GPUI_LOG").as_deref() != Ok("0") {
-        let header = format!("=== unisic-gpui {} pid={} started {} ===", env!("CARGO_PKG_VERSION"), std::process::id(), now());
+        let header = format!("=== unisic-gpui {} pid={} started {} ===", VERSION, std::process::id(), now());
         // No file: the log stays in memory and nothing else changes.
         let _ = log().open(&dir(), &header);
     }
     #[cfg(any(unix, windows))]
     capture_stderr();
-    let header = format!("unisic-gpui {} pid={}", env!("CARGO_PKG_VERSION"), std::process::id());
+    let header = format!("unisic-gpui {} pid={}", VERSION, std::process::id());
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     crash::install(&dir().join(CRASH_FILE), header.clone());
     #[cfg(windows)]
@@ -257,7 +262,7 @@ pub fn install() {
             ));
         }
     }));
-    info(&format!("unisic-gpui {} started", env!("CARGO_PKG_VERSION")));
+    info(&format!("unisic-gpui {} started", VERSION));
 }
 
 static PANIC: Mutex<Option<String>> = Mutex::new(None);
@@ -387,26 +392,50 @@ pub fn mark_clean_exit() {
 // as log lines. The thread never writes to the stderr it replaced, or it would feed its own pipe.
 #[cfg(unix)]
 fn capture_stderr() {
+    let Some((from, real)) = redirect_fd(2) else { return };
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    crash::STDERR_FD.store(std::os::fd::AsRawFd::as_raw_fd(&real), std::sync::atomic::Ordering::Relaxed);
+    pass_on(from, Some(real));
+}
+
+// Replaces `target` with a pipe's write end, returning the pipe's read end and a saved
+// duplicate of the original `target`. Both returned descriptors are close-on-exec so
+// child processes never inherit the reader (which would prevent EPIPE after exit) or the
+// saved descriptor; `target` itself stays inheritable so children never exec with fd 2 closed.
+#[cfg(unix)]
+fn redirect_fd(target: libc::c_int) -> Option<(File, File)> {
     use std::os::fd::FromRawFd;
     let mut ends = [0; 2];
     // SAFETY: plain descriptor calls on descriptors this function owns; on any failure
-    // stderr is left as it was.
-    let (from, real) = unsafe {
-        if libc::pipe(ends.as_mut_ptr()) != 0 {
-            return;
+    // `target` is left as it was.
+    unsafe {
+        #[cfg(target_os = "linux")]
+        if libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC) != 0 {
+            return None;
         }
-        let real = libc::dup(2);
-        if real < 0 || libc::dup2(ends[1], 2) < 0 {
+        #[cfg(not(target_os = "linux"))]
+        {
+            if libc::pipe(ends.as_mut_ptr()) != 0 {
+                return None;
+            }
+            if libc::fcntl(ends[0], libc::F_SETFD, libc::FD_CLOEXEC) < 0 || libc::fcntl(ends[1], libc::F_SETFD, libc::FD_CLOEXEC) < 0 {
+                libc::close(ends[0]);
+                libc::close(ends[1]);
+                return None;
+            }
+        }
+        let real = libc::fcntl(target, libc::F_DUPFD_CLOEXEC, 0 as libc::c_int);
+        if real < 0 || libc::dup2(ends[1], target) < 0 {
+            if real >= 0 {
+                libc::close(real);
+            }
             libc::close(ends[0]);
             libc::close(ends[1]);
-            return;
+            return None;
         }
         libc::close(ends[1]);
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        crash::STDERR_FD.store(real, std::sync::atomic::Ordering::Relaxed);
-        (File::from_raw_fd(ends[0]), File::from_raw_fd(real))
-    };
-    pass_on(from, Some(real));
+        Some((File::from_raw_fd(ends[0]), File::from_raw_fd(real)))
+    }
 }
 
 // The same through SetStdHandle, which every later `eprintln!` reads. A GUI-subsystem
@@ -575,5 +604,26 @@ mod tests {
         assert_eq!(key("a crash"), key("a crash"));
         assert_ne!(key("a crash"), key("another crash"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_stderr_pipe_and_saved_descriptor_are_close_on_exec() {
+        use std::io::Read;
+        use std::os::fd::{AsRawFd, FromRawFd};
+        let mut dummy = [0; 2];
+        assert_eq!(unsafe { libc::pipe(dummy.as_mut_ptr()) }, 0);
+        let _sink = unsafe { File::from_raw_fd(dummy[0]) };
+        let mut target = unsafe { File::from_raw_fd(dummy[1]) };
+        let (mut from, real) = redirect_fd(target.as_raw_fd()).expect("redirected");
+        let cloexec = |fd: libc::c_int| unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC != 0;
+        assert!(cloexec(from.as_raw_fd()), "pipe read end must be close-on-exec");
+        assert!(cloexec(real.as_raw_fd()), "saved real stderr must be close-on-exec");
+        assert!(!cloexec(target.as_raw_fd()), "target fd stays inheritable");
+        target.write_all(b"hi").unwrap();
+        drop(target);
+        let mut got = String::new();
+        from.read_to_string(&mut got).unwrap();
+        assert_eq!(got, "hi");
     }
 }

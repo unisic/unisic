@@ -13,7 +13,7 @@ use super::{
     view::{Stage, View},
 };
 use gpui::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, Entity, FocusHandle, Image, ImageFormat, Keystroke, Pixels, Point, RenderImage,
+    App, AppContext as _, Bounds, ClipboardItem, Context, Entity, FocusHandle, Image, ImageFormat, Keystroke, MouseButton, Pixels, Point, RenderImage,
     SharedString, Subscription, Task, Window,
 };
 use image::RgbaImage;
@@ -80,6 +80,8 @@ pub enum Command {
     Copy,
     /// Ctrl+Enter: copy, then close.
     CopyAndClose,
+    /// Ctrl+X: the selected marks go, for a paste in this window.
+    Cut,
     Paste,
     Insert,
     Turn(Turn),
@@ -132,6 +134,9 @@ pub(super) struct Closing {
 pub struct Editor {
     pub(super) marks: Marks,
     pub(super) drawing: Drawing,
+    /// The marks last copied or cut, which Ctrl+V lays down again. Only until the window
+    /// loses the keyboard: another app may have copied something since.
+    pub(super) clip: Vec<unisic_annotate::Item>,
     /// Writes the drawing's options and the shared lists back to the settings.
     memory: Memory,
     /// The picture with its marks; during a drag, without the ones it changes.
@@ -197,8 +202,11 @@ pub struct Editor {
     /// The Crop tool's rectangle in image pixels, and whether it is being dragged out.
     pub(super) crop: Option<(ops::P, ops::P)>,
     pub(super) crop_drag: bool,
-    /// A pan under way: where the pointer last was.
-    pub(super) pan: Option<Point<Pixels>>,
+    /// A pan under way: the button that holds it and where the pointer last was.
+    pub(super) pan: Option<(MouseButton, Point<Pixels>)>,
+    /// Another button was pressed during the gesture under way. Wayland's moves then name
+    /// that button, and none once it is up, so only the gesture's own release ends it.
+    pub(super) crossed: bool,
     /// The scrollbar a left press holds: its axis and the place on the thumb.
     pub(super) bar: Option<(usize, f32)>,
     /// Space is held: every tool is the hand.
@@ -235,29 +243,33 @@ impl Editor {
         let defaults = Defaults::get(cx);
         let mut drawing = Drawing::default();
         let memory = Memory::open(&mut drawing, cx);
+        // At rest the pointer selects and moves the marks.
+        drawing.tools.active = Tool::Edit;
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // Space held when the window loses the keyboard would never see its release.
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
-                this.space = false;
+                (this.space, this.clip) = (false, Vec::new());
                 cx.notify();
             }
         })
         .detach();
         let this = cx.weak_entity();
         let follow = unisic_kit::settings::observe(cx, move |cx| _ = this.update(cx, Editor::follow_settings));
+        let base = Arc::new(image);
         Editor {
-            marks: Marks::on(Arc::new(image)),
+            orientations: vec![(Arc::downgrade(&base), ops::Orientation::default())],
+            marks: Marks::on(base),
             rings: Default::default(),
             drawing,
+            clip: Vec::new(),
             memory,
             layer: Layer::default(),
             live_layer: Layer::default(),
             closing: None,
             blink: ((0, 0), Instant::now()),
             blink_wake: None,
-            orientations: Vec::new(),
             orient_now: ops::Orientation::default(),
             view: View::default(),
             frame: Frame::default(),
@@ -285,6 +297,7 @@ impl Editor {
             crop: None,
             crop_drag: false,
             pan: None,
+            crossed: false,
             bar: None,
             space: false,
             press: None,
@@ -368,6 +381,8 @@ impl Editor {
             return;
         }
         self.commit_text();
+        // What is copied in the field is text: the marks kept for a paste would win over it.
+        self.clip.clear();
         let input = cx.new(|cx| TextInput::new(&"editor-rename".into(), &stem, cx));
         input.update(cx, |i, cx| i.focus_all(window, cx));
         let focus = input.read(cx).focus_handle().clone();
@@ -531,19 +546,23 @@ impl Editor {
     }
 
     /// commitBeforeRow: a list row's place in the stack once the text being typed is
-    /// committed; None when the row was that text and committing emptied it away.
+    /// committed. The list never shows that text.
     fn stack_index(&mut self, row: usize) -> Option<usize> {
-        let before = self.marks.items().len();
+        let (before, reopened) = (self.marks.items().len(), self.drawing.reopened());
         self.commit_text();
-        let after = self.marks.items().len();
-        // The row counted from the top of a list that may just have lost or gained a mark.
         let at = before.checked_sub(row + 1)?;
-        (at < after).then_some(at)
+        // Words opened again went back under the marks above them, unless they were emptied.
+        let under = self.marks.items().len() > before && reopened.is_some_and(|text| text <= at);
+        Some(at + usize::from(under))
     }
 
     pub fn command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         let stage = self.stage();
         let menu = self.menu.take();
+        // The selection counts places among the marks with the text being typed back in them.
+        if matches!(command, Command::Cut | Command::Duplicate | Command::Arrange(_) | Command::Delete | Command::SelectAll | Command::Nudge(..)) {
+            self.commit_text();
+        }
         match command {
             Command::Save => {
                 self.commit_text();
@@ -558,6 +577,10 @@ impl Editor {
             Command::CopyAndClose => {
                 self.copy(cx);
                 return self.command(Command::Close, window, cx);
+            }
+            Command::Cut => {
+                self.clip = self.drawing.copies(&self.marks, false);
+                self.drawing.delete_selected(&mut self.marks);
             }
             Command::Paste => self.paste(cx),
             Command::Insert => self.insert_dialog(cx),
@@ -584,7 +607,7 @@ impl Editor {
             Command::ApplyCrop => self.apply_crop(),
             Command::Undo => self.act(Action::Undo, cx),
             Command::Redo => self.act(Action::Redo, cx),
-            Command::Tool(tool) => self.pick(if self.drawing.tools.active == tool { Tool::Select } else { tool }),
+            Command::Tool(tool) => self.pick(if self.drawing.tools.active == tool { Tool::Edit } else { tool }),
             Command::Pick(tool) => self.pick(tool),
             Command::Group(at) => {
                 let entry = self.sequence().into_iter().find_map(|e| match e {
@@ -594,7 +617,7 @@ impl Editor {
                 if let Some((group, members)) = entry {
                     // toggleGroup: the open group closes, another opens on its last member.
                     let open = members.contains(&self.drawing.tools.active);
-                    self.pick(if open { Tool::Select } else { self.group_pick(group, &members) });
+                    self.pick(if open { Tool::Edit } else { self.group_pick(group, &members) });
                 }
             }
             Command::Duplicate => _ = self.drawing.duplicate_selected(&mut self.marks),
@@ -628,6 +651,8 @@ impl Editor {
                     self.drawing.select(&mut self.marks, None);
                 } else if self.crop.is_some() {
                     self.crop = None;
+                } else if self.drawing.tools.active != Tool::Edit {
+                    self.pick(Tool::Edit);
                 } else {
                     return self.command(Command::Close, window, cx);
                 }
@@ -674,6 +699,7 @@ impl Editor {
             SessionCommand::Upload => {
                 let file = self.saved.clone().or_else(|| self.path.clone());
                 let image = self.composited();
+                self.session.sync(&self.marks);
                 let job = self.session.begin_upload(image, file);
                 // As an unsaved capture goes: the upload format, else the save format.
                 let s = unisic_kit::settings::get(cx);
@@ -706,6 +732,7 @@ impl Editor {
                         let (status, cut) = session::background_removed(edits, this.session.edits, result);
                         if let Some(cut) = cut {
                             ops::replace_flattened(&mut this.marks, cut);
+                            this.changed_picture();
                             this.sync(cx);
                         }
                         this.set_status(status, false);
@@ -782,6 +809,9 @@ impl Editor {
     fn apply(&mut self, after: session::After, cx: &mut Context<Self>) {
         // Kept for the dev script's `state`: the toast shows in the main window.
         self.toast = after.toast.clone().unwrap_or_default();
+        if after.copy.is_some() {
+            self.clip.clear();
+        }
         session::apply(after, cx);
         cx.notify();
     }
@@ -794,7 +824,11 @@ impl Editor {
                 self.session.end_sensitive_scan();
             }
             ReviewEvent::Kind(kind, true) => _ = self.session.auto_redact(&mut self.marks, &[kind], self.drawing.width),
-            ReviewEvent::Kind(kind, false) => _ = self.marks.remove_redactions(kind),
+            ReviewEvent::Kind(kind, false) => {
+                // The marks left count differently: nothing stays selected by its old place.
+                self.drawing.select(&mut self.marks, None);
+                self.marks.remove_redactions(kind);
+            }
             ReviewEvent::Finding(group, covered) => _ = self.marks.set_redaction_covered(group, covered),
             ReviewEvent::SelectText => {
                 self.review_event(ReviewEvent::Close, cx);
@@ -883,6 +917,7 @@ impl Editor {
     /// Whether the window may go; with work nothing ever took out it asks first. After one
     /// save, copy or upload it never asks again, as in the original.
     pub fn may_close(&mut self) -> bool {
+        self.commit_text();
         if self.marks.can_undo() && !self.exported && self.dialog != Some(Dialog::Discard) {
             self.dialog = Some(Dialog::Discard);
             return false;
@@ -945,6 +980,7 @@ impl Editor {
                 // Without ffmpeg the GIF came out a PNG: the file's own type decides.
                 let gif = to.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
                 to_clipboard(&image, gif.then(|| to.clone()), cx);
+                self.clip.clear();
                 self.saved_to(to, image, cx);
             }
             Err(_) => self.say(tr("Save failed")),
@@ -976,20 +1012,23 @@ impl Editor {
         self.saved = Some(to);
     }
 
-    pub(super) fn save_to(&mut self, mut to: PathBuf, cx: &mut Context<Self>) {
-        // A name without a type the encoder knows is a PNG.
-        if ops::format_for(&to).is_none() {
-            to.as_mut_os_string().push(".png");
-        }
+    pub(super) fn save_to(&mut self, to: PathBuf, cx: &mut Context<Self>) {
         let image = self.composited();
-        match ops::save(&image, &to) {
+        // A name without a type the encoder knows is a PNG.
+        let typed = ops::format_for(&to).is_some();
+        let exact = if typed { ops::save(&image, &to) } else { Err(std::io::ErrorKind::Unsupported.into()) };
+        match exact {
             Ok(()) => self.saved_to(to, image, cx),
-            // saveImageExact: a PNG of that name instead, beside any file already there.
+            // saveImageExact: a PNG of that name instead, beside any file already there, as
+            // the dialog only asked about the name it was given.
             Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
-                let (dir, stem) = (to.parent().unwrap_or(std::path::Path::new(".")), to.file_stem().unwrap_or_default().to_string_lossy());
+                let name = if typed { to.file_stem() } else { to.file_name() };
+                let (dir, stem) = (to.parent().unwrap_or(std::path::Path::new(".")), name.unwrap_or_default().to_string_lossy());
                 match unisic_after::save::save_named(&image, dir, &stem, "png", 90) {
                     Ok(saved) => {
-                        self.apply(session::gif_needs_ffmpeg(false), cx);
+                        if typed {
+                            self.apply(session::gif_needs_ffmpeg(false), cx);
+                        }
                         self.saved_to(saved.path, image, cx);
                     }
                     Err(_) => self.say(tr("Save failed")),
@@ -1026,7 +1065,11 @@ impl Editor {
         .detach();
     }
 
+    /// The picture with its marks to the clipboard; the marks selected on purpose are also
+    /// kept as marks, for a paste in this window.
     pub(super) fn copy(&mut self, cx: &mut Context<Self>) {
+        self.commit_text();
+        self.clip = if self.drawing.chosen() { self.drawing.copies(&self.marks, true) } else { Vec::new() };
         if to_clipboard(&self.composited(), None, cx) {
             // A copy counts as taken out, like a save: closing does not ask.
             self.session.copied();
@@ -1040,12 +1083,34 @@ impl Editor {
         ops::insert(&mut self.marks, picture, at);
     }
 
-    /// Ctrl+V: the clipboard's image goes over the picture as a mark; without one, its
-    /// text does, in the Text tool's style.
+    /// Ctrl+V: the marks last copied here. Else the clipboard's image goes over the picture
+    /// as a mark; without one, its text does, in the Text tool's style.
     fn paste(&mut self, cx: &mut Context<Self>) {
+        self.commit_text();
+        if !self.clip.is_empty() {
+            // Inside the picture, whatever a crop or a turn has made of it since the copy.
+            let ([l, t, r, b], boxes) = (self.bounds(), self.clip.iter().map(|i| i.bounds()));
+            let around = boxes.fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, i| [a[0].min(i[0]), a[1].min(i[1]), a[2].max(i[2]), a[3].max(i[3])]);
+            let by = [(r - around[2]).min(0.).max(l - around[0]), (b - around[3]).min(0.).max(t - around[1])];
+            self.clip.iter_mut().for_each(|i| i.move_by(by));
+            self.drawing.paste(&mut self.marks, &mut self.clip);
+            return self.after_tool();
+        }
         let Some(item) = cx.read_from_clipboard() else { return };
+        // The options are the user's again, not those of a mark that happens to be selected.
+        self.drawing.select(&mut self.marks, None);
         let at = self.centre();
-        ops::paste(&mut self.marks, &mut self.drawing, &item, at);
+        if ops::paste(&mut self.marks, &mut self.drawing, &item, at) {
+            self.take_new();
+        }
+    }
+
+    /// The Edit tool takes hold of a mark that was just laid down, to put it in its place.
+    fn take_new(&mut self) {
+        if self.drawing.tools.active == Tool::Edit {
+            let last = self.marks.items().len().checked_sub(1);
+            self.drawing.select(&mut self.marks, last);
+        }
     }
 
     pub(super) fn paste_text(&mut self, text: String) {
@@ -1054,7 +1119,7 @@ impl Editor {
     }
 
     fn insert_dialog(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr(session::INSERT_TITLE), unisic_kit::dialog::pictures(), tr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.svg)")));
+        let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr(session::INSERT_TITLE), unisic_kit::dialog::pictures(), &session::insert_filter()));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
@@ -1066,8 +1131,11 @@ impl Editor {
     /// A picture that cannot be read says so in the app's toast.
     pub(super) fn insert_file(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         self.commit_text();
-        let centre = self.centre();
+        let (centre, before) = (self.centre(), self.marks.items().len());
         let after = session::insert_image_file(&mut self.marks, path, centre);
+        if self.marks.items().len() > before {
+            self.take_new();
+        }
         self.apply(after, cx);
         cx.notify();
     }
@@ -1088,13 +1156,26 @@ impl Editor {
         if self.menu.is_some() {
             return self.menu_key(key, window, cx);
         }
+        // With the button down only Escape counts, and calls the drag off.
+        if self.drawing.dragging() || self.crop_drag {
+            if key.key == "escape" {
+                let during = self.marks.changes();
+                if !self.drawing.cancel(&mut self.marks) {
+                    (self.crop, self.crop_drag) = (None, false);
+                } else if self.marks.changes() != during && self.clean + 1 == during {
+                    // The drag was the one change since the export, and it is gone.
+                    self.clean = self.marks.changes();
+                }
+            }
+            return;
+        }
         let bounds = self.bounds();
         if self.drawing.picker().is_some() {
             self.drawing.key(key, |_| None, &mut self.marks, bounds);
             return;
         }
         // A text being typed takes every key first.
-        if self.drawing.has_pending() && !self.drawing.dragging() {
+        if self.drawing.has_pending() {
             if let Some(clip) = keys::text_clip(key) {
                 let selected = self.drawing.edit_selection().map(|(_, s)| s.to_owned());
                 match (clip, selected) {
@@ -1104,6 +1185,7 @@ impl Editor {
                         }
                     }
                     (_, Some(s)) => {
+                        self.clip.clear();
                         cx.write_to_clipboard(ClipboardItem::new_string(s));
                         if clip == keys::Clip::Cut {
                             self.drawing.edit_type("");
@@ -1122,7 +1204,8 @@ impl Editor {
         if unisic_kit::input::typing(window, cx) {
             return;
         }
-        if let Some(command) = keys::shortcut(key, self.session.ocr_mode, !self.drawing.selection().is_empty()) {
+        let shortcut = keys::shortcut(key, self.session.ocr_mode, !self.drawing.selection().is_empty());
+        if let Some(command) = shortcut.filter(|c| self.review.is_none() || !matches!(c, Command::Pick(_) | Command::Tool(_))) {
             return self.command(command, window, cx);
         }
         // Held Space turns any tool into the hand.
@@ -1251,6 +1334,76 @@ mod tests {
     }
 
     #[gpui::test]
+    fn an_open_text_keeps_the_rows_right_and_asks_before_closing(cx: &mut gpui::TestAppContext) {
+        use unisic_annotate::{DEFAULT_COLOR, Item, Shape};
+        let dir = std::env::temp_dir().join(format!("unisic-edit-open-text-{}", std::process::id()));
+        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
+        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(400, 300), None, window, cx));
+        cx.update(|window, cx| {
+            view.update(cx, |e, cx| {
+                let rect = |x: f32| Item::new(Shape::Rect([x, 100.], [x + 50., 150.]), DEFAULT_COLOR, 4.);
+                let text = Item::new(Shape::Text { at: [10., 10.], text: "ab".into() }, DEFAULT_COLOR, 4.);
+                let texts = |e: &Editor| e.marks.items().iter().map(|i| matches!(i.shape, Shape::Text { .. })).collect::<Vec<_>>();
+                e.marks.edit_all(false).extend([rect(200.), text, rect(300.)]);
+                let open = |e: &mut Editor| assert!(e.drawing.double_click(&mut e.marks, [0., 0., 400., 300.], [15., 20.]));
+                // Rows count from the top: over the open text, then under it.
+                open(e);
+                e.command(Command::Row(1, false), window, cx);
+                assert_eq!(e.drawing.selection(), [0]);
+                open(e);
+                e.command(Command::DeleteRow(0), window, cx);
+                assert_eq!(texts(e), [false, true]);
+                // Delete takes the open text, not the mark that slid into its place.
+                e.marks.edit_all(false).push(rect(300.));
+                open(e);
+                e.command(Command::Delete, window, cx);
+                assert_eq!(texts(e), [false, false]);
+                e.command(Command::Undo, window, cx);
+                assert_eq!(texts(e), [false, true, false]);
+                e.marks.edit_all(false).pop();
+                // Emptied words go, and the row still is the mark it showed.
+                e.marks.edit_all(false).push(rect(300.));
+                open(e);
+                e.drawing.edit_type("");
+                e.drawing.edit_key(&Keystroke::parse("backspace").unwrap(), &mut e.marks, [0., 0., 400., 300.]);
+                e.command(Command::Row(0, false), window, cx);
+                assert_eq!((texts(e), e.drawing.selection()), (vec![false, false], &[1][..]));
+            })
+        });
+        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(400, 300), None, window, cx));
+        view.update(cx, |e, _| {
+            assert!(e.may_close());
+            e.pick(Tool::Text);
+            e.drawing.press(&mut e.marks, [0., 0., 400., 300.], [20., 20.], Default::default(), |_| None);
+            e.drawing.edit_type("ab");
+            assert!(!e.may_close() && e.dialog == Some(Dialog::Discard), "the words being typed are unsaved work");
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn the_orientation_follows_undo_and_redo(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-edit-turns-{}", std::process::id()));
+        cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
+        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
+        cx.update(|window, cx| {
+            view.update(cx, |e, cx| {
+                let mut rot = |e: &mut Editor, c| {
+                    e.command(c, window, cx);
+                    e.orientation().rot
+                };
+                let right = Command::Turn(ops::Turn::Right);
+                assert_eq!([rot(e, right), rot(e, Command::Undo), rot(e, Command::Redo)], [1, 0, 1]);
+                // A removed background leaves another picture lying the same way.
+                ops::replace_flattened(&mut e.marks, RgbaImage::new(30, 40));
+                e.changed_picture();
+                assert_eq!([rot(e, right), rot(e, Command::Undo), rot(e, Command::Undo), rot(e, Command::Undo)], [2, 1, 1, 0]);
+            })
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
     fn a_save_follows_the_format_and_the_name_template(cx: &mut gpui::TestAppContext) {
         use unisic_kit::settings;
         let _data = crate::TEST_DATA.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1280,6 +1433,15 @@ mod tests {
             e.save(cx);
             e.save(cx);
             assert!(e.session.status == "Saved (overwrote opened.png)" && e.overwrites());
+            // Save As: the dialog asked about "taken", not about the file ".png" makes of it.
+            std::fs::write(dir.join("taken.png"), "old").unwrap();
+            e.save_to(dir.join("taken"), cx);
+            assert_eq!((std::fs::read(dir.join("taken.png")).unwrap(), e.saved.clone()), (b"old".to_vec(), Some(dir.join("taken-1.png"))));
+            e.save_to(dir.join("shot.v2"), cx);
+            assert_eq!(e.saved, Some(dir.join("shot.v2.png")));
+            // The name it did ask about is replaced.
+            e.save_to(dir.join("taken.png"), cx);
+            assert_ne!(std::fs::read(dir.join("taken.png")).unwrap(), b"old");
         });
         // The history writes are background tasks: done before the folder goes.
         cx.run_until_parked();

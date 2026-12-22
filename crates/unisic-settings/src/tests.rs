@@ -11,7 +11,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn defaults_are_the_originals() {
     let s = Settings::open(temp("defaults").join("unisic.conf"));
-    assert_eq!(DEFS.len(), 196);
+    assert_eq!(DEFS.len(), 208);
     assert!(s.auto_save() && s.copy_to_clipboard() && s.open_editor() && !s.upload_after_capture());
     assert_eq!(s.capture_delay_ms(), 0);
     assert_eq!(s.image_format(), "png");
@@ -112,17 +112,21 @@ fn child_reads() {
 
 #[test]
 fn a_fresh_process_reads_what_another_wrote() {
-    let dir = temp("process");
-    for child in ["tests::child_writes", "tests::child_reads"] {
-        let out = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", child, "--ignored"])
-            .env("UNISIC_GPUI_CONFIG", &dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{child}: {}", String::from_utf8_lossy(&out.stdout));
-        assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{child} did not run");
+    // With only the data moved the config goes along, never to the user's own.
+    for (name, place) in [("UNISIC_GPUI_CONFIG", ""), ("UNISIC_GPUI_DATA", "config")] {
+        let dir = temp(&format!("process-{name}"));
+        for child in ["tests::child_writes", "tests::child_reads"] {
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", child, "--ignored"])
+                .env_remove("UNISIC_GPUI_CONFIG")
+                .env(name, &dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{child}: {}", String::from_utf8_lossy(&out.stdout));
+            assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{child} did not run");
+        }
+        assert!(dir.join(place).join("unisic.conf").exists());
     }
-    assert!(dir.join("unisic.conf").exists());
 }
 
 #[test]
@@ -157,15 +161,26 @@ fn reads_the_originals_file_and_keeps_what_it_does_not_know() {
     );
     fs::write(&path, conf).unwrap();
     let mut s = Settings::open(&path);
-    assert!(!s.auto_save() && s.clip_system_audio() && !s.dirty());
-    assert_eq!((s.save_directory().as_str(), s.theme_name().as_str()), ("/shots", "nord"));
+    assert!(!s.auto_save() && s.record_system_audio() && !s.clip_system_audio() && !s.dirty());
+    let shots = if cfg!(windows) { "\\shots" } else { "/shots" };
+    assert_eq!((s.save_directory().as_str(), s.theme_name().as_str()), (shots, "nord"));
     s.set_auto_save(true);
-    s.set_clip_system_audio(false);
+    s.set_record_system_audio(false);
     s.save().unwrap();
     let text = fs::read_to_string(&path).unwrap();
     let want = conf.replace("autoSave=false", "autoSave=true").replace("recordSystemAudio=true", "recordSystemAudio=false");
     assert_eq!(text, want);
-    assert!(!Settings::open(&path).clip_system_audio());
+    assert!(!Settings::open(&path).record_system_audio());
+}
+
+#[test]
+fn a_resource_keeps_its_slashes_where_a_file_of_the_user_gets_the_systems() {
+    let path = temp("resource").join("unisic.conf");
+    let icon = ":/resources/icons/tray/unisic-tray-light.svg";
+    fs::write(&path, format!("[General]\nsaveDirectory=C:/shots\n\n[ui]\ntrayIconPath={icon}\n")).unwrap();
+    let s = Settings::open(&path);
+    assert_eq!(s.tray_icon_path(), icon);
+    assert_eq!(s.save_directory(), if cfg!(windows) { "C:\\shots" } else { "C:/shots" });
 }
 
 #[cfg(unix)]
@@ -259,12 +274,12 @@ fn import_reads_the_originals_file_and_its_old_keys() {
 
 
 #[test]
-fn the_recordings_system_sound_switch_folds_into_the_clips_one() {
-    let mut imported = Settings::open(temp("fold-import").join("unisic.conf"));
-    imported.set_clip_system_audio(false);
-    let file: Map<String, Value> = serde_json::from_str(r#"{"audio/recordSystemAudio": true}"#).unwrap();
-    assert_eq!(imported.import_values(&file).applied, 1);
-    assert!(imported.clip_system_audio());
+fn recordings_and_clips_keep_their_own_system_sound_switch() {
+    let mut s = Settings::open(temp("own-sound").join("unisic.conf"));
+    assert!(s.record_system_audio() && s.clip_system_audio());
+    let file: Map<String, Value> = serde_json::from_str(r#"{"audio/recordSystemAudio": false}"#).unwrap();
+    assert_eq!(s.import_values(&file).applied, 1);
+    assert!(!s.record_system_audio() && s.clip_system_audio());
 }
 
 // A dotfiles setup links unisic.conf: a save writes the file behind the link and keeps the link.

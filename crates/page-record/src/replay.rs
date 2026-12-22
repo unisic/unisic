@@ -6,6 +6,7 @@ use crate::{game, osd, session};
 use gpui::{App, AppContext, Entity, Global};
 use unisic_i18n::{arg, tr};
 use unisic_kit::{settings, theme::*};
+use unisic_shell::Action;
 use page_capture::region::Place;
 use page_settings::previews::Tone;
 use std::{sync::Arc, time::Duration};
@@ -23,7 +24,8 @@ pub struct Replay {
     recorder: Option<Arc<Recorder>>,
     starting: bool,
     saving: bool,
-    /// The length the running ring was started with; a change applies from its next start.
+    /// What the running ring holds: the longest of Replay length and the clip hotkeys in
+    /// use. A longer Replay length applies from its next start.
     ring_seconds: u32,
     /// Started by Settings::instantReplayAuto, not by the user: only such a ring is
     /// stopped when the game ends or the mode is switched off.
@@ -101,6 +103,17 @@ fn seconds(cx: &App) -> u32 {
     settings::int(cx, "instantReplaySeconds").clamp(10, 3600) as u32
 }
 
+/// The length of the clips the hotkey of `slot` saves.
+pub(crate) fn slot_seconds(slot: u8, cx: &App) -> u32 {
+    settings::int(cx, ["clipLength1", "clipLength2", "clipLength3", "clipLength4"][slot as usize]).clamp(10, 3600) as u32
+}
+
+/// The longest clip a clip hotkey in use asks for, 0 when none has keys.
+fn slots_need(cx: &App) -> u32 {
+    let used = (0..4).filter(|&n| Action::Clip(n).setting().is_some_and(|keys| !settings::text(cx, keys).is_empty()));
+    used.map(|n| slot_seconds(n, cx)).max().unwrap_or(0)
+}
+
 struct Handle(Entity<Replay>);
 
 impl Global for Handle {}
@@ -151,13 +164,20 @@ fn ring_settings(cx: &App) -> Vec<String> {
     RING_KEYS.iter().map(|name| format!("{:?}", settings::get(cx).get(name))).collect()
 }
 
+/// The running ring was started with other settings, or is too short for a clip hotkey.
+/// Not one that is ending: it was stopped, and writing a kept session takes a while.
+fn outdated(r: &Replay, cx: &App) -> bool {
+    let ending = r.recorder.as_ref().is_some_and(|recorder| matches!(recorder.phase(), Phase::Encoding | Phase::Done));
+    !ending && (ring_settings(cx) != r.started_with || slots_need(cx) > r.ring_seconds)
+}
+
 /// A setting the running ring was started with changed: the ring starts again with it once
 /// the changes settle, so a switch or a volume applies at once instead of at the next start.
 /// What the old ring held is not kept: its sound tracks differ from the new ring's.
 pub fn settings_changed(cx: &mut App) {
     let replay = replay(cx);
     let r = replay.read(cx);
-    if r.recorder.is_none() || r.restart || ring_settings(cx) == r.started_with {
+    if r.recorder.is_none() || r.restart || !outdated(r, cx) {
         return;
     }
     let change = replay.update(cx, |r, _| {
@@ -165,17 +185,34 @@ pub fn settings_changed(cx: &mut App) {
         r.changes
     });
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(Duration::from_millis(600)).await;
-        cx.update(|cx| {
-            let r = replay.read(cx);
-            if r.changes != change || r.recorder.is_none() || r.restart || ring_settings(cx) == r.started_with {
-                return;
+        let known = cx.background_spawn(async { windows_known() }).await;
+        loop {
+            cx.background_executor().timer(Duration::from_millis(600)).await;
+            let wait = cx.update(|cx| {
+                let r = replay.read(cx);
+                if r.changes != change || r.recorder.is_none() || r.restart || !outdated(r, cx) {
+                    return false;
+                }
+                // Changed in this window, with the window in front recorded: the ring goes on
+                // as it is until there is another one to start again on.
+                if known && ours_in_front(cx) {
+                    return true;
+                }
+                stop(cx);
+                replay.update(cx, |r, _| r.restart = true);
+                false
+            });
+            if !wait {
+                break;
             }
-            replay.update(cx, |r, _| r.restart = true);
-            stop(cx);
-        });
+        }
     })
     .detach();
+}
+
+/// Clips take the window in front, no game runs to take instead, and Unisic is in front.
+fn ours_in_front(cx: &mut App) -> bool {
+    settings::text(cx, "clipSource") == "window" && dev_area().is_none() && game::current(cx).is_none_or(|g| g.pid == 0) && cx.active_window().is_some()
 }
 
 /// The user's start.
@@ -214,9 +251,7 @@ fn begin(auto: bool, cx: &mut App) {
     // No game and Unisic itself in front (Start pressed in this window): the "window in
     // front" would be Unisic. Where windows can be looked up nothing widens to the screen:
     // that would put every unrelated window into the buffer.
-    if window && root.is_none() && cx.active_window().is_some() {
-        return show_error(tr("No window to record: instant replay did not start"), cx);
-    }
+    let ours = ours_in_front(cx);
     let started_with = ring_settings(cx);
     let stops = replay.update(cx, |r, cx| {
         (r.starting, r.auto) = (true, auto);
@@ -227,7 +262,6 @@ fn begin(auto: bool, cx: &mut App) {
     let mut options = crate::options(cx);
     // No countdown: the ring keeps what already happened. Its start cue stays.
     (options.countdown_secs, options.hold) = (0, unisic_shell::sound::has_start_cue(cx));
-    let cue = options.hold;
     let volume = |name| Some(settings::int(cx, name).max(0) as u32);
     options.audio = Audio {
         system: settings::flag(cx, "clipSystemAudio"),
@@ -238,6 +272,7 @@ fn begin(auto: bool, cx: &mut App) {
     };
     crate::warn_silent_mic(&options.audio, cx);
     options.keystrokes = settings::flag(cx, "clipKeystrokes");
+    options.replay_secs = options.replay_secs.max(slots_need(cx));
     // GifRecorder::sessionDirectory: the sessions' folder, else the clips'.
     let keep_session = settings::flag(cx, "clipKeepSession");
     let sessions = Some(settings::text(cx, "clipSessionDirectory").trim().to_string()).filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
@@ -252,6 +287,10 @@ fn begin(auto: bool, cx: &mut App) {
             let (name, all) = (monitor.name.clone(), monitors.iter().map(|m| m.geometry).collect());
             let mut target = Target::Area { rect: dev_area().unwrap_or(monitor.geometry), screen: monitor.geometry, scale, name, monitors: all };
             if window && cx.background_spawn(async { windows_known() }).await {
+                if ours {
+                    cx.update(|cx| show_error(tr("No window to record: instant replay did not start"), cx));
+                    return Err(String::new());
+                }
                 // An automatic start waits up to 30 s for a game still loading to open its window.
                 let mut tries = 0;
                 target = loop {
@@ -309,19 +348,22 @@ fn begin(auto: bool, cx: &mut App) {
             }
             cx.notify();
         });
-        if cue {
-            while recorder.phase() == Phase::Starting {
-                cx.background_executor().timer(Duration::from_millis(30)).await;
-            }
-            if recorder.phase() == Phase::Armed {
-                let tail = cx.update(|cx| unisic_shell::sound::record_start(cx));
-                cx.background_executor().timer(tail).await;
-                recorder.commit();
-            }
+        while recorder.phase() == Phase::Starting {
+            cx.background_executor().timer(Duration::from_millis(30)).await;
         }
+        if recorder.phase() == Phase::Armed {
+            let tail = cx.update(|cx| unisic_shell::sound::record_start(cx));
+            cx.background_executor().timer(tail).await;
+            recorder.commit();
+        }
+        // A source that did not open, or a canceled share dialog: the ring was never on.
+        let on = recorder.phase() != Phase::Done;
         // A game found before the ring existed names its session.
         recorder.set_game(&cx.update(game::name));
         cx.update(|cx| {
+            if !on {
+                return;
+            }
             let secs = self::seconds(cx);
             let length = if secs < 60 { arg(tr("%1 s"), &[&secs]) } else { arg(tr("%1 min"), &[&(secs / 60)]) };
             let keys = settings::keys(cx, "hotkeyInstantReplay");
@@ -345,7 +387,8 @@ fn begin(auto: bool, cx: &mut App) {
         // A restart says "on" again when the new ring runs; a ring the source ended stays off.
         cx.update(|cx| match restart {
             true => begin(auto, cx),
-            false => osd::show(tr("Instant replay off"), "", Tone::Rec, 1800, cx),
+            false if on => osd::show(tr("Instant replay off"), "", Tone::Rec, 1800, cx),
+            false => {}
         });
         // A save in flight holds the other reference and ends with the ring.
         let ended = cx
@@ -368,6 +411,7 @@ fn begin(auto: bool, cx: &mut App) {
                 session::finished(session.path, "video", "session", cx).await;
             }
             Ok(None) => {}
+            Err(e) if e == "cancelled" => {}
             Err(e) => {
                 eprintln!("unisic-gpui: instant replay: {e}");
                 cx.update(|cx| show_error(arg(tr("Instant replay failed: %1"), &[&e]), cx));
@@ -402,17 +446,25 @@ fn own_frame(place: &Place, screen: [i32; 4]) -> Option<OwnFrame> {
 pub fn stop(cx: &mut App) {
     replay(cx).update(cx, |r, _| {
         r.stops += 1;
+        // Neither a restart under way nor one still settling brings a stopped ring back.
+        r.restart = false;
+        r.changes += 1;
         if let Some(recorder) = &r.recorder {
             recorder.stop();
         }
     });
 }
 
-/// Saves the ring's last seconds as a clip, into the history and (later) the Clips list.
+/// Saves a clip of Replay length.
 pub fn save(cx: &mut App) {
+    save_last(seconds(cx), cx)
+}
+
+/// Saves the last `seconds`, or all the ring holds of them, as a clip into the history.
+pub(crate) fn save_last(seconds: u32, cx: &mut App) {
     let replay = replay(cx);
     let Some(recorder) = replay.read(cx).recorder.clone() else { return show_toast(tr("Start instant replay first"), cx) };
-    let seconds = replay.read(cx).clip_seconds(cx);
+    let seconds = seconds.min(replay.read(cx).ring_seconds);
     let game = game::name(cx);
     if replay.read(cx).saving {
         return;
@@ -497,6 +549,18 @@ mod tests {
         let own = own_frame(&place, [1920, 0, 1280, 720]).unwrap();
         assert_eq!((own.rect, own.screen_width), ([100., 50., 300., 200.], 1280.));
         assert_eq!(own_frame(&place, [0, 0, 1920, 1080]), None);
+    }
+
+    #[gpui::test]
+    fn a_stop_cancels_the_restart_after_a_changed_setting(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let replay = replay(cx);
+            replay.update(cx, |r, _| (r.restart, r.changes) = (true, 1));
+            stop(cx);
+            let r = replay.read(cx);
+            // `changes` past the pending change's own number ends its wait too.
+            assert!(!r.restart && r.changes != 1);
+        });
     }
 
     #[test]

@@ -14,7 +14,7 @@ use pw::spa::{
     utils::{Fraction, Rectangle, SpaTypes},
 };
 use std::{
-    os::fd::OwnedFd,
+    os::fd::{OwnedFd, RawFd},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering::Relaxed},
@@ -152,6 +152,110 @@ fn meta_param(kind: u32, size: pod::Value) -> Result<Vec<u8>, String> {
     Ok(pod::serialize::PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &pod::Value::Object(object)).map_err(|e| format!("PipeWire: meta pod: {e:?}"))?.0.into_inner())
 }
 
+/// One format offer. Only packed 4-byte formats, so the frame goes to ffmpeg as it comes.
+/// Without a modifier property it asks for memory the loop can map; with `dmabuf` for a
+/// linear dmabuf, the one layout that reads row by row like mapped memory. One fixed
+/// modifier and no DONT_FIXATE: the producer then allocates without a second round.
+fn offer(fps: u32, dmabuf: bool) -> Result<Vec<u8>, String> {
+    let mut object = pod::object!(
+        SpaTypes::ObjectParamFormat,
+        spa::param::ParamType::EnumFormat,
+        pod::property!(spa::param::format::FormatProperties::MediaType, Id, spa::param::format::MediaType::Video),
+        pod::property!(spa::param::format::FormatProperties::MediaSubtype, Id, spa::param::format::MediaSubtype::Raw),
+        pod::property!(
+            spa::param::format::FormatProperties::VideoFormat,
+            Choice,
+            Enum,
+            Id,
+            VideoFormat::BGRx,
+            VideoFormat::BGRx,
+            VideoFormat::BGRA,
+            VideoFormat::RGBx,
+            VideoFormat::RGBA,
+        ),
+        pod::property!(
+            spa::param::format::FormatProperties::VideoSize,
+            Choice,
+            Range,
+            Rectangle,
+            Rectangle { width: 1920, height: 1080 },
+            Rectangle { width: 1, height: 1 },
+            Rectangle { width: 16384, height: 16384 }
+        ),
+        pod::property!(
+            spa::param::format::FormatProperties::VideoFramerate,
+            Choice,
+            Range,
+            Fraction,
+            Fraction { num: fps, denom: 1 },
+            Fraction { num: 0, denom: 1 },
+            Fraction { num: fps, denom: 1 }
+        ),
+    );
+    if dmabuf {
+        object.properties.push(pod::Property {
+            key: spa::param::format::FormatProperties::VideoModifier.as_raw(),
+            flags: pod::PropertyFlags::MANDATORY,
+            value: pod::Value::Long(DRM_FORMAT_MOD_LINEAR),
+        });
+    }
+    Ok(pod::serialize::PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &pod::Value::Object(object)).map_err(|e| format!("PipeWire: format: {e:?}"))?.0.into_inner())
+}
+
+const DRM_FORMAT_MOD_LINEAR: i64 = 0;
+// linux/dma-buf.h: _IOW('b', 0, struct dma_buf_sync), one u64 of flags.
+// ponytail: the number of the generic ioctl layout (x86, ARM, RISC-V); PowerPC and MIPS encode the direction differently.
+const DMA_BUF_IOCTL_SYNC: u64 = 0x4008_6200;
+const DMA_BUF_SYNC_READ: u64 = 1;
+const DMA_BUF_SYNC_END: u64 = 4;
+
+/// A dmabuf mapped for one read. PipeWire maps only what the producer marked mappable,
+/// and a compositor that renders straight into the buffer does not mark it.
+struct Mapped {
+    at: *mut libc::c_void,
+    len: usize,
+    fd: RawFd,
+}
+
+impl Mapped {
+    fn new(fd: RawFd) -> Option<Self> {
+        // SAFETY: syscalls on a descriptor the dequeued buffer keeps open; each result is checked.
+        unsafe {
+            // A dmabuf says its size only this way; the producer's size fields mean nothing.
+            let len = libc::lseek(fd, 0, libc::SEEK_END);
+            libc::lseek(fd, 0, libc::SEEK_SET);
+            if len <= 0 {
+                return None;
+            }
+            let at = libc::mmap(std::ptr::null_mut(), len as usize, libc::PROT_READ, libc::MAP_SHARED, fd, 0);
+            if at == libc::MAP_FAILED {
+                return None;
+            }
+            // Waits for the rendering into it. A refusal leaves a frame that may be a moment old.
+            libc::ioctl(fd, DMA_BUF_IOCTL_SYNC as _, &DMA_BUF_SYNC_READ);
+            Some(Self { at, len: len as usize, fd })
+        }
+    }
+}
+
+impl std::ops::Deref for Mapped {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        // SAFETY: `at` is a live read mapping of `len` bytes until drop.
+        unsafe { std::slice::from_raw_parts(self.at.cast(), self.len) }
+    }
+}
+
+impl Drop for Mapped {
+    fn drop(&mut self) {
+        // SAFETY: the mapping and the descriptor are the ones `new` took.
+        unsafe {
+            libc::ioctl(self.fd, DMA_BUF_IOCTL_SYNC as _, &(DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END));
+            libc::munmap(self.at, self.len);
+        }
+    }
+}
+
 fn run(node: u32, remote: Option<OwnedFd>, fps: u32, pointer: bool, latest: &Arc<Mutex<Latest>>, quit: &AtomicBool) -> Result<(), String> {
     pw::init();
     let failed = |what: &'static str| move |e: pw::Error| {
@@ -237,10 +341,20 @@ fn run(node: u32, remote: Option<OwnedFd>, fps: u32, pointer: bool, latest: &Arc
             let (offset, size) = (data.chunk().offset() as usize, data.chunk().size() as usize);
             let stride = if data.chunk().stride() > 0 { data.chunk().stride() as usize } else { row };
             let corrupted = data.chunk().flags().contains(spa::buffer::ChunkFlags::CORRUPTED);
-            let Some(bytes) = data.data() else { return };
+            let dmabuf = data.type_() == spa::buffer::DataType::DmaBuf;
+            let mapped;
+            let bytes: &[u8] = if dmabuf {
+                let Some(map) = Mapped::new(data.fd()) else { return };
+                mapped = map;
+                &mapped
+            } else {
+                let Some(bytes) = data.data() else { return };
+                bytes
+            };
             // The chunk describes memory another process filled: every bound is checked before a row is read.
+            // A dmabuf's chunk carries no size; its length came from the file itself.
             let needed = height.saturating_sub(1) * stride + row;
-            if corrupted || row == 0 || height == 0 || stride < row || needed > size || offset + needed > bytes.len() {
+            if corrupted || row == 0 || height == 0 || stride < row || (!dmabuf && needed > size) || offset + needed > bytes.len() {
                 return;
             }
             let mut latest = on_frame.lock().unwrap();
@@ -256,48 +370,10 @@ fn run(node: u32, remote: Option<OwnedFd>, fps: u32, pointer: bool, latest: &Arc
         .register()
         .map_err(failed("no listener"))?;
 
-    // Only packed 4-byte formats, so the frame goes to ffmpeg as it comes. No modifier
-    // property: that asks for memory the loop can map, not a dmabuf.
-    let object = pod::object!(
-        SpaTypes::ObjectParamFormat,
-        spa::param::ParamType::EnumFormat,
-        pod::property!(spa::param::format::FormatProperties::MediaType, Id, spa::param::format::MediaType::Video),
-        pod::property!(spa::param::format::FormatProperties::MediaSubtype, Id, spa::param::format::MediaSubtype::Raw),
-        pod::property!(
-            spa::param::format::FormatProperties::VideoFormat,
-            Choice,
-            Enum,
-            Id,
-            VideoFormat::BGRx,
-            VideoFormat::BGRx,
-            VideoFormat::BGRA,
-            VideoFormat::RGBx,
-            VideoFormat::RGBA,
-        ),
-        pod::property!(
-            spa::param::format::FormatProperties::VideoSize,
-            Choice,
-            Range,
-            Rectangle,
-            Rectangle { width: 1920, height: 1080 },
-            Rectangle { width: 1, height: 1 },
-            Rectangle { width: 16384, height: 16384 }
-        ),
-        pod::property!(
-            spa::param::format::FormatProperties::VideoFramerate,
-            Choice,
-            Range,
-            Fraction,
-            Fraction { num: fps, denom: 1 },
-            Fraction { num: 0, denom: 1 },
-            Fraction { num: fps, denom: 1 }
-        ),
-    );
-    let bytes = pod::serialize::PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &pod::Value::Object(object))
-        .map_err(|e| format!("PipeWire: format: {e:?}"))?
-        .0
-        .into_inner();
-    let mut params = [Pod::from_bytes(&bytes).ok_or("PipeWire: format pod")?];
+    // Memory the loop can map comes first and is what most compositors hand out; the
+    // dmabuf offer is for the ones that have nothing else (niri up to 26.04).
+    let (mapped, dmabuf) = (offer(fps, false)?, offer(fps, true)?);
+    let mut params = [Pod::from_bytes(&mapped).ok_or("PipeWire: format pod")?, Pod::from_bytes(&dmabuf).ok_or("PipeWire: format pod")?];
     stream
         .connect(spa::utils::Direction::Input, Some(node), pw::stream::StreamFlags::AUTOCONNECT | pw::stream::StreamFlags::MAP_BUFFERS, &mut params)
         .map_err(failed("cannot connect the stream"))?;
@@ -306,4 +382,57 @@ fn run(node: u32, remote: Option<OwnedFd>, fps: u32, pointer: bool, latest: &Arc
         mainloop.loop_().iterate(pw::loop_::Timeout::Finite(Duration::from_millis(50)));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::fd::{AsRawFd, FromRawFd};
+
+    /// The dmabuf offer differs from the mapped one only by a linear modifier the producer must honor.
+    #[test]
+    fn the_dmabuf_offer_names_a_mandatory_linear_modifier() {
+        let props = |dmabuf| {
+            let bytes = offer(30, dmabuf).unwrap();
+            let (_, pod::Value::Object(object)) = pod::deserialize::PodDeserializer::deserialize_any_from(&bytes).unwrap() else { panic!("not an object") };
+            object.properties
+        };
+        let modifier = spa::param::format::FormatProperties::VideoModifier.as_raw();
+        assert!(props(false).iter().all(|p| p.key != modifier));
+        let with = props(true);
+        let found = with.iter().find(|p| p.key == modifier).expect("a modifier");
+        assert_eq!((found.flags, &found.value), (pod::PropertyFlags::MANDATORY, &pod::Value::Long(0)));
+        assert_eq!(with.len(), props(false).len() + 1);
+    }
+
+    /// A real dmabuf (memory handed to the udmabuf driver) reads back through the mapping.
+    /// Skipped where the device is missing or closed to the user.
+    #[test]
+    fn a_dmabuf_is_mapped_at_its_own_length_and_read() {
+        #[repr(C)]
+        struct Create {
+            memfd: u32,
+            flags: u32,
+            offset: u64,
+            size: u64,
+        }
+        // linux/udmabuf.h: _IOW('u', 0x42, struct udmabuf_create).
+        const UDMABUF_CREATE: u64 = 0x4018_7542;
+        let Ok(device) = std::fs::File::open("/dev/udmabuf") else { return };
+        let len = 2 * 4096;
+        // SAFETY: plain syscalls; every descriptor ends in an owner that closes it.
+        let (memory, dmabuf) = unsafe {
+            let memory = OwnedFd::from_raw_fd(libc::memfd_create(c"unisic-test".as_ptr(), libc::MFD_ALLOW_SEALING));
+            assert_eq!(libc::ftruncate(memory.as_raw_fd(), len as i64), 0);
+            assert_eq!(libc::fcntl(memory.as_raw_fd(), libc::F_ADD_SEALS, libc::F_SEAL_SHRINK), 0);
+            let fd = libc::ioctl(device.as_raw_fd(), UDMABUF_CREATE as _, &Create { memfd: memory.as_raw_fd() as u32, flags: 0, offset: 0, size: len as u64 });
+            assert!(fd >= 0, "udmabuf: {}", std::io::Error::last_os_error());
+            (memory, OwnedFd::from_raw_fd(fd))
+        };
+        let pattern: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+        std::os::unix::fs::FileExt::write_all_at(&std::fs::File::from(memory), &pattern, 0).unwrap();
+        let mapped = Mapped::new(dmabuf.as_raw_fd()).expect("a mapping");
+        assert_eq!(&*mapped, &pattern[..]);
+        assert!(Mapped::new(device.as_raw_fd()).is_none(), "not a dmabuf: no length, no mapping");
+    }
 }

@@ -11,7 +11,7 @@ pub mod watch;
 #[cfg(test)]
 mod tests;
 
-pub use curl::{Job, Payload, Uploaded, find_curl, get, in_flight, parse_shorten_reply, shorten, test_destination, upload_to};
+pub use curl::{Job, Payload, Uploaded, die_with_parent, find_curl, get, in_flight, parse_shorten_reply, shorten, test_destination, upload_to};
 pub use extract::{extract_token, extract_url, server_error_message};
 pub use redact::{MARKER, redact, redact_with};
 
@@ -21,7 +21,7 @@ use serde_json::{Map, Value};
 use unisic_i18n::{arg, tr, trc};
 use std::{
     fs, io,
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -523,12 +523,25 @@ impl Uploads {
     }
 
     /// Imports a ShareX custom uploader and makes it the active server. Returns its
-    /// name, or why the file cannot be used.
+    /// name (numbered when a server has it already), or why the file cannot be used.
     pub fn import_sxcu(&mut self, path: &Path) -> Result<String, String> {
-        let raw = fs::read(path).map_err(|_| arg(tr("Cannot open %1"), &[&path.display()]))?;
+        // An .sxcu is a few lines: a larger file picked by mistake is not read into memory.
+        const MAX_SXCU: u64 = 1 << 20;
+        let mut raw = Vec::new();
+        let read = fs::File::open(path).and_then(|file| file.take(MAX_SXCU + 1).read_to_end(&mut raw));
+        if read.is_err() || raw.len() as u64 > MAX_SXCU {
+            return Err(arg(tr("Cannot open %1"), &[&path.display()]));
+        }
         let fallback = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let dest = sxcu::to_destination(&raw, &fallback)?;
-        let name = dest.name.clone();
+        let mut dest = sxcu::to_destination(&raw, &fallback)?;
+        // Never onto another server: its config and credentials would be lost.
+        let mut name = dest.name.clone();
+        let mut n = 1;
+        while self.find(&name).is_some() {
+            n += 1;
+            name = format!("{} {n}", dest.name);
+        }
+        dest.name.clone_from(&name);
         let saved = self.save_destination(dest, "").and_then(|()| self.set_active(&name));
         saved.map(|()| name).map_err(|e| arg(tr("Couldn't save the upload servers: %1"), &[&e]))
     }

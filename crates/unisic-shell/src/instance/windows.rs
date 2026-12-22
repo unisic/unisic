@@ -5,7 +5,7 @@
 use super::{Command, Guard, Start, name, reply};
 use std::{
     io::{BufRead, BufReader, Write},
-    os::windows::fs::OpenOptionsExt,
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     ptr::{null, null_mut},
     time::{Duration, Instant},
 };
@@ -18,9 +18,10 @@ use windows_sys::Win32::{
     Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FlushFileBuffers, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, WriteFile},
     System::{
         IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
-        Pipes::{ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE},
+        Pipes::{ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE},
         Threading::{CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, SetEvent, WaitForMultipleObjects},
     },
+    UI::WindowsAndMessaging::AllowSetForegroundWindow,
 };
 
 fn path() -> String {
@@ -47,6 +48,13 @@ pub(super) fn ask(line: String) -> Option<String> {
                 Err(_) => return,
             }
         };
+        // Only the process the user started may put a window in front: pass that on.
+        let mut pid = 0;
+        unsafe {
+            if GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid) != 0 {
+                AllowSetForegroundWindow(pid);
+            }
+        }
         let mut answer = String::new();
         if writeln!(&pipe, "{line}").is_ok() && BufReader::new(&pipe).read_line(&mut answer).is_ok() {
             let _ = tx.send(answer.trim().to_string());

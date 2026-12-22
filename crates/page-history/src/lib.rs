@@ -53,30 +53,18 @@ pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
     // One list waits at most: the loader blocks until the page took it, the kernel keeps the changes meanwhile.
     let (loaded, lists) = async_channel::bounded(1);
     std::thread::spawn(move || {
-        let run = || -> std::io::Result<()> {
-            let store = unisic_history::Store::default_location()?;
-            let mut watch = store.watch()?;
-            let mut seen = None;
-            let mut folder = false;
-            loop {
-                // The time first: a write between the two is then picked up next round.
-                let at = store.modified();
-                if folder || at != seen || seen.is_none() {
-                    // load() tidies the file, which wakes the watch once more; the time says it is ours.
-                    let mut list = store.load()?;
-                    seen = store.modified();
-                    watch.follow(&list);
-                    list.iter_mut().for_each(unisic_history::Entry::read_file);
-                    if loaded.send_blocking(list).is_err() {
-                        return Ok(());
-                    }
-                }
-                folder = watch.wait()? == unisic_history::Change::Folder;
+        let store = match unisic_history::Store::default_location() {
+            Ok(store) => store,
+            Err(e) => {
+                eprintln!("unisic-gpui: capture history: {e}");
+                return;
             }
         };
-        if let Err(e) = run() {
-            eprintln!("unisic-gpui: capture history: {e}");
-        }
+        let watch = store.watch().unwrap_or_else(|e| {
+            eprintln!("unisic-gpui: capture history watch: {e}");
+            unisic_history::Watch::polling()
+        });
+        follow_loop(&store, &loaded, watch, std::time::Duration::from_millis(250), std::time::Duration::from_secs(5));
     });
     cx.spawn(async move |cx| {
         while let Ok(list) = lists.recv().await {
@@ -89,6 +77,58 @@ pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
         }
     })
     .detach();
+}
+
+fn follow_loop(
+    store: &unisic_history::Store,
+    loaded: &async_channel::Sender<Vec<unisic_history::Entry>>,
+    mut watch: unisic_history::Watch,
+    retry_min: std::time::Duration,
+    retry_max: std::time::Duration,
+) {
+    let mut seen = None;
+    let mut folder = false;
+    let mut retry = retry_min;
+    loop {
+        if loaded.is_closed() {
+            return;
+        }
+        // The time first: a write between the two is then picked up next round.
+        let at = store.modified();
+        if folder || at != seen || seen.is_none() {
+            // load() tidies the file, which wakes the watch once more; the time says it is ours.
+            match store.load() {
+                Ok(mut list) => {
+                    retry = retry_min;
+                    seen = store.modified();
+                    watch.follow(&list);
+                    list.iter_mut().for_each(unisic_history::Entry::read_file);
+                    if loaded.send_blocking(list).is_err() {
+                        return;
+                    }
+                }
+                Err(e) => {
+                    eprintln!("unisic-gpui: capture history: {e}");
+                    std::thread::sleep(retry);
+                    retry = (retry * 2).min(retry_max);
+                    continue;
+                }
+            }
+        }
+        match watch.wait() {
+            Ok(change) => {
+                retry = retry_min;
+                folder = change == unisic_history::Change::Folder;
+            }
+            Err(e) => {
+                eprintln!("unisic-gpui: capture history watch: {e}");
+                std::thread::sleep(retry);
+                retry = (retry * 2).min(retry_max);
+                watch = store.watch().unwrap_or_else(|_| unisic_history::Watch::polling());
+                folder = true;
+            }
+        }
+    }
 }
 
 // (label, HistoryFilterModel.kindFilter). Clips and Sessions are recordings
@@ -180,6 +220,9 @@ impl HistoryPage {
             if this.selection.is_empty() {
                 this.anchor = None;
             }
+            // A list update can add, remove or reorder a tile's menu rows (and move tiles).
+            this.menu = None;
+            this.menu_at = None;
             cx.notify();
         })
         .detach();
@@ -316,22 +359,30 @@ impl HistoryPage {
             return true;
         }
         if let Some((id, at)) = self.menu {
-            let items = shown.iter().find(|e| e.id() == id).map(menu_items).unwrap_or_default();
+            let entry = shown.iter().find(|e| e.id() == id);
+            let items = entry.map(menu_items).unwrap_or_default();
             let live: Vec<usize> = (0..items.len()).filter(|&i| items[i].enabled).collect();
             let walk = |delta: isize| {
+                if live.is_empty() {
+                    return None;
+                }
                 let n = live.len() as isize;
                 let here = at.and_then(|at| live.iter().position(|&i| i == at));
                 let next = here.map_or(if delta > 0 { 0 } else { n - 1 }, |h| (h as isize + delta + n) % n);
-                live.get(next.max(0) as usize).copied()
+                live.get(next as usize).copied()
             };
             match key {
-                "escape" => self.menu = None,
+                "escape" => {
+                    self.menu = None;
+                    self.menu_at = None;
+                }
                 "down" => self.menu = Some((id, walk(1))),
                 "up" => self.menu = Some((id, walk(-1))),
                 "enter" | "space" => {
                     self.menu = None;
-                    if let (Some(at), Some(e)) = (at, shown.iter().find(|e| e.id() == id)) {
-                        self.run(items[at].act, e, cx);
+                    self.menu_at = None;
+                    if let (Some(item), Some(e)) = (at.and_then(|at| items.get(at)).filter(|i| i.enabled), entry) {
+                        self.run(item.act, e, cx);
                     }
                 }
                 _ => return false,
@@ -1066,8 +1117,11 @@ fn menu_items(e: &Capture) -> Vec<MenuItem> {
     let mut any = false;
     if image {
         push(tr("File path"), "document-open", true, "", false, Act::CopyAs("path"));
-        push(tr("Markdown image"), "text-marked", true, "", false, Act::CopyAs("markdown"));
-        push(tr("HTML image"), "text-html", true, "", false, Act::CopyAs("html"));
+        // Only with the upload's link: a browser shows no local image outside the page's folder.
+        if !e.url.is_empty() {
+            push(tr("Markdown image"), "text-marked", true, "", false, Act::CopyAs("markdown"));
+            push(tr("HTML image"), "text-html", true, "", false, Act::CopyAs("html"));
+        }
         any = true;
     }
     if saved(e) {
@@ -1649,5 +1703,89 @@ mod tests {
         assert_eq!(view.update(cx, |v, _| v.cursor), 0);
         cx.simulate_keystrokes("escape");
         assert_eq!(view.update(cx, |v, _| v.menu), None);
+    }
+
+    #[gpui::test]
+    fn the_more_menu_closes_when_its_entry_changes_and_skips_stale_or_disabled_rows(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        press("thumb-0", Modifiers::control(), cx);
+        cx.simulate_keystrokes("escape");
+        let id = view.update(cx, |v, cx| {
+            let e = v.shown(cx)[0].clone();
+            v.menu = Some((e.id(), Some(menu_items(&e).len() - 1)));
+            cx.notify();
+            e.id()
+        });
+        // An upload finishes and the file is trashed, shrinking the entry's menu items.
+        view.update(cx, |v, cx| {
+            v.history.update(cx, |list, cx| {
+                list[0].url = "https://h.test/x".into();
+                list[0].file = PathBuf::new();
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(view.update(cx, |v, _| v.menu), None);
+
+        // An out-of-range index never panics on Enter.
+        view.update(cx, |v, cx| {
+            v.menu = Some((id, Some(99)));
+            cx.notify();
+        });
+        cx.simulate_keystrokes("enter");
+        assert_eq!(view.update(cx, |v, _| v.menu), None);
+        assert_eq!(view.update(cx, |v, cx| v.shown(cx).len()), 6);
+
+        // A disabled row (Delete on a starred entry) is never run on Enter.
+        view.update(cx, |v, cx| {
+            v.history.update(cx, |list, cx| {
+                list[0].favorite = true;
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        view.update(cx, |v, cx| {
+            let delete_ix = menu_items(&v.shown(cx)[0]).len() - 1;
+            v.menu = Some((id, Some(delete_ix)));
+            cx.notify();
+        });
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(view.update(cx, |v, cx| v.shown(cx).len()), 6);
+    }
+
+    #[test]
+    fn the_loader_still_loads_without_a_watch_and_retries_a_read_error() {
+        let dir = std::env::temp_dir().join(format!("unisic-page-history-loader-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // A directory at history.json forces store.load() to fail transiently on every OS.
+        let blocker = dir.join("history.json");
+        std::fs::create_dir_all(&blocker).unwrap();
+        let store = unisic_history::Store::new(dir.clone());
+        let (tx, rx) = async_channel::bounded(1);
+        let worker = std::thread::spawn(move || {
+            follow_loop(
+                &store,
+                &tx,
+                unisic_history::Watch::polling(),
+                std::time::Duration::from_millis(10),
+                std::time::Duration::from_millis(40),
+            );
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(matches!(rx.try_recv(), Err(async_channel::TryRecvError::Empty)));
+        // Once the transient error clears, the same thread loads the list without restarting.
+        std::fs::remove_dir(&blocker).unwrap();
+        let shot = dir.join("shot.png");
+        let image = image::RgbaImage::new(4, 4);
+        image.save(&shot).unwrap();
+        unisic_history::Store::new(dir.clone()).add(&shot, &image).unwrap();
+        let list = rx.recv_blocking().expect("loader recovered and sent list");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].file, shot);
+        drop(rx);
+        let _ = worker.join();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

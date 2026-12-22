@@ -93,9 +93,12 @@ fn ended(outcome: Outcome, cx: &mut App) {
     match outcome {
         Err(e) => show_toast(cx, arg(tr("External action failed: %1"), &[&e]), true),
         Ok(Some(output)) => {
-            let preview = unisic_capture::image::open(&output).map(|i| i.to_rgba8()).unwrap_or_default();
             let file = output.clone();
-            cx.background_spawn(async move { unisic_history::record(&file, &preview) }).detach();
+            cx.background_spawn(async move {
+                let preview = unisic_capture::image::open(&file).map(|i| i.to_rgba8()).unwrap_or_default();
+                unisic_history::record(&file, &preview)
+            })
+            .detach();
             show_toast(cx, arg(tr("External action created %1"), &[&output.display()]), false);
         }
         Ok(None) => show_toast(cx, tr("External action finished"), false),

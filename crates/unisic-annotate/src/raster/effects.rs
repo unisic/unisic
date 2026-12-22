@@ -2,7 +2,7 @@
 //! untouched image (m_base), never the other marks, and the spotlights share one dim.
 
 use super::{box_of, paint, stroke};
-use crate::{Item, Outside, Point, Shape};
+use crate::{BLUR, Item, Outside, Point, Shape};
 use resvg::tiny_skia::{
     BlendMode, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapRef,
     Rect, SpreadMode, Stroke, StrokeDash, Transform,
@@ -58,11 +58,13 @@ pub(super) fn spotlights(pixmap: &mut PixmapMut, items: &[&Item], at: Transform,
 
 pub(super) fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform, base: Option<PixmapRef>, origin: Point) {
     match item.shape {
-        Shape::Blur(a, b) => {
+        Shape::Blur(a, b, block) => {
             let Some((base, [x, y, w, h])) = base.zip(aligned(a, b, origin, pixmap, 5.)) else { return };
-            // Down to a tenth, up to a fifth, up to full size, smooth each time.
-            let small = shrink(base, [x, y, w, h], ((w / 10).max(1), (h / 10).max(1)), true);
-            let Some((small, mut mid)) = small.zip(Pixmap::new((w / 5).max(1), (h / 5).max(1))) else { return };
+            // Down to one pixel a block (a tenth by default), up to twice that, up to full
+            // size, smooth each time.
+            let block = block.max(BLUR) as u32;
+            let small = shrink(base, [x, y, w, h], ((w / block).max(1), (h / block).max(1)), true);
+            let Some((small, mut mid)) = small.zip(Pixmap::new((w / (block / 2)).max(1), (h / (block / 2)).max(1))) else { return };
             let (mw, mh) = (mid.width(), mid.height());
             blit(&mut mid.as_mut(), small.as_ref(), [0, 0, mw, mh], FilterQuality::Bilinear);
             blit(pixmap, mid.as_ref(), [x, y, w, h], FilterQuality::Bilinear);
@@ -125,23 +127,28 @@ fn shrink(src: PixmapRef, [x, y, w, h]: [u32; 4], to: (u32, u32), average: bool)
     let mut out = Pixmap::new(to.0, to.1)?;
     let (data, stride) = (src.data(), src.width() as usize * 4);
     let at = |px: u32, py: u32| (y + py) as usize * stride + (x + px) as usize * 4;
+    let span = |o: u32, len: u32, dst: u32| {
+        let lo = (o as u64 * len as u64 / dst as u64) as u32;
+        let hi = (((o as u64 + 1) * len as u64 / dst as u64) as u32).max(lo + 1);
+        (lo, hi)
+    };
     for (i, p) in out.data_mut().chunks_exact_mut(4).enumerate() {
         let (ox, oy) = (i as u32 % to.0, i as u32 / to.0);
-        let (x0, x1) = (ox * w / to.0, ((ox + 1) * w / to.0).max(ox * w / to.0 + 1));
-        let (y0, y1) = (oy * h / to.1, ((oy + 1) * h / to.1).max(oy * h / to.1 + 1));
+        let (x0, x1) = span(ox, w, to.0);
+        let (y0, y1) = span(oy, h, to.1);
         if !average {
-            let from = at((x0 + x1) / 2, (y0 + y1) / 2);
+            let from = at(x0 + (x1 - x0) / 2, y0 + (y1 - y0) / 2);
             p.copy_from_slice(&data[from..from + 4]);
             continue;
         }
-        let mut sum = [0u32; 4];
+        let mut sum = [0u64; 4];
         for py in y0..y1 {
             let row = &data[at(x0, py)..at(x1 - 1, py) + 4];
             for q in row.chunks_exact(4) {
-                (0..4).for_each(|c| sum[c] += q[c] as u32);
+                (0..4).for_each(|c| sum[c] += q[c] as u64);
             }
         }
-        let n = (x1 - x0) * (y1 - y0);
+        let n = (x1 - x0) as u64 * (y1 - y0) as u64;
         (0..4).for_each(|c| p[c] = ((sum[c] + n / 2) / n) as u8);
     }
     Some(out)
@@ -245,5 +252,27 @@ fn blit(dst: &mut PixmapMut, src: PixmapRef, [x, y, w, h]: [u32; 4], quality: Fi
     };
     if let Some(rect) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
         dst.fill_rect(rect, &paint, Transform::identity(), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shrink_handles_tall_images_without_u32_overflow() {
+        let h = 93_000u32;
+        let mut src = Pixmap::new(1, h).unwrap();
+        let data = src.data_mut();
+        for y in 0..h as usize {
+            let v = if y < h as usize / 2 { 40 } else { 200 };
+            data[y * 4..y * 4 + 4].copy_from_slice(&[v, 0, 0, 255]);
+        }
+        for average in [true, false] {
+            let small = shrink(src.as_ref(), [0, 0, 1, h], (1, h / 2), average).unwrap();
+            let last = (h as usize / 2 - 1) * 4;
+            assert_eq!(&small.data()[0..4], &[40, 0, 0, 255]);
+            assert_eq!(&small.data()[last..last + 4], &[200, 0, 0, 255]);
+        }
     }
 }

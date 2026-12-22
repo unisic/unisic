@@ -108,7 +108,7 @@ fn press(e: &mut Editor, button: MouseButton, at: Point<Pixels>, to: Option<Poin
     let modifiers = Modifiers::default();
     e.mouse_down(&MouseDownEvent { button, position: at, modifiers, click_count: 1, first_mouse: false }, window, cx);
     if let Some(to) = to {
-        e.mouse_move(&MouseMoveEvent { position: to, pressed_button: Some(button), modifiers }, cx);
+        e.mouse_move(&MouseMoveEvent { position: to, pressed_button: Some(button), modifiers }, true, cx);
     }
     e.mouse_up(&MouseUpEvent { button, position: to.unwrap_or(at), modifiers, click_count: 1 }, cx);
 }
@@ -155,18 +155,21 @@ fn zoom(p: &mut Probe) -> String {
     p.need(fitted && fit < 1., format!("opened at zoom {fit:.2}, not fitted below 100%"));
     // The wheel of a mouse and the two fingers of a touchpad, each with Ctrl.
     let mut devices = 0;
-    for delta in [ScrollDelta::Lines(point(0., 1.)), ScrollDelta::Pixels(point(px(0.), px(120.)))] {
+    // A notch is 3 lines, and one step on every platform.
+    let notch = ScrollDelta::Lines(point(0., 3.));
+    let step = |before: f32, after: f32| (after / before - 1.2).abs() < 0.01;
+    for delta in [notch, ScrollDelta::Pixels(point(px(0.), px(120.)))] {
         let before = scale(p);
         p.on(|e, _, cx| wheel(e, delta, true, cx));
-        if scale(p) > before + 0.001 {
+        if step(before, scale(p)) {
             devices += 1;
         }
     }
-    p.need(devices == 2, format!("Ctrl+wheel zoomed on {devices} of 2 devices"));
+    p.need(devices == 2, format!("Ctrl+wheel zoomed one step on {devices} of 2 devices"));
     let before = scale(p);
-    p.on(|e, _, cx| wheel(e, ScrollDelta::Lines(point(0., 1.)), false, cx));
-    let ok = scale(p) > before + 0.001;
-    p.need(ok, "a bare wheel notch did not zoom");
+    p.on(|e, _, cx| wheel(e, notch, false, cx));
+    let ok = step(before, scale(p));
+    p.need(ok, "a bare wheel notch did not zoom one step");
     p.on(|e, window, cx| {
         e.command(Command::Fit, window, cx);
         e.command(Command::ToggleZoom, window, cx);
@@ -518,13 +521,17 @@ fn redact(p: &mut Probe) -> String {
         p.on(|e, _, cx| e.review_event(ReviewEvent::Kind("email", true), cx));
         let (_, bars, covered, rows) = state(p);
         p.need(bars == 2 && covered == 2 && rows == kinds + 2, format!("{name}: e-mail on gave {bars} bars, {rows} rows"));
-        p.on(|e, window, cx| {
-            let at = spot(e, [1200., 750.]);
-            press(e, MouseButton::Left, at, None, window, cx);
+        let drew = p.on(|e, window, cx| {
+            let (count, at, to) = (e.marks.items().len(), spot(e, [1200., 750.]), spot(e, [1400., 900.]));
+            press(e, MouseButton::Left, at, Some(to), window, cx);
             e.key(&keystroke("ctrl-a"), window, cx);
+            let pen = Tool::Pen.spec().key.map(|k| k.to_string()).unwrap_or_default();
+            e.key(&keystroke(&pen), window, cx);
+            e.marks.items().len() != count || e.drawing.tools.active != tool
         });
         let ok = state(p).0;
         p.need(ok, format!("{name}: a press on the picture or Ctrl+A closed the list"));
+        p.need(!drew, format!("{name}: a drag on the picture drew, or a tool key switched the tool, under the list"));
         p.on(|e, _, cx| {
             if let Some(group) = e.marks.redactions().first().map(|r| r.group) {
                 e.review_event(ReviewEvent::Finding(group, false), cx);

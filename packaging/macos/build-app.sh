@@ -3,6 +3,9 @@
 #
 #   packaging/macos/build-app.sh <unisic-gpui binary> <version> [out dir]
 #
+# <version> is what the binary itself says: "0.9.0-beta", or "0.9.0-beta-202612220100" for a
+# test build made with UNISIC_BUILD=202612220100.
+#
 # Contents/MacOS        unisic-gpui
 # Contents/Helpers      ffmpeg, ffprobe (found first: main.rs puts this folder at the head
 #                       of PATH). Not in MacOS: there macOS takes ffmpeg for the app itself
@@ -19,6 +22,10 @@ set -eu
 BIN=$1 VERSION=$2 OUT=${3:-dist}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 CACHE=${CACHE:-$HOME/Library/Caches/unisic-packaging}
+
+# The updater goes by the version in the file's name: a name the binary does not answer to
+# would be downloaded again and again.
+[ "$("$BIN" --version)" = "$VERSION" ] || { echo "$BIN is version $("$BIN" --version), not $VERSION" >&2; exit 2; }
 
 FFMPEG_BUILD=https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1
 FFMPEG_SHA=1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1
@@ -84,6 +91,7 @@ done
 # Ad hoc, the designated requirement is the cdhash, which every build changes: macOS
 # would drop the Screen Recording grant on each update. The bundle id keeps it.
 codesign --force -s - --requirements '=designated => identifier "app.unisic.UnisicGpui"' "$APP"
-ditto -c -k --keepParent "$APP" "$OUT/Unisic-$VERSION-macos-arm64.zip"
+# The name the updater looks for (feed.rs): unisic-gpui-<version>-macos-arm64.zip.
+ditto -c -k --keepParent "$APP" "$OUT/unisic-gpui-$VERSION-macos-arm64.zip"
 echo "$APP"
-echo "$OUT/Unisic-$VERSION-macos-arm64.zip"
+echo "$OUT/unisic-gpui-$VERSION-macos-arm64.zip"

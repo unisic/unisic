@@ -4,12 +4,12 @@
 //! when neither fits) or keeps the place overlayToolbarPosition names.
 
 use gpui::{
-    AnyElement, App, CursorStyle, DispatchPhase, FontWeight, MouseDownEvent, Rgba, Window, canvas, div, linear_color_stop, linear_gradient,
-    prelude::*, px,
+    AnyElement, App, CursorStyle, DispatchPhase, Div, FontWeight, MouseDownEvent, Rgba, Role, Stateful, Toggled, Window, canvas, div,
+    linear_color_stop, linear_gradient, prelude::*, px,
 };
 use std::rc::Rc;
 use unisic_i18n::{arg, tr, trc};
-use unisic_kit::{kit::*, theme::*};
+use unisic_kit::{kit::*, settings, theme::*};
 use unisic_tools::{
     Chip, Drawing, main_row,
     props::{self, CHIP, GAP, divider, tool_chip_for},
@@ -28,6 +28,87 @@ pub enum Action {
     Cancel,
     /// The selected marks go (the Delete shape chip).
     Delete,
+    /// A switch of `SOUND`, by its setting.
+    Sound(&'static str),
+}
+
+/// The Record page's two sound switches: glyph off and on, name and setting.
+pub const SOUND: [([&str; 2], &str, &str); 2] = [
+    (["line-volume-off", "line-volume"], "Record system audio", "recordSystemAudio"),
+    (["line-mic-off", "line-mic"], "Record microphone", "recordMicrophone"),
+];
+
+/// `SOUND`'s states where the Record page has the switches: for a video. A GIF has no sound.
+pub fn sound(purpose: super::Purpose, cx: &App) -> Option<[bool; 2]> {
+    (purpose == super::Purpose::Video).then(|| SOUND.map(|(_, _, name)| settings::flag(cx, name)))
+}
+
+/// The mode badge at the top of the screen, a video's with the sound switches in it: seen
+/// before anything is selected, where the toolbar only comes with a selection.
+pub fn badge(purpose: super::Purpose, sound: Option<[bool; 2]>, act: impl Fn(Action, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+    let tint = rgb(purpose.colour());
+    let act = Rc::new(act);
+    let height = BADGE[usize::from(sound.is_some())];
+    let switch = |((icons, name, setting), on): ((_, &'static str, &'static str), bool)| {
+        let act = act.clone();
+        let icons: [&'static str; 2] = icons;
+        div()
+            .id(setting)
+            .role(Role::Switch)
+            .aria_label(tr(name))
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .size(px(SWITCH))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(SWITCH / 2.))
+            .cursor_pointer()
+            .child(icon(icons[usize::from(on)], 20.).text_color(rgb(REC_BADGE_TEXT)))
+            .fade(setting, f32::from(u8::from(on)), ANIM_FAST, move |d, t, h| {
+                d.bg(alpha(REC_BADGE_TEXT, 0.22 * t + 0.12 * h)).when(h > 0., |d| d.child(hover_tip_over(tr(name).into(), h, SWITCH)))
+            })
+            .pressed(0.1)
+            .tab_stop(2., SWITCH / 2. - 2.)
+            .on_click(move |_, window, cx| act(Action::Sound(setting), window, cx))
+            .debug_selector(|| setting.into())
+    };
+    div()
+        .id("capture-mode")
+        .h(px(height))
+        .pl(px(12.))
+        .pr(px(if sound.is_some() { (height - SWITCH) / 2. - 1. } else { 12. }))
+        .gap(px(6.))
+        .flex()
+        .items_center()
+        .rounded(px(height / 2.))
+        .bg(REC_BADGE_BG)
+        .border_1()
+        .border_color(tint)
+        .child(icon(purpose.icon(), 13.).text_color(tint))
+        .child(txt(12.).font_weight(FontWeight::BOLD).text_color(rgb(REC_BADGE_TEXT)).child(purpose.label()))
+        .when_some(sound, |d, on| {
+            d.cursor(CursorStyle::Arrow).child(press_stop()).child(div().ml(px(2.)).w(px(1.)).h(px(20.)).bg(alpha(REC_BADGE_TEXT, 0.25))).children(SOUND.into_iter().zip(on).map(switch))
+        })
+}
+
+/// The overlay listens on the whole window; a press on what this is a child of must not
+/// start a selection. By bounds, not by hover: a disabled chip occludes the bar under it,
+/// and gpui calls nothing hovered after a key press until the pointer moves. Before the
+/// chips, so they still get the press.
+fn press_stop() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |bounds, _, window, _| {
+            window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && bounds.contains(&e.position) {
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
@@ -35,10 +116,16 @@ type Act = Rc<dyn Fn(Action, &mut Window, &mut App)>;
 /// The pill is its column plus 24 wide and 14 high.
 const PAD: (f32, f32) = (12., 7.);
 const ROW_GAP: f32 = 4.;
-const ICON_BUTTON: f32 = 38.;
 /// From the selection, and the least from the screen edge.
 const MARGIN: f32 = 12.;
 const EDGE: f32 = 8.;
+/// The mode badge's top, and its height plain and with the sound switches in it.
+pub const BADGE_TOP: f32 = 8.;
+const BADGE: [f32; 2] = [28., 40.];
+const SWITCH: f32 = 32.;
+/// The highest place of the bar that leaves the badge clear.
+pub const UNDER_BADGE: f32 = BADGE_TOP + BADGE[1] + EDGE;
+
 pub struct State<'a> {
     pub drawing: &'a Drawing,
     /// The options the bar shows: the selected mark's, else the active tool's.
@@ -52,6 +139,8 @@ pub struct State<'a> {
     pub can_scroll: bool,
     /// A screenshot's Read text button (not for Measure, Read text or a scrolling pick).
     pub read_text: bool,
+    /// The badge has the sound switches, so the bar keeps off it.
+    pub sound: bool,
     /// The glyph size, `props::OVERLAY_ICON`.
     pub icon: f32,
     /// editorIconStyle.
@@ -64,8 +153,9 @@ pub struct State<'a> {
 
 /// Where the pill of size `bar` goes for the selection `sel` (left, top, right, bottom)
 /// on a `screen`, all in logical pixels (toolbarX, toolbarY). `position` is "follow" or
-/// a fixed place such as "top-left" or "middle-center"; only "follow" avoids the selection.
-pub fn place(sel: [f32; 4], bar: (f32, f32), screen: (f32, f32), position: &str) -> (f32, f32) {
+/// a fixed place such as "top-left" or "middle-center"; only "follow" avoids the selection,
+/// and goes above it no higher than `top`.
+pub fn place(sel: [f32; 4], bar: (f32, f32), screen: (f32, f32), position: &str, top: f32) -> (f32, f32) {
     let clamp = |v: f32, bar: f32, size: f32| v.min(size - bar - EDGE).max(EDGE);
     let follow = position == "follow";
     let x = match () {
@@ -77,10 +167,9 @@ pub fn place(sel: [f32; 4], bar: (f32, f32), screen: (f32, f32), position: &str)
     let (below, above) = (sel[3] + MARGIN, sel[1] - bar.1 - MARGIN);
     let y = match () {
         _ if follow && below + bar.1 <= screen.1 - EDGE => below,
-        _ if follow && above >= EDGE => above,
+        _ if follow && above >= top => above,
         _ if follow => screen.1 - bar.1 - EDGE,
-        // Under the mode badge (top 8, 28 high).
-        _ if position.contains("top") => MARGIN + 44.,
+        _ if position.contains("top") => UNDER_BADGE,
         _ if position.contains("bottom") => screen.1 - bar.1 - MARGIN,
         _ => (screen.1 - bar.1) / 2.,
     };
@@ -102,6 +191,16 @@ fn lines(items: &[f32], width: f32) -> usize {
 
 fn natural(items: &[f32]) -> f32 {
     items.iter().sum::<f32>() + GAP * items.len().saturating_sub(1) as f32
+}
+
+/// The buttons beside the tools with their gaps: Read text, Scrolling capture and a
+/// divider, the `capture_w` wide confirm button and cancel.
+fn ends(state: &State, capture_w: f32) -> f32 {
+    let last = natural(&[capture_w, CHIP]);
+    if state.scroll {
+        return last;
+    }
+    GAP + if state.read_text { CHIP + GAP } else { 0. } + natural(&[CHIP, 1., last])
 }
 
 fn flow_height(lines: usize) -> f32 {
@@ -152,11 +251,10 @@ pub fn toolbar(
     // UButton compact: 14 px sides, a 16 px icon, 7 px gap, 13 px semibold text.
     let capture_w = (14. + 16. + 7. + text_width(window, confirm, FONT_S + 1., FontWeight::SEMIBOLD, None) + 14.).ceil();
     let max_bar = (screen.0 - 40.).max(200.);
-    let ends = if state.scroll { ICON_BUTTON + capture_w + GAP } else { 2. * ICON_BUTTON + capture_w + 3. * GAP };
-    let ends = ends + if state.read_text && !state.scroll { ICON_BUTTON + GAP } else { 0. };
+    let ends = ends(&state, capture_w);
     let flow_w = if state.scroll { 0. } else { natural(&flow_items).min(max_bar - ends).max(45.) };
     let flow_lines = lines(&flow_items, flow_w);
-    let row = (flow_w + ends, flow_height(flow_lines).max(ICON_BUTTON));
+    let row = (flow_w + ends, flow_height(flow_lines).max(CHIP));
 
     // The sub-row: the Shapes group's chips, Delete shape while a mark is selected and a
     // divider, then the tool's props.
@@ -193,7 +291,7 @@ pub fn toolbar(
     let sub_h = if sub.is_empty() { 0. } else { sub_lines as f32 * (line_h + GAP) - GAP + ROW_GAP };
 
     let bar = ((row.0.max(sub_w) + 2. * PAD.0).ceil(), (row.1 + sub_h + 2. * PAD.1).ceil());
-    let (x, y) = place(sel, bar, screen, state.position);
+    let (x, y) = place(sel, bar, screen, state.position, if state.sound { UNDER_BADGE } else { EDGE });
     let shadow = SHADOW.rgba();
     let shadow = Rgba { a: shadow.a * 0.6, ..shadow };
     // The colour popup hangs under the pill, or sits over it where the screen ends.
@@ -221,24 +319,7 @@ pub fn toolbar(
         .shadow(drop_shadow(shadow, 5., 28.))
         .opacity(0.97)
         .cursor(CursorStyle::Arrow)
-        // The overlay listens on the whole window; a press here must not start a selection.
-        // By bounds, not by hover: a disabled chip occludes the bar under it, and gpui calls
-        // nothing hovered after a key press until the pointer moves. First child, so the
-        // chips still get the press.
-        .child(
-            canvas(
-                |_, _, _| {},
-                |bounds, _, window, _| {
-                    window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Bubble && bounds.contains(&e.position) {
-                            cx.stop_propagation();
-                        }
-                    });
-                },
-            )
-            .absolute()
-            .inset_0(),
-        )
+        .child(press_stop())
         .child(
             div()
                 .flex()
@@ -248,24 +329,20 @@ pub fn toolbar(
                     d.child(div().w(px(flow_w)).flex().flex_wrap().items_center().gap(px(GAP)).children(flow))
                         .when(state.read_text, |d| {
                             d.child(
-                                icon_button("read-text", "ocr", 15., false)
-                                    .aria_label("Read text")
-                                    .aria_description("Open the selection in the editor to select and copy its text")
+                                tool_chip("ocr", state.icon, tr("Read text"), false, true)
+                                    .aria_description(tr("Open the selection in the editor to select and copy its text"))
                                     .on_click(on(Action::ReadText)),
                             )
                         })
-                        .child(if state.can_scroll {
-                            icon_button("scroll", "chevron-down", 15., false)
-                                .aria_label(tr("Scrolling capture"))
+                        .child(
+                            tool_chip("line-scroll", state.icon, tr("Scrolling capture"), false, state.can_scroll)
                                 .aria_description(tr("Capture long screenshot by scrolling"))
-                                .on_click(on(Action::Scroll))
-                                .into_any_element()
-                        } else {
-                            icon_button_inert("scroll", "chevron-down", 15.).into_any_element()
-                        })
+                                .when(state.can_scroll, |c| c.on_click(on(Action::Scroll))),
+                        )
+                        .child(divider())
                 })
                 .child(button("capture", confirm, "checkmark", Variant::Filled, true).aria_description(tr("Space or Enter also confirms")).on_click(on(Action::Confirm)))
-                .child(icon_button("cancel", "close", 15., false).aria_label(tr("Cancel")).aria_description(tr("Escape also cancels")).on_click(on(Action::Cancel))),
+                .child(tool_chip("close", state.icon - 2., tr("Cancel"), false, true).aria_description(tr("Escape also cancels")).on_click(on(Action::Cancel))),
         )
         .when(!sub.is_empty(), |d| {
             d.child(div().w(px(sub_w)).flex().flex_wrap().justify_center().items_center().gap(px(GAP)).children(sub.into_iter().map(|s| s.0)))
@@ -281,7 +358,7 @@ mod tests {
     const BAR: (f32, f32) = (900., 54.);
 
     fn follow(sel: [f32; 4]) -> (f32, f32) {
-        place(sel, BAR, SCREEN, "follow")
+        place(sel, BAR, SCREEN, "follow", EDGE)
     }
 
     #[test]
@@ -307,14 +384,21 @@ mod tests {
 
     #[test]
     fn fixed_positions_keep_their_place_whatever_the_selection() {
-        let at = |position| place([500., 200., 1100., 600.], BAR, SCREEN, position);
+        let at = |position| place([500., 200., 1100., 600.], BAR, SCREEN, position, EDGE);
         assert_eq!(at("top-left"), (12., 56.));
         assert_eq!(at("top-center"), (510., 56.));
         assert_eq!(at("middle-right"), (1920. - 900. - 12., 513.));
         assert_eq!(at("bottom-center"), (510., 1080. - 54. - 12.));
         assert_eq!(at("middle-center"), at("nonsense"));
         // Wider than the screen allows: still 8 px in.
-        assert_eq!(place([0.; 4], (1910., 54.), SCREEN, "top-right").0, 8.);
+        assert_eq!(place([0.; 4], (1910., 54.), SCREEN, "top-right", EDGE).0, 8.);
+    }
+
+    #[test]
+    fn a_bar_above_the_selection_keeps_off_the_sound_switches() {
+        let above = |top: f32| place([500., 120., 1100., 1060.], BAR, SCREEN, "follow", top).1;
+        assert_eq!((above(EDGE), above(UNDER_BADGE)), (54., 1080. - 54. - 8.));
+        assert_eq!(place([500., 122., 1100., 1060.], BAR, SCREEN, "follow", UNDER_BADGE).1, UNDER_BADGE);
     }
 
     #[test]

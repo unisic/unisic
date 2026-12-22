@@ -5,11 +5,11 @@
 use unisic_i18n::{tr, trc};
 use crate::toggled;
 use gpui::{
-    AnyElement, Bounds, Context, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba,
-    Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
+    AccessibleAction, AnyElement, App, Bounds, Context, DispatchPhase, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba,
+    Role, Toggled, Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 use std::time::Instant;
-use unisic_kit::{anim::Tween, kit::*, settings, theme::*};
+use unisic_kit::{anim::Tween, feedback::{TIP_DELAY, tip}, kit::*, settings, theme::*};
 
 /// allActions: the id and the icon. The order here is the one for ids the setting leaves out.
 const ACTIONS: [(&str, &str); 9] = [
@@ -23,6 +23,25 @@ const ACTIONS: [(&str, &str); 9] = [
     ("trim", "cut"),
     ("delete", "edit-delete"),
 ];
+
+/// allActions' label: the tip on hover and the name a screen reader says.
+fn label(id: &str) -> &'static str {
+    match id {
+        "edit" => tr("Edit"),
+        "copy" => tr("Copy image"),
+        "link" => tr("Copy link"),
+        "qr" => tr("Show QR code"),
+        "folder" => tr("Show in folder"),
+        "upload" => tr("Upload"),
+        "ocr" => tr("Copy text (OCR)"),
+        "trim" => trc("UNotifPreview", "Trim recording"),
+        _ => tr("Delete"),
+    }
+}
+
+fn toggle(id: &str, cx: &mut App) {
+    settings::update(cx, |s| s.set_hidden_notif_actions(&toggled(&s.hidden_notif_actions(), id)));
+}
 
 const HEIGHT: f32 = 196.;
 const INSET: f32 = 14.;
@@ -211,6 +230,13 @@ impl NotifPreview {
                 div().relative().left(px(dx)).top(px(dy)).child(
                     div()
                         .id(("notif-action", slot))
+                        .role(Role::CheckBox)
+                        .aria_label(label(id))
+                        .aria_description(if off { tr("Hidden from the card") } else { tr("Shown on the card. Drag to reorder.") })
+                        .aria_toggled(if off { Toggled::False } else { Toggled::True })
+                        .on_a11y_action(AccessibleAction::Click, move |_, _, cx| toggle(id, cx))
+                        // None over the button being dragged.
+                        .when(self.drag.is_none(), |d| d.tooltip(tip(label(id))).tooltip_show_delay(TIP_DELAY))
                         .relative()
                         .size(px(size))
                         .flex()
@@ -287,9 +313,7 @@ impl NotifPreview {
                         let Some(drag) = this.drag.take() else { return };
                         let order = drag.order.join(",");
                         let id = drag.order[drag.slot];
-                        settings::update(cx, |s| {
-                            if drag.active { s.set_notification_action_order(&order) } else { s.set_hidden_notif_actions(&toggled(&s.hidden_notif_actions(), id)) }
-                        });
+                        if drag.active { settings::update(cx, |s| s.set_notification_action_order(&order)); } else { toggle(id, cx) }
                         cx.notify();
                     })
                     .ok();

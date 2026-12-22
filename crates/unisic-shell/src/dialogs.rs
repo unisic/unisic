@@ -22,8 +22,6 @@ pub enum Dialog {
     Notes,
     /// UShortcutsHelp: Ctrl+/ in the main window.
     Shortcuts,
-    /// UUpdatePrompt: "Install now?" for a native package, once per found version.
-    Update,
 }
 
 /// Main.qml's shortcutsHelp model; keep it in step with the window's key bindings.
@@ -138,7 +136,7 @@ fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path, 
     if let Some(blur) = blur {
         out += &format!("Force blur (Better Blur): {blur}\n");
     }
-    let card = capable("layer-shell") || std::env::var_os("DISPLAY").is_some();
+    let card = capable("custom-card");
     let why_no_card = if std::env::var_os("WAYLAND_DISPLAY").is_none() {
         " (no layer-shell on X11 and no X display for the helper)"
     } else if env("XDG_CURRENT_DESKTOP").to_lowercase().contains("cosmic") {
@@ -222,19 +220,41 @@ fn first_line(exe: &std::path::Path) -> Option<String> {
 /// What "Copy diagnostics" puts on the clipboard. Without the app (a smoke check) the
 /// hotkey backend reads "(none)".
 pub fn diagnostics_text(cx: Option<&App>) -> String {
+    gather_diagnostics(cx)()
+}
+
+/// "Copy diagnostics" and, `with_log`, "Copy with log": gathered off the app's thread,
+/// then put on the clipboard and said in a toast.
+pub fn copy_diagnostics(with_log: bool, cx: &mut App) {
+    let gather = gather_diagnostics(Some(cx));
+    cx.spawn(async move |cx| {
+        let text = cx.background_spawn(async move { if with_log { crate::logview::with_log(gather()) } else { gather() } }).await;
+        cx.update(|cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            crate::toast(if with_log { tr("Diagnostics and log copied") } else { tr("Diagnostics copied") }, cx);
+        });
+    })
+    .detach();
+}
+
+/// `diagnostics_text` as the part that asks the bus and ffmpeg, to run off the app's
+/// thread: only what needs the app is read here.
+fn gather_diagnostics(cx: Option<&App>) -> impl FnOnce() -> String + Send + 'static {
     let backend = cx.map_or("(none)", crate::hotkeys::backend_name);
     let config = cx.map_or_else(|| unisic_settings::config_dir().join("unisic.conf"), |cx| unisic_kit::settings::get(cx).path().to_owned());
-    let blur = on_session_bus("org.kde.KWin").then(|| match crate::forceblur::loaded_group() {
-        Some(group) => crate::forceblur::blurs(group, capable("layer-shell")).unwrap_or_else(|| "loaded, leaves Unisic alone".into()),
-        None => "not loaded".into(),
-    });
-    // capCursorMetadata: only Linux has a recording source to ask.
-    #[cfg(target_os = "linux")]
-    let metadata = unisic_record::portal::cursor_metadata();
-    #[cfg(not(target_os = "linux"))]
-    let metadata = false;
-    let cursor = [unisic_capture::next_backend().1, metadata];
-    diagnostics(&std::env::var_os("PATH").unwrap_or_default(), backend, &config, blur.as_deref(), cursor)
+    move || {
+        let blur = on_session_bus("org.kde.KWin").then(|| match crate::forceblur::loaded_group() {
+            Some(group) => crate::forceblur::blurs(group, capable("layer-shell")).unwrap_or_else(|| "loaded, leaves Unisic alone".into()),
+            None => "not loaded".into(),
+        });
+        // capCursorMetadata: Linux has a recording source to ask, Windows reads the pointer itself.
+        #[cfg(target_os = "linux")]
+        let metadata = unisic_record::portal::cursor_metadata();
+        #[cfg(not(target_os = "linux"))]
+        let metadata = cfg!(windows);
+        let cursor = [unisic_capture::next_backend().1, metadata];
+        diagnostics(&std::env::var_os("PATH").unwrap_or_default(), backend, &config, blur.as_deref(), cursor)
+    }
 }
 
 /// Opens a dialog on request (Settings): closing it latches nothing.
@@ -246,9 +266,19 @@ fn open(dialog: Dialog, mark_seen: bool, cx: &mut App) {
     if !cx.has_global::<Shell>() {
         return;
     }
-    let recording = dialog != Dialog::Welcome || recording_available();
+    if dialog == Dialog::Welcome {
+        // The portal may take seconds to start: the last answer stands until this one.
+        cx.spawn(async |cx| {
+            let present = cx.background_spawn(async { recording_available() }).await;
+            cx.update(|cx| {
+                cx.global_mut::<Shell>().recording_available = present;
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+    }
     let shell = cx.global_mut::<Shell>();
-    (shell.dialog, shell.mark_seen, shell.step, shell.recording_available) = (Some(dialog), mark_seen, 0, recording);
+    (shell.dialog, shell.mark_seen, shell.step) = (Some(dialog), mark_seen, 0);
     if dialog == Dialog::SystemCheck {
         shell.system_rows = path_report();
     }
@@ -383,8 +413,9 @@ pub fn capable(what: &str) -> bool {
     match what {
         "notifications" => notifications,
         "layer-shell" => layer_shell,
-        // capCustomNotification: layer shell, an X server for the helper's card, or Windows' pop-up.
-        "custom-card" => cfg!(windows) || layer_shell || std::env::var_os("DISPLAY").is_some(),
+        // capCustomNotification: layer shell, an X server for the helper's card, or the pop-up
+        // window Windows and macOS put where it is asked for.
+        "custom-card" => !cfg!(target_os = "linux") || layer_shell || std::env::var_os("DISPLAY").is_some(),
         "record-border" => border,
         "kwin-record" => kwin,
         "screencast-portal" => portal,
@@ -483,7 +514,6 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let body = match dialog {
         Dialog::SystemCheck => system_check(&cx.global::<Shell>().system_rows),
         Dialog::Shortcuts => shortcuts(),
-        Dialog::Update => update_prompt(&cx.try_global::<unisic_update::Updater>().map(|up| up.latest.clone()).unwrap_or_default()),
         Dialog::Welcome => {
             let read = Some(unisic_kit::settings::theme_files(cx));
             if cx.global::<Shell>().themes.0 != read {
@@ -494,7 +524,7 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
                 cx.global_mut::<Shell>().themes = (read, ids, names.leak());
             }
             let preview = cx.try_global::<crate::welcome::CardPreview>().map(|p| p.0.clone());
-            crate::welcome::body(cx.global::<Shell>(), preview).into_any_element()
+            crate::welcome::body(cx.global::<Shell>(), preview, cx).into_any_element()
         }
         Dialog::Log => {
             let view = cx.global::<Shell>().log.clone().unwrap_or_else(|| cx.new(crate::logview::LogView::new));
@@ -527,7 +557,6 @@ fn identity(dialog: Dialog, step: usize) -> (String, Option<String>) {
     match dialog {
         Dialog::SystemCheck => (tr("System check").into(), None),
         Dialog::Shortcuts => (tr("Keyboard shortcuts").into(), None),
-        Dialog::Update => (tr("Update available").into(), None),
         Dialog::Log => (trc("SettingsPage", "Activity log").into(), None),
         Dialog::Notes => (arg(tr("What's new in Unisic %1"), &[&crate::notes::version()]), None),
         Dialog::Welcome => {
@@ -596,80 +625,8 @@ fn system_check(rows: &[(&'static str, bool, String)]) -> AnyElement {
                 .flex()
                 .justify_end()
                 .gap(px(SPACING_S))
-                .child(button("system-check-copy", tr("Copy diagnostics"), "", Variant::Ghost, true).on_click(|_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(diagnostics_text(Some(cx))));
-                    crate::toast(tr("Diagnostics copied"), cx);
-                }))
+                .child(button("system-check-copy", tr("Copy diagnostics"), "", Variant::Ghost, true).on_click(|_, _, cx| copy_diagnostics(false, cx)))
                 .child(button("system-check-close", tr("Got it"), "", Variant::Filled, true).on_click(|_, _, cx| close(cx))),
-        );
-    div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .p(px(SPACING_XL))
-        .bg(MODAL_SCRIM)
-        .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
-        .child(card)
-        .into_any_element()
-}
-
-fn update_prompt(version: &str) -> AnyElement {
-    let badge = div().size(px(36.)).flex_none().flex().items_center().justify_center().rounded(px(RADIUS_M)).bg(alpha(ACCENT, 0.16));
-    let pill = div()
-        .h(px(22.))
-        .px(px(8.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .rounded(px(11.))
-        .bg(alpha(ACCENT, 0.14))
-        .border_1()
-        .border_color(alpha(ACCENT, 0.35))
-        .text_size(px(FONT_S))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(rgb(ACCENT));
-    let card = div()
-        .id("update-prompt")
-        .w(px(440.))
-        .max_w_full()
-        .max_h_full()
-        .overflow_y_scroll()
-        .p(px(SPACING_XL))
-        .flex()
-        .flex_col()
-        .gap(px(SPACING_L))
-        .rounded(px(RADIUS_L))
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(DIVIDER)
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(SPACING_M))
-                .child(badge.child(icon("star-filled", 20.).text_color(rgb(ACCENT))))
-                .child(div().text_size(px(FONT_L)).font_weight(gpui::FontWeight::SEMIBOLD).child(tr("Update available")))
-                .child(pill.child(arg(tr("v%1"), &[&version]))),
-        )
-        .child(div().text_color(TEXT_SECONDARY).child(arg(tr("Unisic %1 is available. Install it now?"), &[&version])))
-        .child(
-            div()
-                .text_size(px(FONT_S))
-                .text_color(TEXT_TERTIARY)
-                .child(tr("\"Install now\" opens a terminal that puts the new version's AppImage in your home folder, where it updates itself. No password is needed.")),
-        )
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(px(SPACING_M))
-                .child(button("update-later", tr("Later"), "", Variant::Tonal, true).on_click(|_, _, cx| close(cx)))
-                .child(button("update-install", tr("Install now"), "", Variant::Filled, true).on_click(|_, _, cx| {
-                    unisic_update::install_via_script(cx);
-                    close(cx);
-                })),
         );
     div()
         .size_full()
@@ -685,7 +642,7 @@ fn update_prompt(version: &str) -> AnyElement {
 
 fn shortcuts() -> AnyElement {
     let rows = SHORTCUTS.into_iter().map(|(keys, label)| {
-        let label = if cfg!(target_os = "macos") { trc("Main", label).replace("Ctrl+", unisic_kit::kit::CMD) } else { trc("Main", label).to_owned() };
+        let label = unisic_kit::kit::chords(trc("Main", label));
         let caps = keys.iter().enumerate().flat_map(|(i, key)| {
             let plus = (i > 0).then(|| div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child("+").into_any_element());
             let cap = div()
@@ -787,6 +744,9 @@ mod tests {
         let text = diagnostics(dir.as_os_str(), "portal", std::path::Path::new("/cfg/settings.json"), Some("not loaded"), [true, false]);
         assert!(text.contains("\nKWin on bus: yes\nForce blur (Better Blur): not loaded\n\n[Capabilities]\n"), "{text}");
         assert!(text.contains("\nScreenshot cursor: yes\nCursor metadata: no\nVideo playback: "), "{text}");
+        // Windows and macOS put the card's window where it is asked for.
+        #[cfg(not(target_os = "linux"))]
+        assert!(text.contains("\nCustom notification card: yes\n"), "{text}");
         // Windows zips with its own code: no zip row there.
         assert!(text.contains("zip: MISSING\n") != cfg!(windows), "{text}");
         assert!(text.contains(&format!("curl: {}\n", curl.display())), "{text}");
@@ -825,6 +785,51 @@ mod tests {
         cx.run_until_parked();
         assert!(log.upgrade().is_none(), "the log view outlived the window and keeps polling");
         assert_eq!(cx.update(|cx| cx.global::<Shell>().dialog), Some(Dialog::Log), "the dialog is still open for the window's return");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[gpui::test]
+    fn the_intro_changes_where_captures_are_saved(cx: &mut gpui::TestAppContext) {
+        struct Page;
+        impl Render for Page {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().children(overlay(window, cx))
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("unisic-dialogs-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (shots, clips) = (dir.join("shots"), dir.join("clips"));
+        std::fs::create_dir_all(&shots).unwrap();
+        cx.update(|cx| {
+            Shell::install_for_test(&dir.join("unisic.conf"), cx);
+            unisic_kit::settings::set(cx, "saveDirectory", shots.to_string_lossy().into_owned());
+            show(Dialog::Welcome, cx);
+            cx.global_mut::<Shell>().step = 2;
+        });
+        let (_, cx) = cx.add_window_view(|_, _| Page);
+        cx.simulate_resize(gpui::size(px(1000.), px(800.)));
+        cx.run_until_parked();
+        let press = |name: &'static str, cx: &mut gpui::VisualTestContext| {
+            let b = cx.debug_bounds(name).expect(name);
+            cx.simulate_click(b.center(), Default::default());
+            cx.run_until_parked();
+            assert!(cx.did_prompt_for_paths(), "{name}");
+        };
+        let saved = |name: &str, cx: &mut gpui::VisualTestContext| cx.update(|_, cx| unisic_kit::settings::text(cx, name));
+        // Canceled, nothing changes.
+        press("welcome-shots", cx);
+        cx.simulate_path_prompt_response(|asked| {
+            assert!(asked.directories && !asked.files && !asked.multiple);
+            assert_eq!(asked.directory.as_deref(), Some(shots.as_path()));
+            None
+        });
+        cx.run_until_parked();
+        assert_eq!(saved("saveDirectory", cx), shots.to_string_lossy());
+        press("welcome-clips", cx);
+        cx.simulate_path_prompt_response(|_| Some(vec![clips.clone()]));
+        cx.run_until_parked();
+        assert_eq!(saved("clipSaveDirectory", cx), clips.to_string_lossy());
+        assert_eq!(saved("saveDirectory", cx), shots.to_string_lossy());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

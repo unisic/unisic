@@ -239,19 +239,15 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
         crate::through::no_frame(window);
         cx.new(|cx: &mut Context<Card>| {
             ticking(dev, window, cx);
+            cx.on_release(|card, cx| card.capture.drop_scratch(cx)).detach();
             Card { capture, history, thumb, style, hidden, order, hide, hovered: false, exited: None, drained: None, dragging: false, copied: 0, linked: 0, sent, menu: None, popup: None, can_pick, remote: None }
         })
     };
-    // CardSurface_win.cpp: the pointer's screen, and its work area so the taskbar stays
-    // clear. gpui's pop-up is the tool window kept on top and shown without activation.
-    #[cfg(windows)]
-    let display = unisic_capture::pointer_display().and_then(|id| cx.find_display(gpui::DisplayId::new(id)));
-    #[cfg(not(windows))]
-    let display = None::<std::rc::Rc<dyn gpui::PlatformDisplay>>;
-    let display_id = display.as_ref().map(|d| d.id());
+    // CardSurface_win.cpp: the work area, so the taskbar stays clear. gpui's pop-up is the
+    // tool window kept on top and shown without activation. The screen is set below.
     let options_for = |kind, origin| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, window_size))),
-        display_id,
+        display_id: None,
         kind,
         focus: false,
         show: true,
@@ -269,7 +265,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     // Without layer shell and without the helper, a pop-up window in the screen's corner,
     // which Windows and X11 place as asked and a Wayland compositor places where it likes.
     let over_dock = options.popup_over_dock;
-    let screen = display.map(|d| work_area(&*d, over_dock)).or_else(|| cx.primary_display().map(|d| d.bounds())).unwrap_or_default();
+    let screen = cx.primary_display().map(|d| work_area(&*d, over_dock)).unwrap_or_default();
     let at = origin(position, edge, screen, window_size);
     let mut fallback = options_for(if plain { WindowKind::Normal } else { WindowKind::PopUp }, at);
     #[cfg(target_os = "linux")]
@@ -294,13 +290,18 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     #[cfg(not(target_os = "linux"))]
     let mut layered = options_for(WindowKind::PopUp, at);
     let position = position.to_string();
+    let on_primary = options.popup_on_primary;
     cx.spawn(async move |cx| {
         // NotificationManager::screenUnderCursor: the card comes up where the pointer is.
-        let spot = cx.background_spawn(async { unisic_capture::pointer_screen() }).await;
-        if let Some(display) = spot.and_then(|(name, geometry, _)| cx.update(|cx| crate::region::display_for(&name, geometry, &cx.displays()))) {
-            layered.display_id = Some(display.id());
+        let spot = cx.background_spawn(async move { if on_primary { unisic_capture::primary_screen() } else { unisic_capture::pointer_screen() } }).await;
+        if let Some((name, geometry, _)) = spot {
+            let display = cx.update(|cx| crate::region::display_for(&name, geometry, &cx.displays()));
+            layered.display_id = display.as_ref().map(|d| d.id());
             fallback.display_id = layered.display_id;
-            fallback.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin(&position, edge, work_area(&*display, over_dock), window_size), window_size)));
+            // gpui knows X11 as one display, so there a monitor beside others is its geometry.
+            let [x, y, w, h] = geometry.map(|v| px(v as f32));
+            let screen = display.map_or(Bounds::new(point(x, y), size(w, h)), |d| work_area(&*d, over_dock));
+            fallback.window_bounds = Some(WindowBounds::Windowed(Bounds::new(origin(&position, edge, screen, window_size), window_size)));
         }
         let mut opened = Err(None);
         if layer {
@@ -334,12 +335,13 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
 /// the helper's is asked to do. False when the helper did not start.
 #[cfg(target_os = "linux")]
 fn show_in_helper(capture: &Capture, history: &Entity<Vec<Entry>>, options: &Options, cx: &mut App) -> bool {
-    use crate::helper::{Helper, screen_args};
+    use crate::helper::{Helper, PRIMARY, screen_args};
     let Some(thumb) = thumb_file(capture) else { return false };
     let kind = capture.entry.as_ref().map_or("image", |e| e.kind.as_str()).to_string();
     let card = [&options.popup_style, &options.popup_hidden_actions, &options.popup_action_order, &options.popup_secs.to_string(), &options.popup_position, &options.popup_margin.to_string(), &kind, &thumb.display().to_string()];
     // No screen named: the helper takes the one under the pointer.
-    let args = std::iter::once(HELPER.to_string()).chain(screen_args(None)).chain(card.map(String::clone));
+    let screen = options.popup_on_primary.then_some((PRIMARY, [0; 4]));
+    let args = std::iter::once(HELPER.to_string()).chain(screen_args(screen)).chain(card.map(String::clone));
     let mut helper = match Helper::spawn(args) {
         Ok(helper) => helper,
         Err(e) => {
@@ -376,6 +378,7 @@ fn show_in_helper(capture: &Capture, history: &Entity<Vec<Entry>>, options: &Opt
             let _ = std::fs::remove_file(thumb);
         })
         .detach();
+        cx.on_release(|card, cx| card.capture.drop_scratch(cx)).detach();
         Card {
             capture,
             history,
@@ -410,7 +413,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
         eprintln!("unisic-gpui: helper: {e}");
         cx.quit()
     };
-    let monitor = match helper::monitor(args) {
+    let monitor = match helper::work_area(args) {
         Ok(monitor) => monitor.map(|v| px(v as f32)),
         Err(e) => return fail(e, cx),
     };
@@ -483,7 +486,8 @@ pub fn run_helper(args: &[String], cx: &mut App) {
 /// off or has nowhere to go: Open, Copy, Upload and Delete, and a click on it opens.
 pub fn notify(mut capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx: &mut App) {
     dismiss(cx);
-    let thumb = thumb_file(&capture);
+    // Only Linux's notifications take a picture.
+    let thumb = if cfg!(target_os = "linux") { thumb_file(&capture) } else { None };
     let note = unisic_shell::notify::Capture {
         thumb: thumb.as_deref().map(unisic_after::clipboard::file_uri),
         file: capture.file.as_deref().map(unisic_after::clipboard::file_uri),

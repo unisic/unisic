@@ -58,7 +58,7 @@ impl Area {
 }
 
 pub fn next_backend() -> (String, bool) {
-    ("GDI".into(), false)
+    ("GDI".into(), true)
 }
 
 pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
@@ -80,13 +80,13 @@ pub fn active_window() -> Option<[i32; 4]> {
     Some([r.left, r.top, r.right - r.left, r.bottom - r.top])
 }
 
-pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
+pub fn capture_monitors(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
     let _dpi = DpiAware::enter();
     monitors()
         .into_iter()
         .map(|(name, r)| {
             let geometry = [r.left, r.top, r.right - r.left, r.bottom - r.top];
-            grab(r, false).map(|image| Monitor { name, geometry, image })
+            grab(r, cursor).map(|image| Monitor { name, geometry, image })
         })
         .collect::<Result<_, _>>()
         .map_err(|why| CaptureError { tried: vec![("GDI", why)] })
@@ -142,13 +142,6 @@ fn pointer_monitor() -> RECT {
         }
     }
     virtual_screen()
-}
-
-/// The handle of the monitor under the pointer, the number gpui names a display by.
-pub fn pointer_display() -> Option<u64> {
-    let _dpi = DpiAware::enter();
-    let mut at = POINT::default();
-    unsafe { (GetCursorPos(&raw mut at) != 0).then(|| MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST) as u64) }
 }
 
 /// Every monitor as gpui's Windows display gives it: the GDI device name, the rect over

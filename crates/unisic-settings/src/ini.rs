@@ -175,9 +175,10 @@ fn variant(value: &str) -> Option<Value> {
                 Some('t') => '\t',
                 Some('v') => '\x0b',
                 Some('x') => {
-                    let mut code = 0;
+                    let mut code = 0u32;
                     while let Some(d) = chars.peek().and_then(|c| c.to_digit(16)) {
-                        code = code * 16 + d;
+                        // Saturated, a damaged run of digits is no char and is dropped.
+                        code = code.saturating_mul(16).saturating_add(d);
                         chars.next();
                     }
                     let Some(c) = char::from_u32(code) else { continue };
@@ -186,7 +187,7 @@ fn variant(value: &str) -> Option<Value> {
                 Some(d @ '0'..='7') => {
                     let mut code = d.to_digit(8).unwrap_or(0);
                     while let Some(d) = chars.peek().and_then(|c| c.to_digit(8)) {
-                        code = code * 8 + d;
+                        code = code.saturating_mul(8).saturating_add(d);
                         chars.next();
                     }
                     let Some(c) = char::from_u32(code) else { continue };
@@ -233,6 +234,12 @@ mod tests {
         assert!(!v.contains_key("record/raw"));
         assert_eq!(v["record/at"], "@home");
         assert_eq!(v["record/sub/key"], "1");
+    }
+
+    #[test]
+    fn an_escape_too_long_for_a_char_is_dropped() {
+        let v = read("a=x\\x1234567890y\nb=x\\7777777777777y\nc=\\x0000000041\n");
+        assert_eq!((&v["General/a"], &v["General/b"], &v["General/c"]), (&json!("xy"), &json!("xy"), &json!("A")));
     }
 
     #[test]

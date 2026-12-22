@@ -31,11 +31,12 @@ pub(super) fn fake() -> Option<((u32, u32), u64)> {
     Some(((w.trim().parse().ok()?, h.trim().parse().ok()?), ms.trim().parse().ok()?))
 }
 
-/// The monitors to select on: every screen frozen, or the fake one.
-pub fn freeze() -> Result<Vec<Monitor>, CaptureError> {
+/// The monitors to select on: every screen frozen, with the pointer when `cursor`, or the
+/// fake one.
+pub fn freeze(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
     let Some(((w, h), _)) = fake() else {
         super::ask_active_window();
-        return unisic_capture::capture_monitors();
+        return unisic_capture::capture_monitors(cursor);
     };
     // Colour ramps under a 64 px grid: easy to tell apart from any real screen.
     let image = Image::from_fn(w, h, |x, y| {

@@ -9,12 +9,13 @@ mod search;
 mod smoke;
 
 use gpui::{
-    AnimationExt as _, AnyView, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Div, Entity, FocusHandle,
+    AnimationExt as _, AnyView, AnyWindowHandle, App, AppContext, AssetSource, Bounds, Context, CursorStyle, Div, Entity, FocusHandle,
     FontWeight, Global, KeyBinding, MouseButton, Pixels, Point, QuitMode, ResizeEdge, ScrollHandle, SharedString, Stateful,
     TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, actions, div, img,
     prelude::*, px, relative, size,
 };
 use gpui_platform::application;
+use page_capture::Aside;
 use pages::Page;
 use unisic_i18n::{tr, trc};
 use std::{borrow::Cow, cell::Cell, path::{Path, PathBuf}, rc::Rc, time::Duration};
@@ -61,6 +62,8 @@ struct Unisic {
     system_decoration: bool,
     // windowGlass as last asked of the platform.
     glass: gpui::WindowBackgroundAppearance,
+    // What the last capture had this window do, to be undone as it was done.
+    aside: Aside,
     // HeaderSearch's width, measured from the last frame: it gives way to the pills.
     search_width: Rc<Cell<f32>>,
 }
@@ -559,7 +562,7 @@ impl Render for Unisic {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The compositor may refuse client decorations; then it draws the title bar
         // and the buttons, like Main.qml with useSystemDecoration on.
-        if cx.try_global::<page_capture::HiddenForCapture>().is_some_and(|h| h.0) {
+        if self.aside == Aside::Down {
             return div().id("unisic").track_focus(&self.focus);
         }
         let system = unisic_kit::settings::get(cx).use_system_decoration();
@@ -753,8 +756,10 @@ struct Main {
     // Asked for and not up yet: a second Show must not open a second window.
     opening: bool,
     /// The window went to the tray (Ctrl+W, or close to tray): closing the last other
-    /// window then leaves the app there.
+    /// window then leaves the app there. A `--tray-only` start is parked too.
     parked: bool,
+    /// The editor windows open: a closed one can no longer be asked what it was.
+    editors: Vec<gpui::WindowId>,
     /// The heap handed back a moment after a window closes; a newer close replaces it.
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     trim: Option<gpui::Task<()>>,
@@ -792,6 +797,60 @@ fn busy(cx: &mut App) -> bool {
     replay || page_record::session::status(cx).is_some()
 }
 
+/// What follows once the last editor has closed, after Main.qml's onEditorWindowsOpenChanged.
+#[derive(Debug, PartialEq)]
+enum Stranded {
+    /// There is a way back, a window or the tray, or a capture is being taken. Its save (a
+    /// file dialog too) counts nowhere, so once one began the app stays, as Main.qml's does.
+    No,
+    /// None, but work or another window is still up.
+    Later,
+    Quit,
+}
+
+/// The one rule for ending by itself: only an editor held the app open (the main window was
+/// closed over it), and no tray shows. An overlay, a card, a preview or the trim window
+/// closing never asks. `up`: work under way or a window left.
+fn stranded(main: bool, to_tray: bool, editors: usize, capturing: bool, up: bool) -> Stranded {
+    if capturing || main || to_tray || editors > 0 {
+        Stranded::No
+    } else if up {
+        Stranded::Later
+    } else {
+        Stranded::Quit
+    }
+}
+
+fn stranded_now(cx: &mut App) -> Stranded {
+    let up = !cx.windows().is_empty() || busy(cx) || page_record::saving().is_some() || unisic_upload::in_flight().is_some();
+    let capturing = page_capture::in_flight(cx);
+    let (shell, main) = (cx.global::<unisic_shell::Shell>(), cx.global::<Main>());
+    // Unlike Main.qml, a window parked with Ctrl+W stays parked.
+    let to_tray = shell.tray_shown && (shell.options.close_to_tray || main.parked);
+    stranded(main.opening || main.window.is_some(), to_tray, main.editors.len(), capturing, up)
+}
+
+/// Quits once nothing has been up for 2 s: a shot taken just before is still on its way to
+/// its file and card. Looks twice a second and only until there is a way back.
+fn last_editor_closed(cx: &mut App) {
+    cx.spawn(async |cx| {
+        let mut quiet = 0;
+        loop {
+            match cx.update(stranded_now) {
+                Stranded::No => return,
+                Stranded::Later => quiet = 0,
+                Stranded::Quit if quiet < 4 => quiet += 1,
+                Stranded::Quit => {
+                    unisic_log::set_quit_reason("last editor closed with no window and no tray");
+                    return cx.update(|cx| cx.quit());
+                }
+            }
+            cx.background_executor().timer(Duration::from_millis(500)).await;
+        }
+    })
+    .detach();
+}
+
 /// autoRestartBlockers, in its order. A capture and its selection overlay are one flag
 /// here, so "selection overlay open" has no line of its own.
 fn blockers(recording: bool, capturing: bool, editors: usize, window: bool) -> Vec<&'static str> {
@@ -809,7 +868,7 @@ fn restart_blockers(cx: &mut App) -> Vec<&'static str> {
 }
 
 fn editors(cx: &App) -> usize {
-    cx.windows().iter().filter(|w| w.downcast::<page_edit::editor::Editor>().is_some()).count()
+    cx.global::<Main>().editors.len()
 }
 
 /// Carries out `verdict`; true when the window may go.
@@ -878,13 +937,27 @@ fn open_window(start: Page, cx: &mut App) {
                 // hideWindowOnCapture takes the window off the screen, not only what it
                 // draws: a recording has it down for minutes, and a window that draws
                 // nothing is still in the task bar and takes the clicks.
-                let mut down = false;
-                cx.observe_global_in::<page_capture::HiddenForCapture>(window, move |_, window, cx| {
-                    let now = cx.global::<page_capture::HiddenForCapture>().0;
-                    if now != down {
-                        down = now;
-                        unisic_kit::chrome::set_shown_for_capture(window, !now);
+                cx.observe_global_in::<page_capture::HiddenForCapture>(window, |this: &mut Unisic, window, cx| {
+                    let now = page_capture::asked_aside(cx);
+                    match (this.aside, now) {
+                        (Aside::Stays, Aside::LeftOut) => unisic_kit::chrome::set_left_out(window, true),
+                        (Aside::Stays, Aside::Down) => unisic_kit::chrome::set_shown_for_capture(window, false),
+                        (Aside::LeftOut, Aside::Stays) => unisic_kit::chrome::set_left_out(window, false),
+                        // In front by the time of a shot during a recording.
+                        (Aside::LeftOut, Aside::Down) => {
+                            unisic_kit::chrome::set_left_out(window, false);
+                            unisic_kit::chrome::set_shown_for_capture(window, false);
+                        }
+                        (Aside::Down, Aside::Stays) => unisic_kit::chrome::set_shown_for_capture(window, true),
+                        // That shot is over, the recording goes on.
+                        (Aside::Down, Aside::LeftOut) => {
+                            unisic_kit::chrome::set_left_out(window, true);
+                            unisic_kit::chrome::set_shown_for_capture(window, true);
+                        }
+                        _ => return,
                     }
+                    this.aside = now;
+                    cx.notify();
                 })
                 .detach();
                 // The pills read a recorder, the saves and the uploads, which say nothing when
@@ -911,6 +984,7 @@ fn open_window(start: Page, cx: &mut App) {
                     press: None,
                     system_decoration,
                     glass: unisic_kit::chrome::background(),
+                    aside: Aside::Stays,
                     search_width: Rc::new(Cell::new(440.)),
                 }
             })
@@ -969,12 +1043,12 @@ fn run_action(action: Action, cx: &mut App) {
         Action::UploadClipboard => page_servers::sources::upload_clipboard(cx),
         Action::QrClipboard => page_servers::sources::qr_clipboard(page_capture::preview::show_qr, cx),
         action if page_record::ACTIONS.contains(&action) => {
-            // The window steps aside only when hideWindowOnCapture is on and the user is in
-            // it (or in its tray menu) with it on screen: hideOwnWindowForCapture.
+            // The window steps aside only when hideWindowOnCapture is on: hideOwnWindowForCapture.
             let tray = unisic_shell::from_tray(cx);
+            let hide = unisic_kit::settings::flag(cx, "hideWindowOnCapture");
             let owner = window
-                .map(|w| w.into())
-                .filter(|w| unisic_kit::settings::flag(cx, "hideWindowOnCapture") && page_capture::in_front(*w, tray, cx));
+                .map(AnyWindowHandle::from)
+                .filter(|w| w.update(cx, |_, window, cx| page_capture::step_aside(window, hide, false, tray, cx)).unwrap_or(false));
             page_record::run(action, owner, cx)
         }
         other => eprintln!("unisic-gpui: {} is not ported yet", other.id()),
@@ -1007,7 +1081,7 @@ fn main() {
     // Answered before anything else starts, as the original's are.
     match args.iter().find(|a| *a == "--help" || *a == "--version").map(String::as_str) {
         Some("--help") => return print!("{}", cli::HELP),
-        Some(_) => return println!("{}", env!("CARGO_PKG_VERSION")),
+        Some(_) => return println!("{}", unisic_log::VERSION),
         None => {}
     }
     // A helper process of this app (page_capture::helper): it draws on the X server what
@@ -1019,27 +1093,28 @@ fn main() {
             page_record::run_helper(&args[0], &args[1..], cx);
         });
     }
-    // Before anything reads or writes this app's settings or history.
-    migrate::from_original();
     let bad = |e: String| -> ! {
         eprintln!("{e}\n\n{}", cli::HELP);
         std::process::exit(2)
     };
-    if cli::records(&args) {
-        let request = page_record::cli::parse(&args).expect("cli::records saw a recording").unwrap_or_else(|e| bad(e));
+    // The whole command line is checked before the first side effect: a bad one leaves no trace.
+    let recording = cli::records(&args).then(|| page_record::cli::parse(&args)).flatten().map(|request| request.unwrap_or_else(|e| bad(e)));
+    let cli = recording.is_none().then(|| cli::parse(&args).unwrap_or_else(|e| bad(e)));
+    // Before anything reads or writes this app's settings or history.
+    migrate::from_original();
+    if let Some(request) = recording {
         install_desktop_file();
         unisic_update::stage::exec_staged();
         std::process::exit(page_record::cli::run(request, application().with_assets(Assets)));
     }
-    let cli = cli::parse(&args).unwrap_or_else(|e| bad(e));
+    let Some(cli) = cli else { return };
     // After the flags are known good: a staged newer build gets them as they are.
     unisic_update::stage::exec_staged();
     // --export-settings and --import-settings: batch modes, no window.
     if let Some(code) = unisic_upload::settings_cli(&args) {
         std::process::exit(code);
     }
-    if args.iter().any(|a| a == "--upload") {
-        let [_, file] = args.as_slice() else { bad("--upload takes one file and nothing else".into()) };
+    if let Some(file) = cli::value(&args, "--upload") {
         std::process::exit(cli_upload(Path::new(file)));
     }
     // Before any thread starts: they inherit the signal mask this sets. After the
@@ -1092,7 +1167,10 @@ fn main() {
     }
     // Held until exit: dropping it removes the instance socket.
     let _instance = match unisic_shell::instance::start(&command) {
-        Start::Forwarded(code) => std::process::exit(code),
+        Start::Forwarded(code) => {
+            unisic_update::stage::came_up();
+            std::process::exit(code)
+        }
         Start::Primary(guard) => guard,
     };
     let _panic = unisic_log::PanicGuard;
@@ -1153,17 +1231,22 @@ fn main() {
             // may_close or Ctrl+W already chose to hide it rather than quit.
             if main.window.is_some_and(|w| w.window_id() == closed) {
                 main.window = None;
+                // Closed while a recording left it out: the next window starts clean.
+                cx.set_global(page_capture::HiddenForCapture::NO);
                 unisic_shell::dialogs::window_closed(cx);
                 return;
             }
-            // With no tray icon, the last window gone would leave a program nobody can reach.
-            // Unlike Main.qml, a window parked with Ctrl+W stays parked.
-            let parked = main.parked;
-            let shell = cx.global::<unisic_shell::Shell>();
-            let to_tray = shell.tray_shown && (shell.options.close_to_tray || parked);
-            if cx.windows().is_empty() && !to_tray && !busy(cx) {
-                unisic_log::set_quit_reason("last editor closed with no window and no tray");
-                cx.quit();
+            let editors = main.editors.len();
+            main.editors.retain(|id| *id != closed);
+            if editors > 0 && main.editors.is_empty() {
+                last_editor_closed(cx);
+            }
+        })
+        .detach();
+        cx.observe_new::<page_edit::editor::Editor>(|_, window, cx| {
+            if let Some(window) = window {
+                let id = window.window_handle().window_id();
+                cx.global_mut::<Main>().editors.push(id);
             }
         })
         .detach();
@@ -1185,7 +1268,8 @@ fn main() {
             history,
             window: None,
             opening: false,
-            parked: false,
+            parked: matches!(command, Command::Tray),
+            editors: Vec::new(),
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             trim: None,
         });
@@ -1324,6 +1408,15 @@ mod tests {
         assert_eq!(leave(false, true, true, 0), busy);
         assert_eq!(leave(false, true, false, 1), editors);
         assert_eq!(leave(false, true, false, 0), Leave::Quit);
+    }
+
+    #[test]
+    fn only_the_last_editor_with_no_way_back_ends_the_app() {
+        assert_eq!(stranded(false, false, 0, false, false), Stranded::Quit);
+        assert_eq!(stranded(false, false, 0, false, true), Stranded::Later);
+        for (main, to_tray, editors, capturing) in [(true, false, 0, false), (false, true, 0, false), (false, false, 1, false), (false, false, 0, true)] {
+            assert_eq!(stranded(main, to_tray, editors, capturing, false), Stranded::No);
+        }
     }
 
     #[test]

@@ -187,7 +187,6 @@ pub const ACTIONS: &[(&str, Run)] = &[
     ("Update check", Run::Updater("check")),
     ("Simulate update", Run::Updater("simulate")),
     ("Auto-restart gate", Run::Updater("gate")),
-    ("Installer update (dry-run)", Run::Updater("installer")),
     ("Staged update (dry-run)", Run::Check("staged update")),
     ("Filename + save routing", Run::App("filename")),
     ("Save-as dialog", Run::App("save dialog")),
@@ -220,10 +219,7 @@ pub fn run(run: Run, cx: &mut App) {
         Run::Welcome => dialogs::show(dialogs::Dialog::Welcome, cx),
         Run::Log => dialogs::show(dialogs::Dialog::Log, cx),
         Run::SystemCheck => dialogs::show(dialogs::Dialog::SystemCheck, cx),
-        Run::Diagnostics => {
-            cx.write_to_clipboard(ClipboardItem::new_string(dialogs::diagnostics_text(Some(cx))));
-            unisic_shell::toast(tr("Diagnostics copied"), cx);
-        }
+        Run::Diagnostics => dialogs::copy_diagnostics(false, cx),
         Run::Check(name) => {
             let text = step(name, cx);
             // devTestKeystrokeBadge: the access state goes next to the render check.
@@ -283,26 +279,13 @@ pub fn run(run: Run, cx: &mut App) {
         }
         Run::Updater("check") => unisic_update::check(true, |r, cx| unisic_kit::feedback::show_toast(cx, &arg(tr("Dev: update check: %1"), &[&checked(r, "FAIL (")]), !r.ok), cx),
         Run::Updater("simulate") => unisic_update::simulate_available("99.0", cx),
-        Run::Updater("gate") => {
+        Run::Updater(_) => {
             let gate = unisic_shell::update::gate(cx);
             let said = match gate.strip_prefix("deferred (").and_then(|why| why.strip_suffix(')')) {
                 Some(why) => arg(tr("Dev: auto-restart gate: deferred (%1)"), &[&why]),
                 None => tr("Dev: auto-restart gate: idle - an installed update would restart now").into(),
             };
             unisic_shell::toast(said, cx);
-        }
-        Run::Updater(_) => {
-            unisic_shell::toast(tr("Dev: installer update: checking…"), cx);
-            let ready = unisic_update::verify_installer(cx);
-            cx.spawn(async move |cx| {
-                let ready = ready.await;
-                let text = match &ready {
-                    Ok(detail) => arg(tr("Dev: installer update: PASS (%1)"), &[detail]),
-                    Err(detail) => arg(tr("Dev: installer update: FAIL (%1)"), &[detail]),
-                };
-                cx.update(|cx| unisic_kit::feedback::show_toast(cx, &text, ready.is_err()));
-            })
-            .detach();
         }
         Run::App(name) => {
             if let Some(button) = button(name, cx) {
@@ -521,7 +504,6 @@ pub const STEPS: &[(&str, Step)] = &[
     ("auto-restart gate", Step::Wait(|cx| Task::ready(unisic_shell::update::gate(cx)))),
     ("update check", Step::Wait(update_check)),
     ("install channel", Step::Here(install_channel)),
-    ("installer update", Step::Wait(|cx| dry_run(unisic_update::verify_installer(cx), "SKIP", cx))),
     ("staged update", Step::Wait(|cx| dry_run(unisic_update::verify_staging(cx), "FAIL", cx))),
     ("upload", Step::Here(upload)),
     ("server test upload", Step::App),
@@ -613,8 +595,8 @@ fn screenshot_cursor(_: &App, _: &Settings) -> String {
 }
 
 // App.capRecordWindowSource: the ScreenCast portal's picker offers windows.
-fn window_source(_: &App, _: &Settings) -> String {
-    if cfg!(windows) || dialogs::screencast_portal() { "PASS".into() } else { "SKIP (no window picker - X11 grabs a monitor)".into() }
+fn window_source(_: &App, s: &Settings) -> String {
+    if crate::probe("window-source", s) { "PASS".into() } else { "SKIP (no window picker - X11 grabs a monitor)".into() }
 }
 
 // The real upload needs a destination and a public target: left to a person.
@@ -658,7 +640,9 @@ fn hotkeys(cx: &App, _: &Settings) -> String {
 
 // gpui's reveal_path asks the OpenURI portal to select the file, else opens the folder.
 fn show_in_folder() -> String {
-    if dialogs::on_session_bus("org.freedesktop.portal.Desktop") {
+    if !cfg!(target_os = "linux") {
+        "PASS (the system's file manager)".into()
+    } else if dialogs::on_session_bus("org.freedesktop.portal.Desktop") {
         "PASS (OpenURI portal live)".into()
     } else {
         "SKIP (no portal - falls back to opening the folder)".into()
@@ -675,6 +659,12 @@ fn native_hotkeys(cx: &App) -> String {
 }
 
 fn ocr_data(_: &App, _: &Settings) -> String {
+    if cfg!(target_os = "macos") {
+        return "PASS (Vision)".into();
+    }
+    if cfg!(windows) {
+        return if unisic_ocr::paddle_usable().is_ok() { "PASS (PaddleOCR)" } else { "SKIP (PaddleOCR is not installed)" }.into();
+    }
     let packs: Vec<String> = dialogs::tessdata().into_iter().filter(|p| p != "osd" && p != "equ").collect();
     if packs.is_empty() { "SKIP (no Tesseract language pack installed)".into() } else { format!("PASS ({})", packs.join("+")) }
 }

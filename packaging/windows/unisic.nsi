@@ -186,6 +186,8 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Unisic.lnk"
   Delete "$DESKTOP\Unisic.lnk"
+  ; The builds the app downloaded for itself; settings, history and logs stay.
+  RMDir /r "$LOCALAPPDATA\Unisic\unisic\updates-gpui"
   ; Windows would try to start the deleted exe at every login.
   DeleteRegValue HKCU "${RUN_KEY}" "${APP_ID}"
   DeleteRegValue HKCU "${APPROVED_KEY}" "${APP_ID}"

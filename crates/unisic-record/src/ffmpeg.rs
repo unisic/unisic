@@ -350,6 +350,8 @@ pub fn hw_fits(id: &str, (w, h): (u32, u32)) -> bool {
     let (min_w, min_h) = match id {
         "nvenc" => (145, 49),
         "av1-nvenc" => (129, 65),
+        // Their own minimums were not measured: what `probe_hw` encodes is known to pass.
+        "amf" | "qsv" => (320, 240),
         _ => return true,
     };
     w & !1 >= min_w && h & !1 >= min_h
@@ -402,25 +404,23 @@ fn probe_hw(id: &str) -> bool {
     }
 }
 
+/// The hardware H.264 encoders, in the order "auto" tries them.
+pub const HARDWARE: [&str; 4] = ["nvenc", "vaapi", "amf", "qsv"];
+
 /// GifRecorder::convertVideo's choice for the saved file: `choice` is Settings::videoEncoder
-/// ("auto", "software", "nvenc", "vaapi"). "auto" takes hardware that really works; an
-/// explicit choice is taken as it is, unless the frame of `size` is too small for it. A
+/// ("auto", "software" or one of `HARDWARE`). "auto" takes hardware that really works; an
+/// explicit choice is taken only when it really encodes and the frame fits. A
 /// WebM has only AV1 NVENC beside VP9.
 pub fn resolve_encoder(choice: &str, webm: bool, size: (u32, u32)) -> &'static str {
     if webm {
-        return if choice != "software" && choice != "vaapi" && hw_fits("av1-nvenc", size) && hw_works("av1-nvenc") { "av1-nvenc" } else { "software" };
+        return if matches!(choice, "auto" | "nvenc") && hw_fits("av1-nvenc", size) && hw_works("av1-nvenc") { "av1-nvenc" } else { "software" };
     }
-    match choice {
-        "nvenc" if hw_fits("nvenc", size) => "nvenc",
-        "vaapi" => "vaapi",
-        "auto" if hw_fits("nvenc", size) && hw_works("nvenc") => "nvenc",
-        "auto" if hw_works("vaapi") => "vaapi",
-        _ => "software",
-    }
+    HARDWARE.into_iter().find(|id| (choice == *id || choice == "auto") && hw_fits(id, size) && hw_works(id)).unwrap_or("software")
 }
 
 /// The saved file's video encoder; `encoder` as `resolve_encoder` names it. A hardware
-/// one that is not listed falls back to software.
+/// one that is not listed falls back to software, and so does an AMD or Intel one that
+/// does not encode here: a Windows ffmpeg lists both on every computer.
 pub fn video_args(webm: bool, quality_percent: u32, encoder: &str) -> Vec<String> {
     let crf = crf_from_percent(quality_percent).to_string();
     let qp = crf_from_percent(quality_percent).clamp(1, 40).to_string();
@@ -438,6 +438,10 @@ pub fn video_args(webm: bool, quality_percent: u32, encoder: &str) -> Vec<String
         vec!["-c:v", "h264_vaapi", "-qp", &qp, "-movflags", "+faststart"]
     } else if !webm && encoder == "nvenc" && hw_available("nvenc") {
         vec!["-c:v", "h264_nvenc", "-preset", "p4", "-cq", &crf, "-b:v", "0", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    } else if !webm && encoder == "amf" && hw_works("amf") {
+        vec!["-c:v", "h264_amf", "-usage", "transcoding", "-quality", "balanced", "-rc", "cqp", "-qp_i", &qp, "-qp_p", &qp, "-qp_b", &qp, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    } else if !webm && encoder == "qsv" && hw_works("qsv") {
+        vec!["-c:v", "h264_qsv", "-preset", "medium", "-q:v", &qp, "-pix_fmt", "nv12", "-movflags", "+faststart"]
     } else if webm {
         // realtime + cpu-used 5: the original measured a third of the time for no visible loss.
         vec!["-c:v", "libvpx-vp9", "-crf", &crf, "-b:v", "0", "-deadline", "realtime", "-cpu-used", "5", "-pix_fmt", "yuv420p", "-row-mt", "1"]
@@ -502,15 +506,23 @@ mod tests {
 
     #[test]
     fn encoder_choice_and_fallback() {
-        // An explicit choice is taken as it is, and one this ffmpeg lacks still encodes in software.
+        // An explicit choice is used only when its real encode probe succeeds.
         let hd = (1920, 1080);
-        assert_eq!((resolve_encoder("software", false, hd), resolve_encoder("nvenc", false, hd), resolve_encoder("vaapi", true, hd)), ("software", "nvenc", "software"));
+        assert_eq!(resolve_encoder("software", false, hd), "software");
+        for id in HARDWARE {
+            assert_eq!(resolve_encoder(id, false, hd), if hw_works(id) { id } else { "software" });
+        }
+        assert_eq!((resolve_encoder("vaapi", true, hd), resolve_encoder("qsv", false, (300, 200)), resolve_encoder("amf", true, hd)), ("software", "software", "software"));
         // Under NVENC's minimum frame: software, whatever was asked. 145 crops to 144.
         assert_eq!((resolve_encoder("nvenc", false, (64, 48)), resolve_encoder("auto", true, (128, 720))), ("software", "software"));
         assert!(hw_fits("nvenc", (146, 50)) && !hw_fits("nvenc", (146, 49)) && !hw_fits("nvenc", (145, 1080)) && !hw_fits("av1-nvenc", (1920, 64)) && hw_fits("vaapi", (2, 2)));
         assert!(!hw_available("nope") && !hw_works("nope"));
         let software = video_args(false, 50, "software");
         assert_eq!(video_args(false, 50, "nope"), software);
+        for (id, codec) in [("amf", "h264_amf"), ("qsv", "h264_qsv")] {
+            let args = video_args(false, 50, id);
+            assert!(if hw_works(id) { args.iter().any(|a| a == codec) } else { args == software }, "{args:?}");
+        }
         assert!(software.iter().any(|a| a == "libx264" || a == "libopenh264"));
         if hw_available("vaapi") {
             let args = video_args(false, 50, "vaapi").join(" ");

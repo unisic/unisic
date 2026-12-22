@@ -146,7 +146,7 @@ impl Ocr {
     }
 
     pub fn clear_selection(&mut self) {
-        self.carets = None;
+        (self.carets, self.press) = (None, None);
     }
 
     pub fn select_all(&mut self) {

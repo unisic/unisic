@@ -2,32 +2,50 @@
 
 use gpui::{App, Decorations, Window, WindowBackgroundAppearance, WindowDecorations};
 
-/// Whether the app draws the title bar and the window buttons. Always on Windows: gpui
-/// renders there through DirectComposition (`WS_EX_NOREDIRECTIONBITMAP`), which leaves the
-/// system title bar nothing to paint into, so the windows hide it ([`hide_system_title`])
-/// and draw their own whatever `useSystemDecoration` says.
+/// Whether the app draws the title bar and the window buttons: the system's are off
+/// (`useSystemDecoration`, or a Linux compositor that refused server decorations).
 pub fn frameless(window: &Window) -> bool {
-    cfg!(windows) || matches!(window.window_decorations(), Decorations::Client { .. })
+    matches!(window.window_decorations(), Decorations::Client { .. })
 }
 
 /// `WindowOptions::window_decorations` for the `useSystemDecoration` setting.
 pub fn decorations(system: bool) -> WindowDecorations {
-    if system && !cfg!(windows) { WindowDecorations::Server } else { WindowDecorations::Client }
+    if system { WindowDecorations::Server } else { WindowDecorations::Client }
 }
 
 /// Whether the windows can be of glass (`windowGlass`): something must blur what is behind
 /// a see-through window, or its text is unreadable over a busy desktop. macOS (Liquid Glass
-/// from 26 on) and Windows blur; on Linux a Wayland compositor that offers one of the two
+/// from 26 on) and Windows 11 blur; on Linux a Wayland compositor that offers one of the two
 /// blur protocols gpui asks: `ext-background-effect-v1` (COSMIC's frosted glass, GNOME,
-/// Plasma 6.7) or KWin's own. Asked once.
+/// Plasma 6.7) or KWin's own. Asked once. Windows 10 blurs the invisible resize frame
+/// around the window too, a band of glass on every side.
 pub fn glass_supported() -> bool {
     static BLURS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    cfg!(any(windows, target_os = "macos"))
+    cfg!(target_os = "macos")
+        || (cfg!(windows) && windows_build().is_some_and(|b| b >= 22000))
         || *BLURS.get_or_init(|| {
             wayland_globals().is_some_and(|g| {
                 g.iter().any(|i| i == "ext_background_effect_manager_v1" || i == "org_kde_kwin_blur_manager")
             })
         })
+}
+
+/// The Windows build (22000 and up is Windows 11), read once; None elsewhere or unreadable.
+pub fn windows_build() -> Option<u32> {
+    #[cfg(windows)]
+    {
+        static BUILD: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+        *BUILD.get_or_init(|| {
+            windows_registry::LOCAL_MACHINE
+                .open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+                .and_then(|key| key.get_string("CurrentBuildNumber"))
+                .ok()?
+                .parse()
+                .ok()
+        })
+    }
+    #[cfg(not(windows))]
+    None
 }
 
 /// The interfaces the compositor offers; None when this is not a Wayland session.
@@ -74,8 +92,9 @@ pub fn follow_glass(window: &Window, shown: &mut WindowBackgroundAppearance) {
     }
 }
 
-/// `TitlebarOptions::appears_transparent`: the system title bar hidden where [`frameless`]
-/// is always on, and on macOS, where only its window buttons stay, over the app's header.
+/// `TitlebarOptions::appears_transparent`: on Windows the system title bar starts hidden
+/// and `window_decorations` brings it back; on macOS only its window buttons stay, over
+/// the app's header.
 pub const fn hide_system_title() -> bool {
     cfg!(windows) || cfg!(target_os = "macos")
 }
@@ -127,6 +146,38 @@ pub fn set_shown_for_capture(window: &mut Window, shown: bool) {
     }
 }
 
+/// Whether [`set_left_out`] can work here. Windows has the flag from build 19041 (10 2004)
+/// on; an older one takes it for WDA_MONITOR and leaves a black box in the picture. macOS
+/// has one that ScreenCaptureKit ignores from 15 on, so there it may change nothing.
+/// Linux: KWin 6.7 leaves the caller's windows out by itself, nothing else can.
+pub fn can_leave_out() -> bool {
+    cfg!(target_os = "macos") || windows_build().is_some_and(|b| b >= 19041)
+}
+
+/// Keeps the window out of screen captures where it stands on the user's screen, or lets
+/// it back in: for a window behind another, which hiding and showing would raise.
+#[allow(unused_variables)]
+pub fn set_left_out(window: &Window, on: bool) {
+    #[cfg(windows)]
+    win::set_left_out(window, on);
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::{msg_send, runtime::AnyObject};
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+        let view = handle.ns_view.as_ptr().cast::<AnyObject>();
+        // SAFETY: gpui's view lives as long as `window`, and gpui runs on the main thread.
+        // sharingType: NSWindowSharingNone is 0, the default NSWindowSharingReadOnly 1.
+        unsafe {
+            let window: *mut AnyObject = msg_send![view, window];
+            if !window.is_null() {
+                let _: () = msg_send![window, setSharingType: usize::from(!on)];
+            }
+        }
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -135,7 +186,7 @@ mod win {
         Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute},
         UI::{
             Input::KeyboardAndMouse::ReleaseCapture,
-            WindowsAndMessaging::{PostMessageW, SC_MOVE, WM_SYSCOMMAND},
+            WindowsAndMessaging::{PostMessageW, SC_MOVE, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_SYSCOMMAND},
         },
     };
 
@@ -157,6 +208,14 @@ mod win {
         let handle = HasWindowHandle::window_handle(window).ok()?;
         let RawWindowHandle::Win32(handle) = handle.as_raw() else { return None };
         Some(HWND(handle.hwnd.get() as *mut _))
+    }
+
+    pub fn set_left_out(window: &gpui::Window, on: bool) {
+        let Some(hwnd) = hwnd(window) else { return };
+        // SAFETY: a stale handle makes the call fail and nothing else.
+        if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) } {
+            eprintln!("unisic-kit: leaving the window out of captures ({on}): {e}");
+        }
     }
 
     /// DWM's show, hide and minimize animations for the window.

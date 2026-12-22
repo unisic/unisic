@@ -6,6 +6,8 @@
 use unisic_i18n::tr;
 use serde_json::Value;
 use std::{
+    cell::RefCell,
+    collections::BTreeMap,
     io::Read,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -20,13 +22,26 @@ pub struct App {
     pub streams: usize,
 }
 
-pub(crate) fn on_path(tool: &str) -> bool {
-    cfg!(target_os = "linux") && std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(tool).is_file()))
+thread_local! {
+    // The rows ask on every paint; one entry per tool named in this crate.
+    static FOUND: RefCell<BTreeMap<&'static str, bool>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+pub(crate) fn on_path(tool: &'static str) -> bool {
+    cfg!(target_os = "linux")
+        && FOUND.with_borrow_mut(|found| {
+            *found.entry(tool).or_insert_with(|| std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(tool).is_file())))
+        })
+}
+
+/// The next question looks at PATH again.
+pub(crate) fn forget_tools() {
+    FOUND.with_borrow_mut(BTreeMap::clear);
 }
 
 /// Whether the microphones can be listed here.
 pub fn input_list_available() -> bool {
-    cfg!(windows) || on_path("pw-dump")
+    cfg!(any(windows, target_os = "macos")) || on_path("pw-dump")
 }
 
 /// Whether single applications can be listed and recorded here.

@@ -134,7 +134,7 @@ fn first_backend(s: Session) -> (String, bool) {
 fn outputs() -> Vec<(String, [i32; 4])> {
     match screencopy::outputs() {
         Ok(outputs) if !outputs.is_empty() => outputs,
-        _ => x11::monitors(None).map(|(monitors, _)| monitors).unwrap_or_default(),
+        _ => x11::monitors(None, true).map(|(monitors, _)| monitors).unwrap_or_default(),
     }
 }
 
@@ -167,7 +167,7 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
         (_, Backend::Screencopy) => screencopy::capture(target, cursor),
         (Err(no_bus), _) => Err(no_bus.clone()),
         (Ok(bus), Backend::KWin) => kwin::capture(bus, asked, cursor),
-        (_, Backend::Portal) => portal::capture(whole, true).and_then(cut),
+        (_, Backend::Portal) => portal::capture(whole, true).and_then(|(image, dialog)| if dialog { Ok(image) } else { cut(image) }),
         (Ok(bus), Backend::Gnome) => gnome::capture(bus, whole, cursor).and_then(cut),
         (Ok(bus), Backend::Cinnamon) => gnome::capture_cinnamon(bus, whole, cursor).and_then(cut),
     })
@@ -182,25 +182,25 @@ fn one_screen(monitors: Vec<Monitor>, name: &str) -> Result<Image, String> {
 
 /// Each monitor on its own where the backend can (KWin, wlr-screencopy); otherwise one
 /// workspace shot cut along the Wayland layout. X11 has none, so there it is one monitor.
-pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
-    let outputs = screencopy::outputs().unwrap_or_default();
+pub fn capture_monitors(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
+    let outputs = outputs();
     let whole = Target::FullScreen;
     run(&whole, |bus, backend| match (bus, backend) {
-        (_, Backend::Screencopy) => screencopy::capture_outputs(None, false).map(|parts| {
+        (_, Backend::Screencopy) => screencopy::capture_outputs(None, cursor).map(|parts| {
             parts.into_iter().map(|(name, image, geometry)| Monitor { name, geometry, image }).collect()
         }),
         (Err(no_bus), _) => Err(no_bus.clone()),
         (Ok(bus), Backend::KWin) if !outputs.is_empty() => outputs
             .iter()
             .map(|(name, geometry)| {
-                let image = kwin::capture(bus, &Target::Screen(name.clone()), false).map_err(|e| format!("{name}: {e}"))?;
+                let image = kwin::capture(bus, &Target::Screen(name.clone()), cursor).map_err(|e| format!("{name}: {e}"))?;
                 Ok(Monitor { name: name.clone(), geometry: *geometry, image })
             })
             .collect(),
-        (Ok(bus), Backend::KWin) => kwin::capture(bus, &whole, false).map(|image| split(image, &outputs)),
-        (_, Backend::Portal) => portal::capture(&whole, false).map(|image| split(image, &outputs)),
-        (Ok(bus), Backend::Gnome) => gnome::capture(bus, &whole, false).map(|image| split(image, &outputs)),
-        (Ok(bus), Backend::Cinnamon) => gnome::capture_cinnamon(bus, &whole, false).map(|image| split(image, &outputs)),
+        (Ok(bus), Backend::KWin) => kwin::capture(bus, &whole, cursor).map(|image| split(image, &outputs)),
+        (_, Backend::Portal) => portal::capture(&whole, false).map(|(image, _)| split(image, &outputs)),
+        (Ok(bus), Backend::Gnome) => gnome::capture(bus, &whole, cursor).map(|image| split(image, &outputs)),
+        (Ok(bus), Backend::Cinnamon) => gnome::capture_cinnamon(bus, &whole, cursor).map(|image| split(image, &outputs)),
     })
 }
 
@@ -419,9 +419,20 @@ pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
     screencopy::layout().unwrap_or_default()
 }
 
+pub fn primary_screen() -> Option<(String, [i32; 4], f32)> {
+    let Some(mut outputs) = screencopy::layout().ok().filter(|o| !o.is_empty()) else {
+        return x11::screen(false);
+    };
+    let primary = x11::monitors(None, false).ok().and_then(|(monitors, _)| monitors.into_iter().next());
+    let i = primary.and_then(|(name, _)| outputs.iter().position(|(n, ..)| *n == name)).unwrap_or(0);
+    Some(outputs.swap_remove(i))
+}
+
+pub use x11::work_area as x11_work_area;
+
 pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
     let Some(mut outputs) = screencopy::layout().ok().filter(|o| !o.is_empty()) else {
-        return x11::pointer_screen();
+        return x11::screen(true);
     };
     let active = kwin::active_output();
     let i = active.and_then(|name| outputs.iter().position(|(n, ..)| *n == name)).unwrap_or(0);

@@ -28,6 +28,7 @@ pub fn shortcut(key: &Keystroke, ocr: bool, selection: bool) -> Option<Command> 
         "p" if cmd => Command::Session(SessionCommand::Print),
         "c" if cmd && ocr => Command::Session(SessionCommand::CopyOcrSelection),
         "c" if cmd => Command::Copy,
+        "x" if cmd && !ocr && selection => Command::Cut,
         "v" if cmd && !ocr => Command::Paste,
         "a" if cmd && ocr => Command::Session(SessionCommand::OcrSelectAll),
         "a" if cmd => Command::SelectAll,
@@ -116,6 +117,7 @@ mod tests {
         assert_eq!((hit("delete", false, false), hit("left", false, false)), (None, None));
         assert_eq!((hit("delete", false, true), hit("shift+backspace", false, true)), (Some(Delete), Some(Delete)));
         assert_eq!((hit("left", false, true), hit("shift+down", false, true)), (Some(Nudge(-1., 0.)), Some(Nudge(0., 10.))));
+        assert_eq!((hit("ctrl+x", false, false), hit("ctrl+x", true, true), hit("ctrl+x", false, true)), (None, None, Some(Cut)));
     }
 
     #[test]

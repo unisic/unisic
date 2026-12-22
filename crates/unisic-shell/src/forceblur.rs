@@ -1,7 +1,7 @@
 //! KWinForceBlur: whether the Better Blur KWin effect blurs this app's windows, which
 //! puts a blurred screen under the frames a capture shows over it.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use gpui::App;
 use unisic_settings::icons::{ini, read_up_to};
@@ -86,8 +86,11 @@ fn due(noted: &mut (Option<String>, bool)) -> bool {
 /// AppContext::noteForceBlur, as a frame of ours goes up over what is captured. A toast
 /// now would land in the capture, so `warn` shows it once the result is in.
 pub fn note() {
+    // Asked once a run, before the lock: it is a bus call and file reads on the app's thread.
+    static VERDICT: OnceLock<Option<String>> = OnceLock::new();
+    let why = VERDICT.get_or_init(|| blurs(loaded_group()?, crate::dialogs::capable("layer-shell")));
     let Ok(mut noted) = NOTED.lock() else { return };
-    keep(&mut noted, || blurs(loaded_group()?, crate::dialogs::capable("layer-shell")));
+    keep(&mut noted, || why.clone());
     if let Some(why) = &noted.0 {
         unisic_log::warn(&format!("Capture overlay is force-blurred: {why}"));
     }

@@ -222,11 +222,18 @@ pub fn start(command: &Command) -> Start {
 
     let handoff = || {
         let mut peer = UnixStream::connect(&path).ok()?;
-        peer.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
-        writeln!(peer, "{}", command.wire()).ok()?;
+        // Connected: someone listens. Silence from here on is a busy instance, not a dead
+        // one, and its socket is never taken over.
+        if peer.set_read_timeout(Some(Duration::from_secs(2))).is_err() || writeln!(peer, "{}", command.wire()).is_err() {
+            return Some(1);
+        }
         let mut reply = String::new();
-        BufReader::new(&peer).read_line(&mut reply).ok()?;
-        Some(if reply.trim() == "ok" { 0 } else { 1 })
+        match BufReader::new(&peer).read_line(&mut reply) {
+            Ok(0) => Some(1),
+            Ok(_) => Some(if reply.trim() == "ok" { 0 } else { 1 }),
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut || e.kind() == std::io::ErrorKind::WouldBlock => Some(1),
+            Err(_) => None,
+        }
     };
     if let Some(code) = handoff() {
         return Start::Forwarded(code);

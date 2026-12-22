@@ -33,10 +33,43 @@ the toggled language. Keep the newest version at the top.
 - **Captures start on the press**: a capture delay of Off, now the default, waits for nothing instead of 200 ms; on macOS the screen is taken as TIFF (70 ms instead of 300) and the main window leaves the screen without its fade, so the overlay is up in under half the time.
 - **Silent audio tracks hidden**: a track that stays silent for the whole clip is left out of the trim window.
 - **New icon, the aperture of the original Unisic**: in the app (sidebar, welcome, editor, tray, watermark), on the Linux desktop entry, the Windows executable and installer, and as a Liquid Glass icon in the macOS Dock.
+- **Updates without a password**: a copy installed from the rpm or deb package updates itself too. The new version is downloaded in the background into your own data folder and checked against the release's checksum, and the installed app starts it from there, so no terminal, repository or sudo is needed; a newer package installed later takes over again. On macOS the app swaps its `Unisic.app` for the new one in a single step.
+- **Window frame on Windows**: Settings, Appearance, Use system window decoration now works on Windows too, switched live.
+- **Clips of several lengths**: Settings, Clips has four more hotkeys, each saving a clip of its own length (30 s, 1, 2 and 5 minutes to begin with), so one shortcut can save the last 30 seconds and another the last minute. They have no keys until you record some. Instant replay keeps as much as the longest one in use needs.
+- **Strength of the Blur tool**: its options in the editor and the overlay have Blur, from 10 px (as before) to 100 px, for the next mark or the one selected.
+- **Right-click cancels a capture**: on the capture overlay the secondary mouse button does what Escape does; on a mark it deletes that mark instead.
+- **One area across several screens**: a screenshot area can be dragged from one screen onto the next and is saved as one picture.
+- **Marks before the area**: with Capture on release on, the overlay's tools work before you select: draw anywhere on the screen, then drag the area to capture.
+- **Sound switches while picking an area to record**: the badge at the top of the screen has a speaker and a microphone that turn system audio and the microphone on or off, for this recording already.
+- **Capture toolbar redrawn**: Capture is the one filled button, scrolling capture has an icon of its own, and what is not a drawing tool sits apart from the tools.
+- **Editor marks behave like shapes in a vector editor**: the editor opens with the Edit tool, which selects and moves. Several marks get one box with handles that resizes them together, and arrows, pen strokes and text get such a box too. A dragged mark snaps to the edges and centers of the others and of the picture, with guide lines (hold Ctrl to move freely). Alt+drag leaves a copy, what a click or a rubber band would take is outlined, Escape calls a drag off, and Ctrl+C, Ctrl+X and Ctrl+V copy marks within the window (Ctrl+C still copies the picture too). Without a tool a drag on the picture now selects; move the view with Space, the middle button or the touchpad. The capture overlay has the same handles, snapping and copies.
+- **Recording on niri**: niri up to 26.04 shares the screen only as GPU buffers (DMA-BUF), so recording stopped with "no more input formats". Unisic now also accepts a linear DMA-BUF and reads it, where the compositor offers nothing else (#167).
+- **Where files go, in the welcome tour**: the step about what happens after a capture has Change beside each folder: screenshots, recordings and clips.
+- **Clip settings in order**: Settings, Clips lists Instant replay on/off before Save clip, and the clips of other lengths fold away under More options.
+- **Test builds**: Update channel has a third choice for testers, unfinished versions from unisic.deandark.me. They install themselves and are accepted only with Unisic's signature.
+- **AMD and Intel encoders for MP4**: AMD AMF and Intel Quick Sync can be picked in Settings, Recording on Windows, and Automatic tries them on every system. An encoder is offered only when it really encodes on this computer.
+- **A sound for each event**: Settings, Notifications has Capture sound, Recording sound and Recording start sound again instead of one switch for all three. Each takes a bundled cue, a sound file of your own or Off, and has a preview button.
+- **Notification screen**: Settings, Notifications picks where the capture card appears, on the screen under the cursor (as before) or always on the primary one.
+- **Right-click menu in the editor**: a right click on a mark opens its menu (duplicate, order, delete) with the Select tool too, not only with a drawing tool. Beside the marks it copies the picture, as before.
 
 **Fixed**
 - **Global hotkeys**: a slow portal is waited for, a dead one no longer holds the shortcut, and a set it refused is bound again at the next start.
 - **Screenshots through the portal** give up after 30 seconds instead of waiting forever, and a timeout no longer opens the portal dialog.
+- **Emergency stop of a recording**: Ctrl+Escape, its default chord, is bound again on every system; the name "Escape" was not read as the Esc key.
+- **System sound of recordings and clips apart**: turning Record system audio off for recordings turned it off for clips too. Each has its own switch now; the volume stays shared.
+- **X11 with several monitors**: each monitor gets its own capture overlay, and the card and the recording dot come up on the right monitor, beside the panel instead of over it. The overlay no longer opens with a title bar on a slow start.
+- **Emoji in text**: emoji in a text mark are also drawn on macOS and on Linux distributions whose emoji font is made of pictures; there was nothing in their place before
+- **Clips a second short**: a clip of 15 s, or of any odd number of seconds, was saved with a second missing.
+- **Notification card on Windows and macOS**: the welcome tour no longer locks the card's corner there, and on macOS Settings shows the card's preview, style and corner instead of saying the system draws it.
+- **Notification card preview**: its buttons say what they do on hover, and a screen reader can read and toggle them.
+- **Include mouse cursor**: the pointer is now in region captures too, not only in full-screen and window ones, and the switch works on Windows, where it was locked with a reason that is true only on Linux.
+- **Settings on Windows no longer give Linux reasons**: the portal, evdev and compositor texts are gone from rows that work there, the game controller step of the welcome tour and the Developer pane's folder and OCR rows work, and "Capture ready" is announced when the card is off.
+- **Unisic's window left out on Windows**: Hide Unisic while capturing keeps a Unisic window behind another app out of screenshots and recordings on Windows 10 (2004) and later, without moving it.
+- **Starting Unisic again on Windows**: its window comes to the front instead of staying behind the others, also after a start that moves to a downloaded update.
+- **One overlay at a time**: a recording hotkey pressed while the screenshot overlay is open, or the other way round, no longer opens a second one on top of it.
+- **Magnifier zoom kept**: changing the color of a selected magnifier no longer sets its zoom back to the one in the tool's options.
+- **Moving the selection on macOS**: Command and a drag moves the region and measures from it, as Ctrl does elsewhere; macOS turns Ctrl and a click into a right click. The hints name the right key.
+- **Copy as Markdown or HTML image** is offered only once the capture has an upload link, instead of pointing at a local file no one else can open.
 - **History**: Shift+click extends the selection from the entry clicked, not a row that moved when a capture arrived; a fresh capture's thumbnail is no longer deleted when the list reloads.
 - **Capture card**: the countdown holds for the whole upload, not only while its progress is known.
 - **Recording on KWin**: the REC badge sits alone at the top center of a full-screen recording.
@@ -98,10 +131,43 @@ the toggled language. Keep the newest version at the top.
 - **Zrzut startuje od razu po naciśnięciu**: opóźnienie Wył., teraz domyślne, nie czeka wcale zamiast 200 ms; na macOS ekran jest pobierany jako TIFF (70 ms zamiast 300), a główne okno znika z ekranu bez animacji, więc nakładka pojawia się ponad dwa razy szybciej.
 - **Ciche ścieżki dźwięku ukryte**: ścieżka cicha przez cały klip nie pokazuje się w oknie przycinania.
 - **Nowa ikona, przesłona z oryginalnego Unisica**: w aplikacji (pasek boczny, powitanie, edytor, tray, znak wodny), we wpisie pulpitu na Linuksie, w pliku exe i instalatorze Windows oraz jako ikona Liquid Glass w Docku macOS.
+- **Aktualizacje bez hasła**: kopia zainstalowana z paczki rpm lub deb też aktualizuje się sama. Nowa wersja pobiera się w tle do twojego folderu danych i jest sprawdzana sumą kontrolną z wydania, a zainstalowana aplikacja uruchamia ją stamtąd, więc nie trzeba terminala, repozytorium ani sudo; nowsza paczka zainstalowana później znów przejmuje pałeczkę. Na macOS aplikacja wymienia swój `Unisic.app` na nowy jednym krokiem.
+- **Ramka okna na Windows**: Ustawienia, Wygląd, Użyj systemowej dekoracji okna działa teraz i na Windows, przełączane na żywo.
+- **Klipy o kilku długościach**: Ustawienia, Klipy mają cztery dodatkowe skróty, każdy zapisuje klip o własnej długości (na start 30 s, 1, 2 i 5 minut), więc jeden skrót może zapisać ostatnie 30 sekund, a drugi ostatnią minutę. Nie mają klawiszy, dopóki ich nie nagrasz. Powtórka błyskawiczna trzyma tyle, ile potrzebuje najdłuższy używany skrót.
+- **Siła narzędzia Rozmycie**: w jego opcjach w edytorze i na nakładce jest Rozmycie, od 10 px (jak dotąd) do 100 px, dla następnego albo zaznaczonego.
+- **Prawy przycisk myszy anuluje przechwytywanie**: na nakładce drugi przycisk myszy robi to samo co Escape, a na elemencie usuwa ten element.
+- **Jeden obszar przez kilka ekranów**: obszar zrzutu można przeciągnąć z jednego ekranu na następny i zapisuje się jako jeden obraz.
+- **Rysowanie przed zaznaczeniem**: z włączonym zrzutem po puszczeniu myszy narzędzia nakładki działają przed zaznaczeniem: rysujesz gdziekolwiek na ekranie, a potem przeciągasz obszar do przechwycenia.
+- **Przełączniki dźwięku przy wybieraniu obszaru do nagrania**: plakietka u góry ekranu ma głośnik i mikrofon, które włączają i wyłączają dźwięk systemowy oraz mikrofon, już dla tego nagrania.
+- **Nowy wygląd paska przechwytywania**: jedyny wypełniony przycisk to Przechwyć, przechwytywanie z przewijaniem ma własną ikonę, a to, co nie jest narzędziem do rysowania, stoi osobno.
+- **Elementy w edytorze zachowują się jak kształty w edytorze wektorowym**: edytor otwiera się z narzędziem Edytuj, które zaznacza i przesuwa. Kilka elementów dostaje wspólną ramkę z uchwytami i skaluje się razem; taką ramkę mają też strzałki, pociągnięcia pióra i tekst. Przeciągany element przyciąga się do krawędzi i środków pozostałych oraz obrazu, z liniami pomocniczymi (z Ctrl przesuwa się swobodnie). Alt+przeciągnięcie zostawia kopię, to, co weźmie klik albo prostokąt zaznaczania, ma obrys, Escape odwołuje przeciąganie, a Ctrl+C, Ctrl+X i Ctrl+V kopiują elementy w obrębie okna (Ctrl+C dalej kopiuje też obraz). Bez narzędzia przeciągnięcie po obrazie teraz zaznacza; widok przesuwa Spacja, środkowy przycisk albo touchpad. Nakładka przechwytywania ma te same uchwyty, przyciąganie i kopie.
+- **Nagrywanie na niri**: niri do wersji 26.04 udostępnia ekran tylko jako bufory GPU (DMA-BUF), więc nagrywanie kończyło się błędem "no more input formats". Unisic przyjmuje teraz także liniowy DMA-BUF i czyta go tam, gdzie kompozytor nie daje nic innego (#167).
+- **Miejsce zapisu w przewodniku powitalnym**: krok o tym, co się dzieje po przechwyceniu, ma Zmień przy każdym folderze: zrzutów, nagrań i klipów.
+- **Kolejność w ustawieniach klipów**: Ustawienia, Klipy mają włączanie natychmiastowej powtórki przed zapisem klipu, a klipy o innej długości zwijają się pod Więcej opcji.
+- **Wersje testowe**: Kanał aktualizacji ma trzecią opcję dla testerów, niedokończone wersje z unisic.deandark.me. Instalują się same i są przyjmowane tylko z podpisem Unisic.
+- **Enkodery AMD i Intela dla MP4**: AMD AMF i Intel Quick Sync można wybrać w Ustawienia, Nagrywanie na Windows, a Automatyczny próbuje ich na każdym systemie. Enkoder jest do wyboru tylko wtedy, gdy naprawdę koduje na tym komputerze.
+- **Osobny dźwięk dla każdego zdarzenia**: Ustawienia, Powiadomienia mają znów Dźwięk przechwytywania, Dźwięk nagrywania i Dźwięk startu nagrywania zamiast jednego przełącznika dla wszystkich trzech. Każdy to wbudowany dźwięk, własny plik albo cisza, z przyciskiem podglądu.
+- **Ekran powiadomienia**: w Ustawienia, Powiadomienia wybierasz, gdzie pojawia się karta zrzutu: na ekranie pod kursorem (jak dotąd) albo zawsze na głównym.
+- **Menu prawego przycisku w edytorze**: prawy klik na elemencie otwiera jego menu (duplikowanie, kolejność, usuwanie) także z narzędziem Zaznacz, nie tylko z narzędziem do rysowania. Obok elementów kopiuje obraz, jak dotąd.
 
 **Naprawione**
 - **Globalne skróty**: na wolny portal aplikacja czeka, martwy nie blokuje skrótu, a zestaw, którego odmówił, jest wiązany ponownie przy następnym starcie.
 - **Zrzuty przez portal** poddają się po 30 sekundach zamiast czekać bez końca, a przekroczony czas nie otwiera już okna portalu.
+- **Awaryjne zatrzymanie nagrania**: Ctrl+Escape, domyślny skrót, znów działa na każdym systemie; nazwa „Escape” nie była czytana jako klawisz Esc.
+- **Dźwięk systemowy osobno dla nagrań i klipów**: wyłączenie Nagrywaj dźwięk systemowy dla nagrań wyłączało go też w klipach. Teraz każde ma własny przełącznik, a głośność zostaje wspólna.
+- **X11 z kilkoma monitorami**: każdy monitor ma własną nakładkę przechwytywania, a karta i kropka nagrywania pojawiają się na właściwym monitorze, obok panelu zamiast na nim. Nakładka nie otwiera się już z paskiem tytułu przy wolnym starcie.
+- **Emoji w tekście**: emoji w adnotacji tekstowej zapisują się też na macOS i w dystrybucjach Linuksa z czcionką emoji złożoną z obrazków; wcześniej w ich miejscu nie było nic
+- **Klipy krótsze o sekundę**: klip 15 s, albo o innej nieparzystej liczbie sekund, zapisywał się bez jednej sekundy.
+- **Karta powiadomienia na Windows i macOS**: samouczek powitalny nie blokuje już tam rogu karty, a na macOS Ustawienia pokazują podgląd, styl i róg karty, zamiast twierdzić, że rysuje ją system.
+- **Podgląd karty powiadomienia**: jego przyciski mówią po najechaniu, co robią, a czytnik ekranu umie je odczytać i przełączyć.
+- **Dołącz kursor myszy**: kursor jest teraz także na zrzutach obszaru, nie tylko całego ekranu i okna, a przełącznik działa na Windows, gdzie był zablokowany z powodem prawdziwym tylko na Linuksie.
+- **Ustawienia na Windows nie podają już powodów z Linuksa**: teksty o portalu, evdev i kompozytorze zniknęły z wierszy, które tam działają, krok kontrolera w samouczku oraz wiersze folderu i OCR w panelu Deweloper działają, a „Zrzut gotowy” jest ogłaszany, gdy karta jest wyłączona.
+- **Okno Unisic pomijane na Windows**: Ukrywaj Unisic podczas przechwytywania pomija na zrzutach i nagraniach okno Unisic schowane za inną aplikacją w Windows 10 (2004) i nowszych, bez ruszania go z miejsca.
+- **Unisic uruchomiony drugi raz na Windows**: jego okno wychodzi na wierzch zamiast zostać za innymi, tak samo po starcie, który przechodzi na pobraną aktualizację.
+- **Jedna nakładka naraz**: skrót nagrywania wciśnięty przy otwartej nakładce zrzutu, albo odwrotnie, nie otwiera już drugiej na pierwszej.
+- **Powiększenie lupy zostaje**: zmiana koloru zaznaczonej lupy nie przywraca już powiększenia z opcji narzędzia.
+- **Przesuwanie zaznaczenia na macOS**: Command i przeciągnięcie przesuwa obszar i mierzy od niego, jak Ctrl gdzie indziej; macOS zamienia Ctrl i klik w prawy klik. Podpowiedzi podają właściwy klawisz.
+- **Kopiuj jako obraz Markdown lub HTML** pojawia się dopiero, gdy zrzut ma link z uploadu, zamiast wskazywać lokalny plik, którego nikt inny nie otworzy.
 - **Historia**: Shift+klik rozszerza zaznaczenie od klikniętego wpisu, a nie od wiersza, który przesunął się po nowym zrzucie; miniatura świeżego zrzutu nie znika już przy przeładowaniu listy.
 - **Karta zrzutu**: odliczanie czeka przez cały upload, nie tylko gdy znany jest jego postęp.
 - **Nagrywanie na KWin**: znaczek REC stoi sam na środku u góry nagrania pełnego ekranu.

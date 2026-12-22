@@ -7,24 +7,22 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicU64, Ordering},
 };
-use unisic_after::{clipboard::file_uri, save, template};
+use unisic_after::{save, template};
 
 fn name(file: &Path) -> String {
     file.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// The text "File path", "Markdown image" and "HTML image" copy. The upload's link
-/// when there is one, else a file URI, which keeps spaces and non-ASCII names intact.
+/// The text "File path", "Markdown image" and "HTML image" copy. The two images point at
+/// the upload's link; the menu offers them only when there is one.
 pub fn copy_as_text(file: &Path, url: &str, format: &str) -> Result<String, String> {
-    if format == "path" {
-        return Ok(file.to_string_lossy().into_owned());
-    }
-    let target = if url.is_empty() { file_uri(file) } else { url.to_string() };
     match format {
-        "markdown" => Ok(format!("![]({target})")),
-        "html" => {
-            let escaped = target.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+        "path" => Ok(file.to_string_lossy().into_owned()),
+        "markdown" if !url.is_empty() => Ok(format!("![]({url})")),
+        "html" if !url.is_empty() => {
+            let escaped = url.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
             Ok(format!("<img src=\"{escaped}\" alt=\"\">"))
         }
         _ => Err(tr("Unknown copy format").into()),
@@ -94,6 +92,14 @@ pub fn zip_members(files: &[PathBuf]) -> Vec<(String, PathBuf)> {
 
 /// Writes `files` into a new archive at `dest`; Ok is the toast's text.
 pub fn export_zip(files: &[PathBuf], dest: &Path) -> Result<String, String> {
+    export_zip_with(files, dest, archive)
+}
+
+fn export_zip_with(
+    files: &[PathBuf],
+    dest: &Path,
+    run_archiver: impl FnOnce(&[(String, PathBuf)], &Path, &Path) -> Result<std::process::Output, String>,
+) -> Result<String, String> {
     let real: Vec<PathBuf> = files.iter().filter(|f| f.exists()).cloned().collect();
     if real.is_empty() {
         return Err(tr("None of the selected captures are saved on disk.").into());
@@ -103,18 +109,44 @@ pub fn export_zip(files: &[PathBuf], dest: &Path) -> Result<String, String> {
         dest.as_mut_os_string().push(".zip");
     }
     let members = zip_members(&real);
-    // The members are staged under their archive names, so two files of one name both fit.
-    let staging = std::env::temp_dir().join(format!("unisic-zip-{}-{}", std::process::id(), members.len()));
+    let temp_root = std::env::temp_dir();
+    fs::create_dir_all(&temp_root).map_err(|e| arg(tr("Could not create a temporary folder: %1"), &[&e]))?;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let pid = std::process::id();
+    // Each export gets its own staging folder and temporary archive beside `dest`, so
+    // concurrent exports do not collide and nothing existing is removed on failure.
+    let (staging, tmp) = loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let staging = temp_root.join(format!("unisic-zip-{pid}-{n}"));
+        // Must end in .zip: Info-ZIP appends .zip otherwise, and bsdtar -a picks the format off it.
+        let tmp = dest.with_extension(format!("{pid}-{n}.tmp.zip"));
+        if tmp.exists() {
+            continue;
+        }
+        match fs::create_dir(&staging) {
+            Ok(()) => break (staging, tmp),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(arg(tr("Could not create a temporary folder: %1"), &[&e])),
+        }
+    };
+    let tmp_abs = std::path::absolute(&tmp).unwrap_or_else(|_| tmp.clone());
+    let ran = run_archiver(&members, &staging, &tmp_abs);
     let _ = fs::remove_dir_all(&staging);
-    fs::create_dir_all(&staging).map_err(|e| arg(tr("Could not create a temporary folder: %1"), &[&e]))?;
-    // The archiver appends to an existing archive; this is a fresh one.
-    let _ = fs::remove_file(&dest);
-    let ran = archive(&members, &staging, &dest);
-    let _ = fs::remove_dir_all(&staging);
-    let out = ran?;
-    if out.status.success() && dest.exists() {
+    let out = match ran {
+        Ok(out) => out,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
+    };
+    if out.status.success() && tmp.exists() {
+        fs::rename(&tmp, &dest).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            arg(tr("Export failed: %1"), &[&e])
+        })?;
         return Ok(arg(tr("Exported %1 captures to %2"), &[&members.len(), &dest.display()]));
     }
+    let _ = fs::remove_file(&tmp);
     let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
     Err(arg(tr("Export failed: %1"), &[&if said.is_empty() { arg(tr("zip exited with code %1"), &[&out.status.code().unwrap_or(-1)]) } else { said }]))
 }
@@ -143,11 +175,16 @@ fn archive(members: &[(String, PathBuf)], staging: &Path, dest: &Path) -> Result
     let mut tar = Command::new("tar");
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut tar, 0x0800_0000);
-    tar.arg("-a").arg("-cf").arg(dest).arg("-C").arg(staging);
+    tar.arg("-a").arg("-cf").arg(dest).arg("-C").arg(staging).arg("--");
     for (member, file) in members {
         let staged = staging.join(member);
         fs::hard_link(file, &staged).or_else(|_| fs::copy(file, &staged).map(drop)).map_err(|e| arg(tr("Could not create a temporary folder: %1"), &[&e]))?;
-        tar.arg(member);
+        // "./" also shields "-C" and "@archive" after "--" in bsdtar.
+        if member.starts_with(['-', '@']) {
+            tar.arg(format!("./{member}"));
+        } else {
+            tar.arg(member);
+        }
     }
     tar.output().map_err(|_| tr("Could not run the “zip” program.").to_string())
 }
@@ -157,12 +194,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn copy_as_prefers_the_link_and_escapes_the_rest() {
-        // Windows paths start at a drive, which the URI keeps after a third slash.
-        let (path, uri) = if cfg!(windows) { (r"C:\tmp\a b.png", "file:///C:/tmp/a%20b.png") } else { ("/tmp/a b.png", "file:///tmp/a%20b.png") };
+    fn copy_as_images_need_the_link_and_escape_it() {
+        let path = if cfg!(windows) { r"C:\tmp\a b.png" } else { "/tmp/a b.png" };
         let file = Path::new(path);
         assert_eq!(copy_as_text(file, "", "path").unwrap(), path);
-        assert_eq!(copy_as_text(file, "", "markdown").unwrap(), format!("![]({uri})"));
+        assert!(copy_as_text(file, "", "markdown").is_err(), "no link, no image to point at");
+        assert_eq!(copy_as_text(file, "https://x.y/a.png", "markdown").unwrap(), "![](https://x.y/a.png)");
         assert_eq!(copy_as_text(file, "https://x.y/?a=1&b=2", "html").unwrap(), "<img src=\"https://x.y/?a=1&amp;b=2\" alt=\"\">");
         assert!(copy_as_text(file, "", "nope").is_err());
     }
@@ -192,6 +229,46 @@ mod tests {
             assert_eq!(said, format!("Exported 2 captures to {}", dir.join("all.zip").display()));
             assert!(fs::metadata(dir.join("all.zip")).unwrap().len() > 100);
         }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn export_zip_keeps_existing_file_on_error_and_uses_unique_staging_folders() {
+        let dir = std::env::temp_dir().join(format!("unisic-zip-atomic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("shot.png");
+        fs::write(&src, b"png").unwrap();
+        let dest = dir.join("existing.zip");
+        fs::write(&dest, b"keep me").unwrap();
+
+        let err = export_zip_with(std::slice::from_ref(&src), &dest, |_, staging, tmp| {
+            assert!(staging.is_dir());
+            assert_ne!(tmp, dest);
+            assert!(tmp.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
+            // A second export of the same size gets its own staging folder and temp file.
+            let nested = export_zip_with(std::slice::from_ref(&src), &dest, |_, inner_staging, inner_tmp| {
+                assert_ne!(inner_staging, staging);
+                assert_ne!(inner_tmp, tmp);
+                fs::write(inner_tmp, b"partial").unwrap();
+                Err("archiver missing".into())
+            });
+            assert_eq!(nested.unwrap_err(), "archiver missing");
+            fs::write(tmp, b"partial").unwrap();
+            Err("archiver missing".into())
+        });
+        assert_eq!(err.unwrap_err(), "archiver missing");
+        assert_eq!(fs::read(&dest).unwrap(), b"keep me");
+        let leftovers: Vec<_> = fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".tmp.zip")).collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+
+        // On success the temporary archive replaces the destination atomically.
+        let ok = export_zip_with(std::slice::from_ref(&src), &dest, |_, _, tmp| {
+            fs::write(tmp, b"new zip").unwrap();
+            Ok(std::process::Output { status: std::process::ExitStatus::default(), stdout: Vec::new(), stderr: Vec::new() })
+        });
+        assert!(ok.is_ok(), "{ok:?}");
+        assert_eq!(fs::read(&dest).unwrap(), b"new zip");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

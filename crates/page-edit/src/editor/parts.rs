@@ -260,10 +260,13 @@ impl Editor {
         } else if selected == 1 {
             let t = self.drawing.selected_tool(&self.marks);
             (t.map_or(tr("Image"), |t| t.spec().name()).into(), tr("Selected shape"), t.map_or("line-image", |t| t.spec().icon))
-        } else if tool != Tool::Select {
-            (tool.spec().name().into(), tr("Active tool"), tool.spec().icon)
         } else {
-            (tr("No tool").into(), if self.layout == Layout::Bottom { tr("Pick a tool below the image") } else { tr("Pick a tool on the left") }, "line-image")
+            let hint = match self.layout {
+                _ if tool != Tool::Edit => "Active tool",
+                Layout::Bottom => "Pick a tool below the image",
+                _ => "Pick a tool on the left",
+            };
+            (tool.spec().name().into(), tr(hint), tool.spec().icon)
         }
     }
 
@@ -304,7 +307,8 @@ impl Editor {
     /// The tool chips in their order, for the rail (`pill` false) or a pill.
     fn tool_chips(&self, pill: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let (size, radius, glyph) = if pill { ((CHIP, CHIP), 14., 20.) } else { ((RAIL_CHIP.0, self.frame.chip_h), 8., 18.) };
-        let (active, enabled) = (self.drawing.tools.active, !self.session.ocr_mode);
+        // Text selection and the auto-redact review keep the tool they started with.
+        let (active, enabled) = (self.drawing.tools.active, !self.session.ocr_mode && self.review.is_none());
         let icons = Icons::read(cx);
         let entries = self.sequence().into_iter().map(|e| match e {
             Entry::Sep if pill => sep(CHIP, self.layout.floating()).into_any_element(),
@@ -774,7 +778,7 @@ impl Editor {
                     .child(self.on(trash, Command::DeleteRow(row), cx))
                     .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                         let m = e.modifiers();
-                        this.command(Command::Row(row, m.control || m.shift), window, cx)
+                        this.command(Command::Row(row, unisic_kit::kit::cmd(&m) || m.shift), window, cx)
                     }))
             });
             let rows: Vec<_> = rows.collect();

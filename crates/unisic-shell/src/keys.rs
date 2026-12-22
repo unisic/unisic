@@ -52,6 +52,9 @@ const SHIFTED: &[(char, char)] = &[
 ];
 
 fn key_code(name: &str) -> Option<i32> {
+    // QKeySequence also reads Qt's long name of Esc: the emergency stop's default
+    // (UNISIC_HOTKEY_EMERGENCY_STOP) is "Ctrl+Escape".
+    let name = if name.eq_ignore_ascii_case("Escape") { "Esc" } else { name };
     if let Some(&(_, code)) = NAMED.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
         return Some(code);
     }
@@ -245,12 +248,13 @@ pub fn portal_trigger(list: &str) -> String {
 }
 
 /// ShortcutKeyMap::parseAll for XGrabKey: each chord of a ", " list as an X keysym and
-/// its modifier mask (Shift 0x1, Control 0x4, Mod1 0x8, Mod4 0x40). A key the original's
-/// map has no keysym for is skipped.
+/// its modifier mask (Shift 0x1, Control 0x4, Mod1 0x8, Mod4 0x40). A key with no keysym
+/// here is skipped, a shifted symbol among them: which key types it is the layout's.
 pub fn x11(list: &str) -> Vec<(u32, u16)> {
     let keysym = |key: i32| -> Option<u32> {
         let named = match key {
             0x0100_0009 => 0xff61,
+            0x0100_0008 => 0xff13,
             0x0100_0004 | 0x0100_0005 => 0xff0d,
             0x20 => 0x20,
             0x0100_0000 => 0xff1b,
@@ -298,6 +302,7 @@ pub fn win32(list: &str, layout: impl Fn(char) -> Option<u32>) -> Vec<(u32, u32)
     let vk = |key: i32| -> Option<u32> {
         let named = match key {
             0x0100_0009 => VK_SNAPSHOT,
+            0x0100_0008 => 0x13,
             0x0100_0004 | 0x0100_0005 => 0x0D,
             0x20 => 0x20,
             0x0100_0000 => 0x1B,
@@ -334,7 +339,9 @@ pub fn win32(list: &str, layout: impl Fn(char) -> Option<u32>) -> Vec<(u32, u32)
         .into_iter()
         .filter_map(|k| {
             let mods = [(ALT, 0x1), (CTRL, 0x2), (SHIFT, 0x4), (META, 0x8)].iter().filter(|(bit, _)| k & bit != 0).fold(0, |m, (_, w)| m | w);
-            Some((vk(k & !MODS)?, mods))
+            // Ctrl+Pause is Break: the keyboard sends VK_CANCEL for it.
+            let vk = if k & !(MODS & !CTRL) == CTRL | 0x0100_0008 { 0x03 } else { vk(k & !MODS)? };
+            Some((vk, mods))
         })
         .collect()
 }
@@ -408,6 +415,7 @@ mod tests {
         assert_eq!(mac("Ctrl+Alt+A, Print, F12"), vec![(0x00, 0x1800), (0x69, 0), (0x6F, 0)]);
         assert_eq!(mac("Meta+/"), vec![(0x2C, 0x100)]);
         assert!(mac("Menu").is_empty());
+        assert_eq!(mac("Ctrl+Escape"), vec![(0x35, 0x1000)]);
     }
 
     #[test]
@@ -417,9 +425,11 @@ mod tests {
         assert_eq!(win32("Print, Ctrl+Print", us), [(0x2C, 0), (0x2C, 0x2)]);
         assert_eq!(win32("Ctrl+Shift+Print, Alt+Print, Shift+Print", us), [(0x2C, 0x6), (0x2C, 0x1), (0x2C, 0x4)]);
         assert_eq!(win32("Meta+Shift+O, Meta+Shift+L, Ctrl+Alt+Esc", us), [(0x4F, 0xC), (0x4C, 0xC), (0x1B, 0x3)]);
+        assert_eq!(win32("Ctrl+Alt+Escape", us), [(0x1B, 0x3)]);
         assert_eq!(win32("Meta+1, F1, F24, Space, Enter, Ctrl+Alt+PgDown, Menu", us), [(0x31, 0x8), (0x70, 0), (0x87, 0), (0x20, 0), (0x0D, 0), (0x22, 0x3), (0x5D, 0)]);
         // Past F24, a shifted symbol, a key with no code: skipped, the rest kept.
-        assert_eq!(win32("F25, Meta+!, Pause, F9", us), [(0x78, 0)]);
+        assert_eq!(win32("F25, Meta+!, Ctrl+:, F9", us), [(0x78, 0)]);
+        assert_eq!(win32("Pause, Alt+Pause, Ctrl+Pause, Ctrl+Shift+Pause", us), [(0x13, 0), (0x13, 0x1), (0x03, 0x2), (0x03, 0x6)]);
         // Punctuation is the key that types it here, the US position when it needs a modifier.
         assert_eq!(win32("Ctrl+/, Ctrl+`", us), [(0xBF, 0x2), (0xC0, 0x2)]);
         assert_eq!(win32("Ctrl+/, Ctrl+-", |c| (c == '/').then_some(0xBD)), [(0xBD, 0x2), (0xBD, 0x2)]);
@@ -434,12 +444,28 @@ mod tests {
     }
 
     #[test]
+    fn the_chords_people_give_clips_bind_on_every_system() {
+        // Ctrl+Shift+1 to 4, recorded as the digit whatever symbol Shift makes of it.
+        for (n, (digit, mac_code)) in [('1', 0x12), ('2', 0x13), ('3', 0x14), ('4', 0x15)].into_iter().enumerate() {
+            let list = format!("Ctrl+Shift+{digit}");
+            let symbol = Keystroke { modifiers: Modifiers { control: true, ..Default::default() }, key: ["!", "@", "#", "$"][n].into(), key_char: None };
+            assert_eq!(from_keystroke(&symbol, 0).as_deref(), Some(list.as_str()));
+            assert_eq!(parse(&list), [CTRL | SHIFT | digit as i32]);
+            assert_eq!(x11(&list), [(digit as u32, 0x5)]);
+            assert_eq!(win32(&list, |_| None), [(digit as u32, 0x6)]);
+            assert_eq!(mac(&list), [(mac_code, 0x1200)]);
+            assert_eq!(portal_trigger(&list), format!("CTRL+SHIFT+{digit}"));
+        }
+    }
+
+    #[test]
     fn x11_keysyms_follow_the_originals_map() {
         assert_eq!(x11("Meta+Shift+S, Print"), [(0x73, 0x41), (0xff61, 0)]);
         assert_eq!(x11("Ctrl+Esc, Alt+F35, Ctrl+Alt+PgDown"), [(0xff1b, 0x4), (0xffe0, 0x8), (0xff56, 0xc)]);
+        assert_eq!(x11("Ctrl+Escape"), [(0xff1b, 0x4)]);
         assert_eq!(x11("Meta+1, Ctrl+/, Space, Return, Enter"), [(0x31, 0x40), (0x2f, 0x4), (0x20, 0), (0xff0d, 0), (0xff0d, 0)]);
-        // No keysym in the original's map: skipped, the rest kept.
-        assert_eq!(x11("Meta+!, Pause, F9"), [(0xffc6, 0)]);
+        // No keysym here: skipped, the rest kept.
+        assert_eq!(x11("Meta+!, Ctrl+:, Pause, F9"), [(0xff13, 0), (0xffc6, 0)]);
     }
 
     #[test]

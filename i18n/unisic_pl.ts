@@ -6695,8 +6695,8 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <translation>Na tym systemie nie da się odczytać kontrolerów.</translation>
     </message>
     <message>
-        <source>The game&apos;s sound and everything else you hear. The same switch as under Recording.</source>
-        <translation>Dźwięk gry i wszystko inne, co słyszysz. Ten sam przełącznik co w Nagrywaniu.</translation>
+        <source>The game&apos;s sound, and everything else you hear. Apart from the switch for recordings.</source>
+        <translation>Dźwięk gry i wszystko inne, co słyszysz. Niezależnie od przełącznika dla nagrań.</translation>
     </message>
     <message>
         <source>Your voice, from the microphone input chosen under Recording.</source>
@@ -6811,8 +6811,8 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <translation>Uruchamia Unisic ukryty w zasobniku po zalogowaniu, więc skróty działają od razu.</translation>
     </message>
     <message>
-        <source>Only the latest release version is fetched from GitHub; nothing about you or your system is sent. Where Unisic can update itself, the new version is downloaded in the background and starts on the next launch. An install from a package manager is updated by that package manager.</source>
-        <translation>Z GitHuba pobierany jest tylko numer najnowszej wersji; nic o Tobie ani Twoim systemie nie jest wysyłane. Tam, gdzie Unisic może się sam aktualizować, nowa wersja pobiera się w tle i startuje przy następnym uruchomieniu. Instalację z menedżera pakietów aktualizuje ten menedżer.</translation>
+        <source>Only the list of the latest versions is fetched, from GitHub or, on the Test builds channel, from unisic.deandark.me; nothing about you or your system is sent. Where Unisic can update itself, the new version is downloaded in the background and starts on the next launch. An install from a package manager is updated by that package manager.</source>
+        <translation>Pobierana jest tylko lista najnowszych wersji, z GitHuba albo, na kanale „Wersje testowe”, z unisic.deandark.me; nic o Tobie ani Twoim systemie nie jest wysyłane. Tam, gdzie Unisic może się sam aktualizować, nowa wersja pobiera się w tle i startuje przy następnym uruchomieniu. Instalację z menedżera pakietów aktualizuje ten menedżer.</translation>
     </message>
     <message>
         <source>Lists the helper programs and data files Unisic uses and names any that are missing, so you know what to repair.</source>
@@ -6881,10 +6881,6 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <translation>Unisic już trzyma kartę z dala od paneli, które rezerwują dla siebie miejsce. Zwiększ to, gdy dok lub panel nadal zawadza.</translation>
     </message>
     <message>
-        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready. Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
-        <translation>Krótki sygnał przy zrobieniu zrzutu, przy starcie nagrania i gdy jego plik jest gotowy. Włączenie daje każdemu wyciszonemu sygnałowi jego domyślny dźwięk; same sygnały są zapisane w pliku ustawień.</translation>
-    </message>
-    <message>
         <source>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
         <translation>Przechwytuje cały ekran, a potem wykonuje akcje po przechwyceniu. „Przechwytywanie pełnego ekranu” w zakładce Przechwytywanie może zawęzić to do ekranu pod kursorem.</translation>
     </message>
@@ -6931,8 +6927,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3981"/>
-        <source>A fullscreen capture has no on-screen feedback, so it can be hard to tell it happened. Pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off. Custom sounds are .wav/.ogg files in ~/.config/unisic/sounds (add them there or with the + button). The sound plays through the system audio (pw-play/paplay/aplay).</source>
-        <translation>Przechwycenie pełnego ekranu nie daje sygnału na ekranie, więc trudno poznać, że nastąpiło. Wybierz wbudowany dźwięk - Migawka, Klik, Bip, Ding lub Pop - dźwięk własny albo Wyłącz. Własne dźwięki to pliki .wav/.ogg w ~/.config/unisic/sounds (dodaj je tam lub przyciskiem +). Dźwięk odtwarzany jest przez system audio (pw-play/paplay/aplay).</translation>
+        <source>A fullscreen capture has no on-screen feedback, so it can be hard to tell it happened. Pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off.</source>
+        <translation>Przechwycenie pełnego ekranu nie daje sygnału na ekranie, więc trudno poznać, że nastąpiło. Wybierz wbudowany dźwięk - Migawka, Klik, Bip, Ding lub Pop - dźwięk własny albo Wyłącz.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2278"/>
@@ -7037,6 +7033,11 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <translation>Instalacje Flatpak aktualizuje Flatpak - Unisic nie sprawdza sam.</translation>
     </message>
     <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="60"/>
+        <source>Microsoft Store installs are updated by the Store - Unisic does not check on its own.</source>
+        <translation>Instalacje ze Sklepu Microsoft aktualizuje Sklep - Unisic nie sprawdza aktualizacji sam.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="58"/>
         <source>This copy came from the AUR - your AUR helper updates it, so Unisic does not check on its own.</source>
         <translation>Ta kopia pochodzi z AUR - aktualizuje ją twój pomocnik AUR, więc Unisic nie sprawdza sam.</translation>
@@ -7086,13 +7087,13 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1487"/>
-        <source>Which releases to offer: stable only, or the newest including pre-releases.</source>
-        <translation>Które wydania proponować: tylko stabilne albo najnowsze, w tym wersje przedpremierowe.</translation>
+        <source>Which versions to offer: stable releases only, the newest including pre-releases, or test builds.</source>
+        <translation>Które wersje proponować: tylko stabilne, najnowsze razem z przedpremierowymi albo testowe.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1488"/>
-        <source>Beta fetches the most recent GitHub release even when it is marked a pre-release, so you get new features earlier at the cost of stability.</source>
-        <translation>Beta pobiera najnowsze wydanie z GitHub, nawet gdy jest oznaczone jako przedpremierowe, więc nowe funkcje dostajesz wcześniej kosztem stabilności.</translation>
+        <source>Beta fetches the most recent GitHub release even when it is marked a pre-release, so you get new features earlier at the cost of stability. Test builds are unfinished versions made between releases for the people who test Unisic; they come from unisic.deandark.me and are installed only when their signature is Unisic&apos;s own.</source>
+        <translation>Beta pobiera najnowsze wydanie z GitHub, nawet gdy jest oznaczone jako przedpremierowe, więc nowe funkcje dostajesz wcześniej kosztem stabilności. Wersje testowe to niedokończone wersje robione między wydaniami dla osób, które testują Unisic; pochodzą z unisic.deandark.me i instalują się tylko z własnym podpisem Unisic.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1491"/>
@@ -7112,8 +7113,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1506"/>
-        <source>Ask GitHub for the latest release immediately.</source>
-        <translation>Od razu zapytaj GitHub o najnowsze wydanie.</translation>
+        <source>Look for a newer version immediately.</source>
+        <translation>Od razu sprawdź, czy jest nowsza wersja.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1511"/>
@@ -7268,8 +7269,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1757"/>
-        <source>Takes the Unisic window off screen so it never lands in the shot.</source>
-        <translation>Usuwa okno Unisic z ekranu, żeby nigdy nie trafiło na zrzut.</translation>
+        <source>Keeps the Unisic window out of screenshots and recordings.</source>
+        <translation>Trzyma okno Unisic poza zrzutami i nagraniami.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1764"/>
@@ -7821,6 +7822,38 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <location filename="../qml/pages/SettingsPage.qml" line="2243"/>
         <source>NVENC (unavailable)</source>
         <translation>NVENC (niedostępne)</translation>
+    </message>
+    <message>
+        <source>AMD AMF (unavailable)</source>
+        <translation>AMD AMF (niedostępne)</translation>
+    </message>
+    <message>
+        <source>Intel Quick Sync (unavailable)</source>
+        <translation>Intel Quick Sync (niedostępne)</translation>
+    </message>
+    <message>
+        <source>Clips of other lengths</source>
+        <translation>Klipy o innej długości</translation>
+    </message>
+    <message>
+        <source>Hotkey: save a clip of this length. Instant replay keeps as much as the longest one in use needs.</source>
+        <translation>Skrót: zapisz klip tej długości. Powtórka błyskawiczna trzyma tyle, ile potrzebuje najdłuższy używany skrót.</translation>
+    </message>
+    <message>
+        <source>Save clip (length 1)</source>
+        <translation>Zapisz klip (długość 1)</translation>
+    </message>
+    <message>
+        <source>Save clip (length 2)</source>
+        <translation>Zapisz klip (długość 2)</translation>
+    </message>
+    <message>
+        <source>Save clip (length 3)</source>
+        <translation>Zapisz klip (długość 3)</translation>
+    </message>
+    <message>
+        <source>Save clip (length 4)</source>
+        <translation>Zapisz klip (długość 4)</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2254"/>
@@ -9238,8 +9271,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2236"/>
-        <source>Automatic uses VAAPI or NVENC when they actually encode on this machine, and falls back to software otherwise - a hardware encoder that is merely listed but broken is skipped. Hardware encoding accelerates MP4 (H.264); WebM uses AV1 on NVIDIA GPUs with an AV1 encoder (RTX 40 series and newer) and software VP9 everywhere else. Instant replay clips are encoded the same way and, when neither works, also try AMD AMF and Intel Quick Sync.</source>
-        <translation>Automatyczny używa VAAPI lub NVENC, gdy faktycznie enkodują na tej maszynie, a w przeciwnym razie wraca do programowego - enkoder sprzętowy, który jest tylko wymieniony, ale nie działa, jest pomijany. Enkodowanie sprzętowe przyspiesza MP4 (H.264); WebM używa AV1 na kartach NVIDIA z enkoderem AV1 (RTX serii 40 i nowsze), a wszędzie indziej programowego VP9. Klipy natychmiastowej powtórki są kodowane tak samo, a gdy żaden nie działa, próbują też AMD AMF i Intel Quick Sync.</translation>
+        <source>Automatic uses a hardware encoder that really encodes on this machine (NVIDIA NVENC, AMD AMF or Intel Quick Sync; VAAPI on Linux), and falls back to software otherwise - a hardware encoder that is merely listed but broken is skipped. Hardware encoding accelerates MP4 (H.264); WebM uses AV1 on NVIDIA GPUs with an AV1 encoder (RTX 40 series and newer) and software VP9 everywhere else. Instant replay clips are encoded the same way.</source>
+        <translation>Automatyczny używa enkodera sprzętowego, który faktycznie enkoduje na tej maszynie (NVIDIA NVENC, AMD AMF lub Intel Quick Sync; na Linuksie też VAAPI), a w przeciwnym razie wraca do programowego - enkoder sprzętowy, który jest tylko wymieniony, ale nie działa, jest pomijany. Enkodowanie sprzętowe przyspiesza MP4 (H.264); WebM używa AV1 na kartach NVIDIA z enkoderem AV1 (RTX serii 40 i nowsze), a wszędzie indziej programowego VP9. Klipy natychmiastowej powtórki są kodowane tak samo.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2256"/>
@@ -9258,8 +9291,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2729"/>
-        <source>How loud the game&apos;s sound is in a clip.</source>
-        <translation>Jak głośno w klipie słychać dźwięk gry.</translation>
+        <source>How loud the system sound is in recordings and clips.</source>
+        <translation>Jak głośno w nagraniach i klipach słychać dźwięk systemowy.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2731"/>
@@ -9793,8 +9826,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1758"/>
-        <source>Applies when the Unisic window is in front as a capture or recording starts, and the window comes back as soon as it ends. A window behind another app stays where it is, because showing it again would bring it to the front. Turn this off only when Unisic itself is the subject, for example when taking documentation screenshots.</source>
-        <translation>Działa, gdy okno Unisic jest na wierzchu w chwili rozpoczęcia zrzutu lub nagrania, a okno wraca zaraz po jego zakończeniu. Okno schowane pod inną aplikacją zostaje na miejscu, bo ponowne pokazanie wyciągnęłoby je na wierzch. Wyłącz tę opcję tylko wtedy, gdy tematem zrzutu jest sam Unisic, na przykład przy robieniu zrzutów do dokumentacji.</translation>
+        <source>A Unisic window in front goes off the screen as a capture or recording starts and comes back as soon as it ends. A window behind another app is never moved, because showing it again would bring it to the front. Windows 10 (2004) and later leaves it out of the picture where it stands, and KDE Plasma 6.7 and later does so for screenshots; elsewhere it can still be in the picture. Turn this off only when Unisic itself is the subject, for example when taking documentation screenshots.</source>
+        <translation>Okno Unisic będące na wierzchu znika z ekranu, gdy zaczyna się zrzut lub nagranie, i wraca zaraz po jego zakończeniu. Okno schowane pod inną aplikacją nigdy nie jest ruszane, bo ponowne pokazanie wyciągnęłoby je na wierzch. Windows 10 (2004) i nowsze pomija je na obrazie bez ruszania go z miejsca, a KDE Plasma 6.7 i nowsze robi to przy zrzutach; gdzie indziej nadal może trafić na obraz. Wyłącz tę opcję tylko wtedy, gdy tematem zrzutu jest sam Unisic, na przykład przy robieniu zrzutów do dokumentacji.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2497"/>
@@ -9944,8 +9977,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4034"/>
-        <source>Encoding can take a while after you stop a recording, so this cue tells you the file is actually ready. It is separate from the screenshot sound: pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off. Custom sounds are .wav/.ogg files in ~/.config/unisic/sounds (shared with the capture sound).</source>
-        <translation>Kodowanie po zatrzymaniu nagrywania może chwilę potrwać, więc ten dźwięk informuje, że plik jest już naprawdę gotowy. Jest niezależny od dźwięku zrzutu ekranu: wybierz wbudowany dźwięk - Migawka, Klik, Bip, Ding lub Pop - dźwięk własny albo Wyłącz. Własne dźwięki to pliki .wav/.ogg w ~/.config/unisic/sounds (wspólne z dźwiękiem przechwytywania).</translation>
+        <source>Encoding can take a while after you stop a recording, so this cue tells you the file is actually ready. It is separate from the screenshot sound: pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off.</source>
+        <translation>Kodowanie po zatrzymaniu nagrywania może chwilę potrwać, więc ten dźwięk informuje, że plik jest już naprawdę gotowy. Jest niezależny od dźwięku zrzutu ekranu: wybierz wbudowany dźwięk - Migawka, Klik, Bip, Ding lub Pop - dźwięk własny albo Wyłącz.</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="318"/>
@@ -10137,8 +10170,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2316"/>
-        <source>Captures what you hear (system output) into video recordings and clips.</source>
-        <translation>Nagrywa to, co słyszysz (wyjście systemowe) do nagrań wideo i klipów.</translation>
+        <source>Captures what you hear (system output) into video recordings.</source>
+        <translation>Nagrywa to, co słyszysz (wyjście systemowe) do nagrań wideo.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2325"/>
@@ -11237,10 +11270,6 @@ Dotyczy następnego przechwycenia.</translation>
         <translation type="vanished">Nagrywaj dźwięk systemu w klipach</translation>
     </message>
     <message>
-        <source>The game&apos;s sound, and everything else you hear. Apart from the switch for recordings.</source>
-        <translation type="vanished">Dźwięk gry i wszystko inne, co słyszysz. Niezależnie od przełącznika dla nagrań.</translation>
-    </message>
-    <message>
         <source>Record microphone in clips</source>
         <translation type="vanished">Nagrywaj mikrofon w klipach</translation>
     </message>
@@ -11475,6 +11504,34 @@ Dotyczy następnego przechwycenia.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="4740"/>
         <source>Video of a window</source>
         <translation>Wideo okna</translation>
+    </message>
+    <message>
+        <source>Notification screen</source>
+        <translation>Ekran powiadomienia</translation>
+    </message>
+    <message>
+        <source>The screen the capture card appears on.</source>
+        <translation>Ekran, na którym pojawia się karta przechwytywania.</translation>
+    </message>
+    <message>
+        <source>Primary screen</source>
+        <translation>Ekran główny</translation>
+    </message>
+    <message>
+        <source>Test builds</source>
+        <translation>Wersje testowe</translation>
+    </message>
+    <message>
+        <source>More options</source>
+        <translation>Więcej opcji</translation>
+    </message>
+    <message>
+        <source>Change…</source>
+        <translation>Zmień…</translation>
+    </message>
+    <message>
+        <source>Open the selection in the editor to select and copy its text</source>
+        <translation>Otwiera zaznaczenie w edytorze, gdzie można zaznaczyć i skopiować jego tekst</translation>
     </message>
 </context>
 <context>
@@ -13658,6 +13715,10 @@ Dotyczy następnego przechwycenia.</translation>
         <location filename="../src/update/StagedUpdate_win.cpp" line="214"/>
         <source>This release has no Windows build - it can&apos;t be installed in place</source>
         <translation>To wydanie nie ma wersji dla Windows - nie można go zainstalować w miejscu</translation>
+    </message>
+    <message>
+        <source>the list of test builds is not signed by Unisic</source>
+        <translation>lista wersji testowych nie ma podpisu Unisic</translation>
     </message>
 </context>
 <context>

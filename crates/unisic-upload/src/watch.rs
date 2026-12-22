@@ -15,10 +15,6 @@ use std::{
 
 /// How long a new file must hold still, and how often to call `scan`.
 pub const SETTLE: Duration = Duration::from_millis(1000);
-/// At most this many files per scan, the rest wait for the next one: a folder of a
-/// thousand files moved in at once must not start a thousand uploads in one second.
-pub const PER_TICK: usize = 4;
-
 #[derive(Default)]
 pub struct FolderWatch {
     path: PathBuf,
@@ -54,8 +50,9 @@ impl FolderWatch {
         &self.canonical
     }
 
-    /// The files that have held still since the last scan, oldest name first.
-    pub fn scan(&mut self) -> Vec<PathBuf> {
+    /// The files that have held still since the last scan, oldest name first. At most
+    /// `limit`: the rest wait for a later scan.
+    pub fn scan(&mut self, limit: usize) -> Vec<PathBuf> {
         if self.path.as_os_str().is_empty() {
             return Vec::new();
         }
@@ -76,7 +73,7 @@ impl FolderWatch {
             }
             let now = (meta.len(), meta.modified().ok());
             // An empty file is one still being created: it waits until something is in it.
-            if self.pending.get(&name) != Some(&now) || now.0 == 0 || ready.len() == PER_TICK {
+            if self.pending.get(&name) != Some(&now) || now.0 == 0 || ready.len() >= limit {
                 self.pending.insert(name, now);
                 continue;
             }
@@ -131,29 +128,30 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink("/etc/hostname", dir.join("link.txt")).unwrap();
 
-        assert!(watch.scan().is_empty(), "the first look only notes them");
-        assert_eq!(watch.scan(), [dir.join("b.txt"), dir.join("new.png")]);
-        assert!(watch.scan().is_empty(), "handed over once");
+        assert!(watch.scan(4).is_empty(), "the first look only notes them");
+        assert_eq!(watch.scan(4), [dir.join("b.txt"), dir.join("new.png")]);
+        assert!(watch.scan(4).is_empty(), "handed over once");
 
         // Still growing: not yet. Then it holds still.
         fs::write(dir.join("empty.bin"), b"now it has bytes").unwrap();
-        assert!(watch.scan().is_empty());
-        assert_eq!(watch.scan(), [dir.join("empty.bin")]);
+        assert!(watch.scan(4).is_empty());
+        assert_eq!(watch.scan(4), [dir.join("empty.bin")]);
 
         // Moved out and back in counts as new; the file from before the watch never does.
         fs::remove_file(dir.join("new.png")).unwrap();
-        watch.scan();
+        watch.scan(4);
         fs::write(dir.join("new.png"), b"again").unwrap();
-        watch.scan();
-        assert_eq!(watch.scan(), [dir.join("new.png")]);
+        watch.scan(4);
+        assert_eq!(watch.scan(4), [dir.join("new.png")]);
 
-        // No more than PER_TICK at once.
-        for i in 0..PER_TICK + 2 {
+        // No more than asked for at once; with no room a file waits.
+        for i in 0..6 {
             fs::write(dir.join(format!("many-{i}")), b"x").unwrap();
         }
-        watch.scan();
-        assert_eq!(watch.scan().len(), PER_TICK);
-        assert_eq!(watch.scan().len(), 2);
+        watch.scan(4);
+        assert!(watch.scan(0).is_empty());
+        assert_eq!(watch.scan(4).len(), 4);
+        assert_eq!(watch.scan(4).len(), 2);
 
         assert!(still_inside(&dir.join("b.txt"), watch.canonical_path()));
         assert!(!still_inside(&dir.join("sub/inner.png"), watch.canonical_path()));
@@ -161,7 +159,7 @@ mod tests {
         assert!(!still_inside(&dir.join("link.txt"), watch.canonical_path()));
 
         assert!(watch.set_path(""));
-        assert!(watch.scan().is_empty());
+        assert!(watch.scan(4).is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

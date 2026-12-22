@@ -17,7 +17,8 @@ pub const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 
 /// What the dialogs offer to open; the file's content decides, not its name.
 // shortcut: no AVIF, which the original opens through Qt's plugin: the image crate needs
-// the native dav1d for it. Add the feature if a pure-Rust decoder lands.
+// the native dav1d for it. Add the feature if a pure-Rust decoder lands. No SVG either: it
+// has no decoder for one, so offering it would only end in the "Could not open" toast.
 pub const OPEN_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"];
 
 pub fn size(marks: &Marks) -> (u32, u32) {

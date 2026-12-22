@@ -6421,8 +6421,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>此系统无法读取游戏手柄。</translation>
     </message>
     <message>
-        <source>The game&apos;s sound and everything else you hear. The same switch as under Recording.</source>
-        <translation>游戏声音以及你听到的其他一切。与“录制”中的开关相同。</translation>
+        <source>The game&apos;s sound, and everything else you hear. Apart from the switch for recordings.</source>
+        <translation>游戏声音以及你听到的其他一切。与录像的开关分开。</translation>
     </message>
     <message>
         <source>Your voice, from the microphone input chosen under Recording.</source>
@@ -6537,8 +6537,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>登录时将 Unisic 隐藏在托盘中启动，让快捷键立即可用。</translation>
     </message>
     <message>
-        <source>Only the latest release version is fetched from GitHub; nothing about you or your system is sent. Where Unisic can update itself, the new version is downloaded in the background and starts on the next launch. An install from a package manager is updated by that package manager.</source>
-        <translation>仅从 GitHub 获取最新版本号；不会发送任何关于你或你系统的信息。在 Unisic 能自行更新的地方，新版本会在后台下载，并在下次启动时生效。通过包管理器安装的版本由该包管理器更新。</translation>
+        <source>Only the list of the latest versions is fetched, from GitHub or, on the Test builds channel, from unisic.deandark.me; nothing about you or your system is sent. Where Unisic can update itself, the new version is downloaded in the background and starts on the next launch. An install from a package manager is updated by that package manager.</source>
+        <translation>仅获取最新版本的列表，来自 GitHub，或在“测试构建”通道上来自 unisic.deandark.me；不会发送任何关于你或你系统的信息。在 Unisic 能自行更新的地方，新版本会在后台下载，并在下次启动时生效。通过包管理器安装的版本由该包管理器更新。</translation>
     </message>
     <message>
         <source>Lists the helper programs and data files Unisic uses and names any that are missing, so you know what to repair.</source>
@@ -6605,10 +6605,6 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     <message>
         <source>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way.</source>
         <translation>Unisic 已让卡片避开为自身预留空间的面板。如果程序坞或面板仍然挡住，请调大此值。</translation>
-    </message>
-    <message>
-        <source>A short cue when a screenshot is taken, when a recording starts and when its file is ready. Turning it on gives every silent cue its default sound; the cues themselves are kept in the settings file.</source>
-        <translation>截图时、开始录制时以及录制文件就绪时播放简短提示音。开启后，每个静音的提示都会恢复默认声音；提示音设置保存在设置文件中。</translation>
     </message>
     <message>
         <source>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
@@ -6963,8 +6959,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+1"/>
-        <source>A fullscreen capture has no on-screen feedback, so it can be hard to tell it happened. Pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off. Custom sounds are .wav/.ogg files in ~/.config/unisic/sounds (add them there or with the + button). The sound plays through the system audio (pw-play/paplay/aplay).</source>
-        <translation>全屏截图没有屏幕反馈，所以很难察觉是否已经截图。可以选择内置提示音（快门、点击、蜂鸣、叮、弹响）、自定义音效，或关闭。自定义音效是 ~/.config/unisic/sounds 下的 .wav/.ogg 文件（可以直接放进去，或用 + 按钮添加）。音效通过系统音频播放（pw-play/paplay/aplay）。</translation>
+        <source>A fullscreen capture has no on-screen feedback, so it can be hard to tell it happened. Pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off.</source>
+        <translation>全屏截图没有屏幕反馈，所以很难察觉是否已经截图。可以选择内置提示音（快门、点击、蜂鸣、叮、弹响）、自定义音效，或关闭。</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="-17"/>
@@ -7121,8 +7117,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="-5"/>
-        <source>Ask GitHub for the latest release immediately.</source>
-        <translation>立即向 GitHub 查询最新版本。</translation>
+        <source>Look for a newer version immediately.</source>
+        <translation>立即查找更新的版本。</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -7216,8 +7212,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+1"/>
-        <source>Encoding can take a while after you stop a recording, so this cue tells you the file is actually ready. It is separate from the screenshot sound: pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off. Custom sounds are .wav/.ogg files in ~/.config/unisic/sounds (shared with the capture sound).</source>
-        <translation>停止录制后编码可能需要一段时间，这个提示音告诉你文件已经真正就绪。它与截图提示音相互独立：可选择内置提示音（快门、点击、蜂鸣、叮、弹响）、自定义音效，或关闭。自定义音效为 ~/.config/unisic/sounds 下的 .wav/.ogg 文件（与截图提示音共用）。</translation>
+        <source>Encoding can take a while after you stop a recording, so this cue tells you the file is actually ready. It is separate from the screenshot sound: pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off.</source>
+        <translation>停止录制后编码可能需要一段时间，这个提示音告诉你文件已经真正就绪。它与截图提示音相互独立：可选择内置提示音（快门、点击、蜂鸣、叮、弹响）、自定义音效，或关闭。</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="-45"/>
@@ -7836,13 +7832,13 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+2"/>
-        <source>Which releases to offer: stable only, or the newest including pre-releases.</source>
-        <translation>提供哪些版本：仅稳定版，或包含预发布的最新版本。</translation>
+        <source>Which versions to offer: stable releases only, the newest including pre-releases, or test builds.</source>
+        <translation>提供哪些版本：仅稳定版、包含预发布的最新版本，或测试构建。</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Beta fetches the most recent GitHub release even when it is marked a pre-release, so you get new features earlier at the cost of stability.</source>
-        <translation>测试版会获取最新的 GitHub 发布，即使它被标记为预发布，因此你能更早获得新功能，代价是稳定性。</translation>
+        <source>Beta fetches the most recent GitHub release even when it is marked a pre-release, so you get new features earlier at the cost of stability. Test builds are unfinished versions made between releases for the people who test Unisic; they come from unisic.deandark.me and are installed only when their signature is Unisic&apos;s own.</source>
+        <translation>测试版会获取最新的 GitHub 发布，即使它被标记为预发布，因此你能更早获得新功能，代价是稳定性。测试构建是在两次发布之间为 Unisic 测试者制作的未完成版本；它们来自 unisic.deandark.me，只有带有 Unisic 自己的签名才会安装。</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -7969,13 +7965,13 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+2"/>
-        <source>Takes the Unisic window off screen so it never lands in the shot.</source>
-        <translation>把 Unisic 窗口移出屏幕，使其绝不会出现在截图中。</translation>
+        <source>Keeps the Unisic window out of screenshots and recordings.</source>
+        <translation>让 Unisic 窗口不出现在截图和录制中。</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Applies when the Unisic window is in front as a capture or recording starts, and the window comes back as soon as it ends. A window behind another app stays where it is, because showing it again would bring it to the front. Turn this off only when Unisic itself is the subject, for example when taking documentation screenshots.</source>
-        <translation>截图或录制开始时 Unisic 窗口位于最前面才会生效，结束后窗口立即回来。位于其他应用后面的窗口保持原位，因为重新显示会把它带到最前面。只有在 Unisic 本身就是拍摄对象时才关闭它，例如拍摄文档用截图时。</translation>
+        <source>A Unisic window in front goes off the screen as a capture or recording starts and comes back as soon as it ends. A window behind another app is never moved, because showing it again would bring it to the front. Windows 10 (2004) and later leaves it out of the picture where it stands, and KDE Plasma 6.7 and later does so for screenshots; elsewhere it can still be in the picture. Turn this off only when Unisic itself is the subject, for example when taking documentation screenshots.</source>
+        <translation>截图或录制开始时，位于最前面的 Unisic 窗口会移出屏幕，结束后立即回来。位于其他应用后面的窗口不会被移动，因为重新显示会把它带到最前面。Windows 10（2004）及更高版本会让它留在原位但不进入画面，KDE Plasma 6.7 及更高版本在截图时也会如此；在其他系统上，它仍可能出现在画面中。只有在 Unisic 本身就是拍摄对象时才关闭它，例如拍摄文档用截图时。</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -8034,8 +8030,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+434"/>
-        <source>Automatic uses VAAPI or NVENC when they actually encode on this machine, and falls back to software otherwise - a hardware encoder that is merely listed but broken is skipped. Hardware encoding accelerates MP4 (H.264); WebM uses AV1 on NVIDIA GPUs with an AV1 encoder (RTX 40 series and newer) and software VP9 everywhere else. Instant replay clips are encoded the same way and, when neither works, also try AMD AMF and Intel Quick Sync.</source>
-        <translation>自动模式下，VAAPI 或 NVENC 只有在当前机器上真正能编码时才会使用，否则回退到软件编码；仅在列表中但实际损坏的硬件编码器会被跳过。硬件编码可加速 MP4（H.264）；WebM 在带 AV1 编码器的 NVIDIA GPU（RTX 40 系列及更新型号）上使用 AV1，其他情况使用软件 VP9。即时回放片段使用相同的编码方式；两者都不可用时，还会尝试 AMD AMF 和 Intel Quick Sync。</translation>
+        <source>Automatic uses a hardware encoder that really encodes on this machine (NVIDIA NVENC, AMD AMF or Intel Quick Sync; VAAPI on Linux), and falls back to software otherwise - a hardware encoder that is merely listed but broken is skipped. Hardware encoding accelerates MP4 (H.264); WebM uses AV1 on NVIDIA GPUs with an AV1 encoder (RTX 40 series and newer) and software VP9 everywhere else. Instant replay clips are encoded the same way.</source>
+        <translation>自动模式下，会使用在当前机器上真正能编码的硬件编码器（NVIDIA NVENC、AMD AMF 或 Intel Quick Sync；Linux 上还有 VAAPI），否则回退到软件编码；仅在列表中但实际损坏的硬件编码器会被跳过。硬件编码可加速 MP4（H.264）；WebM 在带 AV1 编码器的 NVIDIA GPU（RTX 40 系列及更新型号）上使用 AV1，其他情况使用软件 VP9。即时回放片段使用相同的编码方式。</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -8370,6 +8366,11 @@ Applies to the next capture.</source>
         <translation>Flatpak 安装的版本由 Flatpak 更新，Unisic 不会自行检查。</translation>
     </message>
     <message>
+        <location line="-305"/>
+        <source>Microsoft Store installs are updated by the Store - Unisic does not check on its own.</source>
+        <translation>Microsoft Store 安装由 Store 负责更新 - Unisic 不会自行检查。</translation>
+    </message>
+    <message>
         <location line="-1"/>
         <source>This copy came from the AUR - your AUR helper updates it, so Unisic does not check on its own.</source>
         <translation>这份副本来自 AUR，由你的 AUR 助手更新，因此 Unisic 不会自行检查。</translation>
@@ -8424,8 +8425,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-398"/>
-        <source>Captures what you hear (system output) into video recordings and clips.</source>
-        <translation>把你能听到的声音（系统输出）录入视频录制和片段中。</translation>
+        <source>Captures what you hear (system output) into video recordings.</source>
+        <translation>把你能听到的声音（系统输出）录入视频录制中。</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -8565,6 +8566,38 @@ Applies to the next capture.</source>
         <location line="+0"/>
         <source>NVENC (unavailable)</source>
         <translation>NVENC（不可用）</translation>
+    </message>
+    <message>
+        <source>AMD AMF (unavailable)</source>
+        <translation>AMD AMF（不可用）</translation>
+    </message>
+    <message>
+        <source>Intel Quick Sync (unavailable)</source>
+        <translation>Intel Quick Sync（不可用）</translation>
+    </message>
+    <message>
+        <source>Clips of other lengths</source>
+        <translation>其他时长的剪辑</translation>
+    </message>
+    <message>
+        <source>Hotkey: save a clip of this length. Instant replay keeps as much as the longest one in use needs.</source>
+        <translation>快捷键：保存此时长的剪辑。即时回放会保留已启用快捷键中最长的时长。</translation>
+    </message>
+    <message>
+        <source>Save clip (length 1)</source>
+        <translation>保存剪辑（时长 1）</translation>
+    </message>
+    <message>
+        <source>Save clip (length 2)</source>
+        <translation>保存剪辑（时长 2）</translation>
+    </message>
+    <message>
+        <source>Save clip (length 3)</source>
+        <translation>保存剪辑（时长 3）</translation>
+    </message>
+    <message>
+        <source>Save clip (length 4)</source>
+        <translation>保存剪辑（时长 4）</translation>
     </message>
     <message>
         <location line="+1073"/>
@@ -8709,8 +8742,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>How loud the game&apos;s sound is in a clip.</source>
-        <translation>片段中游戏声音的音量。</translation>
+        <source>How loud the system sound is in recordings and clips.</source>
+        <translation>录制和片段中系统音频的音量。</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -9589,10 +9622,6 @@ Applies to the next capture.</source>
     <message>
         <source>Record system audio in clips</source>
         <translation type="vanished">在剪辑中录制系统音频</translation>
-    </message>
-    <message>
-        <source>The game&apos;s sound, and everything else you hear. Apart from the switch for recordings.</source>
-        <translation type="vanished">游戏声音以及你听到的其他一切。与录像的开关分开。</translation>
     </message>
     <message>
         <source>Record microphone in clips</source>
@@ -11061,6 +11090,34 @@ Applies to the next capture.</source>
         <location filename="../qml/pages/SettingsPage.qml" line="+16"/>
         <source>Video of a window</source>
         <translation>单个窗口的视频</translation>
+    </message>
+    <message>
+        <source>Notification screen</source>
+        <translation>通知屏幕</translation>
+    </message>
+    <message>
+        <source>The screen the capture card appears on.</source>
+        <translation>截图卡片出现的屏幕。</translation>
+    </message>
+    <message>
+        <source>Primary screen</source>
+        <translation>主屏幕</translation>
+    </message>
+    <message>
+        <source>Test builds</source>
+        <translation>测试构建</translation>
+    </message>
+    <message>
+        <source>More options</source>
+        <translation>更多选项</translation>
+    </message>
+    <message>
+        <source>Change…</source>
+        <translation>更改…</translation>
+    </message>
+    <message>
+        <source>Open the selection in the editor to select and copy its text</source>
+        <translation>在编辑器中打开选区，以便选择并复制其中的文字</translation>
     </message>
 </context>
 <context>
@@ -13234,6 +13291,10 @@ Applies to the next capture.</source>
         <location filename="../src/update/StagedUpdate_win.cpp" line="+214"/>
         <source>This release has no Windows build - it can&apos;t be installed in place</source>
         <translation>此版本没有 Windows 构建，无法就地安装</translation>
+    </message>
+    <message>
+        <source>the list of test builds is not signed by Unisic</source>
+        <translation>测试构建列表没有 Unisic 的签名</translation>
     </message>
 </context>
 <context>

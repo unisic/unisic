@@ -32,8 +32,9 @@ const TIMED_OUT: &str = "portal request timed out";
 
 /// With `dialog` false a failed silent shot stays failed: a region freeze must be the
 /// plain screen, not the dialog's pick (allowInteractive false in the original).
+/// Returns the image and whether it came from the interactive dialog.
 /// Each request has a connection of its own, which the watchdog may close.
-pub fn capture(target: &Target, dialog: bool) -> Result<Image, String> {
+pub fn capture(target: &Target, dialog: bool) -> Result<(Image, bool), String> {
     let interactive = match target {
         Target::FullScreen | Target::ActiveScreen => false,
         // The portal has no "active window"; its dialog lets the user pick one.
@@ -41,10 +42,11 @@ pub fn capture(target: &Target, dialog: bool) -> Result<Image, String> {
         Target::Screen(name) => return Err(format!("cannot capture one screen ({name}), only all of them")),
     };
     match request(interactive) {
+        Ok(image) => Ok((image, interactive)),
         Err(silent) if dialog && !interactive && retries_with_dialog(&silent) => {
-            request(true).map_err(|e| format!("{silent}; with a dialog: {e}"))
+            request(true).map(|image| (image, true)).map_err(|e| format!("{silent}; with a dialog: {e}"))
         }
-        result => result,
+        Err(e) => Err(e),
     }
 }
 

@@ -403,7 +403,7 @@ pub fn watched_folder(cx: &mut App) -> Task<String> {
             let mut left = 5 + 2;
             while left > 0 {
                 cx.background_executor().timer(SETTLE).await;
-                got.extend(watch.scan().iter().map(|file| page_capture::files::file_name(file)));
+                got.extend(watch.scan(usize::MAX).iter().map(|file| page_capture::files::file_name(file)));
                 if after.is_none() && !got.is_empty() {
                     (after, left) = (Some(start.elapsed().as_millis()), 3);
                 }

@@ -3,9 +3,9 @@
 // one picked), its link kept in the history entry, copied and opened as the settings say.
 
 use crate::files;
-use gpui::{App, AppContext, Global};
+use gpui::{App, AppContext, Global, Task};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -32,12 +32,15 @@ enum Upload {
 
 /// The uploads of this run by file.
 #[derive(Default)]
-struct Uploaded(HashMap<PathBuf, Upload>);
+struct Uploaded {
+    items: HashMap<PathBuf, Upload>,
+    ended: VecDeque<PathBuf>,
+}
 
 impl Global for Uploaded {}
 
 pub fn status(file: &Path, cx: &App) -> Option<Status> {
-    Some(match cx.try_global::<Uploaded>()?.0.get(file)? {
+    Some(match cx.try_global::<Uploaded>()?.items.get(file)? {
         Upload::Running(job) => Status::Uploading(job.progress()),
         Upload::Ended(status) => status.clone(),
     })
@@ -46,7 +49,8 @@ pub fn status(file: &Path, cx: &App) -> Option<Status> {
 /// What `status` answers for `file` from now on, without a server.
 #[cfg(test)]
 pub(crate) fn set_status(file: &Path, status: Status, cx: &mut App) {
-    cx.default_global::<Uploaded>().0.insert(file.into(), Upload::Ended(status));
+    let uploaded = cx.default_global::<Uploaded>();
+    uploaded.items.insert(file.into(), Upload::Ended(status));
 }
 
 /// The servers to pick from, the active one first. Reads upload.json.
@@ -88,11 +92,11 @@ impl Send {
 /// disk is never touched.
 pub fn start(send: Send, cx: &mut App) {
     let uploads = cx.default_global::<Uploaded>();
-    if matches!(uploads.0.get(&send.key), Some(Upload::Running(_))) {
+    if matches!(uploads.items.get(&send.key), Some(Upload::Running(_))) {
         return;
     }
     let job = Arc::new(Job::default());
-    uploads.0.insert(send.key.clone(), Upload::Running(job.clone()));
+    uploads.items.insert(send.key.clone(), Upload::Running(job.clone()));
     let wanted = template::upload_format(&settings::text(cx, "uploadFormat"));
     let format = wanted.unwrap_or_else(|| template::extension_for(&settings::text(cx, "imageFormat")));
     let quality = settings::int(cx, "imageQuality").clamp(1, 100) as u8;
@@ -145,7 +149,16 @@ pub fn start(send: Send, cx: &mut App) {
                     Status::Failed(e)
                 }
             };
-            cx.default_global::<Uploaded>().0.insert(key, Upload::Ended(status));
+            let uploaded = cx.default_global::<Uploaded>();
+            uploaded.items.insert(key.clone(), Upload::Ended(status));
+            uploaded.ended.push_back(key);
+            while uploaded.ended.len() > 256 {
+                if let Some(oldest) = uploaded.ended.pop_front() {
+                    if matches!(uploaded.items.get(&oldest), Some(Upload::Ended(_))) {
+                        uploaded.items.remove(&oldest);
+                    }
+                }
+            }
             cx.refresh_windows();
         });
     })
@@ -155,14 +168,23 @@ pub fn start(send: Send, cx: &mut App) {
 /// AppContext::trashAfterUpload, for an uploaded capture's file (`file`), the recorder's
 /// included. Off while an after-capture program is set up or still reads the file.
 pub fn trash_after_upload(file: &Path, cx: &mut App) {
+    trashing(file, cx).detach();
+}
+
+/// [`trash_after_upload`], done when the file is in the trash or was left where it is.
+pub fn trashing(file: &Path, cx: &mut App) -> Task<()> {
     let action = settings::flag(cx, "externalActionEnabled") && !settings::text(cx, "externalActionCommand").trim().is_empty()
         || crate::action::reads(file, cx);
     if !settings::flag(cx, "afterUploadTrashFile") || file.as_os_str().is_empty() || action {
-        return;
+        return Task::ready(());
     }
-    if unisic_history::trash_uploaded(file).is_err() {
-        show_toast(cx, arg(tr("Uploaded, but %1 could not be moved to the trash"), &[&file.display()]), true);
-    }
+    let file = file.to_path_buf();
+    let moved = cx.background_spawn(async move { unisic_history::trash_uploaded(&file).map_err(|_| file) });
+    cx.spawn(async move |cx| {
+        if let Err(file) = moved.await {
+            cx.update(|cx| show_toast(cx, arg(tr("Uploaded, but %1 could not be moved to the trash"), &[&file.display()]), true));
+        }
+    })
 }
 
 /// AppContext::afterUploadActions.

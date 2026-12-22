@@ -58,6 +58,9 @@ pub fn init_with(cx: &mut App, settings: Settings) {
     theme::apply(&themes::palette(&theme, &system));
     theme::set_glass(glass(&settings, &system));
     cx.set_global(Store { settings, theme, system, theme_files: 0, language: None, save: None });
+    // gpui hides the pointer on a key until it moves. A key in the selection overlay hid it
+    // for good on macOS: the overlay closes, and a background app sees no move to undo it.
+    cx.set_cursor_hide_mode(gpui::CursorHideMode::Never);
     // Dropping the global writes too, but gpui does not promise to drop it on quit.
     cx.on_app_quit(|cx| {
         let saved = cx.global_mut::<Store>().settings.save();

@@ -15,7 +15,7 @@ pub mod previews;
 pub mod watermark;
 
 use gpui::{
-    AnyElement, AnchoredPositionMode, App, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Transformation, Window, Global,
+    AnyElement, AnchoredPositionMode, App, Bounds, ClickEvent, Context, DispatchPhase, Div, Entity, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, FontWeight, RenderImage, Rgba, ScrollHandle, SharedString, Stateful, Task, Transformation, Window, Global,
     anchored, canvas, deferred, div, linear_color_stop, linear_gradient, img, point, prelude::*, px, radians, relative,
 };
 use std::{
@@ -96,7 +96,8 @@ enum Ctl {
     Labeled(&'static [&'static str], usize, f32),
     // Bez karty: objasnienie albo podpis pola (tekst w label, kolor).
     Note(Tint),
-    // Pod karta: UShortcutList z HotkeyRow; skroty akcji trzyma unisic_shell.
+    // Pod karta: UShortcutList z HotkeyRow; skroty akcji trzyma unisic_shell. A bound row
+    // is a clip hotkey, with the combo of its clip's length.
     Keys(Action),
     // The same list for the buttons of a game controller (unisic_shell::gamepad).
     Pad(Action),
@@ -166,8 +167,8 @@ enum Bind {
     Gated(&'static str, &'static str, &'static [&'static str]),
     // Switch: on while any of the flags is, and sets them all.
     Both(&'static [&'static str]),
-    // Switch: on while any sound cue plays; on gives the silent ones their default cue.
-    Sounds,
+    // Combo: the sound cues, the user's own files after the bundled ones; a file's name is its id.
+    Sound(&'static str),
     // Slider over the setting's range; the number in the row's label follows it.
     Level(&'static str),
     // Field or path row: the text.
@@ -184,8 +185,7 @@ impl Bind {
             Bind::Mic => Some("microphoneSource"),
             Bind::Dest(n) | Bind::Gated(_, n, _) => Some(n),
             Bind::Both(ns) => ns.first().copied(),
-            Bind::Sounds => Some(CUES[0]),
-            Bind::Flag(n) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) => Some(n),
+            Bind::Flag(n) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) | Bind::Sound(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Color(n) => Some(n),
         }
     }
@@ -285,8 +285,21 @@ fn warns(needs: &str, hint: &str, s: &Settings) -> bool {
     !hint.is_empty() && (cap_off || !needs.contains('?'))
 }
 
+thread_local! {
+    // The last watch folder looked at: a hung network share must not block every frame.
+    static WATCHED: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
+}
+
+fn is_folder(path: &str) -> bool {
+    WATCHED.with_borrow_mut(|seen| match seen {
+        Some((was, is)) if was == path => *is,
+        _ => seen.insert((path.to_owned(), Path::new(path).is_dir())).1,
+    })
+}
+
 // What the computer can do, for a condition word that starts with "?". Asked once:
 // the answers do not change while the app runs, and two of them open devices or the bus.
+// The watch folder is asked again when the setting changes or the page opens.
 fn probe(what: &str, s: &Settings) -> bool {
     static INPUT: OnceLock<bool> = OnceLock::new();
     static PACKS: OnceLock<bool> = OnceLock::new();
@@ -297,7 +310,7 @@ fn probe(what: &str, s: &Settings) -> bool {
     static CURSOR_DATA: OnceLock<bool> = OnceLock::new();
     match what {
         // App.watchFolderActive, as far as the row tells: no folder asked for, or a real one.
-        "watch-folder" => s.watch_folder().trim().is_empty() || Path::new(s.watch_folder().trim()).is_dir(),
+        "watch-folder" => s.watch_folder().trim().is_empty() || is_folder(s.watch_folder().trim()),
         "ocr-tesseract" => ocr_engine(s) == "tesseract",
         // A test sees the page as on a computer that can do everything.
         _ if cfg!(test) => true,
@@ -320,7 +333,7 @@ fn probe(what: &str, s: &Settings) -> bool {
         // App.buildNumber !== "dev", and !App.updater.updatesManagedExternally.
         "release" => !install().dev,
         "own-updates" => !install().external(),
-        // App.capCustomNotification: layer shell, or an X server for the card's window.
+        // App.capCustomNotification: Unisic can draw the card itself.
         "custom-card" => dev::capable("custom-card"),
         // App.capNativeNotification || App.capCustomNotification.
         "notifier" => dev::capable("notifications") || probe("custom-card", s),
@@ -329,9 +342,9 @@ fn probe(what: &str, s: &Settings) -> bool {
         // A build whose UNISIC_DISCORD_CLIENT_ID was not "".
         "discord" => unisic_shell::discord::available(),
         "gamepad" => cfg!(any(target_os = "linux", windows)),
-        // Only a Linux compositor draws a title bar on request: Windows and macOS windows
-        // have the app's whatever the setting says.
-        "decorations" => cfg!(target_os = "linux"),
+        // A Linux compositor and Windows draw a title bar on request; macOS windows have
+        // the app's header under the system's window buttons whatever the setting says.
+        "decorations" => cfg!(any(target_os = "linux", windows)),
         "macos" => cfg!(target_os = "macos"),
         _ => false,
     }
@@ -343,6 +356,8 @@ fn install() -> &'static Install {
     INSTALL.get_or_init(Install::detect)
 }
 
+const STORE_HINT: &str = "Microsoft Store installs are updated by the Store - Unisic does not check on its own.";
+
 // A greyed row's reason. SettingsPage.qml's externalUpdateHint goes before the row's own
 // on every row an outside updater turns off.
 fn hint(r: &Row, install: &Install) -> &'static str {
@@ -350,6 +365,8 @@ fn hint(r: &Row, install: &Install) -> &'static str {
         r.hint
     } else if install.kind == InstallKind::Aur {
         "This copy came from the AUR - your AUR helper updates it, so Unisic does not check on its own."
+    } else if install.kind == InstallKind::Store {
+        STORE_HINT
     } else {
         "Flatpak installs are updated by Flatpak - Unisic does not check on its own."
     }
@@ -365,11 +382,9 @@ fn update_note(install: &Install) -> &'static str {
         match install.kind {
             InstallKind::Flatpak => tr("Flatpak keeps this install up to date - run \"flatpak update\" or let your software center do it."),
             InstallKind::Aur => tr("Your AUR helper keeps this install up to date - run \"paru -Syu\", \"yay -Syu\" or whichever helper you use."),
+            InstallKind::Store => tr(STORE_HINT),
             InstallKind::AppImage => tr("The AppImage location is read-only - it can't update itself from here."),
-            InstallKind::System if install.can_install_via_script() => {
-                tr("\"Install now\" opens a terminal that puts the new version's AppImage in your home folder, where it updates itself. No password is needed.")
-            }
-            InstallKind::System => tr("This install updates natively through your package manager (the package set up its repository)."),
+            InstallKind::System => tr("This copy's folder is read-only - it can't update itself from here."),
         }
     }
 }
@@ -383,9 +398,6 @@ fn update_buttons(up: &Updater) -> Vec<(String, bool)> {
     if up.install.can_self_update() {
         let text = if up.downloading { arg(tr("Downloading… %1%"), &[&(up.progress * 100.).round()]) } else { "Update now".into() };
         out.push((text, !up.busy()));
-    }
-    if up.install.can_install_via_script() {
-        out.push(("Install now".into(), !up.busy()));
     }
     out
 }
@@ -596,15 +608,27 @@ pub struct SettingsPage {
     dev_record: bool,
     // The watermark preview as last painted, with the settings it was painted from.
     stamp: RefCell<Option<(String, Arc<RenderImage>)>>,
+    // The logo that preview stamps, decoded.
+    logo: RefCell<watermark::LogoCache>,
+    // The picture picked as the tray icon, while it loads; the next pick drops it.
+    tray_pick: Task<()>,
     // Per pane: its "Advanced" section is open.
     advanced: [bool; 10],
+    // The Clips pane's "More options" are open.
+    clip_slots: bool,
     // The microphones: ids ("" is the default input), and the labels as the combo wants them.
     mics: (Vec<String>, &'static [&'static str]),
     // The upload destinations: names ("" is the active one), and the labels for the combo.
     dests: (Vec<String>, &'static [&'static str]),
+    // Imports so far: the text fields are made again after each.
+    imports: usize,
+    // The sound cues: ids ("off", the bundled ones, the user's files), and the combo's labels.
+    sounds: (Vec<String>, &'static [&'static str]),
     // MicMonitor: the microphone playing back, with the tab, the device and the volume
     // it was started for.
     monitor: Option<(Playback, usize, String, i32)>,
+    // The watch over it; dropped with the next one's start.
+    monitor_watch: Task<()>,
     // Why the last playback ended, when it did on its own.
     monitor_error: String,
     // The applications seen playing audio while the Recording pane is open.
@@ -612,7 +636,8 @@ pub struct SettingsPage {
     // watch_apps runs: the Recording pane is open, or was a moment ago.
     apps_watched: bool,
     // App.vaapiAvailable and App.nvencAvailable, off until the probe answers.
-    encoders: [bool; 2],
+    /// The encoders of ENCODER that encode here.
+    encoders: [bool; ENCODER_IDS.len()],
     // App.captureStats: the Statistics row's text and the file it is from, once read.
     stats: Option<(SharedString, std::path::PathBuf)>,
 }
@@ -690,9 +715,42 @@ fn destination_names() -> Vec<String> {
     unisic_upload::Uploads::open_default().map(|u| u.names()).unwrap_or_default()
 }
 
-// SettingsPage's labelFor: a bundled cue by its name, the user's by the file's.
-fn mic_list(mics: Vec<(String, String)>) -> (Vec<String>, &'static [&'static str]) {
+// The microphones, and the stored one when it is not among them: the recorder still
+// opens it, so the combo must not read "Default input". `mark` ends its label.
+fn mic_list(mut mics: Vec<(String, String)>, stored: &str, mark: &str) -> (Vec<String>, &'static [&'static str]) {
+    if !matches!(stored.trim(), "" | "default") && !mics.iter().any(|(id, _)| id == stored) {
+        mics.push((stored.to_owned(), format!("{stored}{mark}")));
+    }
     name_list("Default input", mics)
+}
+
+// " (unavailable)" in the interface's language, cut from an encoder's row: NVENC is the
+// same word in every one.
+fn unavailable_mark() -> &'static str {
+    t("NVENC (unavailable)").strip_prefix("NVENC").unwrap_or_default()
+}
+
+// A notification cue is seconds long; a file past this is a mistake and is refused.
+const MAX_CUE_BYTES: u64 = 20 * 1024 * 1024;
+
+fn add_cue(path: &Path) -> Result<String, String> {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_CUE_BYTES) {
+        return Err(tr("Could not copy the sound file").into());
+    }
+    unisic_shell::sound::add(path)
+}
+
+fn dest_list() -> (Vec<String>, &'static [&'static str]) {
+    name_list("Use active destination", destination_names().into_iter().map(|n| (n.clone(), n)))
+}
+
+// SettingsPage's labelFor: a bundled cue by its name, the user's by the file's.
+fn sound_list() -> (Vec<String>, &'static [&'static str]) {
+    let ids = unisic_shell::sound::ids();
+    // shortcut: leaked on every read, as name_list does: once per page and per sound added.
+    let own = ids.iter().skip(SOUND.len()).map(|id| &*id.clone().leak());
+    let labels = SOUND.iter().copied().chain(own).collect::<Vec<_>>().leak();
+    (ids, labels)
 }
 
 // A combo's list that starts with `first`, which stands for no choice (an empty id).
@@ -809,6 +867,9 @@ impl SettingsPage {
         if let Some(card) = card {
             scroll[tab].scroll_to_top_of_item(card);
         }
+        // A folder made or a tool installed since the page was last open is seen.
+        WATCHED.take();
+        audio::forget_tools();
         let mut page = Self {
             tab,
             scroll,
@@ -836,14 +897,21 @@ impl SettingsPage {
             notif_preview: cx.new(|_| notif::NotifPreview::new(previews::CARD)),
             dev_record: true,
             stamp: Default::default(),
+            logo: Default::default(),
+            tray_pick: Task::ready(()),
             advanced: [false; 10],
-            mics: mic_list(vec![]),
-            dests: name_list("Use active destination", destination_names().into_iter().map(|n| (n.clone(), n))),
+            clip_slots: false,
+            // Unmarked until the microphones have been listed.
+            mics: mic_list(vec![], &settings::get(cx).microphone_source(), ""),
+            sounds: sound_list(),
+            dests: dest_list(),
+            imports: 0,
             apps: vec![],
             apps_watched: false,
             monitor: None,
+            monitor_watch: Task::ready(()),
             monitor_error: String::new(),
-            encoders: [false; 2],
+            encoders: std::array::from_fn(|ix| ix < 2),
             stats: None,
         };
         page.read_stats(cx);
@@ -909,7 +977,7 @@ impl SettingsPage {
         cx.spawn(async move |this, cx| {
             let mics = cx.background_spawn(async { audio::microphones() }).await;
             this.update(cx, |this, cx| {
-                this.mics = mic_list(mics);
+                this.mics = mic_list(mics, &settings::get(cx).microphone_source(), unavailable_mark());
                 cx.notify();
             })
             .ok();
@@ -917,16 +985,16 @@ impl SettingsPage {
         .detach();
     }
 
-    // AppContext's encoder probe: ffmpeg's encoder list can take seconds on a cold disk,
-    // so it is read off the main thread, once per page.
+    // AppContext's encoder probe, off the main thread: each hardware encoder encodes three
+    // frames once per run, and ffmpeg can take seconds to start on a cold disk.
     fn probe_encoders(&mut self, cx: &mut Context<Self>) {
         // A test sees the page as on a computer that can do everything.
         if cfg!(test) {
-            self.encoders = [true; 2];
+            self.encoders = [true; ENCODER_IDS.len()];
             return;
         }
         cx.spawn(async move |this, cx| {
-            let found = cx.background_spawn(async { ["vaapi", "nvenc"].map(unisic_record::ffmpeg::hw_available) }).await;
+            let found = cx.background_spawn(async { std::array::from_fn(|ix| ix < 2 || unisic_record::ffmpeg::hw_works(ENCODER_IDS[ix])) }).await;
             this.update(cx, |this, cx| {
                 this.encoders = found;
                 cx.notify();
@@ -948,7 +1016,9 @@ impl SettingsPage {
             Err(e) => self.monitor_error = e,
         }
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        // Replacing the handle cancels the watch before it, which a quick Stop and Listen
+        // would otherwise leave running beside this one.
+        self.monitor_watch = cx.spawn(async move |this, cx| {
             loop {
                 // MicMonitor's restart timer: a dragged volume slider starts ffmpeg once.
                 cx.background_executor().timer(Duration::from_millis(300)).await;
@@ -974,8 +1044,7 @@ impl SettingsPage {
                     return;
                 }
             }
-        })
-        .detach();
+        });
     }
 
     fn monitor_stop(&mut self, cx: &mut Context<Self>) {
@@ -1115,8 +1184,8 @@ impl SettingsPage {
         );
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = asked.await else { return };
+            let servers = cx.background_spawn(async { unisic_upload::Uploads::open_default().map_or(unisic_settings::Value::Null, |u| u.json()) }).await;
             this.update(cx, |this, cx| {
-                let servers = unisic_upload::Uploads::open_default().map_or(unisic_settings::Value::Null, |u| u.json());
                 this.notice = Some(match settings::get(cx).export(&path, servers) {
                     Ok(_) => (tr("Settings exported").into(), false),
                     Err(why) => (why, true),
@@ -1129,6 +1198,32 @@ impl SettingsPage {
     }
 
     // App.addCustomSound: the file goes into the sounds folder and becomes the row's cue.
+    fn add_sound(&mut self, name: &'static str, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file(
+            tr("Add capture sound"),
+            std::env::home_dir().unwrap_or_default(),
+            if unisic_shell::sound::takes_ogg() { tr("Sounds (*.wav *.ogg *.oga)") } else { tr("Sounds (*.wav)") },
+        ));
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let added = cx.background_spawn(async move { add_cue(&path) }).await;
+            this.update(cx, |this, cx| {
+                match added {
+                    Ok(id) => {
+                        set(cx, name, id.clone());
+                        this.sounds = sound_list();
+                        unisic_kit::feedback::show_toast(cx, arg(tr("Added capture sound \"%1\""), &[&id]), false);
+                    }
+                    Err(why) => unisic_kit::feedback::show_toast(cx, why, true),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     // App.pickWatermarkImage: ask for the file and keep it only if it loads.
     fn pick_image(&mut self, name: &'static str, cx: &mut Context<Self>) {
         // Beside the image chosen before, else the pictures folder.
@@ -1137,14 +1232,14 @@ impl SettingsPage {
         let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr("Choose watermark image"), start, tr("Images (*.png *.svg *.svgz *.jpg *.jpeg *.webp)")));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = asked.await else { return };
-            let Some(path) = paths.first() else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let (loaded, path) = cx.background_spawn(async move { (watermark::load_logo(&path).is_some(), path) }).await;
             this.update(cx, |this, cx| {
-                match watermark::load_logo(path) {
-                    Some(_) => {
-                        set(cx, name, path.to_string_lossy().into_owned());
-                        this.notice = None;
-                    }
-                    None => this.notice = Some(("Could not load the watermark image, or it is too large".into(), true)),
+                if loaded {
+                    set(cx, name, path.to_string_lossy().into_owned());
+                    this.notice = None;
+                } else {
+                    this.notice = Some((tr("Could not load the watermark image").into(), true));
                 }
                 cx.notify();
             })
@@ -1166,8 +1261,9 @@ impl SettingsPage {
         let key = format!("{kind}\n{path}\n{opacity}\n{position}\n{pattern}\n{level}\n{words}\n{size:?}");
         let mut slot = self.stamp.borrow_mut();
         if slot.as_ref().is_none_or(|(was, _)| *was != key) {
-            let logo = (kind == "image").then(|| watermark::load_logo(Path::new(&path))).flatten();
-            let mark = watermark::Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale: level };
+            let mut cache = self.logo.borrow_mut();
+            let logo = (kind == "image").then(|| watermark::cached_logo(&mut cache, Path::new(&path))).flatten();
+            let mark = watermark::Mark { text: &words, logo, opacity, position: &position, pattern: &pattern, scale: level };
             let painted = watermark::preview(size, &mark).map(|picture| {
                 let (w, h) = (picture.width(), picture.height());
                 // The picture is opaque, so premultiplied is straight; BGRA for gpui.
@@ -1235,13 +1331,22 @@ impl SettingsPage {
         });
         // An import may bring a theme file's name; the list is read again.
         self.themes = theme_list();
+        self.dests = dest_list();
+        self.mics = mic_list(vec![], &settings::get(cx).microphone_source(), "");
+        self.refresh_mics(cx);
+        // A text field keeps the text it was made with: each is made again under a new id.
+        self.imports += 1;
+        self.template = cx.new(|cx| TextInput::new(&"filename-template".into(), &settings::get(cx).filename_template(), cx));
+        self.picker = None;
         cx.notify();
     }
 
     // A search result: open its pane at its group and tint its label for a moment.
     fn jump(&mut self, tab: usize, key: usize, cx: &mut Context<Self>) {
         self.tab = tab;
-        self.advanced[tab] |= PANES[tab].get(key / 1000 % 1000).and_then(|g| g.rows.get(key % 1000)).is_some_and(|r| r.adv);
+        let grp = PANES[tab].get(key / 1000 % 1000);
+        self.advanced[tab] |= grp.and_then(|g| g.rows.get(key % 1000)).is_some_and(|r| r.adv);
+        self.clip_slots |= grp.is_some_and(|g| folded(tab, g));
         self.pick = None;
         self.query.clear();
         self.searches += 1;
@@ -1384,6 +1489,7 @@ impl SettingsPage {
                     .child(title),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
+                this.clip_slots |= this.groups(this.tab, false, cx).get(ix).is_some_and(|(_, g)| folded(this.tab, g));
                 let s = &this.scroll[this.tab];
                 let (Some(item), max) = (s.bounds_for_item(ix), s.max_offset().y) else { return };
                 let y = (item.top() - s.bounds().top() - px(SPACING_S)).clamp(px(0.), max);
@@ -1450,6 +1556,32 @@ impl SettingsPage {
         PANES[tab].iter().enumerate().filter(|(_, g)| shown(g, cx) && g.rows.iter().any(|r| r.adv == adv)).collect()
     }
 
+    // <details>: the summary line opens the rows under it, in place.
+    fn details(&self, id: impl Into<gpui::ElementId>, label: &'static str, open: bool, flag: impl Fn(&mut Self) -> &mut bool + 'static, cx: &mut Context<Self>) -> Div {
+        let summary = div()
+            .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(label)
+            .aria_expanded(open)
+            .h(px(32.))
+            .flex()
+            .items_center()
+            .gap(px(SPACING_S))
+            .px(px(SPACING_S))
+            .rounded(px(RADIUS_S))
+            .hover_fade(|d| d.bg(alpha(TERTIARY, 0.45)))
+            .cursor_pointer()
+            .child(icon("chevron-down", 16.).text_color(TEXT_SECONDARY).with_transformation(Transformation::rotate(radians(if open { 0. } else { -FRAC_PI_2 }))))
+            .child(div().text_size(px(FONT_M)).font_weight(FontWeight::MEDIUM).text_color(TEXT_SECONDARY).child(label))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let open = flag(this);
+                *open = !*open;
+                cx.notify();
+            }))
+            .tab_stop(1., RADIUS_S - 1.);
+        div().child(summary)
+    }
+
     fn pane(&self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let tab = self.tab;
         let groups = self.groups(tab, false, cx);
@@ -1468,36 +1600,24 @@ impl SettingsPage {
             .flex_col()
             .gap(px(SPACING_L))
             .pb(px(SPACING_XL))
-            .children(groups.into_iter().map(|(g, grp)| self.group(tab, g, grp, false, window, cx)))
+            .children(groups.into_iter().map(|(g, grp)| {
+                if !folded(tab, grp) {
+                    return self.group(tab, g, grp, false, window, cx);
+                }
+                let summary = self.details("clip-slots", tr("More options"), self.clip_slots, |this| &mut this.clip_slots, cx);
+                let rows = self.clip_slots.then(|| self.group(tab, g, grp, false, window, cx));
+                // One child of the pane, open or not: the sidebar counts them.
+                div().flex_shrink_0().flex().flex_col().gap(px(SPACING_S)).child(mark(summary, "clip-slots".into())).children(rows)
+            }))
             .when(!advanced.is_empty(), |d| {
-                // <details>: the summary line opens the rows under it, in place.
-                let summary = div()
-                    .id(("advanced", tab))
-                    .role(gpui::Role::Button)
-                    .aria_label(tr("Advanced"))
-                    .aria_expanded(open)
-                    .h(px(32.))
-                    .flex()
-                    .items_center()
-                    .gap(px(SPACING_S))
-                    .px(px(SPACING_S))
-                    .rounded(px(RADIUS_S))
-                    .hover_fade(|d| d.bg(alpha(TERTIARY, 0.45)))
-                    .cursor_pointer()
-                    .child(icon("chevron-down", 16.).text_color(TEXT_SECONDARY).with_transformation(Transformation::rotate(radians(if open { 0. } else { -FRAC_PI_2 }))))
-                    .child(div().text_size(px(FONT_M)).font_weight(FontWeight::MEDIUM).text_color(TEXT_SECONDARY).child(tr("Advanced")))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.advanced[tab] = !this.advanced[tab];
-                        cx.notify();
-                    }))
-                    .tab_stop(1., RADIUS_S - 1.);
+                let summary = self.details(("advanced", tab), tr("Advanced"), open, move |this| &mut this.advanced[tab], cx);
                 d.child(
                     div()
                         .flex_shrink_0()
                         .flex()
                         .flex_col()
                         .gap(px(SPACING_L))
-                        .child(mark(div().child(summary), "advanced".into()))
+                        .child(mark(summary, "advanced".into()))
                         .when(open, |d| d.children(advanced.into_iter().map(|(g, grp)| self.group(tab, g, grp, true, window, cx)))),
                 )
             })
@@ -1646,6 +1766,7 @@ impl SettingsPage {
                 tr("Makes window backgrounds see-through. Frosted glass takes the strength set in COSMIC's Appearance settings, where turning it on turns it on here too. Liquid Glass is a clear pane, Custom sets both below.").into()
             }
             _ if r.label == "Include mouse cursor" && !probe("cursor", s) => tr("The plain Screenshot portal cannot include the cursor on this desktop.").into(),
+            _ if r.label == "Highlight the cursor" && !cfg!(target_os = "linux") && !probe("cursor-metadata", s) => tr("Not available on this system.").into(),
             _ if r.label == "Highlight the cursor" && !probe("cursor-metadata", s) => {
                 tr("This desktop's screen-cast portal cannot deliver the cursor separately, which this needs.").into()
             }
@@ -2213,7 +2334,7 @@ impl SettingsPage {
             .items_center()
             .gap(px(SPACING_S))
             // requestScreenPick has no listener on this page: the button only closes.
-            .child(icon_button("picker-screen", "color-picker", 16., false).size(px(34.)).on_click(cx.listener(close)))
+            .child(icon_button("picker-screen", "color-picker", 16., false).size(px(34.)).aria_label(tr("Pick a color from the screen")).on_click(cx.listener(close)))
             .child(div().size(px(34.)).flex_none().rounded(px(RADIUS_S)).bg(rgb(col)).border_1().border_color(DIVIDER))
             .child(mark(div().child(hex), "picker.hex".to_owned()));
         deferred(
@@ -2424,12 +2545,24 @@ impl SettingsPage {
         // App.selectTrayIcon: a file is taken only if it loads as a picture.
         let choose = |path: String| {
             cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
-                if path.is_empty() || path.starts_with(":/") || watermark::load_logo(Path::new(&path)).is_some() {
+                let path = path.clone();
+                if path.is_empty() || path.starts_with(":/") {
+                    this.tray_pick = Task::ready(());
                     settings::update(cx, |s| s.set_tray_icon_path(&path));
-                } else {
-                    this.notice = Some((tr("Could not load that image as an icon").into(), true));
-                    cx.notify();
+                    return;
                 }
+                this.tray_pick = cx.spawn(async move |this, cx| {
+                    let (loads, path) = cx.background_spawn(async move { (watermark::load_logo(Path::new(&path)).is_some(), path) }).await;
+                    this.update(cx, |this, cx| {
+                        if loads {
+                            settings::update(cx, |s| s.set_tray_icon_path(&path));
+                        } else {
+                            this.notice = Some((tr("Could not load that image as an icon").into(), true));
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                });
             })
         };
         let file_tile = |i: usize, path: &str| {
@@ -2531,9 +2664,10 @@ impl SettingsPage {
         let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr("Add a tray icon"), unisic_kit::dialog::pictures(), tr("Images (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)")));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = asked.await else { return };
-            let Some(path) = paths.first() else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let added = cx.background_spawn(async move { added_tray_icon(&path, &tray_icons_dir()) }).await;
             this.update(cx, |this, cx| {
-                this.notice = Some(match added_tray_icon(path, &tray_icons_dir()) {
+                this.notice = Some(match added {
                     Ok((kept, copied)) => {
                         settings::update(cx, |s| s.set_tray_icon_path(&kept));
                         // One that already lives in the folder is only chosen.
@@ -2558,7 +2692,7 @@ impl SettingsPage {
             Bind::Theme => self.themes.1,
             Bind::Mic => self.mics.1,
             Bind::Dest(_) => self.dests.1,
-            Bind::Ids("videoEncoder", _) => encoder_labels(self.encoders),
+            Bind::Sound(_) => self.sounds.1,
             _ => options,
         };
         let at = match bind {
@@ -2569,6 +2703,7 @@ impl SettingsPage {
             Bind::Theme => self.themes.0.iter().position(|id| *id == s.theme_name()).unwrap_or(0),
             Bind::Mic => self.mics.0.iter().position(|id| *id == s.microphone_source()).unwrap_or(0),
             Bind::Dest(n) => self.dests.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
+            Bind::Sound(n) => self.sounds.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
             Bind::Gated(f, w, ids) => if flag(s, f) { word_at(ids, &text(s, w)) + 1 } else { 0 },
             _ => self.picked.get(&key).copied().unwrap_or(at),
         };
@@ -2576,15 +2711,24 @@ impl SettingsPage {
         let ours = move |ix: usize| match bind {
             Bind::Mic | Bind::Dest(_) | Bind::Ids("uiLanguage", _) => ix == 0,
             Bind::Theme => ix < 4,
+            Bind::Sound(_) => ix < SOUND.len(),
             _ => true,
         };
-        combo_box(("combo", key), options, at).label(move |ix, option| if ours(ix) { t(option) } else { option }).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
+        let encoders = matches!(bind, Bind::Ids("videoEncoder", _)).then_some(self.encoders);
+        let label = move |ix: usize, option| match encoders {
+            Some(works) if !works[ix] => t(ENCODER_OFF[ix]),
+            _ if ours(ix) => t(option),
+            _ => option,
+        };
+        combo_box(("combo", key), options, at).label(label).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
             match bind {
-                Bind::Ids("videoEncoder", _) if !encoder_pickable(this.encoders, ix) => {}
+                // The original ignores a pick of a hardware encoder that cannot be used.
+                Bind::Ids("videoEncoder", _) if !this.encoders[ix] => {}
                 Bind::Ids(n, ids) => set(cx, n, ids.get(ix).copied().unwrap_or_default()),
                 Bind::Num(n) => set(cx, n, number(options[ix])),
                 Bind::Index(n) => set(cx, n, ix as i32),
                 Bind::Dest(n) => set(cx, n, this.dests.0.get(ix).cloned().unwrap_or_default()),
+                Bind::Sound(n) => set(cx, n, this.sounds.0.get(ix).cloned().unwrap_or_default()),
                 Bind::Gated(f, _, _) if ix == 0 => set(cx, f, false),
                 Bind::Gated(f, w, ids) => drop(settings::update(cx, |s| s.set(f, true.into()) | s.set(w, ids.get(ix - 1).copied().unwrap_or_default().into()))),
                 Bind::Mic => {
@@ -2610,6 +2754,7 @@ impl SettingsPage {
         cx: &Context<Self>,
     ) -> TextField {
         let Bind::Text(n) = bind else { return text_field(id, shown, placeholder, "") };
+        let id = (id.0, id.1 + self.imports * IMPORT_IDS);
         if n == "filenameTemplate" {
             return token_field(id, text(settings::get(cx), n), filename::pills, placeholder, "").over(&self.template).on_change(move |t, _, cx| set(cx, n, t));
         }
@@ -2672,10 +2817,9 @@ impl SettingsPage {
         let buttons = update_buttons(up).into_iter().enumerate().map(|(i, (text, on))| {
             let run: fn(&mut App) = match text.as_str() {
                 "Restart now" => |cx| unisic_update::restart_now(false, cx),
-                "Install now" => unisic_update::install_via_script,
                 _ => unisic_update::download_and_install,
             };
-            // The three fixed texts are sources; the download's progress is translated already.
+            // The fixed texts are sources; the download's progress is translated already.
             let text = unisic_i18n::translation("SettingsPage", "", &text).map_or(text, str::to_owned);
             let b = button(("update", i), text, "", Variant::Filled, false);
             if on { b.on_click(move |_, _, cx| run(cx)).into_any_element() } else { disabled(b, 0.4).into_any_element() }
@@ -2729,7 +2873,6 @@ impl SettingsPage {
                 let checked = match bind {
                     Bind::Flag(n) => flag(s, n),
                     Bind::Both(ns) => ns.iter().any(|n| flag(s, n)),
-                    Bind::Sounds => CUES.iter().any(|n| text(s, n) != "off"),
                     _ => default != self.flipped.contains(&key),
                 };
                 switch(("switch", key), checked)
@@ -2738,16 +2881,6 @@ impl SettingsPage {
                             match bind {
                                 Bind::Flag(n) => set(cx, n, !checked),
                                 Bind::Both(ns) => drop(settings::update(cx, |s| ns.iter().fold(false, |c, n| s.set(n, (!checked).into()) | c))),
-                                Bind::Sounds => {
-                                    let defaults = Settings::defaults();
-                                    settings::update(cx, |s| {
-                                        CUES.iter().fold(false, |c, n| match (checked, text(s, n) == "off") {
-                                            (true, _) => s.set(n, "off".into()) | c,
-                                            (false, true) => s.set(n, text(&defaults, n).into()) | c,
-                                            (false, false) => c,
-                                        })
-                                    });
-                                }
                                 _ => {
                                     if !this.flipped.remove(&key) {
                                         this.flipped.insert(key);
@@ -2806,7 +2939,10 @@ impl SettingsPage {
             Ctl::Button(text, icon_name, variant, w) => button(("button", key), t(text), icon_name, variant, true)
                 .min_w(px(w))
                 // The two buttons of "Custom themes"; the others wait for their subsystems.
-                .when(text == "Refresh", |b| b.on_click(cx.listener(|this, _, _, cx| this.refresh_mics(cx))))
+                .when(text == "Refresh", |b| b.on_click(cx.listener(|this, _, _, cx| {
+                    audio::forget_tools();
+                    this.refresh_mics(cx)
+                })))
                 .when(text == "Reload", |b| b.on_click(|_, _, cx| settings::reload_theme(cx)))
                 .when(text == "Open folder with icons", |b| {
                     b.on_click(|_, _, cx| {
@@ -2835,10 +2971,7 @@ impl SettingsPage {
                 })
                 // Jedyne przyciski z dzialaniem: te, ktore obsluguje powloka.
                 .when(text == "Copy diagnostics", |b| {
-                    b.on_click(|_, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(dialogs::diagnostics_text(Some(cx))));
-                        unisic_shell::toast(tr("Diagnostics copied"), cx);
-                    })
+                    b.on_click(|_, _, cx| dialogs::copy_diagnostics(false, cx))
                 })
                 .when(text == "Run system check", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::SystemCheck, cx)))
                 .when(text == "Show welcome screen", |b| b.on_click(|_, _, cx| dialogs::show(dialogs::Dialog::Welcome, cx)))
@@ -2848,12 +2981,9 @@ impl SettingsPage {
                 .flex()
                 .gap(px(SPACING_S))
                 .children(names.iter().zip([tr("View log"), tr("Copy with log"), tr("Show log file")]).enumerate().map(|(i, (n, tip))| {
-                    let button = icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)).on_click(move |_, _, cx| match i {
+                    let button = icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)).aria_label(tip).on_click(move |_, _, cx| match i {
                         0 => dialogs::show(dialogs::Dialog::Log, cx),
-                        1 => {
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(unisic_shell::logview::diagnostics_with_log(cx)));
-                            unisic_shell::toast(tr("Diagnostics and log copied"), cx);
-                        }
+                        1 => dialogs::copy_diagnostics(true, cx),
                         _ => unisic_shell::logview::show_log_file(cx),
                     });
                     tipped(button, tip, key * 10 + i)
@@ -2872,6 +3002,26 @@ impl SettingsPage {
                             (0, None) => {}
                             _ => cx.open_url("https://unisic.app/stats/"),
                         });
+                        tipped(button, tip, key * 10 + i)
+                    }))
+                    .into_any_element()
+            }
+            // A sound row's Preview, off while its cue is, and Add custom sound.
+            Ctl::Icons(names @ ["play", "list-add"]) => {
+                let Bind::Sound(n) = bind else { return None };
+                let off = text(s, n) == "off";
+                div()
+                    .flex()
+                    .gap(px(SPACING_S))
+                    .children(names.iter().zip([tr("Preview"), tr("Add custom sound")]).enumerate().map(|(i, (icon, tip))| {
+                        let id = ("icon-button", key * 10 + i);
+                        if i == 0 && off {
+                            return icon_button_inert(id, icon, 15.).size(px(34.)).aria_label(tip).into_any_element();
+                        }
+                        let button = icon_button(id, icon, 15., false).size(px(34.)).aria_label(tip).on_click(cx.listener(move |this, _, _, cx| match i {
+                            0 => unisic_shell::sound::preview(n, cx),
+                            _ => this.add_sound(n, cx),
+                        }));
                         tipped(button, tip, key * 10 + i)
                     }))
                     .into_any_element()
@@ -2924,13 +3074,14 @@ impl SettingsPage {
                 }
                 div().relative().w_full().child(field).children(self.var_bar(window, cx)).into_any_element()
             }
-            // The setting belongs to the first of the two.
+            Ctl::Keys(_) if bind.setting().is_some() => return self.control(key, Ctl::Combo(REPLAY, 0, 130.), bind, live, window, cx),
+            // The setting belongs to the first of the two; a sound row's buttons act on it.
             Ctl::Pair(a, b) => div()
                 .flex()
                 .items_center()
                 .gap(px(SPACING_S))
                 .children(self.control(key, *a, bind, live, window, cx))
-                .children(self.control(key + PAIR_SECOND, *b, Bind::None, live, window, cx))
+                .children(self.control(key + PAIR_SECOND, *b, if matches!(bind, Bind::Sound(_)) { bind } else { Bind::None }, live, window, cx))
                 .into_any_element(),
             Ctl::Task(dest) => {
                 // taskPresetCard.usesUpload.
@@ -2968,6 +3119,7 @@ impl SettingsPage {
                     .when(matches!(bind, Bind::Color("cursorHighlightColor")), |d| {
                         let more = icon_button(("more-colors", key), "color-picker", 16., false)
                             .size(px(30.))
+                            .aria_label(tr("More colors"))
                             .on_click(cx.listener(|this, _, _, cx| this.open_picker("cursorHighlightColor", cx)));
                         d.items_center().child(mark(div().child(more), "moreColors".to_owned()))
                     })
@@ -3388,7 +3540,7 @@ const CAPTURE: &[Group] = &[
             row(
                 "line-eye-off",
                 "Hide Unisic while capturing",
-                "Takes the Unisic window off screen so it never lands in the shot.",
+                "Keeps the Unisic window out of screenshots and recordings.",
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("hideWindowOnCapture")),
@@ -3570,14 +3722,14 @@ const GENERAL: &[Group] = &[
             row(
                 "line-branch",
                 "Update channel",
-                "Which releases to offer: stable only, or the newest including pre-releases.",
-                Ctl::Combo(CHANNEL, 0, 160.),
+                "Which versions to offer: stable releases only, the newest including pre-releases, or test builds.",
+                Ctl::Combo(CHANNEL, if unisic_log::BUILD.is_empty() { 0 } else { 2 }, 160.),
             )
-            .more().set(Bind::Ids("updateChannel", &["stable", "beta"])).needs("?release,?own-updates"),
+            .more().set(Bind::Ids("updateChannel", &["stable", "beta", "test"])).needs("?release,?own-updates"),
             row(
                 "line-search",
                 "Check now",
-                "Ask GitHub for the latest release immediately.",
+                "Look for a newer version immediately.",
                 Ctl::Button("Check now", "", Variant::Tonal, 0.),
             )
             .needs("?own-updates"),
@@ -3650,9 +3802,9 @@ const RECORDING: &[Group] = &[
                 "line-cpu",
                 "MP4 encoder",
                 "Automatic picks a working hardware encoder; it is much faster than software.",
-                Ctl::Combo(ENCODER[3], 0, 240.),
+                Ctl::Combo(ENCODER, 0, 240.),
             )
-            .more().set(Bind::Ids("videoEncoder", &["auto", "software", "vaapi", "nvenc"])).adv(),
+            .more().set(Bind::Ids("videoEncoder", ENCODER_IDS)).adv(),
             row(
                 "line-info",
                 "WebM is slow to save",
@@ -3682,10 +3834,10 @@ const RECORDING: &[Group] = &[
             row(
                 "line-volume",
                 "Record system audio",
-                "Captures what you hear (system output) into video recordings and clips.",
+                "Captures what you hear (system output) into video recordings.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("clipSystemAudio")),
+            .more().set(Bind::Flag("recordSystemAudio")),
             row(
                 "line-mic",
                 "Record microphone",
@@ -3777,15 +3929,16 @@ const CLIPS: &[Group] = &[
                 Ctl::Combo(SOURCE, 0, 220.),
             )
             .more().set(Bind::Ids("clipSource", &["screen", "window"])),
+            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys(Action::ReplayToggle)),
             row(
                 "line-save",
                 "Save clip",
                 "Hotkey: save the last moments as a clip. Starts instant replay when it is off.",
                 Ctl::Keys(Action::InstantReplay),
             ),
-            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys(Action::ReplayToggle)),
         ],
     },
+    CLIP_SLOTS,
     Group {
         title: "Game controller",
         rows: &[
@@ -3810,14 +3963,14 @@ const CLIPS: &[Group] = &[
     Group {
         title: "What clips include",
         rows: &[
-            row("line-volume", "Record system audio", "The game's sound and everything else you hear. The same switch as under Recording.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")),
+            row("line-volume", "Record system audio", "The game's sound, and everything else you hear. Apart from the switch for recordings.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")),
             row("line-mic", "Record microphone", "Your voice, from the microphone input chosen under Recording.", Ctl::Switch(false)).set(Bind::Flag("clipMicrophone")),
             row(
                 "line-volume",
                 "System audio volume: 100 %",
-                "How loud the game's sound is in a clip.",
+                "How loud the system sound is in recordings and clips.",
                 Ctl::Slider(0.5, 200.),
-            ).set(Bind::Level("clipSystemVolume")).needs("clipSystemAudio").hint("Turn on Record system audio first."),
+            ).set(Bind::Level("clipSystemVolume")).needs("clipSystemAudio|recordSystemAudio").hint("Turn on Record system audio first."),
             row(
                 "line-mic",
                 "Microphone volume: 100 %",
@@ -4157,6 +4310,13 @@ const NOTIFICATIONS: &[Group] = &[
             )
             .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup").needs("?custom-card").hint("The system places its notifications itself."),
             row(
+                "line-monitor",
+                "Notification screen",
+                "The screen the capture card appears on.",
+                Ctl::Combo(POPUP_SCREEN, 0, 180.),
+            )
+            .set(Bind::Ids("capturePopupScreen", &["pointer", "primary"])).shown("showCapturePopup").needs("?custom-card").hint("The system places its notifications itself."),
+            row(
                 "line-ruler",
                 "Distance from the screen edge",
                 "Gap between the capture card and the edge of the screen.",
@@ -4189,8 +4349,27 @@ const NOTIFICATIONS: &[Group] = &[
     Group {
         title: "Sounds",
         rows: &[
-            row("line-music", "Play sounds", "A short cue when a screenshot is taken, when recording begins and when it is finished.", Ctl::Switch(true))
-                .more().set(Bind::Sounds),
+            row(
+                "line-music",
+                "Capture sound",
+                "Plays a short sound when a screenshot is taken.",
+                Ctl::Pair(&Ctl::Combo(SOUND, 1, 160.), SOUND_BUTTONS),
+            )
+            .more().set(Bind::Sound("captureSound")),
+            row(
+                "line-music",
+                "Recording sound",
+                "Plays a short sound when a recording or GIF is finished.",
+                Ctl::Pair(&Ctl::Combo(SOUND, 4, 160.), SOUND_BUTTONS),
+            )
+            .more().set(Bind::Sound("recordingSound")),
+            row(
+                "line-music",
+                "Recording start sound",
+                "Plays a short sound the moment recording begins (after the countdown).",
+                Ctl::Pair(&Ctl::Combo(SOUND, 3, 160.), SOUND_BUTTONS),
+            )
+            .more().set(Bind::Sound("recordStartSound")),
             row(
                 "line-volume",
                 "Sound volume: 75 %",
@@ -4407,6 +4586,27 @@ fn smoke_test(key: usize, scroll: &ScrollHandle) -> Div {
         })
 }
 
+// The clip hotkeys, each with the length of the clips it saves; the Clips and Hotkeys
+// panes both list them, Clips under "More options".
+const CLIP_SLOTS: Group = Group {
+    title: "Clips of other lengths",
+    rows: &[
+        slot(0, "Save clip (length 1)", "clipLength1"),
+        slot(1, "Save clip (length 2)", "clipLength2"),
+        slot(2, "Save clip (length 3)", "clipLength3"),
+        slot(3, "Save clip (length 4)", "clipLength4"),
+    ],
+};
+
+// The group is behind a "More options" line in this pane.
+fn folded(tab: usize, grp: &Group) -> bool {
+    TABS[tab].0 == "Clips" && grp.title == CLIP_SLOTS.title
+}
+
+const fn slot(n: u8, label: &'static str, length: &'static str) -> Row {
+    row("line-save", label, "Hotkey: save a clip of this length. Instant replay keeps as much as the longest one in use needs.", Ctl::Keys(Action::Clip(n))).set(Bind::Value(length))
+}
+
 const HOTKEYS: &[Group] = &[
     Group {
         title: "Global hotkeys",
@@ -4499,6 +4699,7 @@ const HOTKEYS: &[Group] = &[
             ),
         ],
     },
+    CLIP_SLOTS,
     Group {
         title: "Files and sharing",
         rows: &[
@@ -4549,31 +4750,36 @@ const WATERMARK_POS: &[&str] = &["Top left", "Top center", "Top right", "Bottom 
 const STAMP_SIZE: &[&str] = &["25%", "50%", "75%", "100%", "125%", "150%", "200%", "250%", "300%", "400%"];
 const OCR: &[&str] = if cfg!(any(windows, target_os = "macos")) { &["PaddleOCR"] } else { &["PaddleOCR", "Tesseract"] };
 const LANGUAGE: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
-const CHANNEL: &[&str] = &["Stable", "Beta"];
+const CHANNEL: &[&str] = &["Stable", "Beta", "Test builds"];
 const COUNTDOWN: &[&str] = &["0 s", "1 s", "2 s", "3 s", "5 s", "10 s"];
 const FPS: &[&str] = &["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 const VIDEO_QUALITY: &[&str] = &["25%", "40%", "50%", "60%", "75%", "90%", "100%"];
-// The MP4 encoder combo for each answer of the probe, VAAPI's in the low bit.
-const ENCODER: [&[&str]; 4] = [
-    &["Automatic (recommended)", "Software (portable)", "VAAPI (unavailable)", "NVENC (unavailable)"],
-    &["Automatic (recommended)", "Software (portable)", "VAAPI", "NVENC (unavailable)"],
-    &["Automatic (recommended)", "Software (portable)", "VAAPI (unavailable)", "NVENC"],
-    &["Automatic (recommended)", "Software (portable)", "VAAPI", "NVENC"],
-];
-
-fn encoder_labels([vaapi, nvenc]: [bool; 2]) -> &'static [&'static str] {
-    ENCODER[usize::from(vaapi) + 2 * usize::from(nvenc)]
-}
-
-// The original ignores a pick of a hardware encoder this ffmpeg cannot use.
-fn encoder_pickable([vaapi, nvenc]: [bool; 2], ix: usize) -> bool {
-    match ix {
-        2 => vaapi,
-        3 => nvenc,
-        _ => true,
-    }
-}
-
+// Above every row key, so a field's id after an import is no other field's.
+const IMPORT_IDS: usize = 1_000_000_000;
+// The MP4 encoders. AMD's and Intel's go through VAAPI on Linux and by their own names on
+// Windows, which has no VAAPI. macOS has none of the hardware ones.
+const ENCODER_IDS: &[&str] = if cfg!(windows) {
+    &["auto", "software", "nvenc", "amf", "qsv"]
+} else if cfg!(target_os = "macos") {
+    &["auto", "software"]
+} else {
+    &["auto", "software", "vaapi", "nvenc"]
+};
+const ENCODER: &[&str] = if cfg!(windows) {
+    &["Automatic (recommended)", "Software (portable)", "NVENC", "AMD AMF", "Intel Quick Sync"]
+} else if cfg!(target_os = "macos") {
+    &["Automatic (recommended)", "Software (portable)"]
+} else {
+    &["Automatic (recommended)", "Software (portable)", "VAAPI", "NVENC"]
+};
+// The same rows where the encoder does not encode.
+const ENCODER_OFF: &[&str] = if cfg!(windows) {
+    &["", "", "NVENC (unavailable)", "AMD AMF (unavailable)", "Intel Quick Sync (unavailable)"]
+} else if cfg!(target_os = "macos") {
+    &["", ""]
+} else {
+    &["", "", "VAAPI (unavailable)", "NVENC (unavailable)"]
+};
 const GIF_MAX: &[&str] = &["0 s", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
 const GIF_QUALITY: &[&str] = &["Fast / small", "Balanced", "Best"];
 const MIC: &[&str] = &["Default input"];
@@ -4613,15 +4819,17 @@ const TOOLS: &[(&str, &str)] = &[
     ("Cut out", "cutout"),
     ("Sticker", "sticker"),
 ];
-// The sound cues Play sounds turns on and off together.
-const CUES: [&str; 3] = ["captureSound", "recordingSound", "recordStartSound"];
+const SOUND_BUTTONS: &Ctl = &Ctl::Icons(&["play", "list-add"]);
 const FORMAT: &[&str] = &["png", "jpg", "webp", "gif"];
 const UPLOAD_FORMAT: &[&str] = &["Same as the saved file", "PNG", "JPEG", "WebP", "GIF"];
 const CARD: &[&str] = &["Casual", "Compact", "Small", "Minimal", "Thumbnail"];
 const CLICK_OPENS: &[&str] = &["Editor", "System app", "Floating preview"];
 const POPUP_POS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right"];
+const POPUP_SCREEN: &[&str] = &["Screen under cursor", "Primary screen"];
 const EDGE: &[&str] = &["0 px", "8 px", "16 px", "24 px", "48 px", "64 px", "96 px"];
 const HIDE_AFTER: &[&str] = &["0 s", "3 s", "5 s", "8 s", "10 s", "15 s", "30 s", "60 s"];
+// In the order of sound::ids().
+const SOUND: &[&str] = &["Off", "Shutter", "Click", "Beep", "Ding", "Pop", "Chime", "Blip", "Snap", "Knock"];
 // The Theme combo's list comes from themes::list(); this only gives the row its control.
 const THEME: &[&str] = &[];
 const TASK: &[&str] = &["Use global actions", "Copy only", "Edit only", "Save only", "Upload only", "Copy + save", "Copy + edit", "Copy + upload", "Save + upload", "Copy + save + upload", "All actions"];
@@ -4693,7 +4901,7 @@ mod tests {
             }
         }
         // What the original writes with no qsTr: names, formats, a language code.
-        let names = ["Deutsch", "Español", "Français", "Italiano", "Polski", "Русский", "简体中文", "JPEG", "PNG", "WebP", "PaddleOCR", "Tesseract", "TinyURL", "is.gd", "eng", "gif", "jpg", "png", "webp"];
+        let names = ["AMD AMF", "Intel Quick Sync", "Deutsch", "Español", "Français", "Italiano", "Polski", "Русский", "简体中文", "JPEG", "PNG", "WebP", "PaddleOCR", "Tesseract", "TinyURL", "is.gd", "eng", "gif", "jpg", "png", "webp"];
         missing.extend(texts.into_iter().filter(|t| !t.is_empty() && !names.contains(t) && !unisic_i18n::known("SettingsPage", "", t) && !own.lines().any(|l| l == t.replace('\n', "\\n"))).map(str::to_owned));
         missing.sort();
         missing.dedup();
@@ -4718,6 +4926,7 @@ mod tests {
             let kind = |n: &str| &DEFS.iter().find(|d| d.name == n).unwrap_or_else(|| panic!("{}: no setting {n}", r.label)).kind;
             let combo = match r.ctl {
                 Ctl::Combo(o, ..) | Ctl::Labeled(o, ..) | Ctl::Pair(&Ctl::Combo(o, ..), _) => Some(o),
+                Ctl::Keys(_) => Some(REPLAY),
                 Ctl::Task(dest) => {
                     assert!(matches!(kind(dest), Kind::Str(_)));
                     Some(TASK)
@@ -4733,7 +4942,7 @@ mod tests {
                 Bind::Ids(n, ids) => matches!(kind(n), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len()),
                 Bind::Gated(f, w, ids) => matches!(kind(f), Kind::Bool(_)) && matches!(kind(w), Kind::Str(_)) && combo.is_some_and(|o| o.len() == ids.len() + 1),
                 Bind::Both(ns) => ns.iter().all(|n| matches!(kind(n), Kind::Bool(_))),
-                Bind::Sounds => CUES.iter().all(|n| matches!(kind(n), Kind::Str(_))),
+                Bind::Sound(n) => matches!(kind(n), Kind::Str(_)) && combo == Some(SOUND),
                 Bind::Text(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
                 Bind::Theme | Bind::Mic | Bind::Dest(_) => true,
             };
@@ -4744,10 +4953,11 @@ mod tests {
             match (r.bind, r.ctl) {
                 (Bind::Flag(n), Ctl::Switch(shown)) => assert_eq!(flag(&s, n), shown, "{}", r.label),
                 (Bind::Num(n) | Bind::Value(n), Ctl::Combo(o, at, _)) => assert_eq!(number(o[at]), int(&s, n), "{}", r.label),
+                (Bind::Value(n), Ctl::Keys(_)) => assert!(REPLAY.iter().any(|o| number(o) == int(&s, n)), "{}", r.label),
                 (Bind::Ids(n, ids), Ctl::Combo(_, at, _)) => assert_eq!(ids[at], text(&s, n), "{}", r.label),
                 (Bind::Gated(f, w, ids), Ctl::Combo(_, at, _)) => assert_eq!(if flag(&s, f) { word_at(ids, &text(&s, w)) + 1 } else { 0 }, at, "{}", r.label),
                 (Bind::Both(ns), Ctl::Switch(shown)) => assert!(ns.iter().all(|n| flag(&s, n) == shown), "{}", r.label),
-                (Bind::Sounds, Ctl::Switch(shown)) => assert_eq!(CUES.iter().any(|n| text(&s, n) != "off"), shown),
+                (Bind::Sound(n), Ctl::Pair(Ctl::Combo(_, at, _), _)) => assert_eq!(unisic_shell::sound::ids()[*at], text(&s, n), "{}", r.label),
                 (Bind::Level(n), Ctl::Slider(..)) => assert_eq!(with_value(r.label, int(&s, n)), r.label),
                 _ => {}
             }
@@ -4762,7 +4972,7 @@ mod tests {
     }
 
     fn copy(kind: InstallKind, exe: &str, dev: bool) -> Install {
-        Install { kind, exe: exe.into(), appimage: None, dev, staging: Default::default() }
+        Install { kind, exe: exe.into(), appimage: None, bundle: None, dev, staging: Default::default() }
     }
 
     #[test]
@@ -4775,14 +4985,19 @@ mod tests {
         assert_eq!(hint(channel, &own), "");
         assert!(hint(auto, &aur).starts_with("This copy came from the AUR") && hint(channel, &aur) == hint(auto, &aur));
         assert!(hint(channel, &flatpak).starts_with("Flatpak installs are updated by Flatpak"));
+        let store = copy(InstallKind::Store, r"C:\Program Files\WindowsApps\Unisic\unisic-gpui.exe", false);
+        assert!(hint(auto, &store).starts_with("Microsoft Store installs") && update_note(&store).contains("Microsoft Store"));
         assert_eq!(hint(theme, &aur), theme.hint);
 
         assert_eq!(update_note(&own), "Self-update is disabled in dev builds.");
         assert!(update_note(&aur).contains("paru -Syu") && update_note(&flatpak).contains("flatpak update"));
         assert!(update_note(&copy(InstallKind::AppImage, "/tmp/x", false)).starts_with("The AppImage location is read-only"));
-        assert!(update_note(&copy(InstallKind::System, "/usr/bin/unisic-gpui", false)).starts_with("\"Install now\" opens a terminal"));
-        // A copy outside /usr stages its own update: no note.
-        assert_eq!(update_note(&copy(InstallKind::System, "/opt/unisic-gpui/unisic-gpui", false)), "");
+        // Any copy outside a bundle stages its own update, the package under /usr too;
+        // macOS updates only by swapping its bundle.
+        for exe in ["/usr/bin/unisic-gpui", "/opt/unisic-gpui/unisic-gpui"] {
+            let note = update_note(&copy(InstallKind::System, exe, false));
+            assert_eq!(note, if cfg!(target_os = "macos") { "This copy's folder is read-only - it can't update itself from here." } else { "" });
+        }
     }
 
     #[gpui::test]
@@ -4804,9 +5019,8 @@ mod tests {
         // A dev build can do nothing about it.
         assert_eq!(buttons(cx), []);
 
-        set(|up| up.install.dev = false, &view, cx);
-        assert_eq!(buttons(cx), [("Install now".to_owned(), true)]);
-        set(|up| up.install.exe = "/opt/unisic-gpui/unisic-gpui".into(), &view, cx);
+        // macOS needs a bundle it may swap: the temporary folder stands in.
+        set(|up| (up.install.dev, up.install.bundle) = (false, cfg!(target_os = "macos").then(std::env::temp_dir)), &view, cx);
         assert_eq!(buttons(cx), [("Update now".to_owned(), true)]);
         set(|up| (up.downloading, up.progress) = (true, 0.416), &view, cx);
         assert_eq!(buttons(cx), [("Downloading… 42%".to_owned(), false)]);
@@ -4856,7 +5070,7 @@ mod tests {
             settings::init_with(cx, Settings::open(&file));
         });
         let (view, cx) = cx.add_window_view(|_, cx| SettingsPage::new(cx));
-        cx.simulate_resize(gpui::size(px(1060.), px(3200.)));
+        cx.simulate_resize(gpui::size(px(1060.), px(3800.)));
         (view, cx, file)
     }
 
@@ -5253,6 +5467,30 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_other_clip_lengths_open_under_instant_replay(cx: &mut TestAppContext) {
+        let (view, cx, _) = page("clip-slots", cx);
+        show(&view, "Clips", cx);
+        assert!(cx.debug_bounds("clipLength1").is_none(), "closed at first");
+        let summary = at("clip-slots", cx);
+        assert!(summary.top() > at("clipSource", cx).bottom());
+        click("clip-slots", cx);
+        assert_eq!(at("clip-slots", cx), summary, "opens in place");
+        assert!(at("clipLength1", cx).top() > summary.bottom());
+        click("clip-slots", cx);
+        assert!(cx.debug_bounds("clipLength1").is_none(), "closed again");
+        // A search result among the rows opens them.
+        let clips = TABS.iter().position(|t| t.0 == "Clips").unwrap();
+        // The key that starts the replay comes before the one that saves from it.
+        let replay = PANES[clips].iter().find(|g| g.title == "Instant replay").unwrap();
+        let row = |label| replay.rows.iter().position(|r| r.label == label).unwrap();
+        assert!(row("Instant replay on/off") < row("Save clip"));
+        let (tab, _, key, _) = cx.update(|_, cx| search("clip (length 3)", cx)).into_iter().find(|r| r.0 == clips).expect("found on Clips");
+        view.update(cx, |v, cx| v.jump(tab, key, cx));
+        cx.run_until_parked();
+        at("clipLength1", cx);
+    }
+
+    #[gpui::test]
     fn a_task_destination_waits_for_a_preset_that_uploads(cx: &mut TestAppContext) {
         let (view, cx, file) = page("tasks", cx);
         view.update(cx, |v, _| v.advanced = [true; 10]);
@@ -5378,14 +5616,13 @@ mod tests {
     }
 
     #[test]
-    fn an_encoder_the_probe_did_not_find_is_named_so_and_cannot_be_picked() {
-        assert_eq!(encoder_labels([true, false])[2..], ["VAAPI", "NVENC (unavailable)"]);
-        assert_eq!(encoder_labels([false, true])[2..], ["VAAPI (unavailable)", "NVENC"]);
-        assert_eq!(encoder_labels([false, false])[..2], ["Automatic (recommended)", "Software (portable)"]);
-        assert!(encoder_labels([true, true]).iter().all(|l| !l.contains("unavailable")));
-        assert!(encoder_pickable([false; 2], 0) && encoder_pickable([false; 2], 1));
-        assert!(!encoder_pickable([false, true], 2) && encoder_pickable([false, true], 3));
-        assert!(encoder_pickable([true, false], 2) && !encoder_pickable([true, false], 3));
+    fn every_hardware_encoder_has_its_row_and_its_unavailable_name() {
+        assert!(ENCODER.len() == ENCODER_IDS.len() && ENCODER_OFF.len() == ENCODER_IDS.len());
+        for ix in 2..ENCODER_IDS.len() {
+            assert!(unisic_record::ffmpeg::HARDWARE.contains(&ENCODER_IDS[ix]));
+            assert_eq!(ENCODER_OFF[ix], format!("{} (unavailable)", ENCODER[ix]));
+            assert!(unisic_i18n::known("SettingsPage", "", ENCODER_OFF[ix]), "{}", ENCODER_OFF[ix]);
+        }
     }
 
     #[test]
@@ -5436,6 +5673,27 @@ mod tests {
         assert_eq!(saved(&file, cx).cursor_highlight_color(), "#2ED573");
         click("picker.done", cx);
         assert!(view.read_with(cx, |v, _| v.picker.is_none()));
+    }
+
+    #[gpui::test]
+    fn a_preview_button_says_its_name_on_hover_and_not_during_a_drag(cx: &mut TestAppContext) {
+        let (view, cx, _file) = page("notif-tip", cx);
+        show(&view, "Notifications", cx);
+        let wait = |cx: &mut VisualTestContext| {
+            cx.executor().advance_clock(unisic_kit::feedback::TIP_DELAY + std::time::Duration::from_millis(1));
+            cx.run_until_parked();
+        };
+        let (from, to) = (at("notif.edit", cx).center(), at("notif.link", cx).center());
+        cx.simulate_mouse_move(from, None, Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("tip").is_none(), "up before its delay");
+        wait(cx);
+        assert!(cx.debug_bounds("tip").is_some());
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
+        wait(cx);
+        assert!(cx.debug_bounds("tip").is_none(), "over the button being dragged");
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
     }
 
     #[gpui::test]
@@ -5576,6 +5834,58 @@ mod tests {
         assert!(view.read_with(cx, |v, _| v.notice.clone().unwrap().1));
     }
 
+
+    #[gpui::test]
+    fn an_import_remakes_what_was_built_from_the_old_settings(cx: &mut TestAppContext) {
+        let (view, cx, file) = page("import-cache", cx);
+        let out = file.with_file_name("exported.json");
+        cx.update(|_, cx| {
+            settings::update(cx, |s| s.set_filename_template("imported"));
+            settings::get(cx).export(&out, unisic_settings::Value::Null).unwrap();
+            settings::update(cx, |s| s.set_filename_template("before"));
+        });
+        view.update(cx, |v, cx| {
+            v.template = cx.new(|cx| TextInput::new(&"filename-template".into(), "before", cx));
+            v.dests = name_list("stale", []);
+            v.import_from(&out, cx);
+            assert_eq!(v.template.read(cx).text(), "imported");
+            assert_eq!((v.dests.1[0], v.imports), ("Use active destination", 1));
+        });
+    }
+
+    #[test]
+    fn a_stored_microphone_that_is_not_listed_keeps_its_own_entry() {
+        let usb = || vec![("usb".to_owned(), "USB Mic".to_owned())];
+        let (ids, names) = mic_list(usb(), "gone", unavailable_mark());
+        assert_eq!((ids.as_slice(), names), (["".to_owned(), "usb".to_owned(), "gone".to_owned()].as_slice(), ["Default input", "USB Mic", "gone (unavailable)"].as_slice()));
+        for stored in ["", "default", "usb"] {
+            assert_eq!(mic_list(usb(), stored, "").0.len(), 2, "{stored}");
+        }
+        for code in ["de", "es", "fr", "it", "pl", "ru", "zh_CN"] {
+            let row = unisic_i18n::translation_in(code, "", "", "NVENC (unavailable)");
+            assert!(row.is_some_and(|r| r.starts_with("NVENC")), "{code}: {row:?}");
+        }
+    }
+
+    #[test]
+    fn the_watch_folder_is_looked_at_again_only_when_the_setting_changes() {
+        let dir = std::env::temp_dir().join(format!("unisic-page-settings-watched-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.to_string_lossy().into_owned();
+        assert!(is_folder(&path));
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(is_folder(&path), "asked the disk again");
+        assert!(!is_folder(&format!("{path}-other")));
+        assert!(!is_folder(&path));
+    }
+
+    #[test]
+    fn a_sound_too_long_for_a_cue_is_not_copied() {
+        let file = std::env::temp_dir().join(format!("unisic-page-settings-cue-{}.wav", std::process::id()));
+        std::fs::File::create(&file).unwrap().set_len(MAX_CUE_BYTES + 1).unwrap();
+        assert_eq!(add_cue(&file), Err("Could not copy the sound file".into()));
+        std::fs::remove_file(&file).unwrap();
+    }
 
     #[test]
     fn every_control_key_is_unique() {

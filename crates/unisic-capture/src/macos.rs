@@ -6,8 +6,8 @@
 use crate::{CaptureError, Image, Monitor, Target};
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect};
 use objc2_core_graphics::{
-    CGDirectDisplayID, CGDisplayBounds, CGDisplayPixelsWide, CGEvent, CGGetActiveDisplayList, CGPreflightScreenCaptureAccess,
-    CGRectMakeWithDictionaryRepresentation, CGRequestScreenCaptureAccess,
+    CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGEvent, CGGetActiveDisplayList,
+    CGPreflightScreenCaptureAccess, CGRectMakeWithDictionaryRepresentation, CGRequestScreenCaptureAccess,
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowOwnerName,
     kCGWindowOwnerPID,
 };
@@ -69,8 +69,8 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
     }
 }
 
-pub fn capture_monitors() -> Result<Vec<Monitor>, CaptureError> {
-    grab_displays(&displays(), false).map_err(|why| CaptureError { tried: vec![(BACKEND, why)] })
+pub fn capture_monitors(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
+    grab_displays(&displays(), cursor).map_err(|why| CaptureError { tried: vec![(BACKEND, why)] })
 }
 
 /// The front window's frame, unless it is ours.
@@ -90,13 +90,13 @@ pub fn focused_app() -> Option<crate::Focused> {
 }
 
 pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
-    displays().into_iter().map(|(id, rect)| (id.to_string(), rect, scale(id, rect))).collect()
+    displays().into_iter().map(|(id, rect)| (id.to_string(), rect, scale(id))).collect()
 }
 
 pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
     let displays = displays();
     let (id, rect) = displays[pointer_at(&displays)?];
-    Some((id.to_string(), rect, scale(id, rect)))
+    Some((id.to_string(), rect, scale(id)))
 }
 
 /// Every active display, the main one first, as Core Graphics and screencapture's -D
@@ -116,9 +116,10 @@ fn rect_of(r: CGRect) -> [i32; 4] {
 }
 
 /// Pixels per point: the display mode's pixel width over its width in points.
-fn scale(id: CGDirectDisplayID, rect: [i32; 4]) -> f32 {
-    let pixels = CGDisplayPixelsWide(id) as f32;
-    if rect[2] > 0 && pixels > 0. { pixels / rect[2] as f32 } else { 1. }
+fn scale(id: CGDirectDisplayID) -> f32 {
+    let Some(mode) = CGDisplayCopyDisplayMode(id) else { return 1. };
+    let (pixels, points) = (CGDisplayMode::pixel_width(Some(&mode)), CGDisplayMode::width(Some(&mode)));
+    if points > 0 && pixels > 0 { pixels as f32 / points as f32 } else { 1. }
 }
 
 fn pointer_at(displays: &[(CGDirectDisplayID, [i32; 4])]) -> Option<usize> {

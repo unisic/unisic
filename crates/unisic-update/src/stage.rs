@@ -33,6 +33,7 @@ pub enum Kind {
     Flatpak,
     AppImage,
     Aur,
+    Store,
     System,
 }
 
@@ -42,6 +43,7 @@ impl Kind {
             Kind::Flatpak => "flatpak",
             Kind::AppImage => "appimage",
             Kind::Aur => "aur",
+            Kind::Store => "msstore",
             Kind::System => "system",
         }
     }
@@ -55,14 +57,17 @@ pub struct Install {
     pub exe: PathBuf,
     /// The AppImage file this process runs from, for Kind::AppImage.
     pub appimage: Option<PathBuf>,
+    /// The app bundle this process runs from, on macOS: what an update swaps out.
+    pub bundle: Option<PathBuf>,
     pub dev: bool,
     pub staging: PathBuf,
 }
 
-/// <data>/updates-gpui. The data folder is the original app's, and its own updates/
-/// holds a `current` it would start, and one this would clean away as older.
+/// <data>/updates-gpui, on Windows out of the roaming profile. The data folder is the
+/// original app's, and its own updates/ holds a `current` it would start, and one this
+/// would clean away as older.
 pub fn staging_dir() -> PathBuf {
-    unisic_upload::data_dir().map(|d| d.join("updates-gpui")).unwrap_or_default()
+    unisic_log::paths::local_data_dir().map(|d| d.join("updates-gpui")).unwrap_or_default()
 }
 
 /// The AppImage this process runs from. $APPIMAGE alone is not enough: a child of the
@@ -70,9 +75,26 @@ pub fn staging_dir() -> PathBuf {
 /// must sit in the mounted $APPDIR as well.
 pub fn appimage_of(appimage: Option<OsString>, appdir: Option<OsString>, exe: &Path) -> Option<PathBuf> {
     let image = PathBuf::from(appimage.filter(|v| !v.is_empty())?);
-    let dir = fs::canonicalize(appdir.filter(|v| !v.is_empty())?).ok()?;
-    let inside = fs::canonicalize(exe).ok()?.starts_with(dir);
-    inside.then(|| fs::canonicalize(&image).unwrap_or(image))
+    let dir = appdir.filter(|v| !v.is_empty())?;
+    inside(exe, Path::new(&dir)).then(|| fs::canonicalize(&image).unwrap_or(image))
+}
+
+/// Whether `path` lies in `dir`, both with their links followed: /home may be one to
+/// /var/home, and a process sees its own path without it.
+fn inside(path: &Path, dir: &Path) -> bool {
+    fs::canonicalize(path).is_ok_and(|path| fs::canonicalize(dir).is_ok_and(|dir| path.starts_with(dir)))
+}
+
+/// The bundle of a binary at <x>.app/Contents/MacOS/<binary>.
+fn bundle_of(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    let bundle = macos.parent()?.parent()?;
+    (macos.ends_with("Contents/MacOS") && bundle.extension().is_some_and(|e| e == "app")).then(|| bundle.to_owned())
+}
+
+/// A Microsoft Store (MSIX) install: Windows names every package volume WindowsApps.
+fn from_store(exe: &Path) -> bool {
+    exe.to_string_lossy().replace('\\', "/").to_ascii_lowercase().contains("/windowsapps/")
 }
 
 /// A packaging channel that owns updates leaves one word at
@@ -89,23 +111,22 @@ impl Install {
     pub fn detect() -> Self {
         let exe = std::env::current_exe().unwrap_or_default();
         let appimage = appimage_of(std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"), &exe);
-        let kind = if std::env::var_os("FLATPAK_ID").is_some() {
+        let kind = if from_store(&exe) {
+            Kind::Store
+        } else if std::env::var_os("FLATPAK_ID").is_some() {
             Kind::Flatpak
         } else if appimage.is_some() {
             Kind::AppImage
         } else {
             install_channel(&exe).unwrap_or(Kind::System)
         };
-        Self { kind, exe, appimage, dev: crate::DEV, staging: staging_dir() }
+        let bundle = if cfg!(target_os = "macos") { fs::canonicalize(&exe).ok().and_then(|exe| bundle_of(&exe)) } else { None };
+        Self { kind, exe, appimage, bundle, dev: crate::DEV, staging: staging_dir() }
     }
 
-    /// The flatpak client and the AUR helper own the update: the app does not even ask.
+    /// The flatpak client, the AUR helper and the Microsoft Store own the update: the app does not even ask.
     pub fn external(&self) -> bool {
-        matches!(self.kind, Kind::Flatpak | Kind::Aur)
-    }
-
-    fn under_usr(&self) -> bool {
-        self.exe.starts_with("/usr")
+        matches!(self.kind, Kind::Flatpak | Kind::Aur | Kind::Store)
     }
 
     pub fn can_self_update(&self) -> bool {
@@ -115,41 +136,49 @@ impl Install {
         match self.kind {
             // The folder too: the download lands beside the file, for an atomic rename.
             Kind::AppImage => self.appimage.as_deref().is_some_and(|image| image.is_file() && writable(image) && image.parent().is_some_and(writable)),
-            // Under /usr the package manager owns the upgrade; staging is for installs
-            // outside it (a folder in the home, the Windows portable zip).
-            Kind::System => !self.under_usr(),
+            // macOS swaps the bundle, so it and its folder must be the user's to write.
+            // Anywhere else the new version is staged in the user's data folder and the
+            // installed binary hands over to it, a package under /usr too: no root asked.
+            Kind::System => match &self.bundle {
+                Some(bundle) => writable(bundle) && bundle.parent().is_some_and(writable),
+                None => !cfg!(target_os = "macos"),
+            },
             _ => false,
         }
     }
 
-    /// The package under /usr: install.sh reinstalls it with sudo in a terminal.
-    pub fn can_install_via_script(&self) -> bool {
-        !self.dev && self.kind == Kind::System && self.under_usr()
-    }
-
     /// installChannelCheck: which channel owns updates, and whether the buttons agree.
     pub fn channel_check(&self) -> String {
-        let (external, own, script) = (self.external(), self.can_self_update(), self.can_install_via_script());
-        let verdict = if external && (own || script) {
+        let (external, own) = (self.external(), self.can_self_update());
+        let verdict = if external && own {
             "FAIL (externally managed but still offers an install button)"
         } else if self.dev {
             "SKIP (dev build: every update path is off by design)"
-        } else if !external && !own && !script {
+        } else if !external && !own {
             "FAIL (no update path at all)"
         } else {
             "PASS"
         };
         let yes = |on: bool| if on { "yes" } else { "no" };
         let owns = if external { " (owns updates)" } else { "" };
-        format!("{verdict} - channel '{}'{owns}, self-update {}, install-via-script {}", self.kind.name(), yes(own), yes(script))
+        format!("{verdict} - channel '{}'{owns}, self-update {}", self.kind.name(), yes(own))
     }
 
     /// What a restart starts: the AppImage, else the bootstrap binary, so the new
     /// process lands on the newest stage (a staged copy starting itself would pin its
     /// own, by then old, version).
     pub fn restart_exe(&self) -> PathBuf {
-        self.appimage.clone().or_else(|| std::env::var_os(BOOTSTRAP_EXE).filter(|v| !v.is_empty()).map(PathBuf::from)).unwrap_or_else(|| self.exe.clone())
+        let bootstrap = || std::env::var_os(BOOTSTRAP_EXE).filter(|v| !v.is_empty()).map(PathBuf::from);
+        // A staged copy that no bootstrap started, from a menu entry that names it.
+        let staged_by = || inside(&self.exe, &self.staging).then(|| read_pointer(&self.staging)).flatten().map(|p| p.launcher).filter(|exe| executable(exe));
+        self.appimage.clone().or_else(bootstrap).or_else(staged_by).unwrap_or_else(|| self.exe.clone())
     }
+}
+
+/// The program for a command that is kept (the login entry, the desktop's shortcuts): it
+/// outlives a staged version, whose folder goes with the update after it.
+pub fn launcher() -> PathBuf {
+    Install::detect().restart_exe()
 }
 
 #[cfg(unix)]
@@ -219,29 +248,40 @@ fn write_file(path: &Path, body: &[u8], mode: u32) -> io::Result<()> {
     file.sync_all()
 }
 
-/// The unpacked version's binary: what the pointer names.
+/// The unpacked version's binary: what the pointer names, and on macOS the binary of
+/// the bundle the zip holds (packaging/macos/build-app.sh).
 pub fn staged_exe(ver_dir: &Path) -> PathBuf {
-    if cfg!(windows) { ver_dir.join("bin").join("unisic-gpui.exe") } else { ver_dir.join("squashfs-root").join("AppRun") }
+    if cfg!(windows) {
+        ver_dir.join("bin").join("unisic-gpui.exe")
+    } else if cfg!(target_os = "macos") {
+        ver_dir.join("Unisic.app/Contents/MacOS/unisic-gpui")
+    } else {
+        ver_dir.join("squashfs-root").join("AppRun")
+    }
 }
 
 pub struct Pointer {
     pub version: String,
     pub exe: PathBuf,
+    pub launcher: PathBuf,
 }
 
-/// <staging>/current: the version on the first line, its binary on the second.
+/// <staging>/current: the version on the first line, its binary on the second, the
+/// installed binary that staged it on the third.
 pub fn read_pointer(staging: &Path) -> Option<Pointer> {
     let mut text = String::new();
     fs::File::open(staging.join("current")).ok()?.take(8192).read_to_string(&mut text).ok()?;
     let mut lines = text.split('\n').map(str::trim);
-    Some(Pointer { version: lines.next()?.to_owned(), exe: PathBuf::from(lines.next().unwrap_or_default()) })
+    let version = lines.next()?.to_owned();
+    let mut path = || PathBuf::from(lines.next().unwrap_or_default());
+    Some(Pointer { version, exe: path(), launcher: path() })
 }
 
 /// The flip the bootstrap follows: written beside the pointer, then renamed over it.
-pub fn write_pointer(staging: &Path, version: &str, exe: &Path) -> io::Result<()> {
+pub fn write_pointer(staging: &Path, version: &str, exe: &Path, launcher: &Path) -> io::Result<()> {
     let exe = exe.to_str().ok_or_else(|| io::Error::other("the path is not text"))?;
     let part = staging.join("current.part");
-    let done = write_file(&part, format!("{version}\n{exe}\n").as_bytes(), 0o600).and_then(|()| fs::rename(&part, staging.join("current")));
+    let done = write_file(&part, format!("{version}\n{exe}\n{}\n", launcher.to_str().unwrap_or_default()).as_bytes(), 0o600).and_then(|()| fs::rename(&part, staging.join("current")));
     if done.is_err() {
         let _ = fs::remove_file(&part);
     }
@@ -249,23 +289,31 @@ pub fn write_pointer(staging: &Path, version: &str, exe: &Path) -> io::Result<()
 }
 
 /// pruneStages: every staged version but `keep` goes, and never the tree this process
-/// runs from.
+/// runs from. So does a package whose unpacking was cut short.
 pub fn prune(staging: &Path, keep: &str, exe: &Path) {
     for entry in fs::read_dir(staging).into_iter().flatten().flatten() {
-        let dir = entry.path();
-        if entry.file_type().is_ok_and(|t| t.is_dir()) && entry.file_name() != keep && !exe.starts_with(&dir) {
-            let _ = fs::remove_dir_all(dir);
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            if entry.file_name() != keep && !inside(exe, &path) {
+                let _ = fs::remove_dir_all(path);
+            }
+        } else if entry.file_name().to_str().is_some_and(|name| feed::is_install_asset(name, std::env::consts::OS)) {
+            let _ = fs::remove_file(path);
         }
     }
 }
 
 /// cleanStaleStage, once at start. A stage newer than this binary stays and the ones
 /// it replaced go; when the install caught up with it the whole staging folder goes,
-/// and the version it held is returned for the log.
+/// and the version it held is returned for the log. A staged copy reads as caught up
+/// with itself: it never deletes the folder it runs from.
 pub fn clean_stale(staging: &Path, running: &str, exe: &Path) -> Option<String> {
     let staged = read_pointer(staging)?.version;
     if version::is_newer(&staged, running) {
         prune(staging, &staged, exe);
+        return None;
+    }
+    if inside(exe, staging) {
         return None;
     }
     let _ = fs::remove_dir_all(staging);
@@ -279,42 +327,34 @@ pub fn staged_target(staging: &Path, running: &str) -> Option<PathBuf> {
         return None;
     }
     let pointer = read_pointer(staging)?;
-    let inside = fs::canonicalize(&pointer.exe).ok()?.starts_with(fs::canonicalize(staging).ok()?);
-    (inside && version::is_newer(&pointer.version, running) && executable(&pointer.exe)).then_some(pointer.exe)
+    (inside(&pointer.exe, staging) && version::is_newer(&pointer.version, running) && executable(&pointer.exe)).then_some(pointer.exe)
 }
 
 /// Replaces this process with the staged binary, with this process's arguments.
 /// Returns only when that failed (a deleted stage, the wrong architecture): the
 /// installed version then carries on as itself.
 #[cfg(unix)]
-fn hand_over(exe: &Path) {
+fn hand_over(exe: &Path, launcher: &Path) {
     use std::os::unix::process::CommandExt;
-    let mut cmd = Command::new(exe);
-    cmd.args(std::env::args_os().skip(1)).env(STAGED, "1");
-    if let Ok(me) = std::env::current_exe() {
-        cmd.env(BOOTSTRAP_EXE, me);
-    }
-    let _ = cmd.exec();
+    let _ = Command::new(exe).args(std::env::args_os().skip(1)).env(STAGED, "1").env(BOOTSTRAP_EXE, launcher).exec();
 }
 
 /// Windows has no exec: this process starts the staged copy with its own arguments and
 /// standard handles, waits, and exits with its exit code, so a script waiting on the
 /// installed exe waits for the real run. The wait costs one blocked thread.
 #[cfg(windows)]
-fn hand_over(exe: &Path) {
+fn hand_over(exe: &Path, launcher: &Path) {
     use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
     // The staged copy handles Ctrl+C itself; the launcher only mirrors it.
     unsafe extern "system" fn follow_child(_: u32) -> i32 {
         1
     }
-    let mut cmd = Command::new(exe);
-    cmd.args(std::env::args_os().skip(1)).env(STAGED, "1");
-    if let Ok(me) = std::env::current_exe() {
-        cmd.env(BOOTSTRAP_EXE, me);
-    }
-    let Ok(mut child) = cmd.spawn() else { return };
+    let Ok(mut child) = Command::new(exe).args(std::env::args_os().skip(1)).env(STAGED, "1").env(BOOTSTRAP_EXE, launcher).spawn() else { return };
     unsafe {
+        // Only the process the user started may put its window in front: pass that on.
+        AllowSetForegroundWindow(child.id());
         SetConsoleCtrlHandler(Some(follow_child), 1);
         // This process will not touch its pages again: hand them back for the wait.
         SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
@@ -343,20 +383,53 @@ fn wait_for_replaced_instance() {
 /// execStagedUpdate: called first in main, before anything else runs. When a version
 /// newer than this binary is staged, the process becomes it. A dev build never
 /// redirects (it shares the data folder with a release install), nor does a staged
-/// copy, an AppImage or a flatpak.
+/// copy, an AppImage or a copy something else updates.
 pub fn exec_staged() {
     #[cfg(windows)]
     wait_for_replaced_instance();
-    let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
-    if crate::DEV || std::env::var_os(STAGED).is_some() || set("APPIMAGE") || std::env::var_os("FLATPAK_ID").is_some() {
+    if crate::DEV || std::env::var_os(STAGED).is_some() {
         return;
     }
-    bootstrap(&staging_dir(), crate::VERSION);
+    let install = Install::detect();
+    if install.kind == Kind::System {
+        // Only a start of the app itself is one to come up; a flag's run ends by design.
+        let app = std::env::args_os().skip(1).all(|arg| arg == "--tray-only");
+        bootstrap(&install.staging, crate::VERSION, &install.restart_exe(), app);
+    }
 }
 
-fn bootstrap(staging: &Path, running: &str) {
-    if let Some(exe) = staged_target(staging, running) {
-        hand_over(&exe);
+fn bootstrap(staging: &Path, running: &str, launcher: &Path, app: bool) {
+    let Some(exe) = staged_target(staging, running) else { return };
+    let version = read_pointer(staging).map(|p| p.version).unwrap_or_default();
+    if given_up(staging, &version) {
+        return unisic_log::warn(&format!("Staged version {version} did not come up {MAX_TRIES} times in a row - running {running}"));
+    }
+    if app {
+        let _ = write_file(&staging.join(TRIES), format!("{version}\n{}\n", tries(staging, &version) + 1).as_bytes(), 0o600);
+    }
+    hand_over(&exe, launcher);
+}
+
+/// Starts in a row that a staged version may fail before the installed one runs again:
+/// a build that dies at the start could never fetch the one that mends it.
+const MAX_TRIES: u32 = 3;
+/// <staging>/tries: a version, and its starts since it last came up.
+const TRIES: &str = "tries";
+
+fn tries(staging: &Path, version: &str) -> u32 {
+    let text = fs::read_to_string(staging.join(TRIES)).unwrap_or_default();
+    text.split_once('\n').filter(|(of, _)| *of == version).and_then(|(_, n)| n.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Whether `version` was staged and never came up. Staging it again clears that.
+pub fn given_up(staging: &Path, version: &str) -> bool {
+    tries(staging, version) >= MAX_TRIES
+}
+
+/// A staged copy says that it runs, or that it reached the instance that does.
+pub fn came_up() {
+    if std::env::var_os(STAGED).is_some() {
+        let _ = fs::remove_file(staging_dir().join(TRIES));
     }
 }
 
@@ -403,8 +476,9 @@ fn system_tar() -> Option<PathBuf> {
     (n != 0 && n < dir.len()).then(|| PathBuf::from(OsString::from_wide(&dir[..n])).join("tar.exe"))
 }
 
-/// The AppImage unpacks itself, without FUSE; the zip goes through the system's tar,
-/// named relative to the folder it runs in (that tar takes an ANSI argument list).
+/// The AppImage unpacks itself, without FUSE; the Windows zip goes through the system's
+/// tar, named relative to the folder it runs in (that tar takes an ANSI argument list);
+/// the macOS zip through ditto, which made it and keeps the bundle's modes and signature.
 fn unpack_command(pkg: &Path) -> Option<Command> {
     #[cfg(windows)]
     {
@@ -413,7 +487,13 @@ fn unpack_command(pkg: &Path) -> Option<Command> {
         cmd.arg("-xf").arg(Path::new("..").join(pkg.file_name()?));
         Some(cmd)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = Command::new("/usr/bin/ditto");
+        cmd.args(["-x", "-k"]).arg(Path::new("..").join(pkg.file_name()?)).arg(".");
+        Some(cmd)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let mut cmd = Command::new(pkg);
         cmd.arg("--appimage-extract");
@@ -459,16 +539,17 @@ pub fn unpack(pkg: &Path, ver_dir: &Path) -> bool {
 /// Err is the whole status line.
 pub fn download(install: &Install, asset: &Asset, progress: &AtomicU32) -> Result<PathBuf, String> {
     // The name becomes a file name and the checksum is what the install stands on.
-    if !feed::is_install_asset(&asset.name, cfg!(windows)) || asset.size == 0 || asset.size > MAX_PACKAGE || asset.sha256.len() != 64 {
+    if !feed::is_install_asset(&asset.name, std::env::consts::OS) || asset.size == 0 || asset.size > MAX_PACKAGE || asset.sha256.len() != 64 {
         return Err(arg(tr("Update failed: %1"), &[&tr("the release publishes no size or checksum to check the download against - nothing was installed")]));
     }
-    let dir = match &install.appimage {
-        Some(image) => image.parent().unwrap_or(Path::new("")).to_owned(),
+    let dir = match install.appimage.as_ref().or(install.bundle.as_ref()) {
+        Some(target) => target.parent().unwrap_or(Path::new("")).to_owned(),
         None => {
             private_dir(&install.staging).map_err(|_| arg(tr("Update failed: cannot create %1"), &[&install.staging.display()]))?;
             install.staging.clone()
         }
     };
+    sweep(&dir);
     let part = dir.join(format!("{}.part", asset.name));
     let file = create_new(&part, 0o600).map_err(|_| arg(tr("Update failed: cannot write %1"), &[&part.display()]))?;
     let checked = fetch::download(&asset.url, file, asset.size, progress).and_then(|()| {
@@ -487,6 +568,19 @@ pub fn download(install: &Install, asset: &Asset, progress: &AtomicU32) -> Resul
         let _ = fs::remove_file(&part);
         arg(tr("Update failed: %1"), &[&why])
     })
+}
+
+/// What an update cut short left in `dir`, which may be the user's own folder: a
+/// download, and on macOS the hidden package and the folder it unpacked into.
+fn sweep(dir: &Path) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let of = name.strip_suffix(".part").or_else(|| name.strip_prefix('.').map(|n| n.strip_suffix(".d").unwrap_or(n)));
+        if of.is_some_and(|of| feed::is_install_asset(of, std::env::consts::OS)) {
+            let _ = if entry.file_type().is_ok_and(|t| t.is_dir()) { fs::remove_dir_all(entry.path()) } else { fs::remove_file(entry.path()) };
+        }
+    }
 }
 
 /// Exec bits, over the target's own mode on the in-place path.
@@ -508,6 +602,41 @@ pub fn replace(part: &Path, target: &Path) -> Result<(), String> {
         let _ = fs::remove_file(part);
         arg(tr("Update failed: %1"), &[&arg(tr("cannot replace %1"), &[&target.display()])])
     })
+}
+
+/// The macOS install: the checked zip unpacks beside the bundle, and the new bundle
+/// trades places with it in one atomic swap, so at no instant is there no app at its
+/// path. The running instance keeps its mapped binary; the old tree goes after.
+pub fn swap_bundle(part: &Path, bundle: &Path, name: &str) -> Result<(), String> {
+    let parent = bundle.parent().unwrap_or(Path::new(""));
+    // Hidden from the Finder while they last.
+    let (pkg, ver_dir) = (parent.join(format!(".{name}")), parent.join(format!(".{name}.d")));
+    let _ = fs::remove_dir_all(&ver_dir);
+    let unpacked = fs::rename(part, &pkg).is_ok() && fs::create_dir(&ver_dir).is_ok() && unpack(&pkg, &ver_dir);
+    let _ = fs::remove_file(part);
+    let _ = fs::remove_file(&pkg);
+    let swapped = unpacked && swap(&ver_dir.join("Unisic.app"), bundle);
+    // After the swap it holds the old bundle.
+    let _ = fs::remove_dir_all(&ver_dir);
+    match (unpacked, swapped) {
+        (false, _) => Err(arg(tr("Update failed: %1"), &[&tr("could not unpack the new version")])),
+        (_, false) => Err(arg(tr("Update failed: %1"), &[&arg(tr("cannot replace %1"), &[&bundle.display()])])),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn swap(a: &Path, b: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).ok();
+    let (Some(a), Some(b)) = (c(a), c(b)) else { return false };
+    unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) == 0 }
+}
+
+/// Only macOS installs over a bundle.
+#[cfg(not(target_os = "macos"))]
+fn swap(_: &Path, _: &Path) -> bool {
+    false
 }
 
 /// extractStage: the checked download becomes <staging>/<version>/, the pointer flips
@@ -532,10 +661,13 @@ pub fn stage(install: &Install, part: &Path, name: &str, version: &str) -> Resul
     let done = if !unpacked {
         Err(tr("Update failed: could not unpack the new version"))
     } else {
-        write_pointer(staging, version, &staged_exe(&ver_dir)).map_err(|_| tr("Update failed: could not write the update pointer"))
+        write_pointer(staging, version, &staged_exe(&ver_dir), &install.restart_exe()).map_err(|_| tr("Update failed: could not write the update pointer"))
     };
     match done {
-        Ok(()) => prune(staging, version, &install.exe),
+        Ok(()) => {
+            let _ = fs::remove_file(staging.join(TRIES));
+            prune(staging, version, &install.exe)
+        }
         Err(_) => drop(fs::remove_dir_all(&ver_dir)),
     }
     done.map_err(str::to_owned)
@@ -546,7 +678,13 @@ pub fn stage(install: &Install, part: &Path, name: &str, version: &str) -> Resul
 /// one empty stored entry at the staged binary's path, so the dry run tests the
 /// unpack and not tar against itself.
 fn write_test_package(dir: &Path) -> io::Result<PathBuf> {
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let pkg = dir.join("test.zip");
+        write_file(&pkg, &test_zip(b"Unisic.app/Contents/MacOS/unisic-gpui"), 0o600)?;
+        Ok(pkg)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let pkg = dir.join("test.AppImage");
         let body = "#!/bin/sh\n[ \"$1\" = --appimage-extract ] || exit 2\nmkdir -p squashfs-root && : > squashfs-root/AppRun && chmod 755 squashfs-root/AppRun\n";
@@ -562,7 +700,7 @@ fn write_test_package(dir: &Path) -> io::Result<PathBuf> {
 }
 
 /// A zip with one empty stored entry: local header, central directory, end record.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn test_zip(name: &[u8]) -> Vec<u8> {
     let mut zip = Vec::new();
     let put = |zip: &mut Vec<u8>, words: &[u16]| words.iter().for_each(|w| zip.extend(w.to_le_bytes()));
@@ -571,7 +709,8 @@ fn test_zip(name: &[u8]) -> Vec<u8> {
     put(&mut zip, &[0x4b50, 0x0403, 10, 0, 0, 0, 0x21, 0, 0, 0, 0, 0, 0, len, 0]);
     zip.extend(name);
     let directory = zip.len() as u16;
-    put(&mut zip, &[0x4b50, 0x0201, 20, 10, 0, 0, 0, 0x21, 0, 0, 0, 0, 0, 0, len, 0, 0, 0, 0, 0, 0, 0, 0]);
+    // Made by Unix, so the entry's mode (a regular file, 0755) counts.
+    put(&mut zip, &[0x4b50, 0x0201, 0x0314, 10, 0, 0, 0, 0x21, 0, 0, 0, 0, 0, 0, len, 0, 0, 0, 0, 0, 0x81ed, 0, 0]);
     zip.extend(name);
     let size = zip.len() as u16 - directory;
     // One entry on one disk.
@@ -625,7 +764,7 @@ pub(crate) mod tests {
     use crate::fetch::tests::serve;
     #[cfg(unix)]
     use sha2::Digest;
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     use std::sync::atomic::Ordering;
 
     /// A folder under the build's target folder: the temp folder may be mounted noexec.
@@ -638,7 +777,7 @@ pub(crate) mod tests {
     }
 
     fn install(kind: Kind, exe: &str, dev: bool) -> Install {
-        Install { kind, exe: exe.into(), appimage: None, dev, staging: PathBuf::new() }
+        Install { kind, exe: exe.into(), appimage: None, bundle: None, dev, staging: PathBuf::new() }
     }
 
     #[cfg(unix)]
@@ -659,24 +798,44 @@ pub(crate) mod tests {
 
     #[test]
     fn each_install_has_one_update_path_and_a_dev_build_none() {
-        let home = install(Kind::System, "/home/u/apps/unisic-gpui", false);
-        assert_eq!((home.can_self_update(), home.can_install_via_script(), home.external()), (true, false, false));
-        assert_eq!(home.channel_check(), "PASS - channel 'system', self-update yes, install-via-script no");
-        let package = install(Kind::System, "/usr/bin/unisic-gpui", false);
-        assert_eq!((package.can_self_update(), package.can_install_via_script()), (false, true));
-        assert_eq!(package.channel_check(), "PASS - channel 'system', self-update no, install-via-script yes");
-        for kind in [Kind::Aur, Kind::Flatpak] {
+        // A copy in the home and the package under /usr both stage the new version in
+        // the user's data folder; macOS only swaps a bundle (below).
+        if !cfg!(target_os = "macos") {
+            for exe in ["/home/u/apps/unisic-gpui", "/usr/bin/unisic-gpui"] {
+                let own = install(Kind::System, exe, false);
+                assert_eq!((own.can_self_update(), own.external()), (true, false));
+                assert_eq!(own.channel_check(), "PASS - channel 'system', self-update yes");
+            }
+        }
+        for kind in [Kind::Aur, Kind::Flatpak, Kind::Store] {
             let external = install(kind, "/usr/bin/unisic-gpui", false);
-            assert_eq!((external.can_self_update(), external.can_install_via_script(), external.external()), (false, false, true));
-            assert_eq!(external.channel_check(), format!("PASS - channel '{}' (owns updates), self-update no, install-via-script no", kind.name()));
+            assert_eq!((external.can_self_update(), external.external()), (false, true));
+            assert_eq!(external.channel_check(), format!("PASS - channel '{}' (owns updates), self-update no", kind.name()));
         }
         let dev = install(Kind::System, "/home/u/unisic/target/debug/unisic-gpui", true);
-        assert_eq!((dev.can_self_update(), dev.can_install_via_script()), (false, false));
-        assert_eq!(dev.channel_check(), "SKIP (dev build: every update path is off by design) - channel 'system', self-update no, install-via-script no");
+        assert!(!dev.can_self_update());
+        assert_eq!(dev.channel_check(), "SKIP (dev build: every update path is off by design) - channel 'system', self-update no");
         // An AppImage whose file is gone or read-only has no path at all.
         let mut image = install(Kind::AppImage, "/tmp/.mount_x/usr/bin/unisic-gpui", false);
         image.appimage = Some("/nonexistent/unisic-gpui-0.1.0-x86_64.AppImage".into());
-        assert_eq!(image.channel_check(), "FAIL (no update path at all) - channel 'appimage', self-update no, install-via-script no");
+        assert_eq!(image.channel_check(), "FAIL (no update path at all) - channel 'appimage', self-update no");
+    }
+
+    #[test]
+    fn a_store_copy_is_known_by_its_package_volume() {
+        for exe in [r"C:\Program Files\WindowsApps\Unisic_0.9.0.0_x64__abc\unisic-gpui.exe", r"D:\windowsapps\Unisic\unisic-gpui.exe"] {
+            assert!(from_store(Path::new(exe)), "{exe}");
+        }
+        for exe in [r"C:\Users\u\AppData\Local\Programs\Unisic\unisic-gpui.exe", r"C:\MyWindowsApps\unisic-gpui.exe", "/usr/bin/unisic-gpui"] {
+            assert!(!from_store(Path::new(exe)), "{exe}");
+        }
+    }
+
+    #[test]
+    fn a_bundle_is_found_only_from_its_macos_folder() {
+        assert_eq!(bundle_of(Path::new("/Applications/Unisic.app/Contents/MacOS/unisic-gpui")), Some("/Applications/Unisic.app".into()));
+        assert_eq!(bundle_of(Path::new("/usr/bin/unisic-gpui")), None);
+        assert_eq!(bundle_of(Path::new("/x/Unisic/Contents/MacOS/unisic-gpui")), None);
     }
 
     #[test]
@@ -723,27 +882,35 @@ pub(crate) mod tests {
     fn the_pointer_flips_over_an_old_one_and_prune_keeps_the_live_stage() {
         let staging = scratch("pointer");
         assert!(read_pointer(&staging).is_none());
-        write_pointer(&staging, "0.2.0", &staging.join("0.2.0/squashfs-root/AppRun")).unwrap();
-        write_pointer(&staging, "0.3.0", &staging.join("0.3.0/squashfs-root/AppRun")).unwrap();
+        let launcher = Path::new("/usr/bin/unisic-gpui");
+        write_pointer(&staging, "0.2.0", &staging.join("0.2.0/squashfs-root/AppRun"), launcher).unwrap();
+        write_pointer(&staging, "0.3.0", &staging.join("0.3.0/squashfs-root/AppRun"), launcher).unwrap();
         let pointer = read_pointer(&staging).unwrap();
-        assert_eq!((pointer.version.as_str(), pointer.exe), ("0.3.0", staging.join("0.3.0/squashfs-root/AppRun")));
+        assert_eq!((pointer.version.as_str(), pointer.exe, pointer.launcher.as_path()), ("0.3.0", staging.join("0.3.0/squashfs-root/AppRun"), launcher));
         assert!(!staging.join("current.part").exists());
 
         for version in ["0.2.0", "0.3.0", "0.2.5"] {
             fs::create_dir_all(staging.join(version).join("squashfs-root")).unwrap();
         }
         // 0.2.5 is where this process runs from: it stays though it is not the one kept.
-        prune(&staging, "0.3.0", &staging.join("0.2.5/squashfs-root/AppRun"));
+        let here = staging.join("0.2.5/squashfs-root/AppRun");
+        fs::write(&here, "").unwrap();
+        prune(&staging, "0.3.0", &here);
         assert_eq!((staging.join("0.2.0").exists(), staging.join("0.2.5").exists(), staging.join("0.3.0").exists()), (false, true, true));
         assert!(staging.join("current").exists());
 
         // A stage newer than the running version stays; one the install caught up with
         // takes the whole folder with it.
-        assert_eq!(clean_stale(&staging, "0.2.9", Path::new("/usr/bin/unisic-gpui")), None);
+        assert_eq!(clean_stale(&staging, "0.2.9", launcher), None);
         assert_eq!((staging.join("0.2.5").exists(), staging.join("0.3.0").exists()), (false, true));
-        assert_eq!(clean_stale(&staging, "0.3.0", Path::new("/usr/bin/unisic-gpui")), Some("0.3.0".into()));
+        // The staged copy itself, started from a menu entry that names it, takes nothing.
+        let own = staging.join("0.3.0/squashfs-root/AppRun");
+        fs::write(&own, "").unwrap();
+        assert_eq!(clean_stale(&staging, "0.3.0", &own), None);
+        assert!(own.exists());
+        assert_eq!(clean_stale(&staging, "0.3.0", launcher), Some("0.3.0".into()));
         assert!(!staging.exists());
-        assert_eq!(clean_stale(&staging, "0.3.0", Path::new("/usr/bin/unisic-gpui")), None);
+        assert_eq!(clean_stale(&staging, "0.3.0", launcher), None);
     }
 
     #[cfg(unix)]
@@ -751,7 +918,7 @@ pub(crate) mod tests {
         let exe = staged_exe(&staging.join(version));
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
         write_file(&exe, script.as_bytes(), 0o700).unwrap();
-        write_pointer(staging, version, &exe).unwrap();
+        write_pointer(staging, version, &exe, Path::new("/bin/sh")).unwrap();
         exe
     }
 
@@ -781,9 +948,9 @@ pub(crate) mod tests {
 
         // Nor a pointer that names a binary outside the staging folder: the C++
         // Unisic's, or anything else.
-        write_pointer(&staging, "9.0.0", Path::new("/bin/sh")).unwrap();
+        write_pointer(&staging, "9.0.0", Path::new("/bin/sh"), Path::new("")).unwrap();
         assert_eq!(staged_target(&staging, "0.1.0"), None);
-        write_pointer(&staging, "9.0.0", &staging.join("0.2.0/../../../../../../bin/sh")).unwrap();
+        write_pointer(&staging, "9.0.0", &staging.join("0.2.0/../../../../../../bin/sh"), Path::new("")).unwrap();
         assert_eq!(staged_target(&staging, "0.1.0"), None);
         let _ = fs::remove_dir_all(staging);
     }
@@ -793,7 +960,8 @@ pub(crate) mod tests {
     #[test]
     fn bootstrap_child() {
         if let Some(staging) = std::env::var_os("UNISIC_UPDATE_TEST_STAGING") {
-            bootstrap(Path::new(&staging), "0.1.0");
+            let app = std::env::var_os("UNISIC_UPDATE_TEST_APP").is_some();
+            bootstrap(Path::new(&staging), "0.1.0", &std::env::current_exe().unwrap(), app);
             std::process::exit(7);
         }
     }
@@ -810,9 +978,52 @@ pub(crate) mod tests {
         assert_eq!(run(&staging), Some(42));
         assert_eq!(fs::read_to_string(&out).unwrap().trim(), format!("1|{}|--exact stage::tests::bootstrap_child --nocapture", me.display()));
         // Nothing newer staged: the process carries on as itself.
-        write_pointer(&staging, "0.1.0", &staged_exe(&staging.join("0.2.0"))).unwrap();
+        write_pointer(&staging, "0.1.0", &staged_exe(&staging.join("0.2.0")), Path::new("")).unwrap();
         assert_eq!(run(&staging), Some(7));
         assert_eq!(run(&staging.join("missing")), Some(7));
+        let _ = fs::remove_dir_all(staging);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_staged_version_that_never_comes_up_gives_way_after_three_starts() {
+        let staging = scratch("tries");
+        staged(&staging, "0.2.0", "#!/bin/sh\nexit 42\n");
+        let me = std::env::current_exe().unwrap();
+        let run = |app: bool| {
+            let mut child = Command::new(&me);
+            child.args(["--exact", "stage::tests::bootstrap_child"]).env("UNISIC_UPDATE_TEST_STAGING", &staging);
+            if app {
+                child.env("UNISIC_UPDATE_TEST_APP", "1");
+            }
+            child.stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().code()
+        };
+        // A command's run is no start of the app.
+        assert_eq!((run(false), tries(&staging, "0.2.0")), (Some(42), 0));
+        assert_eq!([run(true), run(true)], [Some(42); 2]);
+        assert!(!given_up(&staging, "0.2.0"));
+        assert_eq!([run(true), run(true), run(false)], [Some(42), Some(7), Some(7)]);
+        assert!(given_up(&staging, "0.2.0"));
+        // The next version starts with a clean slate.
+        staged(&staging, "0.3.0", "#!/bin/sh\nexit 43\n");
+        assert_eq!((run(true), tries(&staging, "0.3.0"), given_up(&staging, "0.2.0")), (Some(43), 1, false));
+        let _ = fs::remove_dir_all(staging);
+    }
+
+    /// A menu entry can name the staged binary itself: a restart and the commands that are
+    /// kept still go to the one that staged it.
+    #[cfg(unix)]
+    #[test]
+    fn a_staged_copy_knows_the_binary_that_staged_it() {
+        let staging = scratch("launcher");
+        let exe = staged(&staging, "0.2.0", "#!/bin/sh\n");
+        let mut found = install(Kind::System, exe.to_str().unwrap(), false);
+        found.staging = staging.clone();
+        assert_eq!(found.restart_exe(), Path::new("/bin/sh"));
+        write_pointer(&staging, "0.2.0", &exe, &staging.join("moved")).unwrap();
+        assert_eq!(found.restart_exe(), exe);
+        found.exe = "/usr/bin/env".into();
+        assert_eq!(found.restart_exe(), Path::new("/usr/bin/env"));
         let _ = fs::remove_dir_all(staging);
     }
 
@@ -827,7 +1038,7 @@ pub(crate) mod tests {
         assert_eq!(text(restart_command(exe, true, None)), "/bin/sh -c|sleep 1; exec \"$0\" --tray-only|/home/u/apps/unisic gpui");
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn a_checked_download_replaces_the_appimage_in_one_rename() {
         use std::os::unix::fs::PermissionsExt;
@@ -842,8 +1053,14 @@ pub(crate) mod tests {
         let name = "unisic-gpui-0.2.0-x86_64.AppImage";
         let progress = AtomicU32::new(0);
 
+        // What an update cut short left goes; a file of the user's does not.
+        let (left, own) = (dir.join("unisic-gpui-0.1.9-x86_64.AppImage.part"), dir.join("notes.part"));
+        fs::write(&left, "").unwrap();
+        fs::write(&own, "").unwrap();
         let part = download(&install, &asset(name, &body, &body), &progress).unwrap();
         assert_eq!(part, dir.join(format!("{name}.part")));
+        assert_eq!((left.exists(), own.exists(), target.exists()), (false, true, true));
+        fs::remove_file(own).unwrap();
         // Until the rename the old app is whole.
         assert_eq!(fs::read(&target).unwrap(), b"old app");
         replace(&part, &target).unwrap();
@@ -875,7 +1092,7 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn a_checked_download_is_staged_and_the_pointer_follows() {
         let dir = scratch("staged");
@@ -886,6 +1103,8 @@ pub(crate) mod tests {
         let name = "unisic-gpui-0.2.0-x86_64.AppImage";
         let progress = AtomicU32::new(0);
         fs::create_dir_all(install.staging.join("0.1.5")).unwrap();
+        fs::write(install.staging.join("unisic-gpui-0.1.5-x86_64.AppImage"), "").unwrap();
+        fs::write(install.staging.join(TRIES), "0.2.0\n3\n").unwrap();
 
         let part = download(&install, &asset(name, body, body), &progress).unwrap();
         assert_eq!((mode(&install.staging), mode(&part)), (0o700, 0o711));
@@ -906,11 +1125,43 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_checked_download_swaps_the_bundle_in_one_step() {
+        let dir = scratch("bundle");
+        let bundle = dir.join("Unisic.app");
+        let exe = bundle.join("Contents/MacOS/unisic-gpui");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"old app").unwrap();
+        let mut install = install(Kind::System, exe.to_str().unwrap(), false);
+        install.bundle = bundle_of(&exe);
+        assert!(install.can_self_update());
+        let (name, progress) = ("unisic-gpui-0.2.0-macos-arm64.zip", AtomicU32::new(0));
+        let zip = test_zip(b"Unisic.app/Contents/MacOS/unisic-gpui");
+
+        let part = download(&install, &asset(name, &zip, &zip), &progress).unwrap();
+        assert_eq!(part, dir.join(format!("{name}.part")));
+        swap_bundle(&part, &bundle, name).unwrap();
+        // The stand-in's binary is empty and executable; the old tree is gone.
+        assert_eq!((fs::read(&exe).unwrap().len(), mode(&exe) & 0o111 != 0), (0, true));
+        let left: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["Unisic.app"]);
+
+        // A package that does not unpack leaves the bundle as it was.
+        fs::write(&exe, b"kept").unwrap();
+        let part = download(&install, &asset(name, b"not a zip", b"not a zip"), &progress).unwrap();
+        assert_eq!(swap_bundle(&part, &bundle, name).unwrap_err(), "Update failed: could not unpack the new version");
+        assert_eq!(fs::read(&exe).unwrap(), b"kept");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn the_dry_run_unpacks_a_stand_in_and_leaves_the_staging_folder_as_it_was() {
         let staging = scratch("dryrun").join("updates");
         if cfg!(unix) {
-            assert_eq!(verify(&staging), Ok(format!("squashfs-root/AppRun unpacked, pointer replaced, in {}", staging.display())));
+            let exe = if cfg!(target_os = "macos") { "Unisic.app/Contents/MacOS/unisic-gpui" } else { "squashfs-root/AppRun" };
+            assert_eq!(verify(&staging), Ok(format!("{exe} unpacked, pointer replaced, in {}", staging.display())));
         }
         assert_eq!(fs::read_dir(&staging).map(|d| d.count()).unwrap_or(0), 0);
         let zip = test_zip(b"bin/unisic-gpui.exe");

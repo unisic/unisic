@@ -737,8 +737,9 @@ pub fn remove(b: Backend) -> Outcome {
     r
 }
 
-/// hotkeyActions() in the original's order, which is the order of the pasted commands.
-const ORDER: [Action; 20] = [
+/// hotkeyActions() in the original's order, which is the order of the pasted commands,
+/// then the port's own.
+const ORDER: [Action; 24] = [
     Action::CaptureFullscreen,
     Action::CaptureRegion,
     Action::CaptureScroll,
@@ -759,6 +760,10 @@ const ORDER: [Action; 20] = [
     Action::UploadClipboard,
     Action::QrClipboard,
     Action::ReplayToggle,
+    Action::Clip(0),
+    Action::Clip(1),
+    Action::Clip(2),
+    Action::Clip(3),
 ];
 
 /// Our binary and `--hotkey <id>`. COSMIC and the gsettings and xfconf command fields
@@ -770,7 +775,7 @@ fn hotkey_command(exe: &str, id: &str) -> String {
 }
 
 fn bindings(cx: &App) -> Vec<Binding> {
-    let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| OURS.into());
+    let exe = unisic_update::stage::launcher().to_string_lossy().into_owned();
     let keys = &cx.global::<Shell>().hotkeys;
     let binding = |a: Action| Binding { action_id: a.id().into(), name: a.label().into(), portable: keys.binding(a).into(), command: hotkey_command(&exe, a.id()) };
     ORDER.into_iter().map(binding).collect()
@@ -852,6 +857,12 @@ fn remove_now(cx: &mut App) {
     crate::toast(arg(tr("Removed Unisic shortcuts from %1"), &[&b.desktop_name()]), cx);
 }
 
+/// The overwrites in a row before this one: a restore that held for `held` ended the row
+/// when that is longer than a desktop answering our write takes.
+fn in_a_row(misses: u32, held: Duration) -> u32 {
+    if held < Duration::from_secs(10) { misses } else { 0 }
+}
+
 /// Singularity regenerates rc.xml from its template on login and on any shortcut edit,
 /// dropping our keybinds; once the user has added them, put them back.
 // shortcut: the file is looked at once a second instead of watched (a watcher would be
@@ -865,21 +876,21 @@ pub(crate) fn arm_reassert(cx: &mut App) {
         let path = labwc_path(&config_dir());
         let stamp = || std::fs::metadata(&path).and_then(|m| m.modified()).ok();
         let mut seen = None;
-        let (mut misses, mut told) = (0, false);
+        let (mut misses, mut told, mut restored) = (0, false, Instant::now());
         loop {
             let now = stamp();
             if seen.replace(now) != Some(now) {
                 let go = cx.update(|cx| cx.global::<Shell>().shortcuts_installed && !available(cx) && !present_in(b, &config_dir()));
-                if !go {
-                    misses = 0;
-                } else if misses == 5 {
+                misses = if go { in_a_row(misses, restored.elapsed()) } else { 0 };
+                if go && misses == 5 {
                     // A desktop that rewrites the file in answer to ours would make
                     // this a rewrite war; stop until the next launch.
                     return eprintln!("unisic-gpui: {} wiped our shortcuts 5 times in a row, giving up", b.desktop_name());
-                } else {
+                } else if go {
                     misses += 1;
                     let r = cx.update(|cx| install(b, &bindings(cx)));
                     if r.ok {
+                        restored = Instant::now();
                         eprintln!("unisic-gpui: re-asserted {} shortcuts in {}", r.written, b.desktop_name());
                     } else if !std::mem::replace(&mut told, true) {
                         cx.update(|cx| crate::toast(arg(tr("Couldn't restore the Unisic shortcuts in %1: %2"), &[&b.desktop_name(), &r.error]), cx));
@@ -1342,6 +1353,12 @@ mod tests {
                 "xfconf-query -c xfce4-keyboard-shortcuts -p /commands/custom/<Super><Shift>s -n -t string -s /usr/bin/unisic-gpui --hotkey capture-region",
             ]
         );
+    }
+
+    #[test]
+    fn only_quick_overwrites_are_in_a_row() {
+        assert_eq!(in_a_row(4, Duration::from_secs(1)), 4);
+        assert_eq!(in_a_row(4, Duration::from_secs(3600)), 0);
     }
 
     #[test]

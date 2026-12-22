@@ -37,6 +37,10 @@ const TRACK_H: f32 = 64.;
 const LANE_H: f32 = 36.;
 const LANE_GAP: f32 = 6.;
 const LANES_H: f32 = 168.;
+/// Thinner than this a lane shows and takes nothing: more tracks make the dock taller, up to
+/// LANES_MAX lanes, which still leave a preview in the smallest window. The inspector has the rest.
+const LANE_MIN: f32 = 8.;
+const LANES_MAX: usize = 16;
 const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
 const SPEED_NAMES: &[&str] = &["0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"];
 const HAIRLINE: Tint = ACCENT_10;
@@ -395,7 +399,7 @@ impl Trim {
     }
 
     fn set_end(&mut self, t: f64) {
-        self.edit.end = t.min(self.duration()).max(self.edit.start + 0.1);
+        self.edit.end = t.max(self.edit.start + 0.1).min(self.duration());
     }
 
     fn set_view(&mut self, start: f64, len: f64) {
@@ -484,10 +488,6 @@ impl Trim {
     }
 
     fn restore(&mut self, index: Option<usize>) {
-        // An edit still settling is recorded first, so undo takes it back.
-        if self.edit != self.history[self.index] {
-            self.record_history();
-        }
         let Some(edit) = index.and_then(|i| self.history.get(i)) else { return };
         self.edit = edit.clone();
         (self.seen, self.unsettled, self.index) = (self.edit.clone(), None, index.unwrap_or(0));
@@ -495,11 +495,13 @@ impl Trim {
     }
 
     fn undo(&mut self) {
-        let settled = self.edit == self.history[self.index];
-        self.restore(if settled { self.index.checked_sub(1) } else { Some(self.index) });
+        // An edit still settling is recorded first, so undo takes it back.
+        self.record_history();
+        self.restore(self.index.checked_sub(1));
     }
 
     fn redo(&mut self) {
+        self.record_history();
         self.restore(Some(self.index + 1));
     }
 
@@ -524,7 +526,7 @@ impl Trim {
     }
 
     fn can_save(&self) -> bool {
-        self.edit.kept_length() >= 0.1 && self.saving.is_none() && (self.edit.kept().len() == 1 || !matches!(self.tracks, Loaded::Busy))
+        self.edit.kept_length() >= 0.1 && self.saving.is_none() && !matches!(self.tracks, Loaded::Busy)
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -833,14 +835,19 @@ impl Trim {
         self.tracks().iter().enumerate().filter(|&(i, t)| !t.mix && !self.silent.get(i).copied().unwrap_or(false)).map(|(i, _)| i).collect()
     }
 
+    /// The lanes there is room for under the timeline.
+    fn dock_lanes(&self) -> Vec<usize> {
+        self.lanes().into_iter().take(LANES_MAX).collect()
+    }
+
     fn lane_h(&self) -> f32 {
-        let n = self.lanes().len().max(1) as f32;
-        ((LANES_H + LANE_GAP) / n - LANE_GAP).min(LANE_H).floor()
+        let n = self.dock_lanes().len().max(1) as f32;
+        ((LANES_H + LANE_GAP) / n - LANE_GAP).clamp(LANE_MIN, LANE_H).floor()
     }
 
     /// DOCK_H, and the lanes under the timeline after the dock's 12 px gap.
     fn dock_h(&self) -> f32 {
-        match self.lanes().len() as f32 {
+        match self.dock_lanes().len() as f32 {
             0. => DOCK_H,
             n => DOCK_H + 12. + n * self.lane_h() + (n - 1.) * LANE_GAP,
         }
@@ -1610,7 +1617,7 @@ impl Trim {
     /// A lane per track under the timeline: its sound as recorded (faint) and as it will be
     /// saved, the parts cut or set louder or quieter, and the selection as the timeline shows it.
     fn lanes_view(&self, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let lanes = self.lanes();
+        let lanes = self.dock_lanes();
         if lanes.is_empty() {
             return None;
         }
@@ -1653,7 +1660,7 @@ impl Trim {
                     for (c, (raw, out)) in columns.iter().enumerate() {
                         let left = bounds.origin.x + px(c as f32 * 2.);
                         let mut bar = |v: f32, color: gpui::Rgba| {
-                            let half = (v * mid).clamp(0.5, mid);
+                            let half = (v * mid).max(0.5).min(mid);
                             window.paint_quad(fill(Bounds::new(point(left, bounds.origin.y + px(mid - half)), size(px(1.5), px(half * 2.))), color));
                         };
                         bar(*raw, alpha(ACCENT, 0.18));
@@ -1692,7 +1699,7 @@ impl Trim {
                     .border_1()
                     .border_color(if selected { rgb(ACCENT) } else { alpha(ACCENT, 0.35) })
                     .cursor(CursorStyle::ResizeUpDown)
-                    .child(div().absolute().left_0().right_0().top(px((line - 1.).clamp(0., h - 2.))).h(px(2.)).bg(rgb(ACCENT)))
+                    .child(div().absolute().left_0().right_0().top(px((line - 1.).min(h - 2.).max(0.))).h(px(2.)).bg(rgb(ACCENT)))
                     .when(b - a > 34., |d| d.child(div().absolute().left(px(4.)).top(px(1.)).child(kit::txt(10.).font_family(FONT_MONO).text_color(rgb(TEXT_PRIMARY)).child(level))))
                     .child(edge(true))
                     .child(edge(false))
@@ -1916,9 +1923,65 @@ mod tests {
         }
     }
 
+    #[gpui::test]
+    fn any_number_of_tracks_draws(cx: &mut gpui::TestAppContext) {
+        let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
+        let none = std::env::temp_dir().join(format!("unisic-trim-lanes-{}.mp4", std::process::id()));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        cx.run_until_parked();
+        for n in [1, 5, 22, 25, 200] {
+            view.update(cx, |t, cx| {
+                t.tracks = Loaded::Ready((0..n).map(|i| Track { label: format!("App {i}"), mix: false }).collect());
+                t.peaks = Loaded::Ready(Arc::new(vec![vec![0.5; 100]; n]));
+                (t.edit.gains, t.edit.muted) = (vec![1.; n], vec![false; n]);
+                t.edit.regions = vec![vec![Region { from: 2., to: 4., level: 0.5 }]; n];
+                assert!(t.lane_h() >= LANE_MIN && t.lanes().len() == n);
+                // The smallest window keeps a strip of the picture over the dock.
+                assert!(600. - TOP_H - t.dock_h() - 40. > 100.);
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
+    }
+
+    #[gpui::test]
+    fn undo_steps_back_at_the_cap_and_an_end_stays_in_the_file(cx: &mut gpui::TestAppContext) {
+        let probe = Probe { duration: 1000., frame_duration: 0., width: 64, height: 36 };
+        let none = std::env::temp_dir().join(format!("unisic-trim-undo-{}.mp4", std::process::id()));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        view.update(cx, |t, _| {
+            for i in 0..250 {
+                t.set_end(900. - i as f64);
+                t.record_history();
+            }
+            assert_eq!(t.history.len(), 200);
+            t.set_end(500.);
+            t.undo();
+            assert_eq!(t.edit.end, 651.);
+            t.redo();
+            assert_eq!(t.edit.end, 500.);
+            t.probe.duration = 0.05;
+            t.edit.start = 0.;
+            t.set_end(5.);
+            assert_eq!(t.edit.end, 0.05);
+        });
+    }
+
+    #[gpui::test]
+    fn a_save_waits_for_the_audio_tracks(cx: &mut gpui::TestAppContext) {
+        let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
+        let none = std::env::temp_dir().join(format!("unisic-trim-busy-{}.mp4", std::process::id()));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        view.update(cx, |t, _| {
+            t.tracks = Loaded::Busy;
+            assert!(!t.can_save());
+            t.tracks = Loaded::Ready(Vec::new());
+            assert!(t.can_save());
+        });
+    }
+
     /// The test platform decorates the window itself, the original's useSystemDecoration
-    /// case; the frameless header is checked in a nested KWin (UNISIC_GPUI_TRIM). Windows
-    /// is always frameless (unisic_kit::chrome::frameless), so there the buttons are drawn.
+    /// case; the frameless header is checked in a nested KWin (UNISIC_GPUI_TRIM).
     #[gpui::test]
     fn a_decorated_window_has_no_buttons_of_its_own(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
@@ -1929,7 +1992,7 @@ mod tests {
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
         assert!(tree.contains("Undo (Ctrl+Z)"), "{tree}");
         for name in ["Minimize", "Maximize"] {
-            assert_eq!(tree.contains(name), cfg!(windows), "{name} in {tree}");
+            assert!(!tree.contains(name), "{name} in {tree}");
         }
     }
 

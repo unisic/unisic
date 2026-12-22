@@ -204,6 +204,10 @@ pub const ACTIONS: &[Action] = &[
     Action::StopRecording,
     Action::InstantReplay,
     Action::ReplayToggle,
+    Action::Clip(0),
+    Action::Clip(1),
+    Action::Clip(2),
+    Action::Clip(3),
 ];
 
 /// A hotkey, a tray row or a second launch for the recorder or the ring. A hotkey that
@@ -220,7 +224,10 @@ pub fn run(action: Action, owner: Option<AnyWindowHandle>, cx: &mut App) {
             Step::Pause => session::toggle_pause(cx),
             Step::StopRing => replay::stop(cx),
             Step::StartRing => replay::start(cx),
-            Step::SaveClip => replay::save(cx),
+            Step::SaveClip => match action {
+                Action::Clip(slot) => replay::save_last(replay::slot_seconds(slot, cx), cx),
+                _ => replay::save(cx),
+            },
             Step::Record(kind, gif) => record(kind, gif, owner, cx),
         }
     }
@@ -245,8 +252,8 @@ fn plan(action: Action, tray: bool, phase: Option<Phase>, running: bool, active:
         Action::StopRecording if recording => vec![Step::Stop, Step::StopRing],
         Action::StopRecording => vec![Step::StopRing],
         Action::PauseRecording if matches!(phase, Some(Phase::Recording | Phase::Paused)) => vec![Step::Pause],
-        Action::InstantReplay if running => vec![Step::SaveClip],
-        Action::InstantReplay => vec![Step::StartRing],
+        Action::InstantReplay | Action::Clip(_) if running => vec![Step::SaveClip],
+        Action::InstantReplay | Action::Clip(_) => vec![Step::StartRing],
         Action::ReplayToggle if active => vec![Step::StopRing],
         Action::ReplayToggle => vec![Step::StartRing],
         _ if recording && !tray && ACTIONS[..5].contains(&action) => vec![Step::Stop],
@@ -392,8 +399,8 @@ pub fn options(cx: &App) -> Options {
         keystroke_colors: (rgba8(KEYSTROKE_BG.rgba()), rgba8(KEYSTROKE_TEXT.rgba())),
         countdown_secs: int("recordCountdownSec"),
         audio: Audio {
-            // One system sound switch and volume for recordings and clips, under the clips' keys.
-            system: flag("clipSystemAudio"),
+            system: flag("recordSystemAudio"),
+            // One system sound volume for recordings and clips, under the clips' key.
             system_volume: Some(int("clipSystemVolume")),
             microphone: flag("recordMicrophone"),
             mic_source: settings::text(cx, "microphoneSource"),
@@ -479,7 +486,9 @@ impl RecordPage {
 
     fn record(&mut self, kind: Kind, limit: Option<u32>, backend: Backend, window: &mut Window, cx: &mut Context<Self>) {
         let gif = settings::int(cx, "recordPageMode") == 1;
-        record_with(kind, gif, limit, backend, Some(window.window_handle()), cx, |_, _| {});
+        let hide = settings::flag(cx, "hideWindowOnCapture");
+        let owner = page_capture::step_aside(window, hide, false, false, cx).then(|| window.window_handle());
+        record_with(kind, gif, limit, backend, owner, cx, |_, _| {});
     }
 
     // A switch over the bool setting `name`.
@@ -792,7 +801,7 @@ impl Render for RecordPage {
                         })
                 }))
             };
-            more.child(Self::switch_row("system-audio", tr("Record system audio"), "", "clipSystemAudio", cx))
+            more.child(Self::switch_row("system-audio", tr("Record system audio"), "", "recordSystemAudio", cx))
             .child(Self::switch_row("mic", tr("Record microphone"), "", "recordMicrophone", cx))
             .child(labeled(tr("Application audio only"), picker))
             .child(Self::switch_row(
@@ -983,6 +992,8 @@ mod tests {
         // Save clip starts the ring when it is off; a ring still looking for its window is not saved.
         assert_eq!(plan(Action::InstantReplay, false, None, true, true), [SaveClip]);
         assert_eq!(plan(Action::InstantReplay, false, rec, false, true), [StartRing]);
+        assert_eq!(plan(Action::Clip(2), false, rec, true, true), [SaveClip]);
+        assert_eq!(plan(Action::Clip(2), false, None, false, false), [StartRing]);
         assert_eq!(plan(Action::ReplayToggle, false, None, false, true), [StopRing]);
         assert_eq!(plan(Action::ReplayToggle, true, rec, false, false), [StartRing]);
     }

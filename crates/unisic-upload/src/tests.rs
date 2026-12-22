@@ -306,6 +306,23 @@ fn old_config_is_cleaned() {
 }
 
 #[test]
+fn an_sxcu_import_never_replaces_a_server_and_reads_no_large_file() {
+    let dir = scratch("sxcu-twice");
+    let file = dir.join("Host.sxcu");
+    let mut up = Uploads::open(&dir);
+    for (url, name) in [("https://a.example", "Host"), ("https://b.example", "Host 2"), ("https://c.example", "Host 3")] {
+        std::fs::write(&file, format!(r#"{{"RequestURL":"{url}"}}"#)).unwrap();
+        assert_eq!(up.import_sxcu(&file).unwrap(), name);
+        assert_eq!(up.active().unwrap().request_url, url);
+    }
+    assert_eq!(up.find("Host").unwrap().request_url, "https://a.example");
+
+    std::fs::File::create(&file).unwrap().set_len((1 << 20) + 1).unwrap();
+    assert!(up.import_sxcu(&file).unwrap_err().starts_with("Cannot open"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn sxcu_import() {
     let dir = scratch("sxcu");
     let file = dir.join("My Host.sxcu");
@@ -699,4 +716,19 @@ fn a_get_says_the_status_and_sends_the_headers() {
     // A body over the limit is not taken, as GameArt aborts at 8 MB.
     assert!(get(&format!("{}/x", server.url), &[], 4).is_err());
     assert!(get("https://example.invalid/", &[], 100).unwrap_err().starts_with("Refused"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_child_ends_with_the_thread_that_started_it() {
+    use std::os::unix::process::ExitStatusExt;
+    let mut child = std::thread::spawn(|| {
+        let mut command = std::process::Command::new("sleep");
+        command.arg("5");
+        crate::die_with_parent(&mut command);
+        command.spawn().unwrap()
+    })
+    .join()
+    .unwrap();
+    assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
 }

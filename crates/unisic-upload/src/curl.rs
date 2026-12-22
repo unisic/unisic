@@ -324,6 +324,22 @@ pub(crate) fn build(dest: &Destination, file: &Path, name: &str, mime: &str, tes
     Ok(Request { args, config, target, s3, _body: body })
 }
 
+/// The app may quit mid-transfer, where no destructor runs: the kernel then stops the
+/// child (it watches the spawning thread, which must wait for it). Linux only:
+/// elsewhere such a curl runs on to its own timeouts.
+pub fn die_with_parent(command: &mut Command) {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        // SAFETY: prctl is async-signal-safe and touches nothing of the parent's.
+        std::os::unix::process::CommandExt::pre_exec(command, || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
+}
+
 // Kills and reaps the child on every way out of `run`, a panic included.
 struct Reap(Child);
 
@@ -363,16 +379,7 @@ pub(crate) fn run(
     // Without it a console window flashes up for each upload of the GUI app.
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-    // The app may quit mid-transfer, where no destructor runs: the kernel then stops
-    // curl. Elsewhere such a curl runs on to its own stall timeout.
-    #[cfg(target_os = "linux")]
-    unsafe {
-        // SAFETY: prctl is async-signal-safe and touches nothing of the parent's.
-        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
-            Ok(())
-        });
-    }
+    die_with_parent(&mut command);
     let child = command.spawn().map_err(|e| arg(tr("Could not run curl (%1). Is it installed?"), &[&e]))?;
     job.pid.store(child.id(), Ordering::Relaxed);
     job.progress.store(0, Ordering::Relaxed);

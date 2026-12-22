@@ -166,7 +166,9 @@ impl Default for Monitor {
 /// stdin, or the dot until stdin ends.
 #[cfg(target_os = "linux")]
 pub fn run_helper(args: &[String], cx: &mut App) {
-    match helper::monitor(args) {
+    // ClipOsd.cpp: the dot stays clear of the panels, the pill goes by the whole screen.
+    let dot = args.get(5).is_some_and(|a| a == "dot");
+    match if dot { helper::work_area(args) } else { helper::monitor(args) } {
         Ok(monitor) => cx.set_global(Monitor(monitor)),
         Err(e) => {
             eprintln!("unisic-gpui: helper: {e}");
@@ -204,8 +206,9 @@ fn options(corner: &str, edge: f32, (w, h): (f32, f32), cx: &App) -> WindowOptio
     };
     #[cfg(not(target_os = "linux"))]
     let kind = gpui::WindowKind::PopUp;
-    // Where a window that places itself goes; a layer surface is placed by its anchor.
-    let screen = cx.primary_display().map(|d| d.bounds()).unwrap_or_default();
+    // Where a window that places itself goes, the dot beside the panels as the card is; a layer
+    // surface is placed by its anchor.
+    let screen = cx.primary_display().map(|d| if corner == "top" { d.bounds() } else { d.visible_bounds() }).unwrap_or_default();
     let (x, y) = at(corner, edge, (w, h), [screen.origin.x, screen.origin.y, screen.size.width, screen.size.height].map(f32::from));
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(h))))),

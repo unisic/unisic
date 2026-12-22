@@ -33,9 +33,9 @@ pub fn open(cx: &mut gpui::App) {
 }
 
 /// App.buildNumber: the CI run that built this (UNISIC_BUILD_NUMBER at build time, as the
-/// original's CMake takes it), or "dev".
+/// original's CMake takes it), a test build's stamp, or "dev".
 pub fn build_number() -> &'static str {
-    option_env!("UNISIC_BUILD_NUMBER").filter(|n| !n.is_empty()).unwrap_or("dev")
+    option_env!("UNISIC_BUILD_NUMBER").filter(|n| !n.is_empty()).unwrap_or(if unisic_log::BUILD.is_empty() { "dev" } else { unisic_log::BUILD })
 }
 
 /// App.buildDate: UNISIC_BUILD_DATE at build time, if given.

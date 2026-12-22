@@ -14,7 +14,7 @@ use std::{
     rc::Rc,
     sync::{Arc, OnceLock},
 };
-use unisic_annotate::{Color, Head, Outside};
+use unisic_annotate::{BLUR, Color, Head, Outside};
 use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{anim::*, combo::{ComboBox, combo_box}, kit::*, theme::*};
 
@@ -54,6 +54,8 @@ pub enum Action {
     Head(Head),
     Fill(bool),
     StepSize(f32),
+    Zoom(f32),
+    Blur(f32),
     /// An index into `sticker_choices`: the pointer, then the quick stickers.
     Sticker(usize),
     /// "All stickers…": the host opens its sticker library.
@@ -96,6 +98,11 @@ const SOFTS: [f32; 6] = [2., 3., 4., 6., 8., 12.];
 const SOFT_LABELS: [&str; 6] = ["2", "3", "4", "6", "8", "12"];
 const STEP_SIZES: [f32; 12] = [16., 18., 20., 22., 26., 32., 40., 48., 56., 64., 80., 96.];
 const STEP_LABELS: [&str; 12] = ["16 px", "18 px", "20 px", "22 px", "26 px", "32 px", "40 px", "48 px", "56 px", "64 px", "80 px", "96 px"];
+const ZOOMS: [f32; 6] = [2., 3., 4., 5., 6., 8.];
+const ZOOM_LABELS: [&str; 6] = ["2x", "3x", "4x", "5x", "6x", "8x"];
+/// The first is the original's only one: a lighter blur would leave text readable.
+const BLURS: [f32; 5] = [BLUR, 15., 20., 30., 50.];
+const BLUR_LABELS: [&str; 5] = ["10 px", "15 px", "20 px", "30 px", "50 px"];
 const FONT_SIZES: [f32; 17] = [8., 10., 12., 14., 16., 18., 20., 24., 28., 32., 40., 48., 56., 64., 72., 96., 144.];
 const FONT_LABELS: [&str; 17] =
     ["8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "24 px", "28 px", "32 px", "40 px", "48 px", "56 px", "64 px", "72 px", "96 px", "144 px"];
@@ -184,9 +191,10 @@ pub fn show_width(props: &[Prop], mode: HighlightMode) -> bool {
     props.contains(&Prop::Width) && (!props.contains(&Prop::HighlightMode) || mode == HighlightMode::Freehand)
 }
 
-/// presetsVisible: anything but a spotlight's shape and the stickers can go in a preset.
+/// presetsVisible: anything but a spotlight's shape, a blur's strength and the stickers can
+/// go in a preset.
 pub fn presets_visible(props: &[Prop]) -> bool {
-    props.iter().any(|p| !matches!(p, Prop::SpotlightShape | Prop::Sticker))
+    props.iter().any(|p| !matches!(p, Prop::SpotlightShape | Prop::Blur | Prop::Sticker))
 }
 
 /// The bar's cells, each one unit of wrapping, in their order.
@@ -204,6 +212,8 @@ pub enum Cell {
     PillStroke,
     BarStroke,
     StepSize,
+    Zoom,
+    Blur,
     Fill,
     Font,
     FontStyle,
@@ -229,6 +239,8 @@ pub fn cell_list(props: &[Prop], variant: Variant, mode: HighlightMode) -> Vec<C
         (Cell::PillStroke, pill && (width || has(Prop::Arrowhead))),
         (Cell::BarStroke, bar && (width || has(Prop::Arrowhead) || (has(Prop::Width) && has(Prop::Fill)))),
         (Cell::StepSize, has(Prop::StepSize)),
+        (Cell::Zoom, has(Prop::Zoom)),
+        (Cell::Blur, has(Prop::Blur)),
         (Cell::Fill, has(Prop::Fill)),
         (Cell::Font, has(Prop::Font)),
         (Cell::FontStyle, has(Prop::Font)),
@@ -251,9 +263,9 @@ pub fn dividers(cell: Cell, props: &[Prop], variant: Variant, mode: HighlightMod
         Cell::MeasureMode | Cell::Stickers | Cell::StickerMore | Cell::HighlightMode | Cell::FontStyle => (false, true),
         Cell::Color => (false, !inspector && (show_width(props, mode) || has(Prop::Fill))),
         Cell::PillStroke | Cell::BarStroke => (false, has(Prop::Width) && has(Prop::Fill)),
-        Cell::StepSize | Cell::Font => (has(Prop::Stroke), false),
+        Cell::StepSize | Cell::Zoom | Cell::Font => (has(Prop::Stroke), false),
         Cell::Presets => (!inspector, false),
-        Cell::SpotlightOutside | Cell::WidthSlider | Cell::ArrowSegments | Cell::Fill | Cell::TextDress => (false, false),
+        Cell::SpotlightOutside | Cell::WidthSlider | Cell::ArrowSegments | Cell::Blur | Cell::Fill | Cell::TextDress => (false, false),
     }
 }
 
@@ -305,13 +317,14 @@ fn rgb_of([r, g, b, _]: Color) -> u32 {
 }
 
 /// UValueCombo: the field shows `value` in `format` ("%1 px"), the list `labels` for
-/// `presets`, and its "Custom…" field takes a whole number, clamped to `range`.
+/// `presets`, and its "Custom…" field takes a whole number, clamped to `range`. A mark
+/// resized by its handles has any value: one decimal of it shows.
 fn value_combo(id: &'static str, labels: &'static [&'static str], presets: &'static [f32], value: f32, format: &'static str, (lo, hi): (i32, i32), action: fn(f32) -> Action, act: &Act) -> ComboBox {
     let at = presets.iter().rposition(|&s| s <= value).unwrap_or(0);
     let (pick, typed) = (act.clone(), act.clone());
     combo_box(id, labels, at)
         .on_select(move |&i, w, cx| pick(action(presets[i]), w, cx))
-        .value(arg(format, &[&value]), move |v, w, cx| typed(action(v.clamp(lo, hi) as f32), w, cx))
+        .value(arg(format, &[&((value * 10.).round() / 10.)]), move |v, w, cx| typed(action(v.clamp(lo, hi) as f32), w, cx))
 }
 
 /// One control with its width and height.
@@ -682,6 +695,8 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         Cell::StepSize => {
             untitled(vec![captioned("step-size", tr("Step marker size"), trc("ToolPropsBar", "Size"), &STEP_LABELS, &STEP_SIZES, state.step_size, tr("%1 px"), (16, 128), Action::StepSize)])
         }
+        Cell::Zoom => untitled(vec![captioned("magnify-zoom", tr("Zoom"), tr("Zoom"), &ZOOM_LABELS, &ZOOMS, state.zoom, "%1x", (2, 10), Action::Zoom)]),
+        Cell::Blur => untitled(vec![captioned("blur-strength", tr("Blur"), tr("Blur"), &BLUR_LABELS, &BLURS, state.blur, tr("%1 px"), (BLUR as i32, 100), Action::Blur)]),
         Cell::Fill => untitled(vec![
             chip("fill-color", tr("Fill shapes"), state.fill, Action::Fill(!state.fill)),
             opener("fill-dot", tr("Shape fill color %1"), state.fill_color, state.fill, Target::Fill),
@@ -1158,7 +1173,7 @@ mod tests {
         let table: [(Tool, &[Cell], &[Cell], &[Cell]); 12] = [
             (Tool::Pen, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, Presets]),
             (Tool::Line, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, Presets]),
-            (Tool::Magnify, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, Presets]),
+            (Tool::Magnify, &[Color, BarStroke, Zoom, Presets], &[Color, PillStroke, Zoom, Presets], &[Color, WidthSlider, Zoom, Presets]),
             (Tool::Arrow, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, ArrowSegments, Presets]),
             (Tool::Measure, &[MeasureMode, Color, BarStroke, Presets], &[MeasureMode, Color, PillStroke, Presets], &[MeasureMode, Color, WidthSlider, Presets]),
             (Tool::Rect, &[Color, BarStroke, Fill, Presets], &[Color, PillStroke, Fill, Presets], &[Color, WidthSlider, Fill, Presets]),
@@ -1175,7 +1190,8 @@ mod tests {
         for v in [Bar, Pill, Inspector] {
             assert_eq!(cells(Tool::Spotlight, v), [SpotlightShape, SpotlightOutside], "no presets for a spotlight");
             assert_eq!(cells(Tool::Sticker, v), [Stickers, StickerMore], "nor for a sticker");
-            for tool in [Tool::Select, Tool::Edit, Tool::Blur, Tool::SmartErase, Tool::Crop, Tool::CutOut] {
+            assert_eq!(cells(Tool::Blur, v), [Blur], "nor for a blur");
+            for tool in [Tool::Select, Tool::Edit, Tool::SmartErase, Tool::Crop, Tool::CutOut] {
                 assert_eq!(cells(tool, v), [], "{tool:?}");
             }
         }

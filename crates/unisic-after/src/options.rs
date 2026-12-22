@@ -40,6 +40,8 @@ pub struct Options {
     pub popup: bool,
     /// capturePopupPosition: top-left, top-right, bottom-left or bottom-right.
     pub popup_position: String,
+    /// capturePopupScreen: the card goes to the primary screen, not the pointer's.
+    pub popup_on_primary: bool,
     /// capturePopupDurationSec; 0 keeps the card until it is closed.
     pub popup_secs: u32,
     /// capturePopupMargin
@@ -92,6 +94,7 @@ impl Options {
             "fullscreen_scope" => self.fullscreen_scope = one_of(&["workspace", "screen"])?,
             "popup" => self.popup = flag()?,
             "popup_position" => self.popup_position = one_of(&["top-left", "top-right", "bottom-left", "bottom-right"])?,
+            "popup_screen" => self.popup_on_primary = one_of(&["pointer", "primary"])? == "primary",
             "popup_secs" => self.popup_secs = value.parse().map_err(|_| bad())?,
             "popup_margin" => self.popup_margin = value.parse().map_err(|_| bad())?,
             "popup_style" => self.popup_style = one_of(&["casual", "compact", "small", "minimal", "thumbnail"])?,
@@ -160,6 +163,7 @@ impl Default for Options {
             fullscreen_scope: "workspace".into(),
             popup: true,
             popup_position: "bottom-right".into(),
+            popup_on_primary: false,
             popup_secs: 8,
             popup_margin: 8,
             popup_over_dock: false,
@@ -185,7 +189,12 @@ mod tests {
         assert_eq!((o.delay_ms, o.cursor, o.format.as_str(), o.quality, o.popup), (1500, true, "jpg", 70, false));
         assert_eq!(o.last_region, Some(("DP-1".into(), [10, 20, 300, 200])));
         assert_eq!(o.template, "a=b");
-        for bad in ["format=gif", "quality=0", "cursor=maybe", "last_region=10,20,300,200", "last_region=DP-1|1,1,1,1", "nope=1", "delay"] {
+        assert!(!o.popup_on_primary);
+        for (screen, primary) in [("primary", true), ("pointer", false)] {
+            o.set_all(&format!("popup_screen={screen}")).unwrap();
+            assert_eq!(o.popup_on_primary, primary, "{screen}");
+        }
+        for bad in ["format=gif", "quality=0", "cursor=maybe", "last_region=10,20,300,200", "last_region=DP-1|1,1,1,1", "popup_screen=left", "nope=1", "delay"] {
             assert!(o.clone().set_all(bad).is_err(), "{bad}");
         }
     }

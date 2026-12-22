@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 # All built for the other crates already. There is no HTTP client or TLS stack in the
-# tree, so the feed, the installer script and the download go through the curl program.
+# tree, so the feed, its signature and the download go through the curl program.
 [dependencies]
 gpui.workspace = true
 unisic-i18n = { path = "../unisic-i18n" }
@@ -14,6 +14,8 @@ unisic-log = { path = "../unisic-log" }
 unisic-upload = { path = "../unisic-upload" }
 dirs = "6"
 jiff = "0.2"
+# The signature of the list of test builds. No dependencies of its own.
+minisign-verify = "0.2.5"
 serde_json = "1"
 sha2 = "0.11"
 
@@ -26,7 +28,9 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_System_Console",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+unisic-settings = { path = "../unisic-settings" }

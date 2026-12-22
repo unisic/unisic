@@ -14,32 +14,40 @@ use unisic_kit::settings;
 
 use crate::feed::{self, Asset, Release};
 use crate::stage::{self, Install};
-use crate::{VERSION, fetch, installer, version};
+use crate::{VERSION, fetch, version};
 
 /// Newest first, with drafts and, on the stable channel, prereleases among them. The
 /// original asks for /releases/latest, which here may be a release of the C++ app
 /// alone; the newest release with a file of this port is looked for in the list.
 const FEED_URL: &str = "https://api.github.com/repos/unisic/unisic/releases?per_page=30";
-/// Lets a dev build and the tests point the whole flow at a feed of their own.
+/// The test builds, one release object with its signature in "<url>.minisig".
+const TEST_FEED_URL: &str = "https://unisic.deandark.me/gpui/feed.json";
+/// Points the whole flow at a feed of one's own, on every channel. On the test channel
+/// that one must be signed as well.
 pub const FEED_URL_ENV: &str = "UNISIC_GPUI_UPDATE_FEED_URL";
 /// Thirty releases with their files are under 1 MB.
 const FEED_LIMIT: u64 = 4 << 20;
+/// A minisign signature file is some 300 bytes.
+const SIGNATURE_LIMIT: u64 = 4096;
 const FIRST_CHECK: Duration = Duration::from_secs(10);
+/// A staged version that still runs then has come up, see stage::given_up.
+const CAME_UP: Duration = Duration::from_secs(5);
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 3600);
 
+const RESTART: &str = "Update installed - restart to run version %1";
 const NO_INSTALL_ASSET: &str = if cfg!(windows) {
     "This release has no Windows build - it can't be installed in place"
+} else if cfg!(target_os = "macos") {
+    "This release has no macOS build - it can't be installed in place"
 } else {
     "This release has no AppImage - it can't be installed in place"
 };
 
-/// The original's signals: updateFound, installed, installerLaunched.
+/// The original's signals: updateFound, installed.
 pub enum Event {
     /// A newer version, announced once per version.
     Found(String),
     Installed(String),
-    /// The terminal's name, or why none opened.
-    Installer(Result<String, String>),
 }
 
 /// One check's outcome, for a caller that asked.
@@ -55,14 +63,14 @@ pub struct Updater {
     pub install: Install,
     pub checking: bool,
     pub downloading: bool,
-    pub installer_busy: bool,
     pub progress: f32,
     pub status: String,
     pub available: bool,
     pub latest: String,
     pub restart_pending: bool,
     asset: Option<Asset>,
-    feed: String,
+    // FEED_URL_ENV, over the channel's own address.
+    feed: Option<String>,
     // The settings the automatic checks were last set up for.
     auto: bool,
     channel: String,
@@ -101,10 +109,6 @@ fn emit(event: Event, cx: &mut App) {
     handler(&event, cx);
 }
 
-fn beta(cx: &App) -> bool {
-    settings::get(cx).update_channel().eq_ignore_ascii_case("beta")
-}
-
 /// startAutoCheck: sets the updater up for `install`, drops a staging area the install
 /// caught up with, and starts the automatic checks when the settings ask for them.
 pub fn init(install: Install, handler: impl Fn(&Event, &mut App) + 'static, cx: &mut App) {
@@ -116,13 +120,12 @@ pub fn init(install: Install, handler: impl Fn(&Event, &mut App) + 'static, cx: 
     {
         unisic_log::info(&format!("Removed stale staged update {stale} (running {VERSION})"));
     }
-    let feed = std::env::var(FEED_URL_ENV).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| FEED_URL.to_owned());
+    let feed = std::env::var(FEED_URL_ENV).ok().filter(|v| !v.is_empty());
     let subscription = settings::observe(cx, settings_changed);
     cx.set_global(Updater {
         install,
         checking: false,
         downloading: false,
-        installer_busy: false,
         progress: 0.,
         status: String::new(),
         available: false,
@@ -136,6 +139,13 @@ pub fn init(install: Install, handler: impl Fn(&Event, &mut App) + 'static, cx: 
         handler: Rc::new(handler),
         _settings: Some(subscription),
     });
+    if std::env::var_os(stage::STAGED).is_some() {
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(CAME_UP).await;
+            cx.background_spawn(async { stage::came_up() }).await
+        })
+        .detach();
+    }
     apply_auto_policy(cx);
 }
 
@@ -146,7 +156,15 @@ fn settings_changed(cx: &mut App) {
     if !auto_changed && !channel_changed {
         return;
     }
-    state(cx, |up| (up.auto, up.channel) = (auto, channel));
+    state(cx, |up| {
+        (up.auto, up.channel) = (auto, channel);
+        // What the old channel offers is not the new one's to install.
+        if channel_changed && !up.downloading && !up.restart_pending {
+            (up.available, up.asset) = (false, None);
+            up.latest.clear();
+            up.status.clear();
+        }
+    });
     if auto_changed {
         apply_auto_policy(cx);
     }
@@ -187,16 +205,25 @@ fn apply_auto_policy(cx: &mut App) {
     state(cx, |up| up.periodic = Some(periodic));
 }
 
+/// The list of test builds, only with a signature that holds: without one it is an
+/// error, whatever the list says. A server's refusal is passed on as it is.
+fn signed(url: &str) -> Result<(u16, Vec<u8>), String> {
+    let (status, list) = fetch::get(url, None, FEED_LIMIT)?;
+    if (200..300).contains(&status) {
+        let (found, signature) = fetch::get(&format!("{url}.minisig"), None, SIGNATURE_LIMIT)?;
+        feed::verify(&list, if found == 200 { &signature } else { b"" })?;
+    }
+    Ok((status, list))
+}
+
 /// What the feed's answer means. Ok(None): nothing of this port is published, or no
 /// release at all (404), which is "up to date" and not an error.
-fn read_reply(reply: Result<(u16, Vec<u8>), String>, beta: bool) -> Result<Option<Release>, String> {
+fn read_reply(reply: Result<(u16, Vec<u8>), String>, beta: bool, test: bool) -> Result<Option<Release>, String> {
     match reply? {
         (404, _) => Ok(None),
-        (403 | 429, _) => Err("GitHub rate limit reached - try again later".into()),
+        (403 | 429, _) if !test => Err("GitHub rate limit reached - try again later".into()),
         (status, _) if !(200..300).contains(&status) => Err(arg(tr("the server answered HTTP %1"), &[&status])),
-        // No macOS build is published: the AppImage would match otherwise.
-        _ if cfg!(target_os = "macos") => Ok(None),
-        (_, body) => feed::parse(&body, beta, cfg!(windows)).map_err(str::to_owned),
+        (_, body) => feed::parse(&body, beta || test, std::env::consts::OS).map_err(str::to_owned),
     }
 }
 
@@ -209,15 +236,24 @@ pub fn check(manual: bool, done: impl FnOnce(&Checked, &mut App) + 'static, cx: 
         done(&Checked { error: tr("a check is already running").into(), ..Default::default() }, cx);
         return;
     }
-    let (url, beta) = (up.feed.clone(), beta(cx));
+    let channel = up.channel.clone();
+    let [beta, test] = ["beta", "test"].map(|id| channel.eq_ignore_ascii_case(id));
+    let url = up.feed.clone().unwrap_or_else(|| if test { TEST_FEED_URL } else { FEED_URL }.to_owned());
     state(cx, |up| {
         up.checking = true;
         up.status = tr("Checking for updates…").into();
     });
-    let reply = cx.background_spawn(async move { fetch::get(&url, Some("application/vnd.github+json"), FEED_LIMIT) });
+    let reply = cx.background_spawn(async move { if test { signed(&url) } else { fetch::get(&url, Some("application/vnd.github+json"), FEED_LIMIT) } });
     cx.spawn(async move |cx| {
-        let found = read_reply(reply.await, beta);
-        cx.update(|cx| checked(found, manual, done, cx));
+        let found = read_reply(reply.await, beta, test);
+        cx.update(|cx| {
+            // The channel changed meanwhile: this is the old one's answer.
+            if cx.global::<Updater>().channel != channel {
+                state(cx, |up| up.checking = false);
+                return check(manual, done, cx);
+            }
+            checked(found, manual, done, cx)
+        });
     })
     .detach();
 }
@@ -237,6 +273,13 @@ fn checked(found: Result<Option<Release>, String>, manual: bool, done: impl FnOn
             }
             Ok(release) => {
                 result.ok = true;
+                // The version that waits for the restart is the one the labels name; a
+                // newer one is found again after it.
+                if up.restart_pending && release.as_ref().is_none_or(|r| r.version != up.latest) {
+                    result.latest_version = up.latest.clone();
+                    up.status = arg(tr(RESTART), &[&up.latest]);
+                    return;
+                }
                 if let Some(release) = release {
                     result.update_available = version::is_newer(&release.version, VERSION);
                     result.latest_version = release.version.clone();
@@ -253,8 +296,10 @@ fn checked(found: Result<Option<Release>, String>, manual: bool, done: impl FnOn
     }
     let up = cx.global::<Updater>();
     let file = up.notified();
-    // A tray app checks daily and at every start: one version is announced once.
-    if !manual && std::fs::read_to_string(&file).ok().as_deref().map(str::trim) != Some(&result.latest_version) {
+    // A tray app checks daily and at every start: one version is announced once, and
+    // not as one that installs itself when the release has no file for this system.
+    let ours = up.asset.is_some() || !up.install.can_self_update();
+    if !manual && ours && std::fs::read_to_string(&file).ok().as_deref().map(str::trim) != Some(&result.latest_version) {
         let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file)).and_then(|()| std::fs::write(&file, &result.latest_version));
         emit(Event::Found(result.latest_version.clone()), cx);
     }
@@ -262,7 +307,7 @@ fn checked(found: Result<Option<Release>, String>, manual: bool, done: impl FnOn
     // Fully automatic where the install can update itself: only the restart is left
     // to the user. A failed download is tried again at the next check.
     let up = cx.global::<Updater>();
-    if !up.restart_pending && up.install.can_self_update() {
+    if !up.restart_pending && up.install.can_self_update() && !stage::given_up(&up.install.staging, &up.latest) {
         download_and_install(cx);
     }
 }
@@ -288,9 +333,10 @@ pub fn download_and_install(cx: &mut App) {
         let (install, asset, progress) = (install.clone(), asset.clone(), progress.clone());
         async move {
             let part = stage::download(&install, &asset, &progress)?;
-            match &install.appimage {
-                Some(target) => stage::replace(&part, target).map(|()| None::<PathBuf>),
-                None => Ok(Some(part)),
+            match (&install.appimage, &install.bundle) {
+                (Some(target), _) => stage::replace(&part, target).map(|()| None::<PathBuf>),
+                (_, Some(bundle)) => stage::swap_bundle(&part, bundle, &asset.name).map(|()| None::<PathBuf>),
+                _ => Ok(Some(part)),
             }
         }
     });
@@ -322,7 +368,7 @@ pub fn download_and_install(cx: &mut App) {
                     Ok(()) => {
                         up.progress = 1.;
                         up.restart_pending = true;
-                        up.status = arg(tr("Update installed - restart to run version %1"), &[&version]);
+                        up.status = arg(tr(RESTART), &[&version]);
                     }
                     Err(why) => up.status = why,
                 }
@@ -330,37 +376,6 @@ pub fn download_and_install(cx: &mut App) {
             if installed {
                 emit(Event::Installed(version), cx);
             }
-        });
-    })
-    .detach();
-}
-
-/// The native "Install now": install.sh in a terminal, for a package under /usr.
-pub fn install_via_script(cx: &mut App) {
-    let Some(up) = cx.try_global::<Updater>() else { return };
-    if !up.install.can_install_via_script() {
-        return emit(Event::Installer(Err(tr("this install can't be updated this way").into())), cx);
-    }
-    if up.installer_busy {
-        return;
-    }
-    let beta = beta(cx);
-    state(cx, |up| {
-        up.installer_busy = true;
-        up.status = tr("Fetching the installer…").into();
-    });
-    let launched = cx.background_spawn(async move { installer::install(beta) });
-    cx.spawn(async move |cx| {
-        let launched = launched.await;
-        cx.update(|cx| {
-            state(cx, |up| {
-                up.installer_busy = false;
-                up.status = match &launched {
-                    Ok(_) => tr("A terminal opened to install the update - restart Unisic when it finishes.").into(),
-                    Err((status, _)) => status.clone(),
-                };
-            });
-            emit(Event::Installer(launched.map_err(|(_, detail)| detail)), cx);
         });
     })
     .detach();
@@ -379,11 +394,6 @@ pub fn simulate_available(version: &str, cx: &mut App) {
         up.available = true;
     });
     emit(Event::Found(version.to_owned()), cx);
-}
-
-/// The dry run of "Install now": the real fetch and terminal detection, nothing started.
-pub fn verify_installer(cx: &mut App) -> Task<Result<String, String>> {
-    cx.background_spawn(async { installer::verify() })
 }
 
 /// The dry run of a staged update, in a scratch folder of the staging folder.
@@ -410,7 +420,8 @@ pub fn restart_now(tray_only: bool, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fetch::tests::serve;
+    use crate::feed::tests::{SIGNATURE, SIGNED};
+    use crate::fetch::tests::{serve, serve_each};
     use crate::stage::Kind;
     use crate::stage::tests::scratch;
     use gpui::TestAppContext;
@@ -418,6 +429,7 @@ mod tests {
 
     const CPP_ONLY: &str = include_str!("testdata/cpp-only-release.json");
 
+    #[cfg(not(target_os = "macos"))]
     fn feed_with(name: &str, body: &[u8]) -> String {
         use sha2::Digest;
         let sha: String = sha2::Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
@@ -436,11 +448,10 @@ mod tests {
                 seen.borrow_mut().push(match event {
                     Event::Found(v) => format!("found {v}"),
                     Event::Installed(v) => format!("installed {v}"),
-                    Event::Installer(done) => format!("installer {done:?}"),
                 })
             };
             init(install, handler, cx);
-            state(cx, |up| up.feed = serve("200 OK", feed.into_bytes(), None));
+            state(cx, |up| (up.feed, up.channel) = (Some(serve("200 OK", feed.into_bytes(), None)), "stable".into()));
         });
         events
     }
@@ -454,7 +465,7 @@ mod tests {
     }
 
     fn install(dir: &std::path::Path, dev: bool) -> Install {
-        Install { kind: Kind::System, exe: "/home/u/apps/unisic-gpui".into(), appimage: None, dev, staging: dir.join("updates") }
+        Install { kind: Kind::System, exe: "/home/u/apps/unisic-gpui".into(), appimage: None, bundle: None, dev, staging: dir.join("updates") }
     }
 
     fn read<T>(cx: &mut TestAppContext, f: impl FnOnce(&Updater) -> T) -> T {
@@ -477,19 +488,73 @@ mod tests {
     #[test]
     #[cfg_attr(target_os = "macos", ignore = "macOS has no published build: every reply reads as none")]
     fn the_feeds_answer_reads_as_the_original_does() {
-        assert_eq!(read_reply(Ok((404, vec![])), false), Ok(None));
-        assert_eq!(read_reply(Ok((200, b"[]".to_vec())), true), Ok(None));
+        assert_eq!(read_reply(Ok((404, vec![])), false, false), Ok(None));
+        assert_eq!(read_reply(Ok((200, b"[]".to_vec())), true, false), Ok(None));
         for limited in [403, 429] {
-            assert_eq!(read_reply(Ok((limited, vec![])), false).unwrap_err(), "GitHub rate limit reached - try again later");
+            assert_eq!(read_reply(Ok((limited, vec![])), false, false).unwrap_err(), "GitHub rate limit reached - try again later");
         }
-        assert_eq!(read_reply(Ok((500, vec![])), false).unwrap_err(), "the server answered HTTP 500");
-        assert_eq!(read_reply(Ok((200, b"{}".to_vec())), false).unwrap_err(), "malformed release feed");
+        assert_eq!(read_reply(Ok((500, vec![])), false, false).unwrap_err(), "the server answered HTTP 500");
+        assert_eq!(read_reply(Ok((200, b"{}".to_vec())), false, false).unwrap_err(), "malformed release feed");
         // Translated where they are shown, by these words.
-        assert!(["GitHub rate limit reached - try again later", feed::MALFORMED].iter().all(|e| unisic_i18n::known("", "", e)));
-        assert_eq!(read_reply(Err("Could not resolve host: api.github.com".into()), false).unwrap_err(), "Could not resolve host: api.github.com");
+        assert!(["GitHub rate limit reached - try again later", feed::MALFORMED, feed::UNSIGNED].iter().all(|e| unisic_i18n::known("", "", e)));
+        assert_eq!(read_reply(Err("Could not resolve host: api.github.com".into()), false, false).unwrap_err(), "Could not resolve host: api.github.com");
     }
 
-    // macOS has no published build: its check finds nothing (read_reply).
+    #[gpui::test]
+    fn the_test_channel_reads_a_signed_list_only(cx: &mut TestAppContext) {
+        let dir = scratch("signed");
+        let events = start(install(&dir, false), String::new(), cx);
+        let mut ask = |list: (&'static str, Vec<u8>), signature: (&'static str, Vec<u8>)| {
+            let url = serve_each(None, move |path| if path.ends_with(".minisig") { signature.clone() } else { list.clone() });
+            cx.update(|cx| state(cx, |up| (up.feed, up.channel) = (Some(url), "test".into())));
+            let result = check_now(false, cx);
+            assert!(!result.update_available && !read(cx, |up| up.available));
+            (result.ok, result.latest_version, result.error)
+        };
+        let (good, none) = (("200 OK", SIGNED.to_vec()), ("404 Not Found", vec![]));
+        let signature = ("200 OK", SIGNATURE.to_vec());
+        let refused = (false, String::new(), feed::UNSIGNED.to_owned());
+        let newer = String::from_utf8(SIGNED.to_vec()).unwrap().replace("0.0.1", "99.0.1").into_bytes();
+        assert_eq!(ask(("200 OK", newer.clone()), signature.clone()), refused);
+        assert_eq!(ask(("206 Partial Content", newer), signature.clone()), refused);
+        assert_eq!(ask(good.clone(), none.clone()), refused);
+        assert_eq!(ask(good.clone(), ("404 Not Found", SIGNATURE.to_vec())), refused);
+        assert_eq!(ask(good, signature.clone()), (true, "0.0.1-beta-202601010000".into(), String::new()));
+        // Nothing published yet, and a server that says no: not GitHub's words.
+        assert_eq!(ask(none.clone(), none), (true, String::new(), String::new()));
+        assert_eq!(ask(("429 Too Many Requests", vec![]), signature).2, "the server answered HTTP 429");
+        assert!(events.borrow().is_empty() && !dir.join("updates").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[gpui::test]
+    fn another_channel_drops_the_old_ones_offer_and_its_late_answer(cx: &mut TestAppContext) {
+        let dir = scratch("channel");
+        let channel = |id: &str, cx: &mut TestAppContext| cx.update(|cx| settings::update(cx, |s| s.set_update_channel(id)));
+        cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
+        channel("stable", cx);
+        let list = r#"{"tag_name":"x","assets":[{"name":"unisic-gpui-99.0.0-x86_64.rpm"}]}"#;
+        start(install(&dir, false), list.into(), cx);
+        assert!(check_now(true, cx).update_available);
+        let shown = |cx: &mut TestAppContext| read(cx, |up| (up.available, up.latest.clone(), up.status.clone()));
+
+        // The same address, whose ".minisig" is no signature.
+        let refused = (false, String::new(), format!("Update check failed: {}", feed::UNSIGNED));
+        channel("test", cx);
+        assert_eq!(shown(cx), (false, String::new(), "Checking for updates…".into()));
+        cx.run_until_parked();
+        assert_eq!(shown(cx), refused);
+
+        // Back and forth while the answer of "stable" is still on its way.
+        channel("stable", cx);
+        assert!(read(cx, |up| up.checking));
+        channel("test", cx);
+        cx.run_until_parked();
+        assert_eq!(shown(cx), refused);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // macOS installs only over its app bundle (stage::swap_bundle), never staged.
     #[cfg(all(unix, not(target_os = "macos")))]
     #[gpui::test]
     fn a_found_version_is_announced_once_then_downloaded_checked_and_staged(cx: &mut TestAppContext) {
@@ -513,10 +578,18 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("update-notified")).unwrap(), "10.0.0");
         cx.update(|cx| download_and_install(cx));
         assert!(!read(cx, |up| up.downloading));
+
+        // What the feed offers by the time of the restart changes nothing the labels say.
+        let newer = feed_with("unisic-gpui-11.0.0-x86_64.AppImage", body);
+        cx.update(|cx| state(cx, |up| up.feed = Some(serve("200 OK", newer.into_bytes(), None))));
+        events.borrow_mut().clear();
+        assert!(!check_now(false, cx).update_available);
+        assert_eq!(read(cx, |up| (up.latest.clone(), up.available, up.status.clone())), ("10.0.0".into(), true, "Update installed - restart to run version 10.0.0".into()));
+        assert!(events.borrow().is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    // macOS has no published build: its check finds nothing (read_reply).
+    // macOS installs only over its app bundle (stage::swap_bundle), never staged.
     #[cfg(all(unix, not(target_os = "macos")))]
     #[gpui::test]
     fn a_download_that_does_not_match_installs_nothing_and_a_dev_build_downloads_nothing(cx: &mut TestAppContext) {
@@ -535,8 +608,7 @@ mod tests {
         cx.update(|cx| download_and_install(cx));
         cx.run_until_parked();
         assert_eq!(read(cx, |up| up.status.clone()), "This install can't update itself");
-        cx.update(|cx| install_via_script(cx));
-        assert_eq!(*events.borrow(), ["installer Err(\"this install can't be updated this way\")"]);
+        assert!(events.borrow().is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -547,8 +619,9 @@ mod tests {
         // A release of the port with packages but no AppImage.
         let feed = feed_with("unisic-gpui-10.0.0-x86_64.rpm", b"rpm");
         let events = start(install(&dir, false), feed, cx);
-        assert_eq!(check_now(true, cx).latest_version, "10.0.0");
+        assert_eq!(check_now(false, cx).latest_version, "10.0.0");
         assert_eq!(read(cx, |up| up.status.clone()), NO_INSTALL_ASSET);
+        assert!(events.borrow().is_empty());
         assert!(unisic_i18n::known("", "", NO_INSTALL_ASSET));
 
         cx.update(|cx| simulate_available("99.0", cx));
@@ -564,7 +637,7 @@ mod tests {
         let dir = scratch("auto");
         start(install(&dir, true), "[]".into(), cx);
         assert!(!read(cx, |up| up.automatic()));
-        for external in [Kind::Flatpak, Kind::Aur] {
+        for external in [Kind::Flatpak, Kind::Aur, Kind::Store] {
             start(Install { kind: external, ..install(&dir, false) }, "[]".into(), cx);
             assert!(!read(cx, |up| up.automatic()));
         }

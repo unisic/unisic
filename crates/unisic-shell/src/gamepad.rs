@@ -329,7 +329,8 @@ mod reader {
         System::LibraryLoader::{GetProcAddress, LoadLibraryW},
     };
 
-    /// XINPUT_STATE.
+    /// XINPUT_STATE, with the reserved word ordinal 100 writes after it (SDL's
+    /// XINPUT_STATE_EX): four bytes more than XInputGetState fills.
     #[repr(C)]
     #[derive(Default)]
     struct State {
@@ -338,6 +339,7 @@ mod reader {
         left_trigger: u8,
         right_trigger: u8,
         thumbs: [i16; 4],
+        reserved: u32,
     }
 
     type GetState = unsafe extern "system" fn(u32, *mut State) -> u32;

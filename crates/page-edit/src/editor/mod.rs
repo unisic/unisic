@@ -42,7 +42,7 @@ pub fn open_to_read_text(image: RgbaImage, cx: &mut App) {
 }
 
 /// `open_in_editor`, with the window for a caller that goes on to drive it.
-pub(crate) fn open(image: RgbaImage, path: Option<PathBuf>, cx: &mut App) -> Task<gpui::Result<WindowHandle<Editor>>> {
+pub fn open(image: RgbaImage, path: Option<PathBuf>, cx: &mut App) -> Task<gpui::Result<WindowHandle<Editor>>> {
     // Sized for the screen the compositor will put it on, as openEditor's setScreen does.
     let pointer = cx.background_spawn(async { unisic_capture::pointer_screen() });
     cx.spawn(async move |cx| {

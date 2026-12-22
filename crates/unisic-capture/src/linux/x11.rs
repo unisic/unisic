@@ -6,10 +6,10 @@ use x11rb::protocol::randr::{ConnectionExt as _, MonitorInfo};
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
-/// The monitors as name and x, y, width, height in root pixels, the one under the pointer
-/// first, else the primary one (QGuiApplication::screenAt(QCursor::pos())), and the scale
+/// The monitors as name and x, y, width, height in root pixels, with `pointer` the one under
+/// it first (QGuiApplication::screenAt(QCursor::pos())), else the primary one, and the scale
 /// gpui gives its X11 windows.
-pub fn monitors(display: Option<&str>) -> Result<(Vec<(String, [i32; 4])>, f32), String> {
+pub fn monitors(display: Option<&str>, pointer: bool) -> Result<(Vec<(String, [i32; 4])>, f32), String> {
     let (conn, n) = RustConnection::connect(display).map_err(|e| format!("no X server: {e}"))?;
     let screen = &conn.setup().roots[n];
     let listed = conn.randr_get_monitors(screen.root, true).ok().and_then(|c| c.reply().ok()).map(|r| r.monitors).unwrap_or_default();
@@ -23,17 +23,28 @@ pub fn monitors(display: Option<&str>) -> Result<(Vec<(String, [i32; 4])>, f32),
     if named.is_empty() {
         named.push((true, String::new(), [0, 0, screen.width_in_pixels.into(), screen.height_in_pixels.into()]));
     }
-    let pointer = conn.query_pointer(screen.root).ok().and_then(|c| c.reply().ok()).map(|p| (p.root_x.into(), p.root_y.into()));
+    let pointer = pointer.then(|| conn.query_pointer(screen.root).ok()).flatten().and_then(|c| c.reply().ok()).map(|p| (p.root_x.into(), p.root_y.into()));
     let dpi = x11rb::resource_manager::new_from_default(&conn).ok().and_then(|db| db.get_value::<f32>("Xft.dpi", "Xft.dpi").ok().flatten());
     let scale = scale(std::env::var("GPUI_X11_SCALE_FACTOR").ok().as_deref(), dpi, &listed);
     Ok((pointer_first(named, pointer), scale))
 }
 
-/// `pointer_screen` on X11: the monitor in gpui's logical pixels, root pixels over its scale.
-pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
-    let (monitors, scale) = monitors(None).inspect_err(|e| eprintln!("unisic-gpui: {e}")).ok()?;
+/// `pointer_screen` and `primary_screen` on X11: the monitor in gpui's logical pixels, root
+/// pixels over its scale.
+pub fn screen(pointer: bool) -> Option<(String, [i32; 4], f32)> {
+    let (monitors, scale) = monitors(None, pointer).inspect_err(|e| eprintln!("unisic-gpui: {e}")).ok()?;
     let (name, rect) = monitors.into_iter().next()?;
     Some((name, rect.map(|v| (v as f32 / scale).round() as i32), scale))
+}
+
+/// The desktop less its panels, x, y, width, height in root pixels: _NET_WORKAREA of the
+/// first workspace. None without a window manager that sets it.
+pub fn work_area() -> Option<[i32; 4]> {
+    use x11rb::protocol::xproto::AtomEnum;
+    let (conn, n) = RustConnection::connect(None).ok()?;
+    let atom = conn.intern_atom(false, b"_NET_WORKAREA").ok()?.reply().ok()?.atom;
+    let area = conn.get_property(false, conn.setup().roots[n].root, atom, AtomEnum::CARDINAL, 0, 4).ok()?.reply().ok()?;
+    area.value32()?.map(|v| v as i32).collect::<Vec<_>>().try_into().ok()
 }
 
 /// The active window's title, its program's pid and its window class, from EWMH
@@ -137,7 +148,7 @@ mod tests {
             .expect("Xwayland answers");
         let screen = &conn.setup().roots[n];
         let root = screen.root;
-        let (all, _) = monitors(Some(&nested.display)).expect("monitors");
+        let (all, _) = monitors(Some(&nested.display), true).expect("monitors");
         assert_eq!(all.len(), 2, "{all:?}");
         // Xwayland follows the pointer only over its own windows: one covers both monitors.
         let cover = conn.generate_id().expect("id");
@@ -151,7 +162,7 @@ mod tests {
                 // Xwayland's; sent again each try, as KWin drops it while still starting.
                 conn.xtest_fake_input(6, 0, 0, root, (x + w / 2) as i16, (y + h / 2) as i16, 0).ok()?;
                 conn.get_input_focus().ok()?.reply().ok()?;
-                let first = monitors(Some(&nested.display)).ok()?.0.into_iter().next()?;
+                let first = monitors(Some(&nested.display), true).ok()?.0.into_iter().next()?;
                 (first.0 == *name).then_some(first).or_else(|| {
                     std::thread::sleep(std::time::Duration::from_millis(100));
                     None

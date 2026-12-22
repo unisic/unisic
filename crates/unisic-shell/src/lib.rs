@@ -58,6 +58,8 @@ pub enum Action {
     InstantReplay,
     ReplayToggle,
     TrimVideo,
+    /// A clip with a length of its own: slot 0 to 3, each with its setting for the length.
+    Clip(u8),
     EditImage,
     UploadFile,
     UploadClipboard,
@@ -93,6 +95,7 @@ impl Action {
             Action::InstantReplay => "hotkeyInstantReplay",
             Action::ReplayToggle => "hotkeyReplayToggle",
             Action::TrimVideo => "hotkeyTrimVideo",
+            Action::Clip(n) => ["hotkeyClip1", "hotkeyClip2", "hotkeyClip3", "hotkeyClip4"][n as usize],
             Action::EditImage => "hotkeyEditImage",
             Action::UploadFile => "hotkeyUploadFile",
             Action::UploadClipboard => "hotkeyUploadClipboard",
@@ -103,7 +106,7 @@ impl Action {
 
     /// The bindable actions, in the order of the Hotkeys pane. StopRecording is the
     /// fixed emergency stop: it has no row, the backends bind the hidden `hotkeyEmergencyStop`.
-    pub const HOTKEYS: [Action; 20] = [
+    pub const HOTKEYS: [Action; 24] = [
         Action::CaptureFullscreen,
         Action::CaptureRegion,
         Action::CaptureScroll,
@@ -120,26 +123,30 @@ impl Action {
         Action::InstantReplay,
         Action::ReplayToggle,
         Action::TrimVideo,
+        Action::Clip(0),
+        Action::Clip(1),
+        Action::Clip(2),
+        Action::Clip(3),
         Action::EditImage,
         Action::UploadFile,
         Action::UploadClipboard,
         Action::QrClipboard,
     ];
 
-    const ALL: [Action; 27] = {
-        let mut all = [Action::Show; 27];
+    const ALL: [Action; 31] = {
+        let mut all = [Action::Show; 31];
         let mut i = 0;
-        while i < 20 {
+        while i < 24 {
             all[i] = Action::HOTKEYS[i];
             i += 1;
         }
-        all[20] = Action::StopRecording;
-        all[21] = Action::CaptureScreen;
-        all[22] = Action::CaptureMonitor;
-        all[23] = Action::Recapture;
-        all[24] = Action::Show;
-        all[25] = Action::Quit;
-        all[26] = Action::SmokeTest;
+        all[24] = Action::StopRecording;
+        all[25] = Action::CaptureScreen;
+        all[26] = Action::CaptureMonitor;
+        all[27] = Action::Recapture;
+        all[28] = Action::Show;
+        all[29] = Action::Quit;
+        all[30] = Action::SmokeTest;
         all
     };
 
@@ -162,6 +169,7 @@ impl Action {
             Action::InstantReplay => "instant-replay",
             Action::ReplayToggle => "replay-toggle",
             Action::TrimVideo => "trim-video",
+            Action::Clip(n) => ["clip-1", "clip-2", "clip-3", "clip-4"][n as usize],
             Action::EditImage => "edit-image",
             Action::UploadFile => "upload-file",
             Action::UploadClipboard => "upload-clipboard",
@@ -199,6 +207,10 @@ impl Action {
             Action::InstantReplay => tr("Save clip (instant replay)"),
             Action::ReplayToggle => tr("Instant replay on/off"),
             Action::TrimVideo => tr("Trim a video"),
+            Action::Clip(0) => tr("Save clip (length 1)"),
+            Action::Clip(1) => tr("Save clip (length 2)"),
+            Action::Clip(2) => tr("Save clip (length 3)"),
+            Action::Clip(_) => tr("Save clip (length 4)"),
             Action::EditImage => tr("Edit an image"),
             Action::UploadFile => tr("Upload a file…"),
             Action::UploadClipboard => tr("Upload clipboard"),
@@ -471,7 +483,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     settings::update(cx, store::migrate);
     let stored = store::read(settings::get(cx));
     // A run on another settings file is not the one login starts.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     if desktop_enabled("autostart")
         && std::env::var_os("UNISIC_GPUI_CONFIG").is_none()
         && let Err(e) = autostart::refresh_if_stale()
@@ -608,7 +620,6 @@ pub fn set_options(options: Options, cx: &mut App) {
     cx.refresh_windows();
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
 fn set_autostart(on: bool, cx: &mut App) {
     #[cfg(target_os = "linux")]
     if autostart::sandboxed() {
@@ -621,19 +632,14 @@ fn set_autostart(on: bool, cx: &mut App) {
         return;
     }
     if let Err(e) = autostart::set(on) {
-        // setAutostartEnabled on Windows: the toast names the value, and the switch
-        // reads the registry again.
-        #[cfg(windows)]
-        {
-            toast(e.to_string(), cx);
-            cx.defer(|cx| {
-                let on = autostart::enabled(settings::get(cx));
-                cx.global_mut::<Shell>().options.autostart = on;
-                cx.refresh_windows();
-            });
-        }
-        #[cfg(not(windows))]
-        eprintln!("unisic-gpui: autostart: {e}");
+        // setAutostartEnabled: the toast names the place, and the switch reads the state
+        // again, once set_options has stored what was asked for.
+        toast(e.to_string(), cx);
+        cx.defer(|cx| {
+            let on = autostart::enabled(settings::get(cx));
+            cx.global_mut::<Shell>().options.autostart = on;
+            cx.refresh_windows();
+        });
     }
 }
 

@@ -34,9 +34,10 @@ pub fn original() -> Option<(PathBuf, PathBuf)> {
     Some((generic_config()?.join("unisic"), dirs::data_dir()?.join("Unisic").join("unisic")))
 }
 
-/// unisic.conf, destinations.json, themes, sounds and tray icons.
+/// unisic.conf, destinations.json, themes, sounds and tray icons. A run with only its
+/// data moved keeps them there too, or a test would write into the user's own.
 pub fn config_dir() -> PathBuf {
-    match env_dir("UNISIC_GPUI_CONFIG") {
+    match env_dir("UNISIC_GPUI_CONFIG").or_else(|| Some(env_dir("UNISIC_GPUI_DATA")?.join("config"))) {
         Some(dir) => dir,
         None if RELEASE => original().map(|o| o.0).unwrap_or_default(),
         None => dirs::config_dir().unwrap_or_default().join("unisic-gpui-dev"),

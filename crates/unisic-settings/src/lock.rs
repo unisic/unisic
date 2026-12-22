@@ -45,8 +45,8 @@ pub(crate) fn take(conf: &Path) -> Option<Lock> {
                 return Some(Lock { path, file: Some(file) });
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                if stale(&path) {
-                    let _ = fs::remove_file(&path);
+                // One that will not go waits out PATIENCE like a live one.
+                if stale(&path) && fs::remove_file(&path).is_ok() {
                     continue;
                 }
             }
@@ -146,6 +146,21 @@ mod tests {
         fs::write(dir.join("unisic.conf.lock"), format!("{}\nx\n{}\n\n\n", 1 << 23, host())).unwrap();
         let t = Instant::now();
         assert!(take(&conf).is_some() && t.elapsed() < Duration::from_secs(1));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // A directory of that name: it exists, it is old, and remove_file refuses it.
+    #[cfg(unix)]
+    #[test]
+    fn a_stale_lock_that_will_not_go_is_given_up_on() {
+        let dir = std::env::temp_dir().join(format!("unisic-stuck-lock-{}", std::process::id()));
+        let lock = dir.join("unisic.conf.lock");
+        fs::create_dir_all(&lock).unwrap();
+        fs::File::open(&lock).unwrap().set_modified(SystemTime::now() - STALE * 2).unwrap();
+        let (tell, told) = std::sync::mpsc::channel();
+        let conf = dir.join("unisic.conf");
+        std::thread::spawn(move || tell.send(take(&conf).is_none()));
+        assert_eq!(told.recv_timeout(PATIENCE * 3), Ok(true));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

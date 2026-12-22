@@ -6,8 +6,11 @@ use jiff::Zoned;
 use unisic_i18n::{arg, tr};
 use std::{
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::{Duration, Instant},
 };
 
 /// The bytes of one image file and the extension they earned, which is png when the
@@ -106,7 +109,6 @@ pub fn for_upload(bytes: &[u8], name: &str, ext: &str, quality: u8) -> Option<(V
 /// `for_upload` for the file at `path`, which is only read whole once its first bytes
 /// say it is a picture: a large video stays on disk.
 pub fn file_for_upload(path: &Path, ext: &str, quality: u8) -> Option<(Vec<u8>, String, &'static str)> {
-    use std::io::Read;
     let name = path.file_name()?.to_string_lossy();
     if template::same_format(&path.extension().unwrap_or_default().to_string_lossy(), ext) {
         return None;
@@ -148,28 +150,47 @@ fn lossy_webp(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
 /// `image` as PNG on ffmpeg's stdin, `args` (the output options) applied, and what it
 /// writes to stdout. None without ffmpeg or when it fails.
 fn through_ffmpeg(image: &RgbaImage, args: &[&str]) -> Option<Vec<u8>> {
-    use std::process::{Command, Stdio};
     let (w, h) = image.dimensions();
     let mut png = Vec::new();
     codecs::png::PngEncoder::new(&mut png).write_image(image, w, h, ExtendedColorType::Rgba8).ok()?;
     let mut command = Command::new("ffmpeg");
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-    let mut ffmpeg = command
-        .args(["-hide_banner", "-y", "-nostats", "-loglevel", "error", "-f", "image2pipe", "-i", "-"])
-        .args(args)
-        .arg("-")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    // Fed from a thread: ffmpeg may fill its stdout pipe before it has read all of stdin.
-    let mut stdin = ffmpeg.stdin.take()?;
-    let feed = std::thread::spawn(move || stdin.write_all(&png));
-    let out = ffmpeg.wait_with_output().ok()?;
-    let fed = feed.join().ok()?.is_ok();
-    (fed && out.status.success()).then_some(out.stdout)
+    command.args(["-hide_banner", "-y", "-nostats", "-loglevel", "error", "-f", "image2pipe", "-i", "-"]).args(args).arg("-");
+    // The editor saves on the UI thread: a hung ffmpeg must not hold the window for good.
+    piped(command, png, Duration::from_secs(30))
+}
+
+/// What `command` writes to stdout when fed `input`. None when it fails, or has not
+/// finished within `limit` and is killed. No thread is joined: a wrapper's own child can
+/// hold the pipes after the kill.
+fn piped(mut command: Command, input: Vec<u8>, limit: Duration) -> Option<Vec<u8>> {
+    let deadline = Instant::now() + limit;
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    // Two threads: the child may fill its stdout pipe before it has read all of stdin.
+    let (mut stdin, mut stdout) = (child.stdin.take()?, child.stdout.take()?);
+    let (tell_fed, fed) = mpsc::channel();
+    std::thread::spawn(move || tell_fed.send(stdin.write_all(&input).is_ok()));
+    let (tell_out, out) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut all = Vec::new();
+        tell_out.send(stdout.read_to_end(&mut all).map(|_| all))
+    });
+    let out = out.recv_timeout(limit);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let fed = fed.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()?;
+    let out = out.ok()?.ok()?;
+    (fed && status.success()).then_some(out)
 }
 
 /// saveImageAuto: into the save folder (`default_folder` when the options name none)
@@ -199,7 +220,7 @@ pub fn save_named(image: &RgbaImage, dir: &Path, stem: &str, format: &str, quali
     fs::create_dir_all(dir).map_err(wrap)?;
     let mut n = 0;
     loop {
-        let path = dir.join(if n == 0 { format!("{stem}.{ext}") } else { format!("{stem}-{n}.{ext}") });
+        let path = dir.join(fitted(stem, &if n == 0 { format!(".{ext}") } else { format!("-{n}.{ext}") }));
         match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => return write_or_remove(file, &path, &bytes).map(|()| Saved { path, note }).map_err(wrap),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
@@ -214,11 +235,11 @@ pub fn save_named(image: &RgbaImage, dir: &Path, stem: &str, format: &str, quali
 pub fn save_exact(image: &RgbaImage, path: &Path, format: &str, quality: u8) -> io::Result<PathBuf> {
     let suffix = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     let mut path = path.to_path_buf();
-    let want = if ["png", "jpg", "jpeg", "webp", "gif"].contains(&suffix.as_str()) {
+    let want = if names_image(&suffix) {
         template::extension_for(&suffix)
     } else {
         let want = template::extension_for(format);
-        path.as_mut_os_string().push(format!(".{want}"));
+        append_extension(&mut path, want);
         want
     };
     let wrap = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", path.display()));
@@ -238,11 +259,13 @@ pub fn save_exact(image: &RgbaImage, path: &Path, format: &str, quality: u8) -> 
 /// replaces a file.
 pub fn save_chosen(image: &RgbaImage, path: &Path, format: &str, quality: u8) -> io::Result<Saved> {
     let suffix = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
-    let asked = if ["png", "jpg", "jpeg", "webp", "gif"].contains(&suffix.as_str()) { suffix.as_str() } else { format };
+    let image_suffix = names_image(&suffix);
+    let asked = if image_suffix { suffix.as_str() } else { format };
     let Encoded { bytes, ext, note } = encode(image, asked, quality)?;
     let mut target = path.to_path_buf();
-    if suffix.is_empty() {
-        target.as_mut_os_string().push(format!(".{ext}"));
+    // Any other dot is part of the name ("report v1.2"), and the dialog asked about that.
+    if !image_suffix {
+        append_extension(&mut target, ext);
     } else if !template::same_format(&suffix, ext) {
         target.set_extension(ext);
     }
@@ -250,16 +273,29 @@ pub fn save_chosen(image: &RgbaImage, path: &Path, format: &str, quality: u8) ->
     let mut n = 0;
     while target != path && target.exists() {
         n += 1;
-        target.set_file_name(format!("{stem}-{n}.{ext}"));
+        target.set_file_name(fitted(&stem, &format!("-{n}.{ext}")));
     }
     let wrap = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", target.display()));
     fs::create_dir_all(target.parent().unwrap_or(Path::new("."))).map_err(wrap)?;
     // Written aside and renamed over, as QSaveFile: a failed write keeps the old file.
-    let mut aside = target.clone().into_os_string();
-    aside.push(format!(".{}.tmp", std::process::id()));
-    let aside = PathBuf::from(aside);
-    write_or_remove(fs::File::create(&aside).map_err(wrap)?, &aside, &bytes).and_then(|()| fs::rename(&aside, &target)).map_err(wrap)?;
+    let aside = target.with_file_name(fitted(&target.file_name().unwrap_or_default().to_string_lossy(), &format!(".{}.tmp", std::process::id())));
+    write_or_remove(fs::File::create(&aside).map_err(wrap)?, &aside, &bytes)
+        .and_then(|()| fs::rename(&aside, &target).inspect_err(|_| drop(fs::remove_file(&aside))))
+        .map_err(wrap)?;
     Ok(Saved { path: target, note })
+}
+
+fn names_image(suffix: &str) -> bool {
+    ["png", "jpg", "jpeg", "webp", "gif"].contains(&suffix)
+}
+
+fn append_extension(path: &mut PathBuf, ext: &str) {
+    path.as_mut_os_string().push(format!(".{ext}"));
+}
+
+// `stem` and `tail` as one file name, the stem cut to the 255 bytes a name can take.
+pub(crate) fn fitted(stem: &str, tail: &str) -> String {
+    format!("{}{tail}", &stem[..stem.floor_char_boundary(255usize.saturating_sub(tail.len()))])
 }
 
 // A short write on a full disk must not leave a cut-off file that looks saved.
@@ -454,7 +490,46 @@ mod tests {
         assert_eq!((a.path, a_png), (dir.join("a.png"), Some(image::ImageFormat::Png)));
         assert_eq!((b.path, other), (dir.join("b-1.png"), b"other".to_vec()));
         assert_eq!((c.path, c.note.is_some()), (dir.join("c.png"), true));
-        assert_eq!(d.path, dir.join("d.webp"));
+        assert_eq!(d.path, dir.join("d.txt.webp"));
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn a_dot_in_a_chosen_name_is_kept() {
+        let dir = temp("dotted");
+        let saved = save_chosen(&opaque(), &dir.join("report v1.2"), "png", 90).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(saved.path, dir.join("report v1.2.png"));
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_temporary_file() {
+        let dir = temp("rename");
+        fs::create_dir_all(dir.join("taken.png")).unwrap();
+        assert!(save_chosen(&opaque(), &dir.join("taken.png"), "png", 90).is_err());
+        let names: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|f| f.file_name()).collect();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names, ["taken.png"]);
+    }
+
+    #[test]
+    fn a_saved_name_never_passes_255_bytes() {
+        let dir = temp("long");
+        let stem = "\u{6f22}".repeat(100);
+        let names: Vec<usize> = (0..2).map(|_| save_named(&opaque(), &dir, &stem, "png", 90).unwrap().path.file_name().unwrap().len()).collect();
+        fs::remove_dir_all(&dir).unwrap();
+        // 83 whole characters each, then ".png" and "-1.png".
+        assert_eq!(names, [253, 255]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_converter_is_killed() {
+        let mut sleep = Command::new("sleep");
+        sleep.arg("30");
+        let began = Instant::now();
+        assert_eq!(piped(sleep, vec![0; 1 << 20], Duration::from_millis(200)), None);
+        assert!(began.elapsed() < Duration::from_secs(10));
+        assert_eq!(piped(Command::new("cat"), b"abc".to_vec(), Duration::from_secs(10)), Some(b"abc".to_vec()));
     }
 }

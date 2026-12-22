@@ -26,7 +26,7 @@ use unisic_kit::{
 };
 use unisic_i18n::{arg, tr, trc};
 use unisic_record::preview::Player;
-use unisic_record::trim::{self, Export, Look, Probe, Region, Temp, Track};
+use unisic_record::trim::{self, Export, Fades, Look, Probe, Region, Temp, Track};
 
 const TOP_H: f32 = 44.;
 const INSPECTOR_W: f32 = 320.;
@@ -165,6 +165,8 @@ pub struct Trim {
     /// The edit the history last looked at, and when it changed: a step is recorded once
     /// it has rested for 400 ms, so a drag is one step.
     seen: Edit,
+    /// The fades the player has.
+    faded: Fades,
     unsettled: Option<Instant>,
     player: Player,
     picture: Option<Arc<RenderImage>>,
@@ -224,6 +226,7 @@ impl Trim {
             index: 0,
             origin: edit.clone(),
             seen: edit.clone(),
+            faded: Fades::default(),
             unsettled: None,
             edit,
             player,
@@ -398,10 +401,18 @@ impl Trim {
         self.edit.aspect = CUSTOM;
     }
 
-    /// A stream copy cannot join parts, crop, scale, turn or color.
+    fn fades(&self) -> Fades {
+        if self.edit.fades == (0., 0.) {
+            return Fades::default();
+        }
+        let spans: Vec<(f64, f64)> = self.edit.kept().iter().map(|p| (p.start, p.end)).collect();
+        Fades::new(&spans, self.edit.fades, SPEEDS[self.speed])
+    }
+
+    /// A stream copy cannot join parts, crop, scale, turn, color or fade.
     fn plain_cut(&self) -> bool {
         let short = SIZES[self.edit.short_side].0;
-        self.edit.kept().len() == 1 && self.edit.look == Look::default() && self.crop().is_none() && (short == 0 || self.probe.width.min(self.probe.height) <= short)
+        self.edit.kept().len() == 1 && self.edit.look == Look::default() && self.edit.fades == (0., 0.) && self.crop().is_none() && (short == 0 || self.probe.width.min(self.probe.height) <= short)
     }
 
     fn keys(&self) -> Option<&[f64]> {
@@ -557,8 +568,8 @@ impl Trim {
         }
         let kept = self.edit.kept();
         let speed = SPEEDS[self.speed];
-        if (kept.len() > 1 || speed != 1.) && matches!(self.tracks, Loaded::Failed) {
-            // A cut in parts names every track in its graph: without the list it would drop the sound.
+        if (kept.len() > 1 || speed != 1. || self.edit.fades != (0., 0.)) && matches!(self.tracks, Loaded::Failed) {
+            // The graph of a cut in parts, a speed or a fade names every track: without the list it would drop the sound.
             return unisic_kit::feedback::show_toast(cx, tr("Can't join the parts: ffprobe could not read this file's audio tracks. Keep one part, or check that ffprobe is installed"), true);
         }
         let tracks = self.tracks();
@@ -575,6 +586,7 @@ impl Trim {
             // The speed picked for playback is the clip's speed.
             speed,
             look: self.edit.look,
+            fades: self.edit.fades,
             crop: self.crop(),
             size: (self.probe.width, self.probe.height),
             short_side: SIZES[self.edit.short_side].0,
@@ -598,6 +610,7 @@ impl Trim {
         let kind = if self.gif { "gif" } else { "video" };
         let origin = if self.gif { "" } else { session::with_history(cx, |entries| session::cut_origin(&self.path, entries)) };
         unisic_kit::feedback::show_toast(cx, tr("Trimming recording…"), false);
+        let fade_in = self.edit.fades.0;
         // The export outlives the window, as AppContext::trimGif's does: closing it lets the save finish.
         cx.spawn(async move |this, cx| {
             let file = output.clone();
@@ -616,7 +629,8 @@ impl Trim {
                 })
                 .await;
             match &done {
-                Ok(_) => session::finished(output.clone(), kind, origin, cx).await,
+                // The first frame of a clip that fades in is black.
+                Ok(saved) => session::finished(output.clone(), kind, origin, fade_in.min(saved.duration / 2.), cx).await,
                 Err(e) => cx.update(|cx| unisic_kit::feedback::show_toast(cx, e.clone(), true)),
             }
             let _ = this.update(cx, |this, cx| {
@@ -693,6 +707,11 @@ impl Trim {
             self.player.look = self.edit.look;
             if self.player.playing() { self.player.play(self.playhead, SPEEDS[self.speed]) } else { self.player.seek(self.playhead) }
             self.last_seek = Instant::now();
+        }
+        let fades = self.fades();
+        if fades != self.faded {
+            self.player.set_fades(fades.clone());
+            self.faded = fades;
         }
         if self.edit != self.seen {
             (self.seen, self.unsettled) = (self.edit.clone(), Some(Instant::now()));
@@ -822,6 +841,12 @@ impl Trim {
                     self.edit.look = Look { brightness, contrast, saturation, ..self.edit.look };
                 }
             }
+            // fade:in:out in seconds
+            "fade" => {
+                if let Some((Ok(start), Ok(end))) = value.split_once(':').map(|(a, b)| (a.parse(), b.parse())) {
+                    self.edit.fades = (start, end);
+                }
+            }
             "lossless" => self.set_lossless(true, cx),
             "gain" => self.edit.gains.iter_mut().for_each(|g| *g = number),
             // region:track:from:to:level
@@ -839,13 +864,14 @@ impl Trim {
             "redo" => self.redo(),
             "close" => self.close(window, cx),
             "state" => eprintln!(
-                "trim: {:.2}..{:.2} parts {:?} regions {:?} crop {:?} {:?} playhead {:.2} playing {} history {}/{} edited {} picture {} strip {} tracks {}",
+                "trim: {:.2}..{:.2} parts {:?} regions {:?} crop {:?} {:?} fades {:?} playhead {:.2} playing {} history {}/{} edited {} picture {} strip {} tracks {}",
                 self.edit.start,
                 self.edit.end,
                 self.edit.parts().iter().map(|p| (p.start, p.end, p.kept)).collect::<Vec<_>>(),
                 self.edit.regions.iter().map(|r| r.iter().map(|r| (r.from, r.to, r.level)).collect::<Vec<_>>()).collect::<Vec<_>>(),
                 self.crop(),
                 self.edit.look,
+                self.edit.fades,
                 self.playhead,
                 self.player.playing(),
                 self.index,
@@ -1087,6 +1113,8 @@ impl Trim {
 }
 
 /// The gain slider: the section's width less the 40 px value and its 8 px gap.
+/// The longest fade the sliders give, in seconds.
+const FADE_MAX: f64 = 5.;
 const GAIN_W: f32 = INSPECTOR_W - 1. - 40. - 48.;
 
 fn fmt(s: f64) -> String {
@@ -1199,6 +1227,9 @@ impl Trim {
         let (bx, by) = (20., TOP_H + 20.);
         let fit = pw / self.size().0.max(1) as f32;
         let shade = alpha(MEDIA_BASE, 0.7);
+        // Only while it plays: a still picture is there to be looked at.
+        let black = (self.player.playing() && self.faded != Fades::default())
+            .then(|| div().absolute().left(px(px_ - bx)).top(px(py - by)).w(px(pw)).h(px(ph)).bg(gpui::black()).opacity(1. - self.faded.level(self.playhead) as f32));
         let crop = self.edit.frame(self.size()).map(|before @ [cx_, cy, cw, ch]| {
             let (fx, fy, fw, fh) = (cx_ as f32 * fit, cy as f32 * fit, cw as f32 * fit, ch as f32 * fit);
             let (custom, horizontal) = (self.edit.aspect == CUSTOM, cw < self.size().0);
@@ -1312,6 +1343,7 @@ impl Trim {
             .bg(rgb(MEDIA_BASE))
             .overflow_hidden()
             .children(self.picture.clone().map(|p| img(p).absolute().left(px(px_ - bx)).top(px(py - by)).w(px(pw)).h(px(ph)).object_fit(ObjectFit::Fill)))
+            .children(black)
             .children(crop)
             .children(edge.map(|text| {
                 div().absolute().left_0().right_0().bottom(px(SPACING_M)).flex().justify_center().child(
@@ -1612,8 +1644,12 @@ impl Trim {
             .child(self.tool("object-rotate-right", 16., (30., 30.), tr("Rotate right"), has_size, false, cx, |t, _, _| t.edit.turn(true, t.size())))
             .child(self.tool("object-flip-horizontal", 16., (30., 30.), tr("Flip horizontally"), has_size, false, cx, |t, _, _| t.edit.flip(false, t.size())))
             .child(self.tool("object-flip-vertical", 16., (30., 30.), tr("Flip vertically"), has_size, false, cx, |t, _, _| t.edit.flip(true, t.size())));
-        // One of the picture's -100..100 values, which holds on to 0 when it gets near.
-        let number = |v: i32| kit::txt(12.).w(px(40.)).flex().justify_end().font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(if v > 0 { format!("+{v}") } else { v.to_string() });
+        // A slider under its name, the value beside it.
+        let labeled = |name: &'static str, slider: gpui::Stateful<gpui::Div>, value: String| {
+            let value = kit::txt(12.).w(px(40.)).flex().justify_end().font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(value);
+            let row = div().w_full().flex().items_center().gap(px(8.)).child(slider).child(value);
+            div().w_full().flex().flex_col().gap(px(6.)).child(kit::inspector_row(name, "", div())).child(row).into_any_element()
+        };
         let look = self.edit.look;
         let mut colors: Vec<gpui::AnyElement> = [(tr("Brightness"), look.brightness), (tr("Contrast"), look.contrast), (tr("Saturation"), look.saturation)]
             .into_iter()
@@ -1631,8 +1667,7 @@ impl Trim {
                     },
                     cx,
                 );
-                let row = div().w_full().flex().items_center().gap(px(8.)).child(slider).child(number(value));
-                div().w_full().flex().flex_col().gap(px(6.)).child(kit::inspector_row(name, "", div())).child(row).into_any_element()
+                labeled(name, slider, if value > 0 { format!("+{value}") } else { value.to_string() })
             })
             .collect();
         let neutral = Look { brightness: 0, contrast: 0, saturation: 0, ..look };
@@ -1647,11 +1682,29 @@ impl Trim {
                 }))
                 .into_any_element()
         });
+        let fades: Vec<gpui::AnyElement> = [(tr("Fade in"), self.edit.fades.0), (tr("Fade out"), self.edit.fades.1)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, value))| {
+                let slider = slide(
+                    ("fade", i),
+                    name.into(),
+                    value / FADE_MAX,
+                    GAIN_W,
+                    |this, i, ratio| {
+                        let v = (ratio * FADE_MAX * 10.).round() / 10.;
+                        *[&mut this.edit.fades.0, &mut this.edit.fades.1][i] = v;
+                    },
+                    cx,
+                );
+                labeled(name, slider, format!("{value:.1} s"))
+            })
+            .collect();
         let plain = self.plain_cut();
         let lossless_sub = if self.gif {
             tr("A GIF is always re-rendered, so the cut lands on the exact frame.")
-        } else if look != Look::default() {
-            tr("A turned picture and changed colors are re-encoded, so this is off.")
+        } else if look != Look::default() || self.edit.fades != (0., 0.) {
+            tr("Fades, a turned picture and changed colors are re-encoded, so this is off.")
         } else if !plain {
             tr("Removed parts, a frame or a size are re-encoded, so this is off.")
         } else if !self.lossless {
@@ -1780,6 +1833,7 @@ impl Trim {
                 ],
             ))
             .child(rows(section(tr("Colors")), colors))
+            .child(rows(section(tr("Fades")), fades))
             .child(rows(
                 section(tr("Range")),
                 vec![kit::inspector_row(trc("TrimWindow", "Start"), "", time(self.edit.start)).into_any_element(), kit::inspector_row(tr("End"), "", time(self.edit.end)).into_any_element()],
@@ -2135,7 +2189,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_turned_picture_reaches_the_preview_and_comes_back(cx: &mut gpui::TestAppContext) {
+    fn a_look_and_fades_reach_the_preview_and_undo_takes_them_back(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 1920, height: 1080 };
         let none = std::env::temp_dir().join(format!("unisic-trim-look-{}.mp4", std::process::id()));
         let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
@@ -2149,10 +2203,14 @@ mod tests {
                 t.last_seek = past;
                 t.tick(window, cx);
                 assert!(t.size() == (1080, 1920) && t.player.look == t.edit.look && !t.plain_cut());
+                t.edit.fades = (2., 0.);
+                t.edit.look = Look::default();
+                t.tick(window, cx);
+                assert!(t.faded.level(1.) == 0.5 && !t.plain_cut());
                 t.undo();
                 t.last_seek = past;
                 t.tick(window, cx);
-                assert!(t.size() == (1920, 1080) && t.player.look == Look::default() && t.plain_cut());
+                assert!(t.size() == (1920, 1080) && t.player.look == Look::default() && t.faded == Fades::default() && t.plain_cut());
             })
         });
     }
@@ -2238,7 +2296,7 @@ mod tests {
         cx.simulate_accessibility_activation();
         cx.run_until_parked();
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
-        for name in ["Playhead", "0.0 of 10.0 seconds. Arrow keys scrub", "Trim start", "Trim end", "Press O to move it", "Clip name", "Frame position, top to bottom", "Rotate left", "Flip vertically", "Brightness", "Saturation"] {
+        for name in ["Playhead", "0.0 of 10.0 seconds. Arrow keys scrub", "Trim start", "Trim end", "Press O to move it", "Clip name", "Frame position, top to bottom", "Rotate left", "Flip vertically", "Brightness", "Saturation", "Fade out"] {
             assert!(tree.contains(name), "{name} missing from {tree}");
         }
         view.update(cx, |t, cx| {

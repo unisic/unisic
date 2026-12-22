@@ -361,7 +361,7 @@ fn record_with(
                     done.note.as_deref().unwrap_or_default()
                 );
                 let kind = done.kind();
-                cx.spawn(async move |cx| session::finished(done.path, kind, "", cx).await).detach();
+                cx.spawn(async move |cx| session::finished(done.path, kind, "", 0., cx).await).detach();
             }
             Ok(None) => {}
             Err(e) if e == "cancelled" => {}

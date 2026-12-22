@@ -2,7 +2,7 @@
 //! one at a seek or a paced run of them while playing, and while playing its tracks at
 //! their gains, mixed here and played by pw-play (or paplay), by WASAPI on Windows.
 
-use crate::trim::{self, Look, Region};
+use crate::trim::{self, Fades, Look, Region};
 use crate::ffmpeg;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,7 @@ struct Shared {
     playing: AtomicBool,
     frame: Mutex<Option<Frame>>,
     gains: Mutex<Gains>,
+    fades: Mutex<Fades>,
 }
 
 const RATE: usize = 48_000;
@@ -47,19 +48,20 @@ fn voiced(gains: &[f64], mix: Option<usize>, regions: &[Vec<Region>]) -> Option<
     (!tracks.is_empty() && (mix.is_some() || edited)).then_some(tracks)
 }
 
-/// The voiced tracks' gains at source second `at`; AudioOutput tops at 1, so a boost
+/// The voiced tracks' gains at source second `at`, faded; AudioOutput tops at 1, so a boost
 /// previews at full volume.
 fn gains_of(shared: &Shared, voiced: &Option<Vec<usize>>, at: f64) -> Vec<f32> {
+    let fade = shared.fades.lock().unwrap().level(at);
     let (gains, _, regions) = &*shared.gains.lock().unwrap();
     match voiced {
         Some(tracks) => tracks
             .iter()
             .map(|&i| {
                 let level = regions.get(i).map_or(1., |r| trim::level_at(r, at));
-                (gains.get(i).copied().unwrap_or(1.) * level).clamp(0., 1.) as f32
+                (gains.get(i).copied().unwrap_or(1.) * level * fade).clamp(0., 1.) as f32
             })
             .collect(),
-        None => vec![1.],
+        None => vec![fade as f32],
     }
 }
 
@@ -189,6 +191,11 @@ impl Player {
         if !trim::is_gif(&self.path) {
             self.voice(t, speed.max(0.05));
         }
+    }
+
+    /// Heard at once. The picture is whole: whoever shows it fades it.
+    pub fn set_fades(&self, fades: Fades) {
+        *self.shared.fades.lock().unwrap() = fades;
     }
 
     /// The tracks' gains (-1 muted), the mix's index and the tracks' regions. True when the
@@ -342,6 +349,9 @@ mod tests {
         assert!(player.set_gains(&[1., 1.], None, &quiet));
         assert_eq!(gains_of(&player.shared, &Some(vec![0, 1]), 0.5), [1., 1.]);
         assert_eq!(gains_of(&player.shared, &Some(vec![0, 1]), 1.5), [1., 0.25]);
+        player.set_fades(Fades::new(&[(0., 4.)], (3., 0.), 1.));
+        assert_eq!(gains_of(&player.shared, &Some(vec![0, 1]), 1.5), [0.5, 0.125]);
+        assert_eq!(gains_of(&player.shared, &None, 1.5), [0.5]);
     }
 
     #[test]
@@ -450,6 +460,56 @@ mod tests {
     fn apart(a: &[[u8; 4]], b: &[[u8; 4]]) -> f64 {
         assert_eq!(a.len(), b.len());
         a.iter().zip(b).flat_map(|(a, b)| (0..3).map(|c| f64::from(a[c].abs_diff(b[c])))).sum::<f64>() / (a.len() * 3) as f64
+    }
+
+    #[test]
+    fn a_saved_clip_fades_as_the_preview_does() {
+        if ffmpeg::find().is_err() {
+            return eprintln!("no ffmpeg, skipped");
+        }
+        let white = "color=white:size=160x120:rate=30:duration=4";
+        let tone = "aevalsrc=0.8*sin(2*PI*440*t):s=48000:d=4";
+        let video = ["-f", "lavfi", "-i", white, "-f", "lavfi", "-i", tone, "-pix_fmt", "yuv420p"];
+        let ends = (0.6, 0.8);
+        for (ext, input, segments, speed) in [
+            ("mp4", &video[..], vec![(0.5, 3.5)], 1.),
+            ("mp4", &video, vec![(0.2, 1.2), (2., 4.)], 1.),
+            ("mp4", &video, vec![(0., 4.)], 2.),
+            ("gif", &video[..4], vec![(0., 2.)], 1.),
+        ] {
+            let file = std::env::temp_dir().join(format!("unisic-fade-test-{}.{ext}", std::process::id()));
+            let made = std::process::Command::new("ffmpeg").args(["-y", "-v", "error"]).args(input).arg(&file).status();
+            assert!(made.is_ok_and(|s| s.success()));
+            let sound = ext == "mp4";
+            let gains = if sound { vec![1.] } else { vec![] };
+            let export = trim::Export { path: file.clone(), segments: segments.clone(), lossless: true, fades: ends, speed, gains, size: (160, 120), quality_percent: 100, ..Default::default() };
+            let out = export.output(&[]).unwrap();
+            export.run(&out, &|_| (), &Default::default()).unwrap();
+            let length = segments.iter().map(|(from, to)| to - from).sum::<f64>() / speed;
+            let fades = Fades::new(&segments, ends, speed);
+            let peaks = if sound { trim::peaks(&out, 1, length, 100).unwrap().remove(0) } else { vec![] };
+            for at in [0.02, 0.3, length / 2., length - 0.4, length - 0.1] {
+                let level = (at / ends.0).min((length - at) / ends.1).min(1.);
+                let mut left = at * speed;
+                let source = segments.iter().find_map(|(from, to)| if left <= to - from { Some(from + left) } else { left -= to - from; None }).unwrap();
+                assert!((fades.level(source) - level).abs() < 1e-6, "{segments:?} at {at}");
+                let (_, seen) = still(&out, (160, 120), Look::default(), at);
+                let seen = seen.iter().map(|p| f64::from(p[1])).sum::<f64>() / seen.len() as f64 / 255.;
+                // ffmpeg drops a sped-up clip's extra frames up to 0.05 s late.
+                assert!((seen - level).abs() < 0.1, "{ext} {segments:?} at {at}: picture {seen:.3}, not {level:.3}");
+                if sound {
+                    let heard = f64::from(peaks[(at / length * 100.) as usize]) / 0.8;
+                    // atempo's overlaps take up to a tenth off a pure tone.
+                    let near = if speed == 1. { 0.08 } else { 0.15 };
+                    assert!((heard - level).abs() < near, "{segments:?} at {at}: sound {heard:.3}, not {level:.3}");
+                }
+            }
+            let thumbnail = crate::poster(&out, ends.0).unwrap();
+            assert!(thumbnail.get_pixel(80, 60).0[1] > 230, "{ext}: the thumbnail is from after the fade");
+            for file in [&file, &out] {
+                let _ = std::fs::remove_file(file);
+            }
+        }
     }
 
     #[test]

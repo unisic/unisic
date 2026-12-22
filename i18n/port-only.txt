@@ -59,4 +59,7 @@ Colors
 Brightness
 Contrast
 Saturation
-A turned picture and changed colors are re-encoded, so this is off.
+Fades
+Fade in
+Fade out
+Fades, a turned picture and changed colors are re-encoded, so this is off.

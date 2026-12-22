@@ -85,10 +85,11 @@ pub fn set_history(history: Entity<Vec<unisic_history::Entry>>, cx: &mut App) {
 
 /// AppContext::onRecordingFinished: a poster frame, then the entry in the history.
 /// `origin` as in the history's entry: "replay" for a saved clip, else empty.
-pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) -> (Entry, Option<Image>) {
+/// `poster_at`: the second the poster is taken from.
+pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'static str, poster_at: f64, cx: &mut AsyncApp) -> (Entry, Option<Image>) {
     let (entry, poster) = cx
         .background_spawn(async move {
-            let poster = unisic_record::poster(&file);
+            let poster = unisic_record::poster(&file, poster_at);
             (unisic_history::record_recording(&file, kind, origin, poster.as_ref()), poster)
         })
         .await;
@@ -108,8 +109,8 @@ pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'s
 
 /// The same plus finishRecordingEntry, for any finished file of ours in the app: a
 /// recording, a clip, a kept session or a trimmed copy.
-pub(crate) async fn finished(file: PathBuf, kind: &'static str, origin: &'static str, cx: &mut AsyncApp) {
-    let (entry, poster) = remember_file(file, kind, origin, cx).await;
+pub(crate) async fn finished(file: PathBuf, kind: &'static str, origin: &'static str, poster_at: f64, cx: &mut AsyncApp) {
+    let (entry, poster) = remember_file(file, kind, origin, poster_at, cx).await;
     let inhibited = cx.background_spawn(async { unisic_shell::notify::inhibited() }).await;
     cx.update(|cx| after(entry, poster, origin, inhibited, cx));
 }

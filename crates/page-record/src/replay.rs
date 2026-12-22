@@ -412,7 +412,7 @@ fn begin(auto: bool, cx: &mut App) {
             // The session a ring kept, written out when it stopped.
             Ok(Some(session)) => {
                 eprintln!("unisic-gpui: session saved {}", session.path.display());
-                session::finished(session.path, "video", "session", cx).await;
+                session::finished(session.path, "video", "session", 0., cx).await;
             }
             Ok(None) => {}
             Err(e) if e == "cancelled" => {}
@@ -495,7 +495,7 @@ pub(crate) fn save_last(seconds: u32, cx: &mut App) {
             match saved {
                 Ok(path) => {
                     eprintln!("unisic-gpui: clip saved {}", path.display());
-                    cx.spawn(async move |cx| session::finished(path, "video", "replay", cx).await).detach();
+                    cx.spawn(async move |cx| session::finished(path, "video", "replay", 0., cx).await).detach();
                 }
                 Err(e) => {
                     osd::show(tr("Clip not saved"), &e, Tone::Error, 4000, cx);

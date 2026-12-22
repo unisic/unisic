@@ -133,7 +133,7 @@ pub fn run(request: Request, app: Application) -> i32 {
                 // Into the history before the end, so the app lists it.
                 let (file, kind) = (done.path.clone(), done.kind());
                 cx.spawn(async move |cx| {
-                    session::remember_file(file, kind, "", cx).await;
+                    session::remember_file(file, kind, "", 0., cx).await;
                     cx.update(|cx| cx.quit());
                 })
                 .detach();

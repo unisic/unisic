@@ -420,6 +420,44 @@ fn tempo(speed: f64) -> Option<String> {
     Some(steps.join(","))
 }
 
+/// The saved clip's fades from and to black and silence. Times are source seconds.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fades {
+    spans: Vec<(f64, f64)>,
+    fade_in: f64,
+    fade_out: f64,
+}
+
+impl Fades {
+    /// `ends`: the seconds of the saved clip each fade takes, once the kept `spans` are
+    /// joined and played at `speed`. Two that would meet share the clip.
+    pub fn new(spans: &[(f64, f64)], ends: (f64, f64), speed: f64) -> Self {
+        let speed = if tempo(speed).is_some() { speed } else { 1. };
+        let (fade_in, fade_out) = (ends.0.max(0.) * speed, ends.1.max(0.) * speed);
+        let fit = (Self::length(spans) / (fade_in + fade_out)).min(1.);
+        Self { spans: spans.to_vec(), fade_in: fade_in * fit, fade_out: fade_out * fit }
+    }
+
+    fn length(spans: &[(f64, f64)]) -> f64 {
+        spans.iter().map(|(from, to)| to - from).sum()
+    }
+
+    /// How much of the picture and sound is left at source second `t`: 0 to 1.
+    pub fn level(&self, t: f64) -> f64 {
+        let at: f64 = self.spans.iter().map(|(from, to)| t.clamp(*from, *to) - from).sum();
+        let ramp = |along: f64, fade: f64| if fade > 0. { (along / fade).clamp(0., 1.) } else { 1. };
+        ramp(at, self.fade_in).min(ramp(Self::length(&self.spans) - at, self.fade_out))
+    }
+
+    /// The filters that fade the joined spans, before any change of speed. `name`: `fade` for
+    /// the picture, `afade` for the sound; both ramp as `level` does.
+    fn filter(&self, name: &str) -> String {
+        let start = Self::length(&self.spans) - self.fade_out;
+        let ends = [("in", 0., self.fade_in), ("out", start, self.fade_out)];
+        ends.iter().filter(|(_, _, d)| *d > 0.0005).map(|(end, st, d)| format!("{name}=t={end}:st={st:.3}:d={d:.3}")).collect::<Vec<_>>().join(",")
+    }
+}
+
 /// The filter graph of a cut in several parts: the kept `segments` of input 0 joined, the
 /// picture through `tail` to [v], every kept track to its own output. Returns the
 /// -filter_complex value and the audio's -map/-metadata arguments.
@@ -427,8 +465,9 @@ fn tempo(speed: f64) -> Option<String> {
 /// but rebuilt from the kept ones and written first.
 /// `regions`: per source track, shaped from source second `offset` + a segment's start.
 /// `speed`: the joined clip played that many times as fast, picture and sound.
+/// `fade`: every track's filter once the parts are joined, empty for none.
 #[allow(clippy::too_many_arguments)]
-pub fn clip_graph(segments: &[(f64, f64)], tail: &str, gains: &[f64], regions: &[Vec<Region>], offset: f64, mix_track: Option<usize>, titles: &[String], mix_title: &str, speed: f64) -> (String, Vec<String>) {
+pub fn clip_graph(segments: &[(f64, f64)], tail: &str, gains: &[f64], regions: &[Vec<Region>], offset: f64, mix_track: Option<usize>, titles: &[String], mix_title: &str, speed: f64, fade: &str) -> (String, Vec<String>) {
     let kept: Vec<usize> = (0..gains.len()).filter(|i| gains[*i] >= 0. && Some(*i) != mix_track).collect();
     let remix = mix_track.is_some_and(|m| m < gains.len()) && !kept.is_empty();
     let (mut parts, mut concat_in) = (Vec::new(), String::new());
@@ -452,7 +491,8 @@ pub fn clip_graph(segments: &[(f64, f64)], tail: &str, gains: &[f64], regions: &
     parts.push(format!("[vc]{}[v]", if video.is_empty() { "null".to_string() } else { video.join(",") }));
     let mut mix_in = String::new();
     for t in &kept {
-        let vol = [(!untouched(gains[*t])).then(|| format!("volume={:.3}", gains[*t])), tempo.clone()].into_iter().flatten().collect::<Vec<_>>().join(",");
+        let fade = (!fade.is_empty()).then(|| fade.to_string());
+        let vol = [(!untouched(gains[*t])).then(|| format!("volume={:.3}", gains[*t])), fade, tempo.clone()].into_iter().flatten().collect::<Vec<_>>().join(",");
         let vol = if vol.is_empty() { "anull".to_string() } else { vol };
         if remix {
             parts.push(format!("[c{t}]{vol},asplit=2[o{t}][m{t}]"));
@@ -526,7 +566,7 @@ pub struct Export {
     /// Kept spans in seconds, ascending.
     pub segments: Vec<(f64, f64)>,
     /// Stream copy; the start must already sit on a keyframe. Only honoured for one
-    /// span with no crop, scale or look, since a copy can do none of them nor join.
+    /// span with no crop, scale, look or fade, since a copy can do none of them nor join.
     pub lossless: bool,
     /// One per audio track, below 0 = dropped. Empty or all 1: the sound is untouched.
     pub gains: Vec<f64>,
@@ -537,6 +577,8 @@ pub struct Export {
     /// Played this many times as fast; 1 as recorded.
     pub speed: f64,
     pub look: Look,
+    /// Seconds of the saved clip its start and its end fade over.
+    pub fades: (f64, f64),
     /// In px of the turned picture.
     pub crop: Option<[u32; 4]>,
     /// The file's own size, before any turn.
@@ -596,11 +638,16 @@ impl Export {
         let (tail, out) = video_tail(self.look.size(self.size), self.crop, self.short_side);
         let mut tail = self.look.around(&tail);
         let reframed = tail != EVEN_CROP;
+        let fades = Fades::new(&spans, self.fades, self.speed);
+        let faded = fades.filter("fade");
         let (input, output) = (self.path.to_string_lossy().into_owned(), output.to_string_lossy().into_owned());
         if is_gif(&self.path) {
             // A GIF cannot be seeked or copied mid-file: the spans are cut in the graph and
             // rendered again through the recorder's two palette passes.
-            let range = clip_graph(&spans, if reframed { &tail } else { "" }, &[], &[], 0., None, &[], "", self.speed).0;
+            // `fade` scales the alpha of a GIF's bgra too, and paletteuse drops its dark frames.
+            let faded = if faded.is_empty() { faded } else { format!("format=rgb24,{faded}") };
+            let tail = [if reframed { &tail } else { "" }, &faded].into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(",");
+            let range = clip_graph(&spans, &tail, &[], &[], 0., None, &[], "", self.speed, "").0;
             let palette = palette.to_string_lossy().into_owned();
             let stats = if self.gif_quality >= 2 { "diff" } else { "full" };
             let dither = ["bayer:bayer_scale=3", "bayer:bayer_scale=5", "sierra2_4a"][self.gif_quality.min(2) as usize];
@@ -617,8 +664,9 @@ impl Export {
             Some(mix) => audio_remix_args(webm, &self.gains, &self.regions, first.0, mix, &self.titles, tr("Mix")),
             None => audio_edit_args(webm, &self.gains, &self.regions, first.0),
         };
-        let sped = tempo(self.speed).is_some();
-        if self.lossless && spans.len() == 1 && !reframed && !sped {
+        // Joined, retimed and faded streams go through the graph, even for one span.
+        let graph = spans.len() > 1 || tempo(self.speed).is_some() || !faded.is_empty();
+        if self.lossless && !graph && !reframed {
             // Explicit maps: ffmpeg's own choice keeps one audio stream and would drop the
             // stems. make_zero rebases the timestamps instead of an edit list.
             let mut args = strings(&["-ss", &format!("{:.3}", first.0), "-i", &input, "-t", &format!("{:.3}", first.1 - first.0)]);
@@ -634,6 +682,9 @@ impl Export {
         // Probed as for a recording: ffmpeg lists encoders this computer cannot run.
         let encoder = if webm || self.encoder == "auto" { "software" } else { ffmpeg::resolve_encoder(&self.encoder, false, out) };
         let vaapi = encoder == "vaapi";
+        if !faded.is_empty() {
+            tail = format!("{tail},{faded}");
+        }
         if vaapi {
             args.splice(0..0, strings(&["-vaapi_device", "/dev/dri/renderD128"]));
             tail.push_str(",format=nv12,hwupload");
@@ -645,15 +696,14 @@ impl Export {
             // Past its own filter arguments: the tail above is this export's filter.
             ffmpeg::video_args(false, self.quality_percent, encoder).split_off(if vaapi { 4 } else { 2 })
         };
-        // A changed speed goes through the graph even for one span: it retimes every stream.
-        if spans.len() == 1 && !sped {
+        if !graph {
             args.extend(strings(&["-vf", &tail]));
             args.extend(codec);
             args.extend(strings(&["-map", "0:v:0"]));
             args.extend(if edited { edit() } else { audio::final_args(webm, &[]) });
         } else {
             let relative: Vec<(f64, f64)> = spans.iter().map(|(from, to)| (from - first.0, to - first.0)).collect();
-            let (filter, audio) = clip_graph(&relative, &tail, &self.gains, &self.regions, first.0, self.mix_track, &self.titles, tr("Mix"), self.speed);
+            let (filter, audio) = clip_graph(&relative, &tail, &self.gains, &self.regions, first.0, self.mix_track, &self.titles, tr("Mix"), self.speed, &fades.filter("afade"));
             args.extend(strings(&["-filter_complex", &filter, "-map", "[v]"]));
             args.extend(codec);
             if !audio.is_empty() {
@@ -693,6 +743,21 @@ mod tests {
         assert_eq!(tempo(2.).as_deref(), Some("atempo=2.0000"));
         assert_eq!(tempo(0.25).as_deref(), Some("atempo=0.5,atempo=0.5000"));
         assert_eq!(tempo(1.75).as_deref(), Some("atempo=1.7500"));
+    }
+
+    #[test]
+    fn fades_follow_the_joined_clip_and_share_a_short_one() {
+        let fades = Fades::new(&[(1., 2.), (4., 5.)], (0.5, 0.25), 2.);
+        for (t, level) in [(0., 0.), (1., 0.), (1.5, 0.5), (2., 1.), (3., 1.), (4.5, 1.), (4.75, 0.5), (5., 0.), (9., 0.)] {
+            assert!((fades.level(t) - level).abs() < 1e-9, "{t}: {}", fades.level(t));
+        }
+        assert_eq!(fades.filter("afade"), "afade=t=in:st=0.000:d=1.000,afade=t=out:st=1.500:d=0.500");
+        // Two fades longer than the clip meet where their shares do.
+        let short = Fades::new(&[(0., 2.)], (3., 1.), 1.);
+        assert_eq!((short.level(0.75), short.level(1.5), short.level(1.75)), (0.5, 1., 0.5));
+        for none in [Fades::default(), Fades::new(&[(0., 2.)], (0., -1.), 1.), Fades::new(&[], (0., 0.), 1.)] {
+            assert_eq!((none.level(0.), none.filter("fade")), (1., String::new()));
+        }
     }
 
     #[test]
@@ -765,7 +830,7 @@ mod tests {
     // The expected strings are those of the original's ClipGraphTest.
     #[test]
     fn graph_joins_parts_and_rebuilds_the_mix() {
-        let (filter, audio) = clip_graph(&[(0., 1.), (2., 3.5)], EVEN_CROP, &[1., 0.5, -1.], &[], 0., Some(0), &["Mix".into(), "System".into(), "Mic".into()], "Mix", 1.);
+        let (filter, audio) = clip_graph(&[(0., 1.), (2., 3.5)], EVEN_CROP, &[1., 0.5, -1.], &[], 0., Some(0), &["Mix".into(), "System".into(), "Mic".into()], "Mix", 1., "");
         assert_eq!(
             filter,
             "[0:v]trim=start=0.000:end=1.000,setpts=PTS-STARTPTS[v0];[0:a:1]atrim=start=0.000:end=1.000,asetpts=PTS-STARTPTS[a1_0];\
@@ -774,7 +839,7 @@ mod tests {
              [c1]volume=0.500,asplit=2[o1][m1];[m1]amix=inputs=1:duration=longest:normalize=0[mix]"
         );
         assert_eq!(audio.join(" "), "-map [mix] -metadata:s:a:0 title=Mix -metadata:s:a:0 handler_name=Mix -map [o1] -metadata:s:a:1 title=System -metadata:s:a:1 handler_name=System");
-        let (filter, audio) = clip_graph(&[(0., 1.)], "", &[], &[], 0., None, &[], "", 1.);
+        let (filter, audio) = clip_graph(&[(0., 1.)], "", &[], &[], 0., None, &[], "", 1., "");
         assert_eq!(filter, "[0:v]trim=start=0.000:end=1.000,setpts=PTS-STARTPTS[v0];[v0]concat=n=1:v=1:a=0[vc];[vc]null[v]");
         assert!(audio.is_empty());
     }
@@ -805,7 +870,7 @@ mod tests {
             "asetnsamples=n=240:p=0,volume='2.000*if(between((t+1.500),2.000,3.000),1-1.000*min(1,min((t+1.500)-2.000,3.000-(t+1.500))/0.05),1)':eval=frame"
         );
         // A part starting at relative 2 of an export from source 10: its own time 0 is 12.
-        let (filter, _) = clip_graph(&[(0., 1.), (2., 3.)], "", &[1.], &[cut[..1].to_vec()], 10., None, &[], "", 1.);
+        let (filter, _) = clip_graph(&[(0., 1.), (2., 3.)], "", &[1.], &[cut[..1].to_vec()], 10., None, &[], "", 1., "");
         assert!(filter.contains("[0:a:0]atrim=start=2.000:end=3.000,asetpts=PTS-STARTPTS,asetnsamples=n=240:p=0,volume='1.000*if(between((t+12.000),"), "{filter}");
         assert_eq!(audio_edit_args(false, &[1., 1.], &[vec![], cut.to_vec()], 0.).iter().filter(|a| a.starts_with("-filter:a:1")).count(), 1);
     }

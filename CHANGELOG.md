@@ -22,6 +22,7 @@ the toggled language. Keep the newest version at the top.
 - **Errors reach you**: when an error lands in the activity log, or Unisic did not shut down properly last time, a notification of your system says so, also while Unisic sits in the tray, at most once in ten minutes and not during a recording. A click on it opens the log (not on macOS), where Report to us copies a report without passwords, tokens or your home folder and opens the form to paste it into. Nothing is sent by itself.
 - **Crop a clip your own way**: the trim window has a Custom aspect, also on the crop button and the C key. Drag the corners, the edges or the whole frame over the picture; the arrow keys move an edge by 10 px.
 - **Rotate, flip and color a clip**: the trim window turns the picture in quarter turns, mirrors it both ways, and has sliders for brightness, contrast and saturation. The preview and the saved frame show the same picture as the export.
+- **Fade a clip in and out**: two sliders in the trim window, up to 5 seconds each. The picture fades from and to black and every sound track with it, in the preview and in the saved copy.
 
 **Improved**
 - **One set of files with the original Unisic**: a release build keeps its settings in the same `unisic.conf` and its history, stats, themes, sounds, servers and logs in the same folders as the Qt app, so switching between the two keeps everything. A setting the other app does not know stays in the file.
@@ -137,6 +138,7 @@ the toggled language. Keep the newest version at the top.
 - **Błędy trafiają do Ciebie**: gdy w dzienniku działania pojawi się błąd albo Unisic ostatnio nie zamknął się poprawnie, mówi o tym powiadomienie systemu, także gdy Unisic siedzi w zasobniku, najwyżej raz na dziesięć minut i nie podczas nagrywania. Kliknięcie otwiera dziennik (poza macOS), a w nim „Zgłoś nam” kopiuje zgłoszenie bez haseł, tokenów i folderu domowego i otwiera formularz, do którego się je wkleja. Nic nie wysyła się samo.
 - **Własne kadrowanie klipu**: okno przycinania ma proporcje „Własne”, także pod przyciskiem kadrowania i klawiszem C. Przeciągaj rogi, krawędzie albo całą ramkę na obrazie; strzałki przesuwają krawędź o 10 px.
 - **Obracanie, odbicie i kolory klipu**: okno przycinania obraca obraz co ćwierć obrotu, odbija go w obu kierunkach i ma suwaki jasności, kontrastu i nasycenia. Podgląd i zapisana klatka pokazują ten sam obraz co eksport.
+- **Płynne wejście i wyjście klipu**: dwa suwaki w oknie przycinania, każdy do 5 sekund. Obraz wyłania się z czerni i w nią przechodzi, a razem z nim każda ścieżka dźwięku, w podglądzie i w zapisanej kopii.
 
 **Ulepszone**
 - **Wspólne pliki z oryginalnym Unisic**: wersja wydana trzyma ustawienia w tym samym `unisic.conf`, a historię, statystyki, motywy, dźwięki, serwery i logi w tych samych folderach co aplikacja Qt, więc przełączanie się między nimi niczego nie gubi. Ustawienie, którego druga aplikacja nie zna, zostaje w pliku.

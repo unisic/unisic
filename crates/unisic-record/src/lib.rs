@@ -528,12 +528,12 @@ pub fn default_path(output: Output, folder: Option<PathBuf>) -> Result<PathBuf, 
     }
 }
 
-/// A frame of the recording at `file` for its thumbnail, at most 960 wide: no image
-/// decoder reads MP4 or WebM, so ffmpeg extracts it. None when it cannot (30 s at most).
-pub fn poster(file: &Path) -> Option<unisic_capture::Image> {
+/// The frame `at` seconds into the recording at `file` for its thumbnail, at most 960 wide:
+/// no image decoder reads MP4 or WebM, so ffmpeg extracts it. None when it cannot (30 s at most).
+pub fn poster(file: &Path, at: f64) -> Option<unisic_capture::Image> {
     let scratch = Scratch::new().ok()?;
     let png = scratch.0.join("poster.png");
-    let args = strings(&["-i", &file.to_string_lossy(), "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", &png.to_string_lossy()]);
+    let args = strings(&["-i", &file.to_string_lossy(), "-ss", &format!("{at:.3}"), "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", &png.to_string_lossy()]);
     let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &scratch.0.join("poster.log")).ok()?;
     let began = Instant::now();
     loop {
@@ -1402,11 +1402,11 @@ mod tests {
         assert!(done.duration <= Duration::from_millis(1100), "the limit was a second: {:?}", done.duration);
         assert_eq!(fs::read(&gif).unwrap()[..6], *b"GIF89a");
         assert_eq!(done.bytes, fs::metadata(&gif).unwrap().len());
-        assert_eq!(poster(&gif).map(|p| p.dimensions()), Some((64, 48)));
-        let picture = poster(&gif).unwrap();
+        assert_eq!(poster(&gif, 0.).map(|p| p.dimensions()), Some((64, 48)));
+        let picture = poster(&gif, 0.).unwrap();
         let (in_mark, beside) = (picture.get_pixel(48, 32).0, picture.get_pixel(20, 32).0);
         assert!(in_mark[1] > 200 && in_mark[0] < 60 && beside[1] < 120, "{in_mark:?} in the mark, {beside:?} beside it");
-        assert_eq!(poster(&dir.join("missing.mp4")), None);
+        assert_eq!(poster(&dir.join("missing.mp4"), 0.), None);
 
         // The app's own region frame is painted in only where the source leaves it out.
         let own = overlay::OwnFrame { rect: [16., 12., 32., 24.], screen_width: 64., accent: [0, 255, 0, 255], contrast: [0, 0, 0, 255] };
@@ -1422,7 +1422,7 @@ mod tests {
             rec.set_own_frame(Some(own));
             rec.commit();
             rec.finish().unwrap().unwrap();
-            let picture = poster(&gif).unwrap();
+            let picture = poster(&gif, 0.).unwrap();
             (picture.get_pixel(14, 24).0, picture.get_pixel(24, 24).0)
         };
         let ((band, inside), (bare, _)) = (framed(true), framed(false));

@@ -31,6 +31,8 @@ pub struct Edit {
     pub custom: Option<[u32; 4]>,
     pub short_side: usize,
     pub look: Look,
+    /// Seconds of the saved clip its start and its end fade over.
+    pub fades: (f64, f64),
     /// One volume factor per audio track (1 = untouched) and whether it is left out.
     pub gains: Vec<f64>,
     pub muted: Vec<bool>,
@@ -49,7 +51,7 @@ pub struct Part {
 
 impl Edit {
     pub fn new(duration: f64) -> Self {
-        Self { start: 0., end: duration, splits: Vec::new(), dropped: Vec::new(), aspect: 0, crop_pos: 0.5, custom: None, short_side: 0, look: Look::default(), gains: Vec::new(), muted: Vec::new(), regions: Vec::new() }
+        Self { start: 0., end: duration, splits: Vec::new(), dropped: Vec::new(), aspect: 0, crop_pos: 0.5, custom: None, short_side: 0, look: Look::default(), fades: (0., 0.), gains: Vec::new(), muted: Vec::new(), regions: Vec::new() }
     }
 
     pub fn parts(&self) -> Vec<Part> {

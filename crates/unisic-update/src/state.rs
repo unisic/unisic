@@ -227,6 +227,18 @@ fn read_reply(reply: Result<(u16, Vec<u8>), String>, beta: bool, test: bool) -> 
     }
 }
 
+/// What the test channel offers: a public release counts there too, once it is newer than
+/// the signed list's build and this platform can install it. A tie stays with the list.
+/// Without the list the failure is what to show, unless GitHub has something for `current`.
+fn newest(list: Result<Option<Release>, String>, github: Result<Option<Release>, String>, current: &str) -> Result<Option<Release>, String> {
+    let Ok(Some(public)) = github else { return list };
+    let than = match &list {
+        Ok(Some(build)) => &build.version,
+        _ => current,
+    };
+    if public.asset.is_some() && version::is_newer(&public.version, than) { Ok(Some(public)) } else { list }
+}
+
 /// Asks the feed. `manual` is the user's own check, or a test's: it announces nothing
 /// and does not use up the once-per-version announcement. `done` gets the outcome
 /// before an automatic download starts.
@@ -238,14 +250,23 @@ pub fn check(manual: bool, done: impl FnOnce(&Checked, &mut App) + 'static, cx: 
     }
     let channel = up.channel.clone();
     let [beta, test] = ["beta", "test"].map(|id| channel.eq_ignore_ascii_case(id));
-    let url = up.feed.clone().unwrap_or_else(|| if test { TEST_FEED_URL } else { FEED_URL }.to_owned());
+    let own = up.feed.clone();
     state(cx, |up| {
         up.checking = true;
         up.status = tr("Checking for updates…").into();
     });
-    let reply = cx.background_spawn(async move { if test { signed(&url) } else { fetch::get(&url, Some("application/vnd.github+json"), FEED_LIMIT) } });
+    let found = cx.background_spawn(async move {
+        let github = |url: &str| read_reply(fetch::get(url, Some("application/vnd.github+json"), FEED_LIMIT), beta || test, false);
+        let list = |url: &str| read_reply(signed(url), true, true);
+        match own {
+            Some(url) if test => list(&url),
+            Some(url) => github(&url),
+            None if test => newest(list(TEST_FEED_URL), github(FEED_URL), VERSION),
+            None => github(FEED_URL),
+        }
+    });
     cx.spawn(async move |cx| {
-        let found = read_reply(reply.await, beta, test);
+        let found = found.await;
         cx.update(|cx| {
             // The channel changed meanwhile: this is the old one's answer.
             if cx.global::<Updater>().channel != channel {
@@ -498,6 +519,29 @@ mod tests {
         // Translated where they are shown, by these words.
         assert!(["GitHub rate limit reached - try again later", feed::MALFORMED, feed::UNSIGNED].iter().all(|e| unisic_i18n::known("", "", e)));
         assert_eq!(read_reply(Err("Could not resolve host: api.github.com".into()), false, false).unwrap_err(), "Could not resolve host: api.github.com");
+    }
+
+    #[test]
+    fn on_the_test_channel_a_public_release_wins_only_when_newer_and_installable() {
+        let offer = |version: &str, installable: bool| {
+            let asset = installable.then(|| Asset { name: "x".into(), url: "https://x".into(), size: 1, sha256: "0".repeat(64) });
+            Ok(Some(Release { version: version.into(), asset }))
+        };
+        let (build, current) = ("0.9.0-beta-202612230037", "0.9.0-beta-202612220000");
+        let list = || offer(build, true);
+        let gone = || Err::<Option<Release>, _>("Could not resolve host".to_owned());
+        let version = |found: Result<Option<Release>, String>| found.unwrap().unwrap().version;
+        assert_eq!(version(newest(list(), offer("0.9.0", true), current)), "0.9.0");
+        assert_eq!(version(newest(list(), offer("0.8.9", true), current)), build);
+        assert_eq!(version(newest(list(), offer("0.9.0", false), current)), build);
+        assert_eq!(version(newest(list(), gone(), current)), build);
+        assert_eq!(version(newest(list(), Ok(None), current)), build);
+        // The same version in both: the signed one.
+        assert_eq!(newest(list(), Ok(Some(Release { version: build.into(), asset: Some(Asset { name: "y".into(), url: "https://y".into(), size: 1, sha256: "0".repeat(64) }) })), current), list());
+        assert_eq!(version(newest(gone(), offer("0.9.0", true), current)), "0.9.0");
+        assert_eq!(newest(gone(), offer("0.8.9", true), current), gone());
+        assert_eq!(newest(gone(), gone(), current), gone());
+        assert_eq!(version(newest(Ok(None), offer("0.9.0", true), current)), "0.9.0");
     }
 
     #[gpui::test]

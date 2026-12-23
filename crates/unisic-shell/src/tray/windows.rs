@@ -190,7 +190,7 @@ fn glyphs(state: &mut State) -> &HashMap<&'static str, usize> {
     if state.glyphs.as_ref().is_none_or(|g| (g.0, g.1) != (ink, side)) {
         drop_glyphs(state);
         let mut drawn = HashMap::new();
-        for &(name, ..) in super::MENU {
+        for name in super::MENU.iter().map(|entry| entry.0).chain([super::UPDATE_ICON]) {
             if !drawn.contains_key(name)
                 && let Some(bitmap) = glyph(name, ink, side)
             {

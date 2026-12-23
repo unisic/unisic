@@ -129,14 +129,16 @@ fn shown(label: &str) -> &str {
 /// The update entry's row. It is not in MENU, so the hide list cannot reach it: an
 /// update is news, not a shortcut.
 const UPDATE_ID: i32 = 3000;
+/// The arrow of the main window's update button, green in the menu too.
+const UPDATE_ICON: &str = "line-save";
 
 /// kTrayUpdateGroup: the entry gets a group of its own, above Open Unisic.
 fn with_update(mut items: Vec<Item>, update: Option<&str>) -> Vec<Item> {
     let Some(label) = update else { return items };
     let open = MENU.iter().position(|e| e.1 == Action::Show).map_or(0, |i| i as i32 + 1);
     let at = items.iter().position(|item| item.id == open).unwrap_or(items.len());
-    let row = |id, label: &str| Item { id, label: label.into(), enabled: true, icon: "", children: Vec::new() };
-    items.splice(at..at, [row(UPDATE_ID, label), row(0, "")]);
+    let row = |id, label: &str, icon| Item { id, label: label.into(), enabled: true, icon, children: Vec::new() };
+    items.splice(at..at, [row(UPDATE_ID, label, UPDATE_ICON), row(0, "", "")]);
     items
 }
 
@@ -270,6 +272,7 @@ impl Tray {
                     let separator: bool = objc2::msg_send![&**row, isSeparatorItem];
                     if let Some(label) = label.as_ref().filter(|_| !separator) {
                         let _: () = objc2::msg_send![&**row, setTitle: &*objc2_foundation::NSString::from_str(label)];
+                        let _: () = objc2::msg_send![&**row, setImage: update_image().as_deref()];
                     }
                     if label.is_some() && there < 0 {
                         let _: () = objc2::msg_send![&**menu, insertItem: &**row, atIndex: (at + n) as isize];
@@ -373,6 +376,31 @@ impl Tray {
             let _: () = objc2::msg_send![&*self.item, setMenu: menu];
         }
     }
+}
+
+/// The update entry's arrow, the system's own drawing of it: its green follows the menu's
+/// light or dark look.
+#[cfg(target_os = "macos")]
+fn update_image() -> Option<Object> {
+    use objc2::{class, msg_send};
+    let name = objc2_foundation::NSString::from_str("arrow.down.to.line");
+    // SAFETY: on the main thread; both calls are macOS 12's or older, and may give null.
+    unsafe {
+        let green: Object = msg_send![class!(NSColor), systemGreenColor];
+        let colors = objc2_foundation::NSArray::from_retained_slice(&[green]);
+        let look: Option<Object> = msg_send![class!(NSImageSymbolConfiguration), configurationWithPaletteColors: &*colors];
+        let image: Option<Object> = msg_send![class!(NSImage), imageWithSystemSymbolName: &*name, accessibilityDescription: None::<&objc2_foundation::NSString>];
+        msg_send![&*image?, imageWithSymbolConfiguration: &*look?]
+    }
+}
+
+/// A template would take the menu text's color.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn the_update_entry_has_an_arrow_in_color() {
+    let image = update_image().expect("the system has the arrow");
+    // SAFETY: a live NSImage.
+    assert!(!unsafe { objc2::msg_send![&*image, isTemplate] });
 }
 
 /// macOS: the Dock icon's menu and the menu bar icon's take the tray's rows, a click on
@@ -613,13 +641,20 @@ mod draw {
             "document-send" => include_str!("../../../assets/icons/document-send.svg"),
             "view-preview" => include_str!("../../../assets/icons/view-preview.svg"),
             "close" => include_str!("../../../assets/icons/close.svg"),
+            super::UPDATE_ICON => include_str!("../../../assets/icons/line-save.svg"),
             _ => "",
         }
     }
 
     /// trayMenuIcon: one entry's monochrome icon in `ink`, straight RGBA, `side` px square.
+    /// The update entry's is green, a darker one where dark text says the menu is light.
     pub(super) fn glyph(name: &str, ink: [u8; 3], side: u32) -> Option<Vec<u8>> {
         use resvg::{tiny_skia as sk, usvg};
+        let ink = match name {
+            super::UPDATE_ICON if ink[1] < 0x80 => [0x1F, 0x9D, 0x55],
+            super::UPDATE_ICON => super::GREEN,
+            _ => ink,
+        };
         let tree = usvg::Tree::from_str(menu_svg(name), &Default::default()).ok()?;
         let mut pixmap = sk::Pixmap::new(side, side)?;
         let scale = side as f32 / tree.size().width().max(tree.size().height());
@@ -936,7 +971,7 @@ mod linux {
     // shortcut: 16 px as QIcon::pixmap(16) at scale 1; a HiDPI panel scales it up.
     fn menu_icons(ink: [u8; 3]) -> Pngs {
         let mut pngs = Pngs::new();
-        for &(name, ..) in MENU {
+        for name in MENU.iter().map(|entry| entry.0).chain([super::UPDATE_ICON]) {
             if pngs.contains_key(name) {
                 continue;
             }
@@ -980,6 +1015,9 @@ mod linux {
             let (d, l) = (pixels(&dark[name]), pixels(&light[name]));
             assert!(!d.is_empty() && d.iter().all(|r| *r == 0xEC) && l.iter().all(|r| *r == 0x2B), "{name}");
         }
+        // The update entry's arrow is green in both: 0x2E and 0x1F are the greens' red.
+        let (d, l) = (pixels(&dark[super::UPDATE_ICON]), pixels(&light[super::UPDATE_ICON]));
+        assert!(!d.is_empty() && d.iter().all(|r| *r == 0x2E) && l.iter().all(|r| *r == 0x1F));
     }
 
     #[test]
@@ -1196,7 +1234,7 @@ mod tests {
         // Everything hidden: the entry stays, with the locked pair.
         assert_eq!(labels(&all, Some("Update available - Unisic 0.2.0")), ["Update available - Unisic 0.2.0", "", "Open Unisic", "Quit"]);
         let row = with_update(layout(&all, &all, &now), Some("x")).remove(0);
-        assert_eq!((row.id, row.enabled), (UPDATE_ID, true));
+        assert_eq!((row.id, row.enabled, row.icon), (UPDATE_ID, true, UPDATE_ICON));
     }
 
     #[test]

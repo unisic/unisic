@@ -10,6 +10,7 @@ whole per release (not per individual change).
 
 ### English
 **Changed**
+- **New app icon**: a camera aperture in the Unisic colors, with bold shapes that stay readable at small sizes in the taskbar and the menu.
 - **Shorter Windows file names**: the Windows port is no longer a preview, so its downloads lost the "experimental" tag and say `win` instead of `windows`: `unisic-<version>-win-x86_64-setup.exe` and `Unisic-<version>-win-x86_64.zip`. A copy installed before keeps updating itself as before.
 - **Unisic for ARM computers**: the AppImage and the portable tarball are now built for 64-bit ARM (aarch64) too, and the installer at unisic.app picks the one your computer needs. An ARM copy updates itself like the x86_64 one.
 - **System packages come from Unisic's repositories only**: the release page no longer carries `.deb`, `.rpm` and `.pkg.tar.zst` files. Debian and Ubuntu (OBS), Fedora (COPR), Arch (OBS) and openSUSE (OBS) get the same version from Unisic's repositories, built from the same release, and the installer sets the right one up. A package installed from the release page before already has its repository and keeps updating.
@@ -21,6 +22,7 @@ whole per release (not per individual change).
 
 ### Polski
 **Zmienione**
+- **Nowa ikona aplikacji**: przesłona aparatu w kolorach Unisic, z wyraźnymi kształtami, które są czytelne także w małych rozmiarach na pasku zadań i w menu.
 - **Krótsze nazwy plików dla Windows**: wersja na Windows nie jest już podglądem, więc jej pliki nie mają dopisku „experimental”, a zamiast `windows` mają `win`: `unisic-<wersja>-win-x86_64-setup.exe` i `Unisic-<wersja>-win-x86_64.zip`. Wcześniej zainstalowana kopia aktualizuje się sama jak dotąd.
 - **Unisic na komputery ARM**: AppImage i przenośne archiwum są teraz budowane także dla 64-bitowego ARM (aarch64), a instalator z unisic.app wybiera to, czego potrzebuje Twój komputer. Kopia na ARM aktualizuje się sama tak jak ta na x86_64.
 - **Pakiety systemowe tylko z repozytoriów Unisic**: strona wydania nie zawiera już plików `.deb`, `.rpm` i `.pkg.tar.zst`. Debian i Ubuntu (OBS), Fedora (COPR), Arch (OBS) i openSUSE (OBS) dostają tę samą wersję z repozytoriów Unisic, zbudowaną z tego samego wydania, a instalator sam ustawia właściwe. Pakiet zainstalowany wcześniej ze strony wydania ma już swoje repozytorium i dalej się aktualizuje.

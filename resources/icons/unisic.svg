@@ -1,33 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+<!-- Unisic app icon: a six-blade aperture, the hexagon opening is the lens. The
+     flattened copy of the layered resources/icons/AppIcon.icon (Icon Composer,
+     macOS Liquid Glass): same blades, the tile inset like a freedesktop/Windows
+     icon. After editing, regenerate the .ico, unisic-256.png and the MSIX PNGs
+     with packaging/windows/make-icon.py. -->
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#433D8B"/>
-      <stop offset="1" stop-color="#2E236C"/>
-    </linearGradient>
-    <linearGradient id="ring" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#E2CFEE"/>
-      <stop offset="1" stop-color="#C8ACD6"/>
-    </linearGradient>
-    <radialGradient id="lens" cx="0.5" cy="0.4" r="0.75">
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#2E236C"/>
       <stop offset="1" stop-color="#17153B"/>
-    </radialGradient>
+    </linearGradient>
   </defs>
-  <!-- rounded app tile -->
-  <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#bg)"/>
-  <rect x="8" y="8" width="112" height="112" rx="30" fill="none" stroke="#C8ACD6" stroke-opacity="0.28" stroke-width="2"/>
-  <!-- top sheen -->
-  <path d="M 38 8 h 52 a 30 30 0 0 1 30 30 v 8 H 8 v -8 a 30 30 0 0 1 30 -30 z" fill="#FFFFFF" opacity="0.06"/>
-  <!-- shutter/lens -->
-  <circle cx="64" cy="64" r="30" fill="url(#ring)"/>
-  <circle cx="64" cy="64" r="21" fill="url(#lens)"/>
-  <circle cx="55" cy="55" r="6.5" fill="#FFFFFF" opacity="0.75"/>
-  <!-- selection-corner marks -->
-  <g stroke="#C8ACD6" stroke-width="6" stroke-linecap="round" fill="none">
-    <path d="M 24 38 v -8 a 6 6 0 0 1 6 -6 h 8"/>
-    <path d="M 104 38 v -8 a 6 6 0 0 0 -6 -6 h -8"/>
-    <path d="M 24 90 v 8 a 6 6 0 0 0 6 6 h 8"/>
-    <path d="M 104 90 v 8 a 6 6 0 0 1 -6 6 h -8"/>
+  <rect x="64" y="64" width="896" height="896" rx="216" fill="url(#tile)"/>
+  <g transform="translate(512 512) scale(.875) translate(-512 -512)">
+    <path d="M622.9 448.0L845.8 576.7A340 340 0 0 1 622.9 833.4L622.9 576.0Z" fill="#EDE0F4"/>
+    <path d="M622.9 576.0L622.9 833.4A340 340 0 0 1 289.1 768.7L512.0 640.0Z" fill="#DCC6E8"/>
+    <path d="M512.0 640.0L289.1 768.7A340 340 0 0 1 178.2 447.3L401.1 576.0Z" fill="#C8ACD6"/>
+    <path d="M401.1 576.0L178.2 447.3A340 340 0 0 1 401.1 190.6L401.1 448.0Z" fill="#B597C6"/>
+    <path d="M401.1 448.0L401.1 190.6A340 340 0 0 1 734.9 255.3L512.0 384.0Z" fill="#A487C0"/>
+    <path d="M512.0 384.0L734.9 255.3A340 340 0 0 1 845.8 576.7L622.9 448.0Z" fill="#D4BDE2"/>
   </g>
 </svg>

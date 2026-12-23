@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Regenerate src/platform/win/unisic.ico and resources/icons/unisic-256.png
+# Regenerate src/platform/win/unisic.ico, the Microsoft Store PNGs in
+# packaging/windows/msix-assets/ and resources/icons/unisic-256.png
 # (the PNG the AppImage build puts at the AppDir root, which appimagetool turns
 # into .DirIcon) from resources/icons/unisic.svg, the same artwork the Linux
 # packages install. Run from an MSYS2 UCRT64 shell (it needs rsvg-convert,
@@ -49,3 +50,13 @@ print(f"wrote {out}: {len(images)} sizes, {offset} bytes")
 with open(png_out, "wb") as f:
     f.write(dict(images)[256])
 print(f"wrote {png_out}")
+
+# The MSIX tiles: plain PNGs, no targetsize/altform variants (those need a
+# resources.pri, docs/dev/packaging.md).
+msix = os.path.join(repo, "packaging", "windows", "msix-assets")
+for name, size in (("Square150x150Logo", 150), ("Square44x44Logo", 44), ("StoreLogo", 50)):
+    png = subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), svg],
+                         check=True, stdout=subprocess.PIPE).stdout
+    with open(os.path.join(msix, name + ".png"), "wb") as f:
+        f.write(png)
+print(f"wrote {msix}: 3 PNGs")

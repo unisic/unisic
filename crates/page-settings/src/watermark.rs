@@ -2,9 +2,10 @@
 // painted in the pattern's places. The Settings previews render through here; the
 // after-capture step and the recorder are to call the same functions once they stamp.
 //
-// shortcut: a text's width is its ink box and its line height 1.362 of the pixel size
-// (Noto Sans), not Qt's font metrics; a stamp can be a pixel or two off the original's.
+// shortcut: a text is measured by usvg, not by Qt's font metrics; a stamp can be a pixel
+// or two off the original's.
 
+use crate::color;
 use resvg::{
     tiny_skia::{self as sk, FilterQuality, Pixmap, PixmapPaint, Transform},
     usvg,
@@ -15,7 +16,6 @@ use std::{
     time::SystemTime,
 };
 
-const FAMILY: &str = "Noto Sans, DejaVu Sans, Segoe UI, Arial, sans-serif";
 // A backstop against a one-letter text at a tiny size, not a limit the presets reach.
 const MAX_STAMPS: f32 = 1024.;
 // Bottom-left to top-right, the way a document watermark runs.
@@ -27,6 +27,10 @@ pub struct Mark<'a> {
     pub text: &'a str,
     /// Used instead of the text when there is one.
     pub logo: Option<&'a Pixmap>,
+    /// The text's "#RRGGBB"; anything else is white.
+    pub color: &'a str,
+    /// The text's font family; empty is the default one.
+    pub font: &'a str,
     pub opacity: i32,
     pub position: &'a str,
     pub pattern: &'a str,
@@ -78,29 +82,41 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-fn text_svg(w: i32, h: i32, size: i32, body: &str) -> Option<usvg::Tree> {
+fn text_svg(w: i32, h: i32, size: i32, font: &str, body: &str) -> Option<usvg::Tree> {
+    let families = unisic_annotate::font_families(font);
     let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" font-family="{FAMILY}" font-weight="bold" font-size="{size}">{body}</svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" font-family="{families}" font-weight="bold" font-size="{size}">{body}</svg>"#
     );
     usvg::Tree::from_str(&svg, &options()).ok()
 }
 
-fn text_width(text: &str, size: i32) -> f32 {
-    fn text_box(group: &usvg::Group) -> Option<usvg::Rect> {
+// What a line at the origin covers (left, top, right, bottom): the font's own line height
+// and any ink outside it, as a script font has. Noto Sans is 1.069 of the size over the
+// baseline and 0.293 under it.
+fn text_bounds(text: &str, size: i32, font: &str) -> [f32; 4] {
+    fn text_box(group: &usvg::Group) -> Option<[f32; 4]> {
         group.children().iter().find_map(|node| match node {
-            usvg::Node::Text(t) => Some(t.bounding_box()),
+            usvg::Node::Text(t) => {
+                let (line, ink) = (t.bounding_box(), t.flattened().abs_bounding_box());
+                Some([line.left().min(ink.left()), line.top().min(ink.top()), line.right().max(ink.right()), line.bottom().max(ink.bottom())])
+            }
             usvg::Node::Group(g) => text_box(g),
             _ => None,
         })
     }
     let body = format!(r#"<text xml:space="preserve" x="0" y="0">{}</text>"#, escape(text));
-    text_svg(1, 1, size, &body).and_then(|t| text_box(t.root())).map_or(0., |b| b.right().max(b.width()))
+    text_svg(1, 1, size, font, &body).and_then(|t| text_box(t.root())).unwrap_or_default()
+}
+
+fn text_width(text: &str, size: i32, font: &str) -> f32 {
+    let [left, _, right, _] = text_bounds(text, size, font);
+    right - left.min(0.)
 }
 
 // The text cut with an ellipsis so that it is at most `max` wide: an imported setting
 // must not lay out a line wider than the capture.
-fn elided(text: &str, size: i32, max: f32) -> String {
-    if text_width(text, size) <= max {
+fn elided(text: &str, size: i32, font: &str, max: f32) -> String {
+    if text_width(text, size, font) <= max {
         return text.to_owned();
     }
     let chars: Vec<char> = text.chars().collect();
@@ -108,7 +124,7 @@ fn elided(text: &str, size: i32, max: f32) -> String {
     let (mut fits, mut over) = (0, chars.len());
     while fits + 1 < over {
         let mid = (fits + over) / 2;
-        if text_width(&cut(mid), size) <= max {
+        if text_width(&cut(mid), size, font) <= max {
             fits = mid;
         } else {
             over = mid;
@@ -119,23 +135,30 @@ fn elided(text: &str, size: i32, max: f32) -> String {
 
 /// The text with its drop shadow on transparency, at full alpha: the opacity dims the
 /// mark as a whole when it is painted.
-fn text_stamp(text: &str, font_px: i32, max_width: i32) -> Option<Pixmap> {
-    let label = elided(text.trim(), font_px, max_width.max(1) as f32);
+fn text_stamp(text: &str, color: &str, font: &str, font_px: i32, max_width: i32) -> Option<Pixmap> {
+    let label = elided(text.trim(), font_px, font, max_width.max(1) as f32);
     if label.is_empty() {
         return None;
     }
     let shadow = (font_px / 18).max(1);
-    let w = text_width(&label, font_px).ceil() as i32 + shadow + 2;
-    let h = (font_px as f32 * 1.362).ceil() as i32 + shadow + 2;
-    let base = 1. + font_px as f32 * 1.069;
+    let [left, top, right, bottom] = text_bounds(&label, font_px, font);
+    let left = left.min(0.);
+    // A font's metrics are its author's: a broken one must not ask for a picture without end.
+    let most = font_px * 8;
+    let w = ((right - left).ceil() as i32).min(max_width.max(1)) + shadow + 2;
+    let h = ((bottom - top).ceil() as i32).clamp(1, most) + shadow + 2;
+    let (x, base) = (1. - left, 1. - top);
     let label = escape(&label);
-    // 60% black under white: readable over a light capture.
+    let color = color::parse(color).unwrap_or(0xFFFFFF);
+    // 60% black under a light color, white under a dark one: readable over any capture.
+    let light = 299 * (color >> 16) + 587 * (color >> 8 & 0xFF) + 114 * (color & 0xFF) >= 96_000;
+    let under = if light { "#000" } else { "#fff" };
     let body = format!(
-        r##"<text xml:space="preserve" x="{}" y="{}" fill="#000" fill-opacity="0.6">{label}</text><text xml:space="preserve" x="1" y="{base}" fill="#fff">{label}</text>"##,
-        1 + shadow,
+        r##"<text xml:space="preserve" x="{}" y="{}" fill="{under}" fill-opacity="0.6">{label}</text><text xml:space="preserve" x="{x}" y="{base}" fill="#{color:06x}">{label}</text>"##,
+        x + shadow as f32,
         base + shadow as f32,
     );
-    let tree = text_svg(w, h, font_px, &body)?;
+    let tree = text_svg(w, h, font_px, font, &body)?;
     let mut stamp = Pixmap::new(w as u32, h as u32)?;
     resvg::render(&tree, Transform::identity(), &mut stamp.as_mut());
     Some(stamp)
@@ -248,7 +271,7 @@ pub fn stamp(out: &mut Pixmap, mark: &Mark) {
             let margin = (short_side / 50).max(12);
             // A tiled stamp is measured against a cell, not the whole picture.
             let max_width = if is_tiled(mark.pattern) { apply_scale((w / 3).max(1), mark.scale, w) } else { (w - 2 * margin).max(1) };
-            text_stamp(mark.text, text_pixel_size(mark.pattern, short_side, mark.scale), max_width)
+            text_stamp(mark.text, mark.color, mark.font, text_pixel_size(mark.pattern, short_side, mark.scale), max_width)
         }
     };
     if let Some(prepared) = prepared {
@@ -288,7 +311,7 @@ pub fn check(live: &str) -> String {
         out
     };
     let marked = |out: &image::RgbaImage| out.pixels().zip(base.pixels()).filter(|(a, b)| a != b).count();
-    let text = |pattern, opacity, scale| Mark { text: "Unisic", logo: None, opacity, position: "bottom-right", pattern, scale };
+    let text = |pattern, opacity, scale| Mark { text: "Unisic", logo: None, color: "", font: "", opacity, position: "bottom-right", pattern, scale };
     let (mut single, mut tile) = (0, 0);
     for pattern in ["single", "tile", "diagonal", "corners", "band"] {
         let words = stamped(&text(pattern, 75, 100));
@@ -501,7 +524,7 @@ mod tests {
             p.fill(sk::Color::BLACK);
             p
         };
-        let mark = |pattern: &'static str, position: &'static str| Mark { text: "x", logo: Some(&logo), opacity: 100, position, pattern, scale: 100 };
+        let mark = |pattern: &'static str, position: &'static str| Mark { text: "x", logo: Some(&logo), color: "", font: "", opacity: 100, position, pattern, scale: 100 };
         // 200 / 4 = 50 px on the long side: 50 x 25, 12 px from the edges.
         let mut one = dark();
         stamp(&mut one, &mark("single", "top-right"));
@@ -521,7 +544,7 @@ mod tests {
     fn a_capture_is_stamped_and_what_the_stamp_misses_is_left_exact() {
         let mut logo = Pixmap::new(10, 5).unwrap();
         logo.fill(sk::Color::WHITE);
-        let mark = Mark { text: "x", logo: Some(&logo), opacity: 100, position: "top-right", pattern: "single", scale: 100 };
+        let mark = Mark { text: "x", logo: Some(&logo), color: "", font: "", opacity: 100, position: "top-right", pattern: "single", scale: 100 };
         // Opaque grey on the left half, a see-through red on the right.
         let picture = image::RgbaImage::from_fn(400, 200, |x, _| image::Rgba(if x < 200 { [90, 90, 90, 255] } else { [200, 0, 0, 77] }));
         let mut stamped = picture.clone();
@@ -539,14 +562,38 @@ mod tests {
 
     #[test]
     fn a_text_is_stamped_white_with_a_shadow_and_cut_to_fit() {
-        let stamp = text_stamp("Unisic", 40, 1000).unwrap();
+        let stamp = text_stamp("Unisic", "#FFFFFF", "", 40, 1000).unwrap();
         // Bold at 40 px: a few letters wide, one line high, with white ink in it.
         assert!((90..220).contains(&stamp.width()) && stamp.height() == 55 + 2 + 2, "{}x{}", stamp.width(), stamp.height());
         assert!(white(&stamp, 0, 0, stamp.width() as i32, stamp.height() as i32) > 200);
-        let cut = elided("A very long watermark text that cannot fit", 40, 300.);
-        assert!(cut.ends_with('…') && cut.starts_with("A very") && text_width(&cut, 40) <= 300.);
-        assert!(text_stamp("   ", 40, 1000).is_none());
-        assert_eq!(elided("WWWW", 40, 1.), "");
+        let cut = elided("A very long watermark text that cannot fit", 40, "", 300.);
+        assert!(cut.ends_with('…') && cut.starts_with("A very") && text_width(&cut, 40, "") <= 300.);
+        assert!(text_stamp("   ", "", "", 40, 1000).is_none());
+        assert_eq!(elided("WWWW", 40, "", 1.), "");
+    }
+
+    #[test]
+    fn a_text_takes_its_color_and_font() {
+        let ink = |p: &Pixmap, want: [u8; 3]| p.pixels().iter().filter(|c| c.alpha() == 255 && [c.red(), c.green(), c.blue()] == want).count();
+        let red = text_stamp("Unisic", "#FF4757", "", 40, 1000).unwrap();
+        assert!(ink(&red, [0xFF, 0x47, 0x57]) > 200 && ink(&red, [255; 3]) == 0);
+        // Black gets a light shadow, and what is no color is white.
+        let black = text_stamp("Unisic", "#000000", "", 40, 1000).unwrap();
+        assert!(ink(&black, [0; 3]) > 200 && black.pixels().iter().any(|c| c.red() > 140));
+        assert!(ink(&text_stamp("Unisic", "red\"/>", "", 40, 1000).unwrap(), [255; 3]) > 200);
+        // A font nobody has, however it is spelled, is the default one.
+        let plain = text_stamp("Unisic", "", "", 40, 1000).unwrap();
+        for font in ["No Such Font", "3 'odd', \"<name>"] {
+            assert!(text_stamp("Unisic", "", font, 40, 1000).unwrap().data() == plain.data(), "{font}");
+        }
+        // Every font of this computer gives a stamp whose ink is inside it.
+        let mut other = 0;
+        for face in options().fontdb.faces().take(200) {
+            let Some(p) = text_stamp("Ajgy", "", &face.families[0].0, 40, 1000) else { continue };
+            other += usize::from(p.data() != text_stamp("Ajgy", "", "", 40, 1000).unwrap().data());
+            assert!(p.height() <= 40 * 8 + 4 && p.width() <= 1004, "{}", face.families[0].0);
+        }
+        assert!(other > 0 || options().fontdb.len() < 10);
     }
 
     #[test]
@@ -561,7 +608,7 @@ mod tests {
     #[test]
     fn the_watermark_checks_pass() {
         assert_eq!(check(""), "PASS (5 patterns x 3 sizes, text + logo in image pixels)");
-        let mark = Mark { text: "Unisic", logo: None, opacity: 75, position: "bottom-right", pattern: "tile", scale: 100 };
+        let mark = Mark { text: "Unisic", logo: None, color: "", font: "", opacity: 75, position: "bottom-right", pattern: "tile", scale: 100 };
         assert_eq!(preview_check(true, "tile", &mark), "PASS (440x260, watermark tile)");
         assert_eq!(preview_check(false, "tile", &mark), "PASS (440x260, watermark off)");
         assert_eq!(preview_check(true, "single", &Mark { opacity: 0, ..mark }), "FAIL (watermark on, preview unmarked)");

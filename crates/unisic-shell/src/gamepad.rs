@@ -458,7 +458,7 @@ mod reader {
             }
             let connected = held.map(|h| h.is_some());
             if told != Some(connected) {
-                let names = (0..SLOTS).filter(|&i| connected[i]).map(|i| format!("Controller {}", i + 1)).collect();
+                let names = (0..SLOTS).filter(|&i| connected[i]).map(|i| unisic_i18n::arg(unisic_i18n::tr("Controller %1"), &[&(i + 1)])).collect();
                 crate::send(crate::Event::Pad(Update::Status { connected: names, blocked: Vec::new() }));
                 told = Some(connected);
             }

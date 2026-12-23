@@ -306,6 +306,22 @@ pub(crate) fn open_error(source: Sound, default_input: bool, hr: u32) -> String 
     }
 }
 
+/// Output devices recorded beside the default one, as on Linux.
+const MAX_OUTPUTS: usize = 4;
+
+/// `outputs` (id, label, bus) to record beside the output `default`: the hardware ones, the
+/// default among them, and none when that is all there is or the default is virtual.
+/// Drivers of virtual devices hang off the ROOT or SWD enumerator, hardware off its bus.
+pub(crate) fn outputs_beside(default: &str, outputs: Vec<(String, String, String)>) -> Vec<(String, String)> {
+    let hardware: Vec<_> = outputs.into_iter().filter(|(_, _, bus)| !["root", "swd"].contains(&bus.to_lowercase().as_str())).map(|(id, label, _)| (id, label)).collect();
+    if hardware.len() < 2 || !hardware.iter().any(|(id, _)| id == default) {
+        return Vec::new();
+    }
+    // The default first, so that the limit never leaves it out.
+    let (first, rest): (Vec<_>, Vec<_>) = hardware.into_iter().partition(|(id, _)| id == default);
+    first.into_iter().chain(rest).take(MAX_OUTPUTS).collect()
+}
+
 /// Process loopback arrived in Windows 10 version 2004, build 19041.
 pub(crate) fn loopback_supported(major: u32, build: u32) -> bool {
     major > 10 || (major == 10 && build >= 19041)
@@ -331,6 +347,18 @@ pub(crate) fn base_name(path: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_hardware_output_is_recorded_beside_the_default() {
+        let out = |ids: &[(&str, &str)]| ids.iter().map(|(id, bus)| (id.to_string(), id.to_uppercase(), bus.to_string())).collect::<Vec<_>>();
+        let ids = |default: &str, all: &[(&str, &str)]| outputs_beside(default, out(all)).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        let pc = [("hdmi", "HDAUDIO"), ("cable", "ROOT"), ("speakers", "HDAUDIO"), ("headset", "USB")];
+        assert_eq!(ids("speakers", &pc), ["speakers", "hdmi", "headset"]);
+        // A virtual default plays on into hardware: both would be the same sound twice.
+        assert!(ids("cable", &pc).is_empty());
+        assert!(ids("speakers", &pc[1..3]).is_empty());
+        assert!(ids("", &pc).is_empty());
+    }
 
     #[test]
     fn a_packet_is_laid_where_its_timestamp_names() {

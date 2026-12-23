@@ -7,9 +7,9 @@ mod portal;
 mod screencopy;
 mod x11;
 
-pub use kwin::{ensure_desktop_file, keep_above};
+pub use kwin::{ensure_desktop_file, keep_above, keep_place, run_script};
 
-use crate::{CaptureError, Image, Monitor, Target};
+use crate::{CaptureError, Image, Monitor, Show, Target};
 use std::time::Duration;
 use zbus::blocking::Connection;
 
@@ -72,6 +72,12 @@ impl Session {
     }
 }
 
+/// Whether KWin takes our shots. Asked once: a session does not change its compositor.
+pub fn on_kwin() -> bool {
+    static KWIN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *KWIN.get_or_init(|| Session::detect(Connection::session().ok().as_ref()).kwin)
+}
+
 fn name_has_owner(bus: &Connection, name: &str) -> bool {
     bus.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "NameHasOwner", &(name,))
         .and_then(|reply| reply.body().deserialize::<bool>())
@@ -132,7 +138,7 @@ fn outputs() -> Vec<(String, [i32; 4])> {
     }
 }
 
-pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
+pub fn capture(target: &Target, show: Show) -> Result<Image, CaptureError> {
     let outputs = outputs();
     // KWin asks where the pointer is and X11 lists its monitor first; the rest get the first.
     let first = match target {
@@ -146,7 +152,7 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
         && !outputs.iter().any(|(n, _)| n == name)
     {
         let names = outputs.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ");
-        return Err(CaptureError { tried: vec![("monitors", format!("No monitor named {name}. Connected: {names}"))] });
+        return Err(CaptureError { tried: vec![("monitors", unisic_i18n::arg(unisic_i18n::tr("No monitor named %1. Connected: %2"), &[name, &names]))] });
     }
     // The portal and GNOME Shell only know the whole desktop: one screen is cut from it.
     let (whole, screen) = match target {
@@ -157,10 +163,11 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
         Some(name) => one_screen(split(image, &outputs), name),
         None => Ok(image),
     };
+    let cursor = show.cursor;
     run(target, |bus, backend| match (bus, backend) {
         (_, Backend::Screencopy) => screencopy::capture(target, cursor),
         (Err(no_bus), _) => Err(no_bus.clone()),
-        (Ok(bus), Backend::KWin) => kwin::capture(bus, asked, cursor),
+        (Ok(bus), Backend::KWin) => kwin::capture(bus, asked, show),
         (_, Backend::Portal) => portal::capture(whole, true).and_then(|(image, dialog)| if dialog { Ok(image) } else { cut(image) }),
         (Ok(bus), Backend::Gnome) => gnome::capture(bus, whole, cursor).and_then(cut),
         (Ok(bus), Backend::Cinnamon) => gnome::capture_cinnamon(bus, whole, cursor).and_then(cut),
@@ -176,7 +183,8 @@ fn one_screen(monitors: Vec<Monitor>, name: &str) -> Result<Image, String> {
 
 /// Each monitor on its own where the backend can (KWin, wlr-screencopy); otherwise one
 /// workspace shot cut along the Wayland layout. X11 has none, so there it is one monitor.
-pub fn capture_monitors(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
+pub fn capture_monitors(show: Show) -> Result<Vec<Monitor>, CaptureError> {
+    let cursor = show.cursor;
     let outputs = outputs();
     let whole = Target::FullScreen;
     run(&whole, |bus, backend| match (bus, backend) {
@@ -187,11 +195,11 @@ pub fn capture_monitors(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
         (Ok(bus), Backend::KWin) if !outputs.is_empty() => outputs
             .iter()
             .map(|(name, geometry)| {
-                let image = kwin::capture(bus, &Target::Screen(name.clone()), cursor).map_err(|e| format!("{name}: {e}"))?;
+                let image = kwin::capture(bus, &Target::Screen(name.clone()), show).map_err(|e| format!("{name}: {e}"))?;
                 Ok(Monitor { name: name.clone(), geometry: *geometry, image })
             })
             .collect(),
-        (Ok(bus), Backend::KWin) => kwin::capture(bus, &whole, cursor).map(|image| split(image, &outputs)),
+        (Ok(bus), Backend::KWin) => kwin::capture(bus, &whole, show).map(|image| split(image, &outputs)),
         (_, Backend::Portal) => portal::capture(&whole, false).map(|(image, _)| split(image, &outputs)),
         (Ok(bus), Backend::Gnome) => gnome::capture(bus, &whole, cursor).map(|image| split(image, &outputs)),
         (Ok(bus), Backend::Cinnamon) => gnome::capture_cinnamon(bus, &whole, cursor).map(|image| split(image, &outputs)),

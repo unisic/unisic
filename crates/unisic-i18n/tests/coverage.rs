@@ -1,10 +1,10 @@
 //! Every text the converted crates hand to `tr`, `trc`, `trd` or `trn` is in the
-//! catalogues, or in i18n/port-only.txt: the texts the original does not have.
+//! catalogues, so no language shows a line of English.
 
 use std::{collections::BTreeSet, fs, path::Path};
 
 // The sources translated so far, from the workspace root.
-const CONVERTED: &[&str] = &["crates/unisic-kit/src", "crates/page-settings/src", "crates/page-history/src", "crates/page-clips/src", "crates/page-servers/src", "crates/unisic-history/src", "crates/unisic-upload/src", "crates/unisic-shell/src", "crates/unisic-settings/src", "crates/page-record/src", "crates/unisic-record/src", "crates/unisic-ocr/src", "crates/unisic-update/src", "crates/page-capture/src", "crates/page-edit/src", "crates/unisic-tools/src", "crates/unisic-annotate/src", "crates/unisic-after/src", "src"];
+const CONVERTED: &[&str] = &["crates/unisic-kit/src", "crates/page-settings/src", "crates/page-history/src", "crates/page-clips/src", "crates/page-servers/src", "crates/unisic-history/src", "crates/unisic-upload/src", "crates/unisic-shell/src", "crates/unisic-settings/src", "crates/page-record/src", "crates/unisic-record/src", "crates/unisic-ocr/src", "crates/unisic-update/src", "crates/page-capture/src", "crates/page-edit/src", "crates/unisic-tools/src", "crates/unisic-annotate/src", "crates/unisic-after/src", "crates/unisic-capture/src", "src"];
 // Not converted yet, though inside a converted crate.
 const LEFT: &[&str] = &["smoke.rs"];
 
@@ -81,10 +81,8 @@ fn the_scanner_reads_the_calls() {
 }
 
 #[test]
-fn every_translated_text_is_in_the_catalogues_or_listed_as_the_port_s_own() {
+fn every_translated_text_is_in_the_catalogues() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let listed = fs::read_to_string(root.join("i18n/port-only.txt")).unwrap();
-    let listed: BTreeSet<String> = listed.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| l.replace("\\n", "\n")).collect();
     let (mut missing, mut loose, mut used) = (BTreeSet::new(), BTreeSet::new(), 0);
     for dir in CONVERTED {
         let mut all = Vec::new();
@@ -92,21 +90,18 @@ fn every_translated_text_is_in_the_catalogues_or_listed_as_the_port_s_own() {
         for file in all {
             for (context, comment, source) in calls(&fs::read_to_string(&file).unwrap()) {
                 if unisic_i18n::known(&context, &comment, &source) {
+                    used += 1;
                     // `tr` on a text two contexts translate apart would pick neither.
                     if context.is_empty() && unisic_i18n::needs_context(&source) {
                         loose.insert(format!("{}: {source:?}", file.display()));
                     }
-                } else if listed.contains(&source) {
-                    used += 1;
                 } else {
                     missing.insert(format!("{}: {source:?}", file.display()));
                 }
             }
         }
     }
-    assert!(used + missing.len() < 400 && !CONVERTED.is_empty());
-    assert!(missing.is_empty(), "neither in the catalogues nor in i18n/port-only.txt:\n{}", missing.into_iter().collect::<Vec<_>>().join("\n"));
+    assert!(used > 0, "the scanner found no text");
+    assert!(missing.is_empty(), "not in the catalogues (i18n/unisic_*.ts):\n{}", missing.into_iter().collect::<Vec<_>>().join("\n"));
     assert!(loose.is_empty(), "needs trc, the contexts translate it apart:\n{}", loose.into_iter().collect::<Vec<_>>().join("\n"));
-    let stale: Vec<_> = listed.iter().filter(|l| unisic_i18n::known("", "", l)).collect();
-    assert!(stale.is_empty(), "listed in i18n/port-only.txt, yet the catalogues have it: {stale:?}");
 }

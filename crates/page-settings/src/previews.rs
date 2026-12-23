@@ -20,33 +20,23 @@ pub enum Tone {
 struct Pill {
     tone: Tone,
     title: &'static str,
-    detail: &'static str,
+    detail: String,
 }
 
-const PILLS: [Pill; 3] = [
-    Pill { tone: Tone::Rec, title: "Instant replay on", detail: "Keeping the last 5 min" },
-    Pill { tone: Tone::Busy, title: "Saving clip…", detail: "" },
-    Pill { tone: Tone::Ok, title: "Clip saved", detail: "Unisic_Replay_2026-05-14_21-08-33_Hades II.mp4" },
-];
+fn pills(replay_secs: i32) -> [Pill; 3] {
+    let kept = arg(trc("AppContext", "Keeping the last %1"), &[&arg(trc("AppContext", "%1 s"), &[&replay_secs])]);
+    [
+        Pill { tone: Tone::Rec, title: trc("AppContext", "Instant replay on"), detail: kept },
+        Pill { tone: Tone::Busy, title: trc("AppContext", "Saving clip…"), detail: String::new() },
+        Pill { tone: Tone::Ok, title: trc("AppContext", "Clip saved"), detail: "Unisic_Replay_2026-05-14_21-08-33_Hades II.mp4".into() },
+    ]
+}
 
 // What a pill adds around its texts: the padding, the 18 px icon and the gap.
 const PILL_CHROME: f32 = 3. * SPACING_M + 18.;
 
-impl Pill {
-    fn title(&self) -> &'static str {
-        trc("AppContext", self.title)
-    }
-
-    fn detail(&self) -> String {
-        match self.tone {
-            Tone::Rec => arg(trc("AppContext", "Keeping the last %1"), &[&arg(trc("AppContext", "%1 min"), &[&5])]),
-            _ => self.detail.to_owned(),
-        }
-    }
-}
-
 fn pill(p: &Pill, look: &str, max: f32, window: &Window) -> Div {
-    osd_pill(p.tone, p.title().into(), &p.detail(), look, max, window)
+    osd_pill(p.tone, p.title.into(), &p.detail, look, max, window)
 }
 
 /// ClipOsdPill in `look` ("pill", "compact", "dot", "tinted"), at most `max` wide: the
@@ -126,8 +116,8 @@ fn pill_widths(p: &Pill, look: &str, max: f32, window: &Window) -> (f32, f32) {
         let h = 18. + 2. * SPACING_S + 4.;
         return (h, h);
     }
-    let title = text_width(window, p.title(), FONT_M, FontWeight::SEMIBOLD, None);
-    let detail = if look == "compact" { 0. } else { text_width(window, &p.detail(), FONT_S, FontWeight::NORMAL, None) };
+    let title = text_width(window, p.title, FONT_M, FontWeight::SEMIBOLD, None);
+    let detail = if look == "compact" { 0. } else { text_width(window, &p.detail, FONT_S, FontWeight::NORMAL, None) };
     (max.min(title.max(detail).min(max - PILL_CHROME) + PILL_CHROME), title + PILL_CHROME)
 }
 
@@ -147,24 +137,25 @@ pub fn status_dot() -> Div {
 
 /// ClipOsdPreview: the indicator in its three states on a mock scene, "" for no pills,
 /// and the status dot in `dot_corner` ("" while it is off).
-pub fn clip_osd(look: &str, dot_corner: &str, window: &Window) -> Div {
+pub fn clip_osd(look: &str, dot_corner: &str, replay_secs: i32, window: &Window) -> Div {
     let each = CARD - 2. * SPACING_M;
     let max = each.min(420.);
-    let (w1, _) = pill_widths(&PILLS[0], look, max, window);
-    let (w2, _) = pill_widths(&PILLS[1], look, max, window);
-    let (_, fit3) = pill_widths(&PILLS[2], look, max, window);
+    let pills = pills(replay_secs);
+    let (w1, _) = pill_widths(&pills[0], look, max, window);
+    let (w2, _) = pill_widths(&pills[1], look, max, window);
+    let (_, fit3) = pill_widths(&pills[2], look, max, window);
     // One row when the three titles fit whole (the file name gives way), else stacked.
     let in_row = w1 + w2 + fit3 + 2. * SPACING_M <= each;
     let third = if in_row { max.min(each - w1 - w2 - 2. * SPACING_M) } else { max };
-    let pills = div()
+    let row = div()
         .flex()
         .when(!in_row, |d| d.flex_col())
         .items_center()
         .justify_center()
         .gap(px(SPACING_M))
-        .child(pill(&PILLS[0], look, max, window))
-        .child(pill(&PILLS[1], look, max, window))
-        .child(pill(&PILLS[2], look, third, window));
+        .child(pill(&pills[0], look, max, window))
+        .child(pill(&pills[1], look, max, window))
+        .child(pill(&pills[2], look, third, window));
     let dot = status_dot()
         .absolute()
         .when(dot_corner.ends_with("left"), |d| d.left(px(10.)))
@@ -191,7 +182,7 @@ pub fn clip_osd(look: &str, dot_corner: &str, window: &Window) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .when(!look.is_empty(), |d| d.child(pills))
+        .when(!look.is_empty(), |d| d.child(row))
         .when(!dot_corner.is_empty(), |d| d.child(dot))
 }
 

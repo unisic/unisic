@@ -8,7 +8,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
-    sync::{Mutex, OnceLock},
+    sync::{LazyLock, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 use unisic_i18n::tr;
@@ -32,8 +32,13 @@ fn find_in(path: Option<&OsStr>) -> Result<PathBuf, String> {
 /// read as "assume the preferred one works" so the real failure is reported by the encode.
 pub fn encoders() -> &'static HashSet<String> {
     static CACHE: OnceLock<HashSet<String>> = OnceLock::new();
+    static NONE: LazyLock<HashSet<String>> = LazyLock::new(HashSet::new);
+    if let Some(known) = CACHE.get() {
+        return known;
+    }
+    // Not remembered while it is missing: it may be installed while the app runs.
+    let Ok(ffmpeg) = find() else { return &NONE };
     CACHE.get_or_init(|| {
-        let Ok(ffmpeg) = find() else { return HashSet::new() };
         let mut command = Command::new(ffmpeg);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
@@ -65,6 +70,10 @@ impl Child {
     pub fn spawn(args: &[String], stdin: Stdio, log: &Path) -> Result<Self, String> {
         let mut command = Command::new(find()?);
         command.args(["-y", "-nostats", "-loglevel", "error"]).args(supported(args)).stdout(Stdio::null());
+        // glibc moves its mmap threshold past the first raw frame freed, and the heap then
+        // keeps every frame ever queued: 340 MB in place of 250 at 1440p. Set, it stays put.
+        #[cfg(target_os = "linux")]
+        command.env("MALLOC_MMAP_THRESHOLD_", "1048576").env("MALLOC_TRIM_THRESHOLD_", "8388608");
         Self::guard(command, "ffmpeg", stdin, log)
     }
 
@@ -227,8 +236,11 @@ impl Drop for Child {
 /// This ffmpeg's "-h long" text, asked once; empty when it cannot be run.
 fn long_help() -> &'static str {
     static CACHE: OnceLock<String> = OnceLock::new();
+    if let Some(known) = CACHE.get() {
+        return known;
+    }
+    let Ok(ffmpeg) = find() else { return "" };
     CACHE.get_or_init(|| {
-        let Ok(ffmpeg) = find() else { return String::new() };
         let mut command = Command::new(ffmpeg);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);

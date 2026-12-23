@@ -170,9 +170,9 @@ fn dev_request() -> Option<(bool, Kind, Option<u32>, Backend)> {
 const FPS: [&str; 4] = ["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 // The UComboBox and UValueCombo lists of RecordPage.qml.
 const GIF_QUALITY: &[&str] = &["Fast / small", "Balanced", "Best"];
-const GIF_MAX: &[&str] = &["0 s", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
+const GIF_MAX: &[&str] = &["No limit", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
 const VIDEO_QUALITY: &[&str] = &["25%", "40%", "50%", "60%", "75%", "90%", "100%"];
-const VIDEO_MAX: &[&str] = &["0 s", "10 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
+const VIDEO_MAX: &[&str] = &["No limit", "10 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 const REPLAY: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 
 const GIF_TIPS: [&str; 4] = [
@@ -588,7 +588,7 @@ impl Render for RecordPage {
                 Art::FullScreen,
                 SourceTile {
                     title: tr("Screen"),
-                    sub: (if gif { tr("Record a whole screen to a GIF") } else { tr("Record a whole screen to a video") }).into(),
+                    sub: (if gif { tr("Record the monitor with the mouse to a GIF") } else { tr("Record the monitor with the mouse to a video") }).into(),
                     hotkey: settings::keys(cx, if gif { "hotkeyGifScreen" } else { "hotkeyRecordScreen" }),
                     bindable: true,
                     hotkey_search: if gif { tr("GIF of the full screen") } else { tr("Video of the full screen") },
@@ -736,7 +736,7 @@ impl Render for RecordPage {
                 .child(inspector_row(
                     tr("Maximum duration"),
                     "",
-                    settings::value_combo("gif-max", cx, "gifMaxDurationSec", GIF_MAX).w(px(104.)).aria_label(tr("Maximum duration")).tip(trc("RecordPage", "0 = unlimited")),
+                    settings::value_combo("gif-max", cx, "gifMaxDurationSec", GIF_MAX).w(px(104.)).aria_label(tr("Maximum duration")),
                 ))
         } else {
             options
@@ -765,7 +765,7 @@ impl Render for RecordPage {
                 .child(inspector_row(
                     tr("Maximum duration"),
                     "",
-                    settings::value_combo("video-max", cx, "videoMaxDurationSec", VIDEO_MAX).w(px(104.)).aria_label(tr("Maximum duration")).tip(trc("RecordPage", "0 = unlimited")),
+                    settings::value_combo("video-max", cx, "videoMaxDurationSec", VIDEO_MAX).w(px(104.)).aria_label(tr("Maximum duration")),
                 ))
         };
         let options =
@@ -814,7 +814,7 @@ impl Render for RecordPage {
             };
             more.child(Self::switch_row("system-audio", tr("Record system audio"), "", "recordSystemAudio", cx))
             .child(Self::switch_row("mic", tr("Record microphone"), "", "recordMicrophone", cx))
-            .child(labeled(tr("Application audio only"), picker))
+            .child(labeled(tr("Record chosen apps"), picker))
             .child(Self::switch_row(
                 "tracks",
                 tr("Separate audio tracks"),
@@ -823,9 +823,9 @@ impl Render for RecordPage {
                 cx,
             ))
             .child(inspector_row(
-                trc("RecordPage", "Replay length"),
+                tr("Clip length"),
                 "",
-                settings::value_combo("replay", cx, "instantReplaySeconds", REPLAY).w(px(104.)).aria_label(trc("RecordPage", "Replay length")),
+                settings::value_combo("replay", cx, "instantReplaySeconds", REPLAY).w(px(104.)).aria_label(tr("Clip length")),
             ))
         };
 

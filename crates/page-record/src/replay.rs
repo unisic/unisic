@@ -9,7 +9,7 @@ use unisic_kit::{low_spec, settings, theme::*};
 use unisic_shell::Action;
 use page_capture::region::Place;
 use page_settings::previews::Tone;
-use std::{sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 use unisic_record::{
     Output, Phase, Recorder,
     audio::Audio,
@@ -24,8 +24,8 @@ pub struct Replay {
     recorder: Option<Arc<Recorder>>,
     starting: bool,
     saving: bool,
-    /// What the running ring holds: the longest of Replay length and the clip hotkeys in
-    /// use. A longer Replay length applies from its next start.
+    /// What the running ring holds: the longest of Clip length and the clip hotkeys in
+    /// use. A longer Clip length starts the ring again (`outdated`).
     ring_seconds: u32,
     /// Started by Settings::instantReplayAuto, not by the user: only such a ring is
     /// stopped when the game ends or the mode is switched off.
@@ -115,6 +115,11 @@ fn slots_need(cx: &App) -> u32 {
     used.map(|n| slot_seconds(n, cx)).max().unwrap_or(0)
 }
 
+/// How much the ring has to keep: the chosen Clip length, or a longer clip hotkey's.
+fn ring_need(cx: &App) -> u32 {
+    seconds(cx).max(slots_need(cx))
+}
+
 struct Handle(Entity<Replay>);
 
 impl Global for Handle {}
@@ -159,20 +164,38 @@ fn window_exists(pids: &[u32]) -> Result<(), String> {
 }
 
 /// What the ring takes from the settings when it starts and cannot change while it runs.
-const RING_KEYS: [&str; 9] = ["clipSystemAudio", "clipMicrophone", "clipSystemVolume", "clipMicrophoneVolume", "microphoneSource", "recordAppAudioApps", "separateAudioTracks", "clipKeystrokes", "clipSource"];
+const RING_KEYS: [&str; 11] = ["clipSystemAudio", "clipMicrophone", "clipSystemVolume", "clipMicrophoneVolume", "microphoneSource", "recordAppAudioApps", "separateAudioTracks", "clipKeystrokes", "clipSource", "videoQualityPercent", "videoEncoder"];
 
 fn ring_settings(cx: &App) -> Vec<String> {
     let mut all: Vec<String> = RING_KEYS.iter().map(|name| format!("{:?}", settings::get(cx).get(name))).collect();
     // As the ring uses it, so the mode for weaker computers applies to a running ring too.
     all.push(low_spec::effective(cx, "videoFps").to_string());
+    // The pointer as the ring draws it: a halo color means nothing while there is no halo.
+    let options = crate::options(cx);
+    all.push(format!("{:?} {:?}", options.pointer(), options.drawn_pointer(true)));
+    all.push(format!("{:?}", settings::flag(cx, "clipKeepSession").then(|| session_folder(cx))));
     all
 }
 
-/// The running ring was started with other settings, or is too short for a clip hotkey.
+/// GifRecorder::clipDirectory: the clips' folder, else the videos', else the captures'.
+fn clip_folder(cx: &App) -> Option<PathBuf> {
+    first_folder(&["clipSaveDirectory", "videoSaveDirectory"], cx)
+}
+
+/// GifRecorder::sessionDirectory: the sessions' folder, else the clips'.
+fn session_folder(cx: &App) -> Option<PathBuf> {
+    first_folder(&["clipSessionDirectory", "clipSaveDirectory", "videoSaveDirectory"], cx)
+}
+
+fn first_folder(names: &[&str], cx: &App) -> Option<PathBuf> {
+    names.iter().map(|name| settings::text(cx, name).trim().to_string()).find(|d| !d.is_empty()).map(PathBuf::from).or_else(unisic_capture::default_folder)
+}
+
+/// The running ring was started with other settings, or is too short for the clips now asked for.
 /// Not one that is ending: it was stopped, and writing a kept session takes a while.
 fn outdated(r: &Replay, cx: &App) -> bool {
     let ending = r.recorder.as_ref().is_some_and(|recorder| matches!(recorder.phase(), Phase::Encoding | Phase::Done));
-    !ending && (ring_settings(cx) != r.started_with || slots_need(cx) > r.ring_seconds)
+    !ending && (ring_settings(cx) != r.started_with || ring_need(cx) > r.ring_seconds)
 }
 
 /// A setting the running ring was started with changed: the ring starts again with it once
@@ -216,7 +239,12 @@ pub fn settings_changed(cx: &mut App) {
 
 /// Clips take the window in front, no game runs to take instead, and Unisic is in front.
 fn ours_in_front(cx: &mut App) -> bool {
-    settings::text(cx, "clipSource") == "window" && dev_area().is_none() && game::current(cx).is_none_or(|g| g.pid == 0) && cx.active_window().is_some()
+    waits_for_window(cx) && cx.active_window().is_some()
+}
+
+/// The ring records the window in front: it starts again only once that is not Unisic.
+pub fn waits_for_window(cx: &mut App) -> bool {
+    settings::text(cx, "clipSource") == "window" && dev_area().is_none() && game::current(cx).is_none_or(|g| g.pid == 0)
 }
 
 /// The user's start.
@@ -276,13 +304,10 @@ fn begin(auto: bool, cx: &mut App) {
     };
     crate::warn_silent_mic(&options.audio, cx);
     options.keystrokes = settings::flag(cx, "clipKeystrokes");
-    options.replay_secs = options.replay_secs.max(slots_need(cx));
-    // GifRecorder::sessionDirectory: the sessions' folder, else the clips'.
+    options.replay_secs = ring_need(cx);
     let keep_session = settings::flag(cx, "clipKeepSession");
-    let sessions = Some(settings::text(cx, "clipSessionDirectory").trim().to_string()).filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
+    let (clips, sessions) = (clip_folder(cx), session_folder(cx));
     let seconds = if keep_session { 3600 } else { options.replay_secs };
-    // GifRecorder::clipDirectory: the clips' folder, else the videos', else the captures'.
-    let clips = ["clipSaveDirectory", "videoSaveDirectory"].iter().map(|name| settings::text(cx, name)).find(|d| !d.is_empty()).map(std::path::PathBuf::from);
     cx.spawn(async move |cx| {
         let started = async {
             let monitors = cx.background_spawn(async { crate::session::screens() }).await?;
@@ -316,10 +341,10 @@ fn begin(auto: bool, cx: &mut App) {
                     }
                 };
             }
-            let clips = clips.or_else(unisic_capture::default_folder).ok_or("no pictures folder")?;
+            let clips = clips.ok_or("no pictures folder")?;
             let (cursor, fps) = (options.pointer(), options.fps(Output::Replay));
             let mut options = options;
-            options.keep_session = keep_session.then(|| sessions.unwrap_or_else(|| clips.clone()));
+            options.keep_session = sessions.filter(|_| keep_session);
             let screen = match &target {
                 Target::Area { rect, screen, .. } if rect == screen => Some(*screen),
                 _ => None,
@@ -352,6 +377,12 @@ fn begin(auto: bool, cx: &mut App) {
             }
             cx.notify();
         });
+        // A setting changed while the source opened had no ring to restart yet.
+        cx.update(|cx| {
+            if replay.read(cx).stops == stops {
+                settings_changed(cx);
+            }
+        });
         while recorder.phase() == Phase::Starting {
             cx.background_executor().timer(Duration::from_millis(30)).await;
         }
@@ -369,7 +400,7 @@ fn begin(auto: bool, cx: &mut App) {
                 return;
             }
             let secs = self::seconds(cx);
-            let length = if secs < 60 { arg(tr("%1 s"), &[&secs]) } else { arg(tr("%1 min"), &[&(secs / 60)]) };
+            let length = arg(tr("%1 s"), &[&secs]);
             let keys = settings::keys(cx, "hotkeyInstantReplay");
             let detail = if keys.is_empty() {
                 arg(tr("Keeping the last %1"), &[&length])
@@ -459,7 +490,7 @@ pub fn stop(cx: &mut App) {
     });
 }
 
-/// Saves a clip of Replay length.
+/// Saves a clip of Clip length.
 pub fn save(cx: &mut App) {
     save_last(seconds(cx), cx)
 }
@@ -470,6 +501,8 @@ pub(crate) fn save_last(seconds: u32, cx: &mut App) {
     let Some(recorder) = replay.read(cx).recorder.clone() else { return show_toast(tr("Start instant replay first"), cx) };
     let seconds = seconds.min(replay.read(cx).ring_seconds);
     let game = game::name(cx);
+    // Read now, not when the ring started: a folder chosen since takes the next clip.
+    let Some(folder) = clip_folder(cx) else { return show_error("no pictures folder", cx) };
     if replay.read(cx).saving {
         return;
     }
@@ -484,7 +517,7 @@ pub(crate) fn save_last(seconds: u32, cx: &mut App) {
         let saved = cx
             .background_spawn(async move {
                 let _save = crate::saves::Save::begin();
-                recorder.save_replay(&game, seconds)
+                recorder.save_replay(&game, seconds, &folder)
             })
             .await;
         cx.update(|cx| {
@@ -568,6 +601,48 @@ mod tests {
             // `changes` past the pending change's own number ends its wait too.
             assert!(!r.restart && r.changes != 1);
         });
+    }
+
+    #[gpui::test]
+    fn a_longer_replay_length_restarts_the_ring_and_a_shorter_one_does_not(cx: &mut gpui::TestAppContext) {
+        let _turn = crate::stamp::TURN.lock().unwrap();
+        let file = std::env::temp_dir().join(format!("unisic-replay-length-{}.conf", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(file.clone()));
+            settings::set(cx, "instantReplaySeconds", 30);
+            let replay = replay(cx);
+            let started_with = ring_settings(cx);
+            replay.update(cx, |r, _| (r.started_with, r.ring_seconds) = (started_with, 30));
+            assert!(!outdated(replay.read(cx), cx));
+            settings::set(cx, "instantReplaySeconds", 60);
+            assert!(outdated(replay.read(cx), cx));
+            settings::set(cx, "instantReplaySeconds", 15);
+            assert!(!outdated(replay.read(cx), cx));
+            assert_eq!(replay.read(cx).clip_seconds(cx), 15);
+            // What the ring reads once at its start restarts it, what it does not use does not.
+            for (name, value, restarts) in [
+                ("cursorHighlightColor", "#00ff00", false),
+                ("includeCursor", "true", true),
+                ("cursorHighlight", "true", true),
+                ("cursorHighlightColor", "#0000ff", true),
+                ("videoQualityPercent", "71", true),
+                ("videoEncoder", "software", true),
+                ("clipSessionDirectory", "/a", false),
+                ("clipKeepSession", "true", true),
+                ("clipSessionDirectory", "/b", true),
+                ("clipSaveDirectory", "/c", false),
+                ("gifFps", "20", false),
+            ] {
+                let was = ring_settings(cx);
+                replay.update(cx, |r, _| r.started_with = was);
+                settings::update(cx, |s| s.set(name, value.into()));
+                assert_eq!(outdated(replay.read(cx), cx), restarts, "{name}");
+            }
+            // The next clip goes to the folder chosen now.
+            assert_eq!(clip_folder(cx), Some("/c".into()));
+        });
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

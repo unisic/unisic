@@ -9,14 +9,16 @@ fn every_catalogue_parses_and_keeps_its_placeholders() {
             "zh_CN" => 1,
             _ => 2,
         };
-        // 2542 finished entries each, 7 of them plurals; lrelease drops the vanished ones.
+        // 2538 finished entries each, 7 of them plurals; lrelease drops the vanished ones.
+        // The port's own 243 (242 in the context UnisicGpui) stand in every file but the English one.
+        let finished = if code == "en" { 2538 } else { 2781 };
         let dropped = if code == "zh_CN" { 122 } else { 221 };
-        assert_eq!(line, format!("catalogue {code} finished=2542 unfinished=0 dropped={dropped} plural=7 forms={forms}"));
+        assert_eq!(line, format!("catalogue {code} finished={finished} unfinished=0 dropped={dropped} plural=7 forms={forms}"));
     }
     // A translation names the %1, %2 and %n of its source, no more and no fewer.
     assert_eq!(REPORT.lines().filter(|l| l.starts_with("placeholders ")).collect::<Vec<_>>(), Vec::<&str>::new());
-    assert!(REPORT.lines().any(|l| l == "keys 2331 ambiguous 35"), "{REPORT}");
-    assert_eq!(KEYS.len(), 8 * 2331);
+    assert!(REPORT.lines().any(|l| l == "keys 2565 ambiguous 33"), "{REPORT}");
+    assert_eq!(KEYS.len(), 8 * 2565);
 }
 
 #[test]
@@ -29,13 +31,13 @@ fn a_source_is_translated_by_its_text_and_where_needed_its_context() {
     assert_eq!((t("en", "", "Quit"), t("en", "", "%n shape(s)")), (None, Some("%n shape\0%n shapes")));
     // "Off" is one of the 36 sources whose translation depends on the context.
     assert!(needs_context("Off") && !needs_context("Quit"));
-    assert_eq!((t("pl", "", "Off"), t("pl", "CapturePage", "Off"), t("pl", "SettingsPage", "Off")), (None, Some("Brak"), Some("Wyłącz")));
+    assert_eq!((t("pl", "", "Off"), t("pl", "CapturePage", "Off"), t("pl", "SettingsPage", "Off")), (None, Some("Brak"), Some("Wyłączone")));
     // A context is no obstacle to a source that needs none.
     assert_eq!(t("pl", "SettingsPage", "Quit"), Some("Zakończ"));
     // qsTr's comment tells two entries of one context apart; without one of its own a
     // comment falls back to the plain entry.
-    let d = |comment| translation_in("pl", "HeaderSearch", comment, "Capture");
-    assert_eq!((d(""), d("Settings category"), d("no such comment")), (Some("Przechwyć"), Some("Przechwytywanie"), Some("Przechwyć")));
+    let d = |comment| translation_in("es", "HeaderSearch", comment, "Capture");
+    assert_eq!((d(""), d("Settings category"), d("no such comment")), (Some("Capturar"), Some("Captura"), Some("Capturar")));
     // No entry, no language: the source.
     assert_eq!((t("pl", "", "A text of the port"), t("xx", "", "Quit")), (None, None));
     assert!(known("", "", "Quit") && known("SettingsPage", "", "Off") && !known("", "", "Off") && !known("", "", "A text of the port"));
@@ -111,8 +113,9 @@ fn a_change_of_language_acts_on_the_next_lookup() {
     assert_eq!((language(), tr("Quit"), trn("%n shape(s)", 1)), ("", "Quit", "1 shape(s)".to_owned()));
     set_language("pl");
     assert_eq!((language(), tr("Quit"), trc("CapturePage", "Off"), tr("A text of the port")), ("pl", "Zakończ", "Brak", "A text of the port"));
-    assert_eq!(trd("HeaderSearch", "Settings category", "Capture"), "Przechwytywanie");
     assert_eq!(trn("%n shape(s)", 5), "5 kształtów");
+    set_language("es");
+    assert_eq!(trd("HeaderSearch", "Settings category", "Capture"), "Captura");
     set_language("ru");
     assert_eq!(tr("Quit"), "Выход");
     set_language("en");

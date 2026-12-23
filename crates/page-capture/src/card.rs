@@ -203,14 +203,16 @@ fn card_size(style: &str) -> (f32, f32) {
     }
 }
 
-/// Closes the card, if one is up. Not from inside the card: it closes itself.
-pub fn dismiss(cx: &mut App) {
+/// Closes the card, true if one was up. Not from inside the card: it closes itself.
+pub fn dismiss(cx: &mut App) -> bool {
     let shown = cx.default_global::<Shown>();
+    let up = shown.0.is_some() || shown.1.is_some();
     // Dropped, its loop ends and the helper with it.
     shown.1 = None;
     if let Some(window) = shown.0.take().and_then(|w| w.downcast::<Card>()) {
         let _ = window.update(cx, |card, window, cx| card.close(window, cx));
     }
+    up
 }
 
 /// The action order of the card on screen, None while none is up.
@@ -1088,6 +1090,8 @@ impl Render for Card {
                 .overflow_hidden()
                 .child(elide_middle(window, &line, width, FONT_S, FontWeight::NORMAL, None))
         };
+        // Over the thumbnail: the picture under a button must not take its press as a click.
+        let own_press = |d: gpui::Div| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let secondary: gpui::Hsla = TEXT_SECONDARY.into();
         let still = self.kind() == "image";
         // A recording has no floating preview: a click sends it elsewhere (see `open`).
@@ -1240,7 +1244,7 @@ impl Render for Card {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(self.actions(30., 16., 1., cx)),
+                            .child(own_press(self.actions(30., 16., 1., cx))),
                     )
                 })
                 .child(
@@ -1361,7 +1365,7 @@ impl Render for Card {
                 cx.notify();
             }))
             .child(body)
-            .when(corner_close, |d| d.child(div().absolute().top(px(3.)).right(px(3.)).child(close(24., 12., cx))))
+            .when(corner_close, |d| d.child(own_press(div().absolute().top(px(3.)).right(px(3.))).child(close(24., 12., cx))))
             .children(drain.map(|drain| {
                 // The bottom border of a card-shaped layer, over the card's own border: it runs
                 // along the edge and bends with both corners. A clip cut to the drain's width
@@ -1484,16 +1488,15 @@ fn waits(hovered: bool, exited: Option<Instant>, dragging: bool, held: bool, now
 mod tests {
     use super::*;
 
-    #[gpui::test]
-    fn the_servers_menu_is_a_popup_of_the_card_that_holds_the_countdown_until_it_closes(cx: &mut gpui::TestAppContext) {
+    fn card(style: &str, cx: &mut gpui::Context<Card>) -> Card {
         let history = cx.new(|_| Vec::new());
         let thumb = Arc::new(RenderImage::new([Frame::new((*dev_image()).clone())]));
         let capture = Capture { image: dev_image(), file: None, entry: None, name: String::new() };
-        let (card, cx) = cx.add_window_view(|_, _| Card {
+        Card {
             capture,
             history,
             thumb,
-            style: "casual".into(),
+            style: style.into(),
             hidden: String::new(),
             order: String::new(),
             hide: Some((Duration::from_secs(6), Duration::from_secs(6))),
@@ -1508,7 +1511,26 @@ mod tests {
             popup: None,
             can_pick: true,
             remote: None,
-        });
+        }
+    }
+
+    // The X lies on the picture, whose own click opens the editor.
+    #[gpui::test]
+    fn the_x_over_the_thumbnail_closes_the_card_and_opens_nothing(cx: &mut gpui::TestAppContext) {
+        let (card, cx) = cx.add_window_view(|_, cx| card("thumbnail", cx));
+        cx.run_until_parked();
+        let at = point(px(PAD + card_size("thumbnail").0 - 16.), px(PAD + 16.));
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        cx.simulate_mouse_down(at, MouseButton::Left, gpui::Modifiers::none());
+        assert!(!card.read_with(cx, |card, _| card.dragging), "the picture took the press");
+        cx.simulate_mouse_up(at, MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(cx.cx.update(|cx| cx.windows().len()), 0);
+    }
+
+    #[gpui::test]
+    fn the_servers_menu_is_a_popup_of_the_card_that_holds_the_countdown_until_it_closes(cx: &mut gpui::TestAppContext) {
+        let (card, cx) = cx.add_window_view(|_, cx| card("casual", cx));
         cx.run_until_parked();
         let open = |cx: &mut gpui::VisualTestContext| {
             card.update_in(cx, |card, window, cx| card.servers_menu(vec!["Imgur".into(), "Mine".into()], point(px(300.), px(60.)), window, cx));

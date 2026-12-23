@@ -411,6 +411,14 @@ pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool) -> Result<(Plan, Vec<
     };
     if audio.system {
         add(Capture::open(Sound::System, "")?, tr("System audio").into(), gain(audio.system_volume), true, true);
+        // An application can play to another output than the default one.
+        for (id, label) in crate::win::audio::other_outputs() {
+            // One that does not open costs its own sound, not the recording.
+            match Capture::open(Sound::System, &id) {
+                Ok(capture) => add(capture, format!("{} ({label})", tr("System audio")), gain(audio.system_volume), true, !by_app),
+                Err(e) => unisic_log::error(format_args!("the sound of {label} is not recorded: {e}")),
+            }
+        }
     }
     if audio.microphone {
         add(Capture::open(Sound::Microphone, &audio.mic_source)?, tr("Microphone").into(), gain(audio.mic_volume), true, true);
@@ -535,8 +543,9 @@ fn lay(mut plan: Plan, inputs: Vec<Input>, separate_tracks: bool, shortest_buf: 
     if separate || inputs.iter().any(|i| !i.fifo) {
         push(&mut plan.output, &["-shortest"]);
         if shortest_buf {
-            // The default sync queue holds 10 s of raw frames, gigabytes at 1440p.
-            push(&mut plan.output, &["-shortest_buf_duration", "0.5"]);
+            // How long raw frames wait for sound that is late: 10 s by default, gigabytes at
+            // 1440p. A FLAC frame is 0.096 s, so less than this would let the picture run ahead.
+            push(&mut plan.output, &["-shortest_buf_duration", "0.1"]);
         }
     }
     plan
@@ -641,7 +650,7 @@ mod tests {
         // One output: its monitor; none known: the default output's.
         let system = plan(&Audio { system: true, ..Default::default() }, &two_outputs()[..1], true, dir, true);
         assert_eq!(system.inputs.join(" "), "-f pulse -thread_queue_size 1024 -i speakers.monitor");
-        assert_eq!(system.output.join(" "), "-map 1:a -metadata:s:a:0 title=System audio -c:a flac -shortest -shortest_buf_duration 0.5");
+        assert_eq!(system.output.join(" "), "-map 1:a -metadata:s:a:0 title=System audio -c:a flac -shortest -shortest_buf_duration 0.1");
         assert_eq!((system.filters.len(), system.tracks.titles.as_slice()), (0, &["System audio".to_string()][..]));
         assert!(plan(&Audio { system: true, ..Default::default() }, &[], true, dir, true).inputs.join(" ").ends_with("-i @DEFAULT_MONITOR@"));
 
@@ -665,7 +674,7 @@ mod tests {
         assert_eq!(stems.tracks.titles, ["Mix", "System audio", ""]);
         assert_eq!(stems.tracks.first_slot, Some(2));
         assert_eq!(stems.filters, ["[2:a]apad,asplit=2[m2][s2]", "[1:a][m2]amix=inputs=2:duration=longest:normalize=0[mix]"]);
-        assert_eq!(stems.output.join(" "), "-map [mix] -metadata:s:a:0 title=Mix -map 1:a -metadata:s:a:1 title=System audio -map [s2] -c:a flac -shortest -shortest_buf_duration 0.5");
+        assert_eq!(stems.output.join(" "), "-map [mix] -metadata:s:a:0 title=Mix -map 1:a -metadata:s:a:1 title=System audio -map [s2] -c:a flac -shortest -shortest_buf_duration 0.1");
     }
 
     // Witcher on the speakers, the voice chat on the headphones: the mix hears both devices,

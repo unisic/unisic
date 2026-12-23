@@ -6,9 +6,8 @@
 // COSMIC and Singularity (labwc) are files we rewrite, GNOME, Cinnamon and Xfce go
 // through gsettings and xfconf-query. Everything else gets copy-paste text.
 //
-// Ours are told apart by "unisic-gpui": the original marks its entries with "unisic"
-// and both programs may sit in one store. We never strip the original's entries; the
-// original, matching on "unisic" alone, does strip ours when it installs.
+// Ours are told apart by "unisic", as in the original, whose entries this app replaces.
+// A debug build takes only "unisic-gpui": it runs beside an installed Unisic.
 
 use unisic_i18n::{arg, tr, trc, trn};
 use crate::{Action, Shell};
@@ -23,8 +22,11 @@ use unisic_kit::kit::{Variant, button, icon, surface_card};
 use unisic_kit::theme::*;
 
 const MARKER: &str = " --hotkey ";
-const OURS: &str = "unisic-gpui";
+const BESIDE: bool = cfg!(all(debug_assertions, not(test)));
+const OURS: &str = if BESIDE { "unisic-gpui" } else { "unisic" };
+/// The ids we write, and what an id holds that we replace.
 const ID_PREFIX: &str = "unisic-gpui-";
+const ID_OURS: &str = if BESIDE { ID_PREFIX } else { "unisic-" };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Backend {
@@ -196,7 +198,7 @@ fn read(path: &Path) -> String {
 /// read is an error, never replaced by our entries alone.
 fn read_existing(path: &Path) -> Result<String, Outcome> {
     match std::fs::read_to_string(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Outcome { error: format!("Could not read {}", path.display()), ..Default::default() }),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Outcome { error: arg(tr("Could not read %1"), &[&path.display()]), ..Default::default() }),
         text => Ok(text.unwrap_or_default()),
     }
 }
@@ -208,7 +210,7 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
         .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|()| std::fs::write(&tmp, text))
         .and_then(|()| std::fs::rename(&tmp, path))
-        .map_err(|_| format!("Could not write {}", path.display()))
+        .map_err(|_| arg(tr("Could not write %1"), &[&path.display()]))
 }
 
 fn rewritten(path: &Path, text: &str) -> Outcome {
@@ -240,7 +242,7 @@ fn cosmic_entry(c: &Chord, command: &str) -> String {
 fn cosmic_strip_ours(text: &str) -> String {
     static ENTRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\([^()]*\)\s*:\s*Spawn\(\s*"[^"]*--hotkey[^"]*"\s*\)\s*,?"#).unwrap());
     static BLANKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[ \t]*\n([ \t]*\n)+").unwrap());
-    let kept = ENTRY.replace_all(text, |m: &regex::Captures| if m[0].contains(OURS) { String::new() } else { m[0].to_string() });
+    let kept = ENTRY.replace_all(text, |m: &regex::Captures| if is_ours(&m[0]) { String::new() } else { m[0].to_string() });
     BLANKS.replace_all(&kept, "\n\n").into_owned()
 }
 
@@ -387,7 +389,7 @@ fn gsettings_kept(p: &Profile, run: &mut Run) -> Result<Vec<String>, String> {
     let list = run("gsettings", &["get", p.list_schema, p.list_key]).ok_or_else(failed)?;
     let mut kept = Vec::new();
     for item in parse_gsettings_array(&list) {
-        if item.contains(ID_PREFIX) {
+        if item.contains(ID_OURS) {
             let path = if p.list_stores_paths { item } else { format!("{}{item}/", p.path_base) };
             run("gsettings", &["reset-recursively", &format!("{}:{path}", p.reloc_schema)]);
         } else {
@@ -576,7 +578,7 @@ fn strip_file(path: &Path, strip: fn(&str) -> String) -> Outcome {
     }
     match std::fs::read_to_string(path) {
         Ok(text) => rewritten(path, &strip(&text)),
-        Err(_) => Outcome { error: format!("Could not read {}", path.display()), ..Default::default() },
+        Err(_) => Outcome { error: arg(tr("Could not read %1"), &[&path.display()]), ..Default::default() },
     }
 }
 
@@ -646,34 +648,56 @@ fn present_in(b: Backend, config: &Path) -> bool {
     b == Backend::Singularity && is_ours(&read(&labwc_path(config)))
 }
 
-fn manual_where(b: Backend) -> &'static str {
+/// The store runs a program other than `exe` for us: the original's entries, or ours from
+/// before this program moved.
+fn foreign_in(b: Backend, exe: &str, config: &Path, run: &mut Run) -> bool {
+    let command = hotkey_command(exe, "");
+    let other = |text: &str| text.lines().any(|line| is_ours(line) && !line.contains(&command));
+    let listed = |p: &Profile, run: &mut Run| {
+        let list = run("gsettings", &["get", p.list_schema, p.list_key]).unwrap_or_default();
+        parse_gsettings_array(&list).iter().any(|item| item.contains(ID_OURS) && !item.contains(ID_PREFIX))
+    };
     match b {
+        Backend::Cosmic => other(&read(&cosmic_path(config)).replace("\\\"", "\"").replace("\\\\", "\\")),
+        Backend::Singularity => other(&read(&labwc_path(config)).replace("&quot;", "\"").replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")),
+        Backend::Gnome => listed(&GNOME, run),
+        Backend::Cinnamon => listed(&CINNAMON, run),
+        Backend::Xfce => other(&run("xfconf-query", &["-c", XFCE_CHANNEL, "-l", "-v"]).unwrap_or_default()),
+        Backend::Manual => false,
+    }
+}
+
+fn manual_where(b: Backend) -> String {
+    let text = match b {
         Backend::Singularity => {
-            "Singularity: add each command as a <keybind> inside <keyboard> in ~/.config/labwc/rc.xml, e.g.\n\n\
-             ```\n<keybind key=\"W-S-s\"><action name=\"Execute\"><command>unisic-gpui --hotkey capture-region</command></action></keybind>\n```\n\n\
-             then run `labwc --reconfigure`. Note: Singularity rewrites this file when you edit its own shortcuts, so prefer the automatic setup above."
+            return format!(
+                "{}\n\n```\n<keybind key=\"W-S-s\"><action name=\"Execute\"><command>unisic-gpui --hotkey capture-region</command></action></keybind>\n```\n\n{}",
+                tr("Singularity: add each command as a <keybind> inside <keyboard> in ~/.config/labwc/rc.xml, e.g."),
+                tr("then run `labwc --reconfigure`. Note: Singularity rewrites this file when you edit its own shortcuts, so prefer the automatic setup above."),
+            );
         }
-        Backend::Cosmic => "COSMIC: Settings → Keyboard → Custom shortcuts → Add shortcut, one per command.",
-        Backend::Gnome => "GNOME: Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, one per command.",
-        Backend::Cinnamon => "Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts → Add custom shortcut, one per command.",
-        Backend::Xfce => "Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.",
+        Backend::Cosmic => tr("COSMIC: Settings → Keyboard → Custom shortcuts → Add shortcut, one per command."),
+        Backend::Gnome => tr("GNOME: Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, one per command."),
+        Backend::Cinnamon => tr("Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts → Add custom shortcut, one per command."),
+        Backend::Xfce => tr("Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command."),
         Backend::Manual => {
             "niri (config.kdl):\n\n\
              ```\nbinds {\n    Mod+Shift+S { spawn \"unisic-gpui\" \"--hotkey\" \"capture-region\"; }\n}\n```\n\n\
              Hyprland (hyprland.conf): `bind = SUPER SHIFT, S, exec, unisic-gpui --hotkey capture-region`\n\
              sway (config): `bindsym $mod+Shift+s exec unisic-gpui --hotkey capture-region`"
         }
-    }
+    };
+    text.to_owned()
 }
 
 /// The commands and where this desktop wants them, as the original's Markdown.
 pub fn manual_text(b: Backend, bindings: &[Binding]) -> String {
     let mut out = String::from("```\n");
     for bind in bindings {
-        let key = if bind.portable.trim().is_empty() { "(unset)" } else { &bind.portable };
+        let key = if bind.portable.trim().is_empty() { tr("(unset)") } else { &bind.portable };
         out += &format!("{}    # {} - {key}\n", bind.command, bind.name);
     }
-    out + "```\n\n" + manual_where(b)
+    out + "```\n\n" + &manual_where(b)
 }
 
 // ---------------------------------------------------------------- this desktop
@@ -686,8 +710,8 @@ pub fn backend() -> Backend {
     detect(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(), have_tool)
 }
 
-/// Blocking: every caller is a button, and these tools answer well under a second.
-fn run_tool(program: &str, args: &[&str]) -> Option<String> {
+/// Blocking, 5 s at most: these tools answer well under a second.
+pub(crate) fn run_tool(program: &str, args: &[&str]) -> Option<String> {
     use std::{io::Read, process::Stdio};
     let mut child = std::process::Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdout = child.stdout.take()?;
@@ -857,6 +881,27 @@ fn remove_now(cx: &mut App) {
     crate::toast(arg(tr("Removed Unisic shortcuts from %1"), &[&b.desktop_name()]), cx);
 }
 
+/// The shortcuts the user gave the original in this desktop's settings run this app from
+/// now on. Asked at every start, as the original can put its own back.
+pub(crate) fn adopt(cx: &mut App) {
+    let b = backend();
+    if !crate::replace::wanted() || !crate::desktop_enabled("hotkeys") || !b.auto_installable() {
+        return;
+    }
+    let bindings = bindings(cx);
+    let exe = unisic_update::stage::launcher().to_string_lossy().into_owned();
+    let done = cx.background_spawn(async move { foreign_in(b, &exe, &config_dir(), &mut run_tool).then(|| install(b, &bindings)) });
+    cx.spawn(async move |cx| match done.await {
+        Some(r) if r.ok => cx.update(|cx| {
+            cx.global_mut::<Shell>().shortcuts_installed = true;
+            crate::save(cx);
+        }),
+        Some(r) => eprintln!("unisic-gpui: the original's shortcuts in {}: {}", b.desktop_name(), r.error),
+        None => {}
+    })
+    .detach();
+}
+
 /// The overwrites in a row before this one: a restore that held for `held` ended the row
 /// when that is longer than a desktop answering our write takes.
 fn in_a_row(misses: u32, held: Duration) -> u32 {
@@ -910,7 +955,7 @@ fn small(text: impl Into<gpui::SharedString>, color: impl Into<gpui::Hsla>) -> D
     div().w_full().text_size(px(FONT_S)).text_color(color.into()).child(text.into())
 }
 
-/// The "Global hotkeys" group: how keys are bound here, the button, what an edit does.
+/// The "Global shortcuts" group: how keys are bound here, the button, what an edit does.
 pub fn head(cx: &App) -> Div {
     use crate::hotkeys::Backend as Keys;
     let backend = cx.try_global::<Shell>().map_or(Keys::None, |s| s.hotkeys.backend);
@@ -1125,6 +1170,8 @@ mod tests {
 
     #[test]
     fn an_unreadable_store_is_left_alone() {
+        // Another test in this binary may set the system's language first: pin one.
+        unisic_i18n::set_language("en");
         let config = temp("unreadable");
         for (backend, path) in [(Backend::Cosmic, cosmic_path(&config)), (Backend::Singularity, labwc_path(&config))] {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1151,13 +1198,12 @@ mod tests {
     fn cosmic_remove_clears_ours_and_keeps_the_rest() {
         let config = temp("cosmic-remove");
         let path = cosmic_path(&config);
-        // The user's own shortcut and the original Unisic's: neither is ours.
+        // The user's own shortcut stays, the original Unisic's is replaced.
         seed(&path, "{\n    (modifiers: [Super], key: \"t\"): System(Terminal),\n    (modifiers: [Super], key: \"u\"): Spawn(\"/usr/bin/unisic --hotkey capture-region\"),\n}\n");
         assert!(install_in(Backend::Cosmic, &sample(), &config, &mut no_tools).ok);
         assert!(remove_in(Backend::Cosmic, &config, &mut no_tools).ok);
         let text = read(&path);
-        assert!(text.contains("System(Terminal)") && text.contains("/usr/bin/unisic --hotkey capture-region"));
-        assert!(!text.contains(OURS));
+        assert!(text.contains("System(Terminal)") && !text.contains(OURS));
     }
 
     #[test]
@@ -1227,9 +1273,8 @@ mod tests {
         // The self-closing bind must not be read as the start of ours.
         let text = "  <keybind key=\"A-1\" />\n  <keybind key=\"W-s\"><action name=\"Execute\"><command>unisic-gpui --hotkey x</command></action></keybind>\n  <keybindx/>\n";
         assert_eq!(labwc_strip_ours(text), "  <keybind key=\"A-1\" />\n  <keybindx/>\n");
-        // The original's own entry is not ours.
-        let theirs = "<keybind key=\"W-s\"><action name=\"Execute\"><command>unisic --hotkey x</command></action></keybind>\n";
-        assert_eq!(labwc_strip_ours(theirs), theirs);
+        // The original's entry is replaced as well.
+        assert_eq!(labwc_strip_ours("<keybind key=\"W-s\"><action name=\"Execute\"><command>unisic --hotkey x</command></action></keybind>\n"), "");
     }
 
     #[test]
@@ -1287,8 +1332,9 @@ mod tests {
         let reloc = GNOME.reloc_schema;
         let expected = [
             "gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings".to_string(),
-            // Only our leftover is reset: the user's and the original Unisic's stay.
+            // Our leftover and the original Unisic's entry are reset, the user's stays.
             format!("gsettings reset-recursively {reloc}:/org/gnome/custom/unisic-gpui-old-0/"),
+            format!("gsettings reset-recursively {reloc}:/org/gnome/custom/unisic-capture-region-0/"),
             format!("gsettings set {reloc}:{base}unisic-gpui-capture-region-0/ name 'Unisic: Region'"),
             format!("gsettings set {reloc}:{base}unisic-gpui-capture-region-0/ command '/usr/bin/unisic-gpui --hotkey capture-region'"),
             format!("gsettings set {reloc}:{base}unisic-gpui-capture-region-0/ binding '<Super><Shift>1'"),
@@ -1296,7 +1342,7 @@ mod tests {
             format!("gsettings set {reloc}:{base}unisic-gpui-capture-region-1/ command '/usr/bin/unisic-gpui --hotkey capture-region'"),
             format!("gsettings set {reloc}:{base}unisic-gpui-capture-region-1/ binding 'Print'"),
             format!(
-                "gsettings set org.gnome.settings-daemon.plugins.media-keys custom-keybindings ['/org/gnome/custom/user0/', '/org/gnome/custom/unisic-capture-region-0/', '{base}unisic-gpui-capture-region-0/', '{base}unisic-gpui-capture-region-1/']"
+                "gsettings set org.gnome.settings-daemon.plugins.media-keys custom-keybindings ['/org/gnome/custom/user0/', '{base}unisic-gpui-capture-region-0/', '{base}unisic-gpui-capture-region-1/']"
             ),
         ];
         let writes: Vec<&String> = calls.iter().filter(|c| !c.contains("list-recursively")).collect();
@@ -1349,10 +1395,31 @@ mod tests {
             calls,
             [
                 "xfconf-query -c xfce4-keyboard-shortcuts -l -v",
+                "xfconf-query -c xfce4-keyboard-shortcuts -p /commands/custom/<Super>u -r",
                 "xfconf-query -c xfce4-keyboard-shortcuts -p /commands/custom/Print -r",
                 "xfconf-query -c xfce4-keyboard-shortcuts -p /commands/custom/<Super><Shift>s -n -t string -s /usr/bin/unisic-gpui --hotkey capture-region",
             ]
         );
+    }
+
+    #[test]
+    fn only_another_programs_entries_are_taken_over() {
+        let config = temp("foreign");
+        let (theirs, ours) = ("/usr/bin/unisic", "/opt/my apps/unisic_test.appimage");
+        let own = |id: &str| Binding { command: hotkey_command(ours, id), ..bind(id, id, "Print") };
+        let old = |id: &str| Binding { command: hotkey_command(theirs, id), ..bind(id, id, "Print") };
+        for b in [Backend::Cosmic, Backend::Singularity] {
+            assert!(!foreign_in(b, ours, &config, &mut no_tools), "{b:?}: no file");
+            assert!(install_in(b, &[old("measure")], &config, &mut no_tools).ok);
+            assert!(foreign_in(b, ours, &config, &mut no_tools), "{b:?}");
+            assert!(install_in(b, &[own("measure")], &config, &mut no_tools).ok);
+            assert!(!foreign_in(b, ours, &config, &mut no_tools), "{b:?}: taken over");
+        }
+        let gnome = |list: &'static str| foreign_in(Backend::Gnome, ours, &config, &mut |_, _| Some(list.into()));
+        assert!(gnome("['/x/custom0/', '/x/unisic-measure-0/']"));
+        assert!(!gnome("['/x/custom0/', '/x/unisic-gpui-measure-0/']") && !gnome("@as []"));
+        let xfce = |exe: &str| foreign_in(Backend::Xfce, ours, &config, &mut |_, _| Some(format!("/commands/custom/Print      {}\n", hotkey_command(exe, "measure"))));
+        assert!(xfce(theirs) && !xfce(ours));
     }
 
     #[test]
@@ -1379,10 +1446,10 @@ mod tests {
         assert_eq!(detect("XFCE", |_| false), Backend::Manual);
         assert_eq!(detect("COSMIC", |_| false), Backend::Cosmic);
         assert_eq!(detect("KDE", |_| true), Backend::Manual);
-        let text = manual_text(Backend::Manual, &[bind("capture-region", "Region", "Meta+Shift+S"), bind("measure", "Measure", " ")]);
-        assert!(text.starts_with("```\n/usr/bin/unisic-gpui --hotkey capture-region    # Region - Meta+Shift+S\n/usr/bin/unisic-gpui --hotkey measure    # Measure - (unset)\n```\n\nniri"));
         // Another test in this binary may set the system's language first: pin one.
         unisic_i18n::set_language("en");
+        let text = manual_text(Backend::Manual, &[bind("capture-region", "Region", "Meta+Shift+S"), bind("measure", "Measure", " ")]);
+        assert!(text.starts_with("```\n/usr/bin/unisic-gpui --hotkey capture-region    # Region - Meta+Shift+S\n/usr/bin/unisic-gpui --hotkey measure    # Measure - (unset)\n```\n\nniri"));
         assert_eq!(install_message("GNOME", &Outcome { written: 1, skipped: vec!["A".into()], taken: vec!["B".into()], ..Default::default() }), "Added 1 shortcut to GNOME (skipped, no mappable key: A) GNOME already uses these keys - change them in Hotkeys: B");
     }
 }

@@ -3,7 +3,7 @@
 // share (origin at the main display's top left); images come at the displays' pixels.
 // Screen Recording permission is asked for by `screen_access` before each capture.
 
-use crate::{CaptureError, Image, Monitor, Target};
+use crate::{CaptureError, Image, Monitor, Show, Target};
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString, CFType, CGPoint, CGRect};
 use objc2_core_graphics::{
     CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGEvent, CGGetActiveDisplayList,
@@ -21,7 +21,7 @@ use std::{
 const BACKEND: &str = "screencapture";
 
 /// Only KWin needs a desktop file.
-pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
+pub fn ensure_desktop_file(_launcher: &std::path::Path, _replace: bool) -> io::Result<Option<PathBuf>> {
     Ok(None)
 }
 
@@ -46,7 +46,7 @@ pub fn next_backend() -> (String, bool) {
     (BACKEND.into(), true)
 }
 
-pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
+pub fn capture(target: &Target, Show { cursor, .. }: Show) -> Result<Image, CaptureError> {
     let fail = |why| CaptureError { tried: vec![(BACKEND, why)] };
     let displays = displays();
     match target {
@@ -69,7 +69,7 @@ pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
     }
 }
 
-pub fn capture_monitors(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
+pub fn capture_monitors(Show { cursor, .. }: Show) -> Result<Vec<Monitor>, CaptureError> {
     grab_displays(&displays(), cursor).map_err(|why| CaptureError { tried: vec![(BACKEND, why)] })
 }
 
@@ -179,7 +179,7 @@ pub fn screen_access() -> Result<(), String> {
     if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() {
         Ok(())
     } else {
-        Err("Unisic may not record the screen: allow it under System Settings > Privacy & Security > Screen Recording".into())
+        Err(unisic_i18n::tr("Unisic may not record the screen: allow it under System Settings > Privacy & Security > Screen Recording").into())
     }
 }
 

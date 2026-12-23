@@ -36,9 +36,10 @@ fn exec_line(exe: &str) -> String {
 
 fn entry(exe: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Unisic GPUI\n\
+        "[Desktop Entry]\nType=Application\nName={}\n\
          Comment=Screenshots, annotations, uploads and GIF recording\n{}Icon=unisic\nTerminal=false\n\
          Categories=Utility;Graphics;\nX-GNOME-Autostart-enabled=true\n",
+        unisic_capture::DISPLAY_NAME,
         exec_line(exe)
     )
 }

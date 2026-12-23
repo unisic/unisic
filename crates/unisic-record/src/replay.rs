@@ -136,8 +136,6 @@ pub(crate) struct Ring {
     pub segments: usize,
     pub seconds: u32,
     pub tracks: audio::Tracks,
-    /// Where clips go.
-    pub out_dir: PathBuf,
     /// Settings::clipKeepSession: where the whole session goes when the ring stops.
     pub session_dir: Option<PathBuf>,
 }
@@ -259,9 +257,9 @@ impl Ring {
         Ok(out)
     }
 
-    /// Writes the last `seconds` of the ring (at most what it holds) to a new MP4 in the
-    /// clips folder. Blocks for the copy and the join.
-    pub fn save(&self, game: &str, seconds: u32, cancel: &AtomicBool) -> Result<PathBuf, String> {
+    /// Writes the last `seconds` of the ring (at most what it holds) to a new MP4 in
+    /// `out_dir`. Blocks for the copy and the join.
+    pub fn save(&self, game: &str, seconds: u32, out_dir: &Path, cancel: &AtomicBool) -> Result<PathBuf, String> {
         let mut segments = ring_order(&self.dir);
         if segments.is_empty() {
             return Err(tr("Instant replay needs at least one completed segment").into());
@@ -294,7 +292,7 @@ impl Ring {
             }
             names.push(name);
         }
-        self.export(&snapshot.0, &names, &self.out_dir, stem("Replay", game), cancel).inspect_err(|e| failed("saving a clip", e, cancel))
+        self.export(&snapshot.0, &names, out_dir, stem("Replay", game), cancel).inspect_err(|e| failed("saving a clip", e, cancel))
     }
 }
 

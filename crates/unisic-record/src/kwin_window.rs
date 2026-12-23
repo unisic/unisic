@@ -90,12 +90,7 @@ callDBus("{me}", "{path}", "app.unisic.KWinWindowGeometry", "report",
     fs::write(&file, js).map_err(|e| format!("{}: {e}", file.display()))?;
     let plugin = format!("unisic-gpui-window-{}", std::process::id());
     let result = (|| {
-        let loaded = bus
-            .call_method(KWIN, "/Scripting", Some("org.kde.kwin.Scripting"), "loadScript", &(file.to_string_lossy().as_ref(), plugin.as_str()))
-            .map_err(|e| format!("KWin refused the helper script: {e}"))?;
-        let id: i32 = loaded.body().deserialize().map_err(|e| e.to_string())?;
-        bus.call_method(KWIN, format!("/Scripting/Script{id}").as_str(), Some("org.kde.kwin.Script"), "run", &())
-            .map_err(|e| format!("KWin did not run the helper script: {e}"))?;
+        unisic_capture::run_kwin_script(&bus, &file, &plugin).map_err(|e| format!("KWin refused the helper script: {e}"))?;
         match answered.recv_timeout(Duration::from_secs(3)) {
             Ok(Some(info)) => Ok(info),
             Ok(None) => Err("no matching window".to_string()),

@@ -418,10 +418,10 @@ impl Recorder {
     /// Saves the last seconds of a running instant replay as a clip and returns its file.
     /// Blocks while the segments are copied and joined; call it off the UI thread. `game`
     /// goes into the name when it is not empty. The ring keeps running.
-    pub fn save_replay(&self, game: &str, seconds: u32) -> Result<PathBuf, String> {
+    pub fn save_replay(&self, game: &str, seconds: u32, folder: &Path) -> Result<PathBuf, String> {
         let Ok(_one) = self.shared.saving.try_lock() else { return Err(tr("A clip is already being saved").into()) };
         let ring = self.shared.ring.lock().unwrap().clone().ok_or(tr("Start instant replay first"))?;
-        ring.save(game, seconds, &self.shared.abort)
+        ring.save(game, seconds, folder, &self.shared.abort)
     }
 
     /// The game being played: it names the session a ring keeps.
@@ -930,7 +930,7 @@ fn run(
         // A session ring lists the longest clip there is: the clip length can grow while it runs.
         let (segments, seconds) = if session.is_some() { (replay::SESSION_SECS as usize / 2 + 2, 3600) } else { (replay::segment_count(options.replay_secs), options.replay_secs) };
         args.extend(replay::muxer_args(&scratch.0, segments, seconds));
-        let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds, tracks: sound.tracks.clone(), out_dir: path.into(), session_dir: session.map(Path::to_path_buf) };
+        let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds, tracks: sound.tracks.clone(), session_dir: session.map(Path::to_path_buf) };
         *shared.ring.lock().unwrap() = Some(ring);
     } else {
         // A cluster reaches the file once it is over: an encoder that dies costs a second, not five.
@@ -1580,9 +1580,9 @@ mod tests {
         let ring = Options { keep_session: Some(sessions.clone()), ..ring };
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Replay, clips.clone(), ring);
         rec.set_game("Game");
-        assert_eq!(rec.save_replay("", 30).map_err(|e| e.contains("first") || e.contains("segment")), Err(true), "nothing to save yet");
+        assert_eq!(rec.save_replay("", 30, &clips).map_err(|e| e.contains("first") || e.contains("segment")), Err(true), "nothing to save yet");
         thread::sleep(Duration::from_millis(6600));
-        let clip = rec.save_replay("A: game", 30).unwrap();
+        let clip = rec.save_replay("A: game", 30, &clips).unwrap();
         assert!(clip.file_name().unwrap().to_string_lossy().ends_with("_A- game.mp4"), "{clip:?}");
         let length = trim::probe(&clip).unwrap().duration;
         assert!((3.5..=6.5).contains(&length), "{length} s from a ring 6.6 s old, in whole 2 s segments");

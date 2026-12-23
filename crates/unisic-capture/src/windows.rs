@@ -2,7 +2,7 @@
 // "active window" rule in CaptureTarget_win.h. Every rect is in physical pixels, the
 // space BitBlt reads from, because the capturing thread is per-monitor DPI aware.
 
-use crate::{CaptureError, Image, Monitor, Target};
+use crate::{CaptureError, Image, Monitor, Show, Target};
 use std::{
     ffi::c_void,
     io,
@@ -37,7 +37,7 @@ use windows_sys::{
 };
 
 /// Only KWin needs a desktop file.
-pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
+pub fn ensure_desktop_file(_launcher: &std::path::Path, _replace: bool) -> io::Result<Option<PathBuf>> {
     Ok(None)
 }
 
@@ -61,7 +61,7 @@ pub fn next_backend() -> (String, bool) {
     ("GDI".into(), true)
 }
 
-pub fn capture(target: &Target, cursor: bool) -> Result<Image, CaptureError> {
+pub fn capture(target: &Target, Show { cursor, .. }: Show) -> Result<Image, CaptureError> {
     let _dpi = DpiAware::enter();
     let area = match target {
         Target::FullScreen => Ok(virtual_screen()),
@@ -80,7 +80,7 @@ pub fn active_window() -> Option<[i32; 4]> {
     Some([r.left, r.top, r.right - r.left, r.bottom - r.top])
 }
 
-pub fn capture_monitors(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
+pub fn capture_monitors(Show { cursor, .. }: Show) -> Result<Vec<Monitor>, CaptureError> {
     let _dpi = DpiAware::enter();
     monitors()
         .into_iter()

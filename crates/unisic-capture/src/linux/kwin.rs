@@ -1,13 +1,13 @@
 // KWin's org.kde.KWin.ScreenShot2, after unisic/src/capture/KWinScreenShot2.cpp:
 // the reply carries the metadata, the pixels arrive raw on a pipe we pass in.
 
-use crate::{DESKTOP_ID, Image, Target};
+use crate::{DESKTOP_ID, DISPLAY_NAME, Image, Show, Target};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
     collections::HashMap,
     fs,
     io::{self, PipeReader, Read},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU32, Ordering},
 };
@@ -16,15 +16,18 @@ use zbus::{
     zvariant::{Fd, OwnedValue, Value},
 };
 
+/// The C++ app's menu entry.
+const ORIGINAL_ENTRY: &str = "app.unisic.Unisic.desktop";
+
 type Options<'a> = HashMap<&'static str, Value<'a>>;
 
-pub fn capture(bus: &Connection, target: &Target, cursor: bool) -> Result<Image, String> {
+pub fn capture(bus: &Connection, target: &Target, show: Show) -> Result<Image, String> {
     // The window asked for from our own window is the one under it, not ours.
     let other = match target {
         Target::ActiveWindow => window_to_capture().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten(),
         _ => None,
     };
-    shoot(cursor, |options, fd| match (target, &other) {
+    shoot(show, |options, fd| match (target, &other) {
         (Target::FullScreen, _) => bus.call_method(DEST, PATH, IFACE, "CaptureWorkspace", &(options, fd)),
         (Target::ActiveWindow, Some(id)) => bus.call_method(DEST, PATH, IFACE, "CaptureWindow", &(id, options, fd)),
         (Target::ActiveWindow, None) => bus.call_method(DEST, PATH, IFACE, "CaptureActiveWindow", &(options, fd)),
@@ -152,12 +155,7 @@ fn ask_script_on(bus: Connection, kind: &str, script: impl FnOnce(&str) -> Strin
             }
         }
     });
-    let run = || -> zbus::Result<()> {
-        let id: i32 = bus.call_method(DEST, "/Scripting", SCRIPTING, "loadScript", &(path.to_string_lossy(), &plugin))?.body().deserialize()?;
-        bus.call_method(DEST, format!("/Scripting/Script{id}"), Some("org.kde.kwin.Script"), "run", &())?;
-        Ok(())
-    };
-    let ran = run().map_err(|e| e.to_string());
+    let ran = run_script(&bus, &path, &plugin).map_err(|e| e.to_string());
     let said = ran.and_then(|()| heard.recv_timeout(limit).map_err(|_| "no answer from the script".to_string()));
     let _ = bus.call_method(DEST, "/Scripting", SCRIPTING, "unloadScript", &(&plugin,));
     let _ = fs::remove_file(&path);
@@ -167,19 +165,76 @@ fn ask_script_on(bus: Connection, kind: &str, script: impl FnOnce(&str) -> Strin
     said
 }
 
+/// Loads a script into KWin and starts it, not waiting for it to run. Not through the
+/// script's own `run`: KWin numbers a script by how many there are, so once an earlier one
+/// is unloaded a new one can share its number, and its D-Bus path, with one still there.
+pub fn run_script(bus: &Connection, path: &Path, plugin: &str) -> zbus::Result<()> {
+    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
+    let id: i32 = bus.call_method(DEST, "/Scripting", SCRIPTING, "loadScript", &(path.to_string_lossy(), plugin))?.body().deserialize()?;
+    if id < 0 {
+        return Err(zbus::Error::Failure(format!("KWin did not load {plugin}")));
+    }
+    bus.call_method(DEST, "/Scripting", SCRIPTING, "start", &()).map(drop)
+}
+
+/// Loads the script behind `keep_window_place`. It lives in KWin until unloaded: one of an
+/// earlier run goes first, and ours can stay behind after a crash, where it matches no
+/// window, as it only looks at this process's.
+pub fn keep_place(caption: &str) -> Result<(), String> {
+    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
+    if !super::on_kwin() {
+        return Ok(());
+    }
+    let bus = Connection::session().map_err(|e| e.to_string())?;
+    let plugin = if cfg!(debug_assertions) { "unisic-gpui-place-dev" } else { "unisic-gpui-place" };
+    let path = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("{plugin}.js"));
+    fs::write(&path, place_script(std::process::id(), caption)).map_err(|e| format!("{}: {e}", path.display()))?;
+    let _ = bus.call_method(DEST, "/Scripting", SCRIPTING, "unloadScript", &(plugin,));
+    let ran = run_script(&bus, &path, plugin).map_err(|e| e.to_string());
+    let _ = fs::remove_file(&path);
+    ran
+}
+
+/// The window's place is noted as it goes and set as it comes back, when a screen still has
+/// its middle. A maximized or full-screen one covers its screen either way: left to KWin.
+fn place_script(pid: u32, caption: &str) -> String {
+    format!(
+        r#"var seen = null;
+function ours(w) {{ return w && w.normalWindow && w.pid == {pid} && w.caption == {caption:?}; }}
+function covers(f, a) {{ return f.width >= a.width && f.height >= a.height; }}
+workspace.windowRemoved.connect(function (w) {{
+    if (!ours(w)) return;
+    var f = w.frameGeometry;
+    seen = w.fullScreen || covers(f, workspace.clientArea(KWin.MaximizeArea, w)) ? null : {{ x: f.x, y: f.y, width: f.width, height: f.height }};
+}});
+workspace.windowAdded.connect(function (w) {{
+    if (!ours(w) || !seen) return;
+    var x = seen.x + seen.width / 2, y = seen.y + seen.height / 2;
+    var on = workspace.screens.some(function (s) {{
+        var g = s.geometry;
+        return x >= g.x && x < g.x + g.width && y >= g.y && y < g.y + g.height;
+    }});
+    if (on) w.frameGeometry = seen;
+}});
+"#
+    )
+}
+
 /// One rectangle of the desktop in logical coordinates, at native resolution.
 pub fn capture_area(bus: &Connection, [x, y, w, h]: [i32; 4], cursor: bool) -> Result<Image, String> {
-    shoot(cursor, |options, fd| bus.call_method(DEST, PATH, IFACE, "CaptureArea", &(x, y, w as u32, h as u32, options, fd)))
+    shoot(Show { cursor, own: false }, |options, fd| bus.call_method(DEST, PATH, IFACE, "CaptureArea", &(x, y, w as u32, h as u32, options, fd)))
 }
 
 const DEST: Option<&str> = Some("org.kde.KWin");
 const PATH: &str = "/org/kde/KWin/ScreenShot2";
 const IFACE: Option<&str> = Some("org.kde.KWin.ScreenShot2");
 
-fn shoot(cursor: bool, request: impl FnOnce(Options, Fd) -> zbus::Result<zbus::Message>) -> Result<Image, String> {
+fn shoot(show: Show, request: impl FnOnce(Options, Fd) -> zbus::Result<zbus::Message>) -> Result<Image, String> {
     let (mut reader, writer) = io::pipe().map_err(|e| format!("pipe: {e}"))?;
     let options = HashMap::from([
-        ("include-cursor", Value::from(cursor)),
+        ("include-cursor", Value::from(show.cursor)),
+        // KWin leaves the caller's windows out unless told not to.
+        ("hide-caller-windows", Value::from(!show.own)),
         ("include-decoration", Value::from(true)),
         ("include-shadow", Value::from(false)),
         ("native-resolution", Value::from(true)),
@@ -240,11 +295,12 @@ fn raw_to_image(raw: Vec<u8>, width: u32, height: u32, stride: usize, format: u3
 /// looked up in KDE's service cache. So this writes our own entry (app.unisic.UnisicGpui,
 /// never the C++ app's, UnisicGpuiDev for a debug build) and rebuilds the cache. The
 /// entry's icon is installed beside it, else the taskbar shows a generic one for windows
-/// of our app id. Returns the path when it wrote the entry.
-pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
-    if !std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE")) {
-        return Ok(None);
-    }
+/// of our app id. Every other desktop gets it too, for that icon and the theme gallery's
+/// links. `launcher` is the program that outlives this process: an AppImage, not its mount.
+/// With `replace` the C++ app's own menu entry, where it is installed, starts this app from
+/// the user's folder, which goes before the system's. Returns the path when it wrote the entry.
+pub fn ensure_desktop_file(launcher: &Path, replace: bool) -> io::Result<Option<PathBuf>> {
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE"));
     let data = dirs::data_dir().ok_or_else(|| io::Error::other("no XDG data directory"))?;
     let icons = data.join("icons/hicolor/scalable/apps");
     let icon = icons.join(format!("{DESKTOP_ID}.svg"));
@@ -255,18 +311,42 @@ pub fn ensure_desktop_file() -> io::Result<Option<PathBuf>> {
     }
     let dir = data.join("applications");
     let path = dir.join(format!("{DESKTOP_ID}.desktop"));
-    let text = desktop_file_text(&std::env::current_exe()?.to_string_lossy(), &icon.to_string_lossy());
-    if fs::read_to_string(&path).is_ok_and(|old| old == text) {
+    // Only KWin asks for the running binary, which for an AppImage sits in a mount that goes
+    // with the process: a menu needs the launcher, so it gets an entry of its own.
+    let exe = if kde { std::env::current_exe()? } else { launcher.to_owned() };
+    let split = replace && exe != launcher;
+    let theirs = dir.join(ORIGINAL_ENTRY);
+    let installed = || theirs.exists() || system_data_dirs().iter().any(|data| data.join("applications").join(ORIGINAL_ENTRY).exists());
+    let icon = icon.to_string_lossy();
+    let mut entries = vec![(path.clone(), desktop_file_text(&exe.to_string_lossy(), &icon, !split))];
+    if replace && (split || installed()) {
+        entries.push((theirs, desktop_file_text(&launcher.to_string_lossy(), &icon, split)));
+    }
+    entries.retain(|(path, text)| !fs::read_to_string(path).is_ok_and(|old| old == *text));
+    if entries.is_empty() {
         return Ok(None);
     }
     fs::create_dir_all(&dir)?;
-    fs::write(&path, text)?;
-    // Without the rebuild KWin would not see the entry until the next login.
-    let status = Command::new("kbuildsycoca6").stdout(Stdio::null()).stderr(Stdio::null()).status()?;
+    for (path, text) in entries {
+        fs::write(path, text)?;
+    }
+    // Without the rebuild KWin would not see the entry until the next login, and GNOME and
+    // the others would never offer it for a link.
+    let mut rebuild = if kde { Command::new("kbuildsycoca6") } else { Command::new("update-desktop-database") };
+    if !kde {
+        rebuild.arg(&dir);
+    }
+    let status = rebuild.stdout(Stdio::null()).stderr(Stdio::null()).status()?;
     if !status.success() {
-        return Err(io::Error::other(format!("kbuildsycoca6 {status}")));
+        return Err(io::Error::other(format!("{} {status}", rebuild.get_program().display())));
     }
     Ok(Some(path))
+}
+
+/// $XDG_DATA_DIRS, or the default the specification gives.
+fn system_data_dirs() -> Vec<PathBuf> {
+    let dirs = std::env::var_os("XDG_DATA_DIRS").filter(|dirs| !dirs.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    std::env::split_paths(&dirs).collect()
 }
 
 /// The logo, every color turned to its gray (qGray's weights) when `gray`. Done on the
@@ -299,15 +379,19 @@ fn icon_svg(gray: bool) -> String {
 
 /// `icon` is a path, not a theme name: Plasma's task manager kept a freshly written
 /// themed icon blank behind its stale icon caches, while KWin's switcher found it.
-fn desktop_file_text(exe: &str, icon: &str) -> String {
+/// An entry that is not `shown` in menus still counts for KWin and for pins.
+fn desktop_file_text(exe: &str, icon: &str, shown: bool) -> String {
     // Quoted per the Desktop Entry spec: a bare path with a space breaks the entry and KWin's check.
     let exe = exe.replace('\\', "\\\\").replace('"', "\\\"");
-    let name = if cfg!(debug_assertions) { "Unisic GPUI (dev)" } else { "Unisic GPUI" };
     // unisic://theme/<id> links of the theme gallery; a dev build never takes them from
     // the installed app.
-    let links = if cfg!(debug_assertions) { "" } else { " %u\nMimeType=x-scheme-handler/unisic;" };
+    let links = match (cfg!(debug_assertions), shown) {
+        (true, _) => "",
+        (false, true) => " %u\nMimeType=x-scheme-handler/unisic;",
+        (false, false) => " %u\nNoDisplay=true",
+    };
     format!(
-        "[Desktop Entry]\nType=Application\nName={name}\n\
+        "[Desktop Entry]\nType=Application\nName={DISPLAY_NAME}\n\
          Comment=Screenshots, annotations, uploads and GIF recording\nExec=\"{exe}\"{links}\n\
          Icon={icon}\nTerminal=false\nCategories=Utility;Graphics;\n\
          X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n"
@@ -323,6 +407,14 @@ mod tests {
         assert_eq!(raw_to_image(vec![1, 2, 3, 0], 1, 1, 4, 4).unwrap().as_raw(), &[3, 2, 1, 255]);
         assert_eq!(raw_to_image(vec![1, 2, 3, 0], 1, 1, 4, 16).unwrap().as_raw(), &[1, 2, 3, 255]);
         assert!(raw_to_image(vec![0; 4], 1, 1, 4, 13).is_err());
+    }
+
+    #[test]
+    fn the_place_script_knows_only_this_programs_window() {
+        let script = place_script(42, "Uni\"sic");
+        assert!(script.contains(r#"w.pid == 42 && w.caption == "Uni\"sic""#), "{script}");
+        assert_eq!(script.matches('{').count(), script.matches('}').count());
+        assert!(!script.contains("{{"));
     }
 
     #[test]
@@ -351,7 +443,7 @@ mod tests {
 
     #[test]
     fn desktop_file_quotes_exec() {
-        let text = desktop_file_text("/home/a b/un\"isic", "/i/u.svg");
+        let text = desktop_file_text("/home/a b/un\"isic", "/i/u.svg", true);
         // A release build takes the theme gallery's links, a dev build none.
         let links = if cfg!(debug_assertions) { "" } else { " %u\nMimeType=x-scheme-handler/unisic;" };
         assert!(text.contains(&format!("\nExec=\"/home/a b/un\\\"isic\"{links}\n")), "{text}");
@@ -397,26 +489,16 @@ mod tests {
 /// Keeps our windows titled `caption` above the others, or lets them go. Only KWin can
 /// be asked: a Wayland client has no say in its own stacking.
 pub fn keep_above(caption: &str, on: bool) -> Result<(), String> {
-    const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
-    let bus = Connection::session().map_err(|e| e.to_string())?;
     let pid = std::process::id();
-    let plugin = format!("unisic-gpui-above-{pid}");
-    let path = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("{plugin}.js"));
-    let script = format!(
-        r#"var all = workspace.windowList();
+    ask_script("above", |answer| {
+        format!(
+            r#"var all = workspace.windowList();
 for (var i = 0; i < all.length; ++i)
     if (all[i].pid == {pid} && all[i].caption == {caption:?})
         all[i].keepAbove = {on};
+{answer}("");
 "#
-    );
-    fs::write(&path, script).map_err(|e| format!("{}: {e}", path.display()))?;
-    let run = || -> zbus::Result<()> {
-        let id: i32 = bus.call_method(DEST, "/Scripting", SCRIPTING, "loadScript", &(path.to_string_lossy(), &plugin))?.body().deserialize()?;
-        bus.call_method(DEST, format!("/Scripting/Script{id}"), Some("org.kde.kwin.Script"), "run", &())?;
-        Ok(())
-    };
-    let ran = run().map_err(|e| e.to_string());
-    let _ = bus.call_method(DEST, "/Scripting", SCRIPTING, "unloadScript", &(&plugin,));
-    let _ = fs::remove_file(&path);
-    ran
+        )
+    })
+    .map(drop)
 }

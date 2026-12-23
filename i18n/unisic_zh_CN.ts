@@ -2771,9 +2771,9 @@
     </message>
     <message>
         <location line="+3"/>
-        <source>Instant replay is running and keeps the last %1 (%2 from its next start). Save a clip when something worth keeping happens.</source>
-        <extracomment>%1 is the length the running replay keeps, %2 the longer one set since, which applies from its next start.</extracomment>
-        <translation>即时回放正在运行，保留最近的 %1（下次启动起为 %2）。发生值得保留的事情时保存片段。</translation>
+        <source>Instant replay is running and keeps the last %1 (%2 once another window is in front). Save a clip when something worth keeping happens.</source>
+        <extracomment>%1 is the length the running replay keeps, %2 the longer one set since. The replay records the window in front, and that is Unisic itself for now.</extracomment>
+        <translation>即时回放正在运行，保留最近的 %1（其他窗口位于前台后为 %2）。发生值得保留的事情时保存片段。</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -5042,6 +5042,10 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
 <context>
     <name>Main</name>
     <message>
+        <source>Toggle full screen</source>
+        <translation>切换全屏</translation>
+    </message>
+    <message>
         <location filename="../qml/Main.qml" line="+144"/>
         <location line="+62"/>
         <source>Recording in progress. Stop it before closing</source>
@@ -5799,13 +5803,13 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     </message>
     <message>
         <location line="+1"/>
-        <source>Record a whole screen to a GIF</source>
-        <translation>将整个屏幕录制为 GIF</translation>
+        <source>Record the monitor with the mouse to a GIF</source>
+        <translation>将鼠标所在的显示器录制为 GIF</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Record a whole screen to a video</source>
-        <translation>将整个屏幕录制为视频</translation>
+        <source>Record the monitor with the mouse to a video</source>
+        <translation>将鼠标所在的显示器录制为视频</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -6226,22 +6230,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>未连接手柄。</translation>
     </message>
     <message>
-        <source>Buttons held together: start instant replay, or stop it.</source>
-        <translation>同时按住的按键：开启或停止即时回放。</translation>
-    </message>
-    <message>
-        <source>Controller: instant replay on/off</source>
-        <translation>手柄：即时回放开/关</translation>
-    </message>
-    <message>
-        <source>Buttons held together: save the last moments as a clip. Starts instant replay when it is off.</source>
-        <translation>同时按住的按键：将最近的片刻保存为剪辑。即时回放关闭时会先开启它。</translation>
-    </message>
-    <message>
-        <source>Controller: save clip</source>
-        <translation>手柄：保存剪辑</translation>
-    </message>
-    <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
         <translation>在游戏中也能用手柄保存剪辑：按住 Home（Xbox 键或 PS 键）再按一个肩键。</translation>
     </message>
@@ -6421,8 +6409,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>极简程序坞图标</translation>
     </message>
     <message>
-        <source>Shows the aperture alone in the Dock, without its tile.</source>
-        <translation>在程序坞中只显示光圈，不带底板。</translation>
+        <source>The Dock shows only the round symbol of the icon, without the square behind it.</source>
+        <translation>程序坞中只显示图标的圆形标志，不带后面的方块。</translation>
     </message>
     <message>
         <source>Liquid Glass</source>
@@ -6497,8 +6485,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>当其他来源都没有某个游戏的图片时，使用其维基百科条目中的图片。会将游戏名称发送至 en.wikipedia.org。</translation>
     </message>
     <message>
-        <source>Icons of the drawing tools in the editor and on the capture overlay.</source>
-        <translation>编辑器和截图叠加层中绘图工具的图标。</translation>
+        <source>Whether the drawing tools use Unisic&apos;s own icons or the ones from your system.</source>
+        <translation>绘图工具使用 Unisic 自带的图标，还是系统的图标。</translation>
     </message>
     <message>
         <source>Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.</source>
@@ -6577,8 +6565,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>快捷键：开始或停止录制前台窗口。</translation>
     </message>
     <message>
-        <source>Hotkey: capture the full screen.</source>
-        <translation>快捷键：截取全屏。</translation>
+        <source>Hotkey: all monitors in one picture. “Full screen captures” in Capture can change it to only the monitor with the mouse.</source>
+        <translation>快捷键：将所有显示器截取到一张图片中。“截图”中的“全屏截图”可改为只截取鼠标所在的显示器。</translation>
     </message>
     <message>
         <source>Starts Unisic hidden in the tray when you log in, so hotkeys work right away.</source>
@@ -6605,8 +6593,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>适用于截图和录制。</translation>
     </message>
     <message>
-        <source>Taken from the default playback device. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
-        <translation>取自默认播放设备。两者都开启时与麦克风混音。GIF 没有音频。</translation>
+        <source>Taken from every sound card output at once, so a game on the speakers and a call on the headphones are both recorded. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
+        <translation>同时取自所有声卡输出，因此扬声器中的游戏和耳机中的通话都会录下。两者都启用时会与麦克风混音。GIF 没有声音。</translation>
     </message>
     <message>
         <source>Needs “Include mouse cursor”. Unisic draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it, so a game that hides the cursor stays cursor-less.</source>
@@ -6621,12 +6609,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Unisic 启动时：从启动起直到你停止。游戏运行时：由 Steam 启动或由其他启动器安装的游戏，以及 GeForce NOW、Moonlight 等云游戏应用；游戏关闭时停止。录制期间持续运行。</translation>
     </message>
     <message>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change applies the next time instant replay starts.</source>
-        <translation>“游戏窗口”会找到正在运行的游戏窗口，未检测到游戏时则使用最前面的窗口。桌面允许时录制会跟随该窗口，否则录制整个屏幕。更改将在下次启动即时回放时生效。</translation>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>“游戏窗口”会找到正在运行的游戏窗口，未检测到游戏时则使用最前面的窗口。桌面允许时录制会跟随该窗口，否则录制整个屏幕。更改会重新启动即时回放，之前保留的内容会丢失。</translation>
     </message>
     <message>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change applies the next time instant replay starts.</source>
-        <translation>“游戏窗口”会找到正在运行的游戏窗口；未检测到游戏时则使用前台窗口，并录制该窗口所占的屏幕区域。更改将在下次启动即时回放时生效。</translation>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>“游戏窗口”会找到正在运行的游戏窗口；未检测到游戏时则使用前台窗口，并录制该窗口所占的屏幕区域。更改会重新启动即时回放，之前保留的内容会丢失。</translation>
     </message>
     <message>
         <source>It never takes a click. Instant replay records what is on the screen, so the dot is in your clips too.</source>
@@ -6655,8 +6643,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>Unisic 已让卡片避开为自身预留空间的面板。如果程序坞或面板仍然挡住，请调大此值。</translation>
     </message>
     <message>
-        <source>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
-        <translation>截取整个屏幕，然后执行截图后操作。“截图”中的“全屏截图”可将其限定为光标所在的屏幕。</translation>
+        <source>Captures all monitors in one picture, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
+        <translation>将所有显示器截取到一张图片中，然后执行截图后操作。“截图”中的“全屏截图”可将其限定为光标所在的屏幕。</translation>
     </message>
     <message>
         <source>First press opens the recording setup for a region; pressing again while recording stops and saves the file. The emergency stop hotkey stops a recording at any time.</source>
@@ -6918,8 +6906,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+15"/>
-        <source>Mutes capture cards while a fullscreen app or DND is active.</source>
-        <translation>全屏应用或勿扰模式激活时，屏蔽截图卡片。</translation>
+        <source>No card appears after a capture while an app fills the screen or Do Not Disturb is on.</source>
+        <translation>当应用占满屏幕或开启勿扰模式时，截图后不显示卡片。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -6933,8 +6921,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+2"/>
-        <source>Tesseract language spec used when recognizing text.</source>
-        <translation>识别文本时使用的 Tesseract 语言代号。</translation>
+        <source>Languages to look for in the picture, as Tesseract codes: “eng”, or “pol+eng” for two.</source>
+        <translation>要在图片中识别的语言，使用 Tesseract 代码：“eng”，两种语言则写“pol+eng”。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -7084,8 +7072,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+14"/>
-        <source>Compression quality for lossy formats.</source>
-        <translation>有损格式的压缩质量。</translation>
+        <source>Lower makes smaller files with a worse picture. PNG always keeps full quality.</source>
+        <translation>数值越低，文件越小，画质越差。PNG 始终保持完整画质。</translation>
     </message>
     <message>
         <location line="+67"/>
@@ -7238,8 +7226,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+1"/>
-        <source>Draws capture notifications as Unisic&apos;s own themed card.</source>
-        <translation>把截图通知绘制为 Unisic 自己的主题卡片。</translation>
+        <source>After a capture, shows Unisic&apos;s own card with buttons instead of an ordinary system notification.</source>
+        <translation>截图后显示 Unisic 自己的带按钮卡片，而不是普通的系统通知。</translation>
     </message>
     <message>
         <source>Notification auto-hide</source>
@@ -7788,8 +7776,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+2"/>
-        <source>Frames per second sampled into the GIF.</source>
-        <translation>采样进 GIF 的每秒帧数。</translation>
+        <source>How smooth a GIF is. More frames per second look smoother and make a much bigger file.</source>
+        <translation>GIF 的流畅程度。每秒帧数越多越流畅，文件也会大很多。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -7809,8 +7797,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="-3511"/>
-        <source>Takes the screenshot the moment you release the selection.</source>
-        <translation>松开选区的那一刻就截图。</translation>
+        <source>Let go of the mouse button and the screenshot is taken at once, with no Enter or double-click.</source>
+        <translation>松开鼠标按键即刻截图，无需按回车或双击。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -8143,8 +8131,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     <message>
         <location line="-984"/>
         <location line="+10"/>
-        <source>Preview mode</source>
-        <translation>预览模式</translation>
+        <source>What the preview shows</source>
+        <translation>预览显示的内容</translation>
     </message>
     <message>
         <location line="-60"/>
@@ -8314,8 +8302,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>Color fidelity of the generated GIF.</source>
-        <translation>生成 GIF 的色彩保真度。</translation>
+        <source>How close the colors of a GIF are to the screen. Better takes longer and makes a bigger file.</source>
+        <translation>GIF 颜色与屏幕的接近程度。质量越好，耗时越长，文件越大。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -8343,8 +8331,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-82"/>
-        <source>Frames per second for video recordings.</source>
-        <translation>录制视频的每秒帧数。</translation>
+        <source>How smooth recorded video is. More frames per second look smoother and make a bigger file.</source>
+        <translation>录制视频的流畅程度。每秒帧数越多越流畅，文件也越大。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -8398,8 +8386,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+1251"/>
-        <source>Detects the script and recognizes with the matching language pack.</source>
-        <translation>检测书写系统，并用匹配的语言包进行识别。</translation>
+        <source>Finds out which alphabet the text is in (Latin, Arabic, Chinese) and reads it with the language packs you have for it.</source>
+        <translation>判断文字属于哪种书写系统（拉丁文、阿拉伯文、中文），并用您已安装的对应语言包识别。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -8481,8 +8469,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-398"/>
-        <source>Captures what you hear (system output) into video recordings.</source>
-        <translation>把你能听到的声音（系统输出）录入视频录制中。</translation>
+        <source>Records the sound the computer plays, such as games, music and calls.</source>
+        <translation>录制电脑播放的声音，如游戏、音乐和通话。</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -8521,8 +8509,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-711"/>
-        <source>Check that every packaged runtime tool is present.</source>
-        <translation>检查打包的每个运行时工具是否都已就位。</translation>
+        <source>Checks that the helper programs Unisic needs are there and names the missing ones.</source>
+        <translation>检查 Unisic 所需的辅助程序是否齐全，并列出缺少的程序。</translation>
     </message>
     <message>
         <location line="-38"/>
@@ -8580,8 +8568,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+18"/>
-        <source>Record only the applications you tick, one or several.</source>
-        <translation>只录制你勾选的应用，可以是一个或多个。</translation>
+        <source>Records the apps you tick. To hear only them, turn Record system audio off, since it takes every sound.</source>
+        <translation>录制您勾选的应用。若只想听到它们，请关闭“录制系统音频”，因为它会录下所有声音。</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -8636,8 +8624,8 @@ Applies to the next capture.</source>
         <translation>其他时长的剪辑</translation>
     </message>
     <message>
-        <source>Hotkey: save a clip of this length. Instant replay keeps as much as the longest one in use needs.</source>
-        <translation>快捷键：保存此时长的剪辑。即时回放会保留已启用快捷键中最长的时长。</translation>
+        <source>Hotkey: save a clip of the length picked here. Instant replay keeps enough footage for the longest one.</source>
+        <translation>快捷键：保存此处所选时长的剪辑。即时回放会保留足够最长剪辑使用的画面。</translation>
     </message>
     <message>
         <source>Save clip (length 1)</source>
@@ -8692,8 +8680,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>Removes text, DPI and description metadata from saved files.</source>
-        <translation>从保存的文件中移除文本、DPI 和描述等元数据。</translation>
+        <source>Saves files without the hidden details a picture can carry, such as a description, comments or DPI.</source>
+        <translation>保存文件时去掉图片可能携带的隐藏信息，如描述、注释或 DPI。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -8788,8 +8776,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-1187"/>
-        <source>Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.</source>
-        <translation>整个屏幕：指针所在的显示器。游戏窗口：游戏本身，在桌面支持时单独录制。</translation>
+        <source>Whole screen: everything on the monitor where the mouse is. Game window: only the game, if your system allows it.</source>
+        <translation>整个屏幕：鼠标所在显示器上的全部内容。游戏窗口：仅游戏（如果系统允许）。</translation>
     </message>
     <message>
         <location line="+57"/>
@@ -9434,8 +9422,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>Format for uploaded pictures, independent of what lands on disk.</source>
-        <translation>上传图片使用的格式，与写入磁盘的格式无关。</translation>
+        <source>Pictures are converted to this format when uploaded. The file on your disk stays as it is.</source>
+        <translation>上传时图片会转换为此格式，磁盘上的文件保持不变。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -9468,8 +9456,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>One stamp, or a ready-made layout that covers the whole capture.</source>
-        <translation>单个水印，或覆盖整张截图的现成布局。</translation>
+        <source>One watermark in one place, or several spread over the whole screenshot.</source>
+        <translation>在一处放一个水印，或在整张截图上铺开多个。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -9503,8 +9491,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+24"/>
-        <source>How big the stamp is, against the size the pattern picks itself.</source>
-        <translation>水印的大小，相对于图案自身选定的尺寸。</translation>
+        <source>How big the watermark is. 100% is the usual size for the chosen pattern.</source>
+        <translation>水印的大小。100% 是所选图案的常规大小。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -9697,8 +9685,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-124"/>
-        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change applies the next time instant replay starts.</source>
-        <translation>最多保留会话最后 4 小时，运行期间写入会话录像文件夹：每小时约 2 到 15 GB，取决于屏幕和画质。“保存剪辑”仍只保存回放时长。更改将在下次开启即时回放时生效。</translation>
+        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change restarts instant replay.</source>
+        <translation>最多保留会话最后 4 小时，运行期间写入会话录像文件夹：每小时约 2 到 15 GB，取决于屏幕和画质。“保存剪辑”仍只保存回放时长。更改会重新启动即时回放。</translation>
     </message>
     <message>
         <location line="-887"/>
@@ -9885,8 +9873,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+4"/>
-        <source>Each screenshot hotkey can run its own action profile without changing the global After capture switches.</source>
-        <translation>每个截图快捷键都可以运行自己的动作配置，而无需改动全局的“截图后”开关。</translation>
+        <source>Each screenshot hotkey can do something else with its picture, for example only copy it. The After capture switches stay as they are.</source>
+        <translation>每个截图快捷键都可以对图片做不同的处理，例如只复制。“截图后”开关保持不变。</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -10238,8 +10226,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-238"/>
-        <source>Automatic picks a working hardware encoder; it is much faster than software.</source>
-        <translation>自动会选择一个可用的硬件编码器，比软件编码快得多。</translation>
+        <source>What compresses the video: the graphics card (faster) or the processor. Automatic picks what works on this computer.</source>
+        <translation>由谁压缩视频：显卡（更快）或处理器。自动会选择本机可用的方式。</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -10314,8 +10302,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>How much detail the encoder keeps, from 0% to 100%.</source>
-        <translation>编码器保留多少细节，从 0% 到 100%。</translation>
+        <source>Higher keeps small text sharper and makes a bigger file. 50% suits most recordings.</source>
+        <translation>数值越高，小字越清晰，文件也越大。50% 适合大多数录制。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -10324,8 +10312,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+442"/>
-        <source>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first.</source>
-        <translation>缓冲区由磁盘缓存中固定数量的两秒片段组成，而不是内存中的原始帧，并会随时丢弃最旧的片段。保存会复制已完成的片段，不会停止缓冲。较长的回放会占用数 GB 磁盘空间，保存时会先复制它们。</translation>
+        <source>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first. Choosing a longer one restarts instant replay, and what it held so far is dropped.</source>
+        <translation>缓冲区由磁盘缓存中固定数量的两秒片段组成，而不是内存中的原始帧，并会随时丢弃最旧的片段。保存会复制已完成的片段，不会停止缓冲。较长的回放会占用数 GB 磁盘空间，保存时会先复制它们。选择更长的时长会重新启动即时回放，之前保留的内容会丢失。</translation>
     </message>
     <message>
         <source>Start instant replay automatically</source>
@@ -10438,8 +10426,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="-2401"/>
-        <source>Writes every source as its own named track instead of mixing them together.</source>
-        <translation>把每个来源写成各自命名的轨道，而不是混在一起。</translation>
+        <source>Keeps the microphone and the other sounds on tracks of their own, so you can change each one&apos;s volume later.</source>
+        <translation>将麦克风和其他声音放在各自的音轨上，以便之后分别调整音量。</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="+18"/>
@@ -10552,13 +10540,13 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2809"/>
-        <source>Hotkey: start or stop a video of the whole screen.</source>
-        <translation>快捷键：开始或停止录制整个屏幕的视频。</translation>
+        <source>Hotkey: start or stop a video of the monitor with the mouse.</source>
+        <translation>快捷键：开始或停止录制鼠标所在显示器的视频。</translation>
     </message>
     <message>
         <location line="+8"/>
-        <source>Hotkey: start or stop a GIF of the whole screen.</source>
-        <translation>快捷键：开始或停止录制整个屏幕的 GIF。</translation>
+        <source>Hotkey: start or stop a GIF of the monitor with the mouse.</source>
+        <translation>快捷键：开始或停止录制鼠标所在显示器的 GIF。</translation>
     </message>
     <message>
         <source>Hotkey: start or stop a video of one window you pick.</source>
@@ -13092,8 +13080,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+12"/>
-        <source>Capture the full screen</source>
-        <translation>截取全屏</translation>
+        <source>Capture the full screen (all monitors)</source>
+        <translation>截取全屏（所有显示器）</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -13631,6 +13619,979 @@ Applies to the next capture.</source>
     <message>
         <source>Unavailable: this Windows does not expose the Focus Assist setting it needs.</source>
         <translation>不可用：此版本的 Windows 未提供所需的“专注助手”设置。</translation>
+    </message>
+</context>
+<context>
+    <name>UnisicGpui</name>
+    <message>
+        <source>Tesseract is not installed, so OCR can't recognize anything with it yet. Install it, e.g. “tesseract”.</source>
+        <translation>未安装 Tesseract，OCR 还无法用它识别任何内容。请安装它，例如“tesseract”。</translation>
+    </message>
+    <message>
+        <source>Enter a request URL</source>
+        <translation>请输入请求 URL</translation>
+    </message>
+    <message>
+        <source>Enter a name</source>
+        <translation>请输入名称</translation>
+    </message>
+    <message>
+        <source>No data folder (%1). Servers are kept in the temporary folder for now.</source>
+        <translation>没有数据文件夹（%1）。服务器暂时保存在临时文件夹中。</translation>
+    </message>
+    <message>
+        <source>The curl program was not found. Install curl: Unisic uploads through it.</source>
+        <translation>找不到 curl 程序。请安装 curl：Unisic 通过它上传。</translation>
+    </message>
+    <message>
+        <source>The file dialog could not be opened: %1</source>
+        <translation>无法打开文件对话框：%1</translation>
+    </message>
+    <message>
+        <source>Could not run curl (%1). Is it installed?</source>
+        <translation>无法运行 curl（%1）。是否已安装？</translation>
+    </message>
+    <message>
+        <source>The file is %1, %2 takes at most %3</source>
+        <translation>文件大小为 %1，%2 最多接受 %3</translation>
+    </message>
+    <message>
+        <source>The server did not finish within %1 s; the upload was stopped</source>
+        <translation>服务器未在 %1 秒内完成；上传已停止</translation>
+    </message>
+    <message>
+        <source>Lost track of curl: %1</source>
+        <translation>与 curl 失去联系：%1</translation>
+    </message>
+    <message>
+        <source>a recording is already running</source>
+        <translation>已有录制正在进行</translation>
+    </message>
+    <message>
+        <source>A clip is already being saved</source>
+        <translation>正在保存一个片段</translation>
+    </message>
+    <message>
+        <source>the recorder crashed</source>
+        <translation>录制程序崩溃了</translation>
+    </message>
+    <message>
+        <source>%1 is not a folder</source>
+        <translation>%1 不是文件夹</translation>
+    </message>
+    <message>
+        <source>%1 sent no frame in 15 s</source>
+        <translation>%1 在 15 秒内没有发送任何帧</translation>
+    </message>
+    <message>
+        <source>Instant replay stopped before the clip was saved</source>
+        <translation>即时回放在片段保存之前停止了</translation>
+    </message>
+    <message>
+        <source>screen recording is not supported on this system yet</source>
+        <translation>此系统尚不支持屏幕录制</translation>
+    </message>
+    <message>
+        <source>%1; the downloaded one is used after a restart</source>
+        <translation>%1；下载的版本将在重启后使用</translation>
+    </message>
+    <message>
+        <source>Cannot write the download: there is no data folder</source>
+        <translation>无法写入下载内容：没有数据文件夹</translation>
+    </message>
+    <message>
+        <source>Cannot check the download: %1</source>
+        <translation>无法校验下载内容：%1</translation>
+    </message>
+    <message>
+        <source>the curl program was not found</source>
+        <translation>找不到 curl 程序</translation>
+    </message>
+    <message>
+        <source>only https addresses are read</source>
+        <translation>只读取 https 地址</translation>
+    </message>
+    <message>
+        <source>the answer is too large</source>
+        <translation>响应过大</translation>
+    </message>
+    <message>
+        <source>the download is larger than the release says</source>
+        <translation>下载内容大于发布版本标明的大小</translation>
+    </message>
+    <message>
+        <source>the download took too long</source>
+        <translation>下载耗时过长</translation>
+    </message>
+    <message>
+        <source>the server answered HTTP %1</source>
+        <translation>服务器返回 HTTP %1</translation>
+    </message>
+    <message>
+        <source>the release publishes no size or checksum to check the download against - nothing was installed</source>
+        <translation>该发布版本没有提供可用于校验下载内容的大小或校验和 - 未安装任何内容</translation>
+    </message>
+    <message>
+        <source>. Launch Unisic from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running.</source>
+        <translation>。请从应用程序菜单启动 Unisic，以便 KDE 授权，并检查 xdg-desktop-portal-kde 是否正在运行。</translation>
+    </message>
+    <message>
+        <source>. Install an xdg-desktop-portal backend for your desktop.</source>
+        <translation>。请为你的桌面安装 xdg-desktop-portal 后端。</translation>
+    </message>
+    <message>
+        <source>Could not copy the capture: %1</source>
+        <translation>无法复制截图：%1</translation>
+    </message>
+    <message>
+        <source>scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet</source>
+        <translation>滚动截图需要 KWin、X11 会话或支持 layer-shell 的合成器，此桌面尚不支持</translation>
+    </message>
+    <message>
+        <source>Trimming a recording is not part of this build yet</source>
+        <translation>此版本尚不包含剪辑录像的功能</translation>
+    </message>
+    <message>
+        <source>Printing is not part of this build yet</source>
+        <translation>此版本尚不包含打印功能</translation>
+    </message>
+    <message>
+        <source>Always start with the defaults</source>
+        <translation>始终以默认值开始</translation>
+    </message>
+    <message>
+        <source>Click a tool to hide it from the editor and the capture overlay.</source>
+        <translation>点击某个工具，即可在编辑器和截图覆盖层中隐藏它。</translation>
+    </message>
+    <message>
+        <source>Colors, line width, text style and fill you change while drawing are forgotten when you finish. Next time you start from these settings.</source>
+        <translation>绘图时更改的颜色、线条粗细、文字样式和填充在结束后不会保留。下次仍从这些设置开始。</translation>
+    </message>
+    <message>
+        <source>Puts the same stamp on every recording, GIF and instant replay clip.</source>
+        <translation>在每个录像、GIF 和即时回放片段上添加相同的水印。</translation>
+    </message>
+    <message>
+        <source>Shown tools</source>
+        <translation>显示的工具</translation>
+    </message>
+    <message>
+        <source>The label stamped onto the capture. In recordings %game% and %date% become the game and the day.</source>
+        <translation>印在截图上的文字。在录像中，%game% 和 %date% 会变成游戏名称和日期。</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>高级</translation>
+    </message>
+    <message>
+        <source>Not available on macOS.</source>
+        <translation>在 macOS 上不可用。</translation>
+    </message>
+    <message>
+        <source>Registered directly with macOS (RegisterEventHotKey). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
+        <translation>直接向 macOS 注册（RegisterEventHotKey）。每个操作可以有多个快捷键：先录制一个，再用小按钮添加备选（最多 4 个）。用快捷键上的 × 将其移除。</translation>
+    </message>
+    <message>
+        <source>Some upload servers could not be read and were left out. The file was kept as %1.</source>
+        <translation>部分上传服务器无法读取，已被略过。文件已保留为 %1。</translation>
+    </message>
+    <message>
+        <source>This copy's folder is read-only - it can't update itself from here.</source>
+        <translation>此副本所在的文件夹是只读的 - 无法从这里自行更新。</translation>
+    </message>
+    <message>
+        <source>could not unpack the new version</source>
+        <translation>无法解压新版本</translation>
+    </message>
+    <message>
+        <source>Crop freely (C)</source>
+        <translation>自由裁剪 (C)</translation>
+    </message>
+    <message>
+        <source>Crop freely, or stop cropping</source>
+        <translation>自由裁剪，或停止裁剪</translation>
+    </message>
+    <message>
+        <source>Crop, left edge</source>
+        <translation>裁剪，左边缘</translation>
+    </message>
+    <message>
+        <source>Crop, right edge</source>
+        <translation>裁剪，右边缘</translation>
+    </message>
+    <message>
+        <source>Crop, top edge</source>
+        <translation>裁剪，上边缘</translation>
+    </message>
+    <message>
+        <source>Crop, bottom edge</source>
+        <translation>裁剪，下边缘</translation>
+    </message>
+    <message>
+        <source>Rotate and flip</source>
+        <translation>旋转和翻转</translation>
+    </message>
+    <message>
+        <source>Colors</source>
+        <translation>颜色</translation>
+    </message>
+    <message>
+        <source>Brightness</source>
+        <translation>亮度</translation>
+    </message>
+    <message>
+        <source>Contrast</source>
+        <translation>对比度</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>饱和度</translation>
+    </message>
+    <message>
+        <source>Fades</source>
+        <translation>淡入淡出</translation>
+    </message>
+    <message>
+        <source>Fade in</source>
+        <translation>淡入</translation>
+    </message>
+    <message>
+        <source>Fade out</source>
+        <translation>淡出</translation>
+    </message>
+    <message>
+        <source>Fades, a turned picture and changed colors are re-encoded, so this is off.</source>
+        <translation>淡入淡出、旋转后的画面和更改过的颜色需要重新编码，因此此项已关闭。</translation>
+    </message>
+    <message>
+        <source>Words of your own, or a picture such as a logo.</source>
+        <translation>您自己的文字，或徽标之类的图片。</translation>
+    </message>
+    <message>
+        <source>What happens to a screenshot taken with this hotkey, and where it is uploaded.</source>
+        <translation>用此快捷键截图后如何处理，以及上传到哪里。</translation>
+    </message>
+    <message>
+        <source>Color of the watermark&apos;s letters. A thin shadow keeps them readable on any background.</source>
+        <translation>水印文字的颜色。细微的阴影让它在任何背景上都清晰可读。</translation>
+    </message>
+    <message>
+        <source>Any font installed on this computer.</source>
+        <translation>此电脑上安装的任意字体。</translation>
+    </message>
+    <message>
+        <source>Settings are not loaded</source>
+        <translation>设置尚未加载</translation>
+    </message>
+    <message>
+        <source>Could not read %1</source>
+        <translation>无法读取 %1</translation>
+    </message>
+    <message>
+        <source>Could not write %1</source>
+        <translation>无法写入 %1</translation>
+    </message>
+    <message>
+        <source>(unset)</source>
+        <translation>（未设置）</translation>
+    </message>
+    <message>
+        <source>COSMIC: Settings → Keyboard → Custom shortcuts → Add shortcut, one per command.</source>
+        <translation>COSMIC：设置 → 键盘 → 自定义快捷键 → 添加快捷键，每条命令一个。</translation>
+    </message>
+    <message>
+        <source>GNOME: Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, one per command.</source>
+        <translation>GNOME：设置 → 键盘 → 查看及自定义快捷键 → 自定义快捷键，每条命令一个。</translation>
+    </message>
+    <message>
+        <source>Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts → Add custom shortcut, one per command.</source>
+        <translation>Cinnamon：系统设置 → 键盘 → 快捷键 → 自定义快捷键 → 添加自定义快捷键，每条命令一个。</translation>
+    </message>
+    <message>
+        <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
+        <translation>Xfce：设置 → 键盘 → 应用程序快捷键 → 添加，每条命令一个。</translation>
+    </message>
+    <message>
+        <source>Singularity: add each command as a &lt;keybind&gt; inside &lt;keyboard&gt; in ~/.config/labwc/rc.xml, e.g.</source>
+        <translation>Singularity：在 ~/.config/labwc/rc.xml 的 &lt;keyboard&gt; 中为每条命令添加一个 &lt;keybind&gt;，例如</translation>
+    </message>
+    <message>
+        <source>then run `labwc --reconfigure`. Note: Singularity rewrites this file when you edit its own shortcuts, so prefer the automatic setup above.</source>
+        <translation>然后运行 `labwc --reconfigure`。注意：编辑 Singularity 自己的快捷键时，它会重写此文件，因此建议使用上面的自动设置。</translation>
+    </message>
+    <message>
+        <source>Upload succeeded but no URL found in response: %1</source>
+        <translation>上传成功，但服务器响应中没有链接：%1</translation>
+    </message>
+    <message>
+        <source>This release has no macOS build - it can&apos;t be installed in place</source>
+        <translation>此版本没有 macOS 构建，无法就地安装</translation>
+    </message>
+    <message>
+        <source>Unisic may not record the screen: allow it under System Settings &gt; Privacy &amp; Security &gt; Screen Recording</source>
+        <translation>Unisic 没有录制屏幕的权限：请在“系统设置 &gt; 隐私与安全性 &gt; 屏幕录制”中允许</translation>
+    </message>
+    <message>
+        <source>Controller %1</source>
+        <translation>手柄 %1</translation>
+    </message>
+    <message>
+        <source>Screenshot the full screen</source>
+        <translation>截取整个屏幕</translation>
+    </message>
+    <message>
+        <source>Screenshot a selected area</source>
+        <translation>截取选定区域</translation>
+    </message>
+    <message>
+        <source>Screenshot a long page by scrolling</source>
+        <translation>滚动截取长页面</translation>
+    </message>
+    <message>
+        <source>Screenshot the active window</source>
+        <translation>截取活动窗口</translation>
+    </message>
+    <message>
+        <source>Screenshot the monitor with the mouse</source>
+        <translation>截取鼠标所在的显示器</translation>
+    </message>
+    <message>
+        <source>Screenshot a chosen monitor</source>
+        <translation>截取指定显示器</translation>
+    </message>
+    <message>
+        <source>Screenshot the last area again</source>
+        <translation>再次截取上次的区域</translation>
+    </message>
+    <message>
+        <source>Copy text from the screen (OCR)</source>
+        <translation>复制屏幕上的文字 (OCR)</translation>
+    </message>
+    <message>
+        <source>Copy the last screenshot again</source>
+        <translation>再次复制上一张截图</translation>
+    </message>
+    <message>
+        <source>Measure distances on the screen</source>
+        <translation>测量屏幕上的距离</translation>
+    </message>
+    <message>
+        <source>Record a video of a selected area</source>
+        <translation>录制选定区域的视频</translation>
+    </message>
+    <message>
+        <source>Record a GIF of a selected area</source>
+        <translation>录制选定区域的 GIF</translation>
+    </message>
+    <message>
+        <source>Record a video of the monitor with the mouse</source>
+        <translation>录制鼠标所在显示器的视频</translation>
+    </message>
+    <message>
+        <source>Record a GIF of the monitor with the mouse</source>
+        <translation>录制鼠标所在显示器的 GIF</translation>
+    </message>
+    <message>
+        <source>Record a video of a window</source>
+        <translation>录制窗口的视频</translation>
+    </message>
+    <message>
+        <source>Save the last moments as a clip</source>
+        <translation>将刚才的画面保存为剪辑</translation>
+    </message>
+    <message>
+        <source>Turn instant replay on or off</source>
+        <translation>开启或关闭即时回放</translation>
+    </message>
+    <message>
+        <source>Open a recording in the clip editor</source>
+        <translation>在剪辑编辑器中打开录像</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (1)</source>
+        <translation>保存自定时长的剪辑 (1)</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (2)</source>
+        <translation>保存自定时长的剪辑 (2)</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (3)</source>
+        <translation>保存自定时长的剪辑 (3)</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (4)</source>
+        <translation>保存自定时长的剪辑 (4)</translation>
+    </message>
+    <message>
+        <source>Open an image in the editor</source>
+        <translation>在编辑器中打开图片</translation>
+    </message>
+    <message>
+        <source>Upload a file to the server</source>
+        <translation>将文件上传到服务器</translation>
+    </message>
+    <message>
+        <source>Upload what you copied to the server</source>
+        <translation>将复制的内容上传到服务器</translation>
+    </message>
+    <message>
+        <source>Show copied text as a QR code</source>
+        <translation>将复制的文字显示为二维码</translation>
+    </message>
+    <message>
+        <source>Take the screenshot when the mouse button is released</source>
+        <translation>松开鼠标按键时立即截图</translation>
+    </message>
+    <message>
+        <source>Remember the last selected area</source>
+        <translation>记住上次选定的区域</translation>
+    </message>
+    <message>
+        <source>What a full screen screenshot includes</source>
+        <translation>整个屏幕截图包含的内容</translation>
+    </message>
+    <message>
+        <source>Show a magnifier while selecting</source>
+        <translation>选择时显示放大镜</translation>
+    </message>
+    <message>
+        <source>Watermark arrangement</source>
+        <translation>水印排列方式</translation>
+    </message>
+    <message>
+        <source>Add a watermark to screenshots</source>
+        <translation>为截图添加水印</translation>
+    </message>
+    <message>
+        <source>Add a watermark to recordings</source>
+        <translation>为录像添加水印</translation>
+    </message>
+    <message>
+        <source>Glow around the cursor</source>
+        <translation>光标周围的光晕</translation>
+    </message>
+    <message>
+        <source>Glow color</source>
+        <translation>光晕颜色</translation>
+    </message>
+    <message>
+        <source>Default aspect ratio</source>
+        <translation>默认宽高比</translation>
+    </message>
+    <message>
+        <source>Remove hidden data from saved images</source>
+        <translation>从保存的图片中移除隐藏数据</translation>
+    </message>
+    <message>
+        <source>After a screenshot taken with a hotkey</source>
+        <translation>使用快捷键截图之后</translation>
+    </message>
+    <message>
+        <source>After a full screen screenshot</source>
+        <translation>截取整个屏幕之后</translation>
+    </message>
+    <message>
+        <source>After a screenshot of a selected area</source>
+        <translation>截取选定区域之后</translation>
+    </message>
+    <message>
+        <source>After a screenshot of a window</source>
+        <translation>截取窗口之后</translation>
+    </message>
+    <message>
+        <source>Hotkeys that work in every app</source>
+        <translation>在所有应用中生效的快捷键</translation>
+    </message>
+    <message>
+        <source>Each screenshot hotkey can do something else with its picture, for example only copy it. The switches on the After capture page stay as they are.</source>
+        <translation>每个截图快捷键都可以对其图片执行不同操作，例如仅复制。“截图后”页面上的开关保持不变。</translation>
+    </message>
+    <message>
+        <source>Hotkey: all monitors in one picture. “What a full screen screenshot includes” in Capture can change it to only the monitor with the mouse.</source>
+        <translation>快捷键：所有显示器合成一张图片。“截图”中的“整个屏幕截图包含的内容”可将其改为仅鼠标所在的显示器。</translation>
+    </message>
+    <message>
+        <source>Captures all monitors in one picture, then runs the after-capture actions. “What a full screen screenshot includes” in Capture can narrow it to the monitor with the mouse.</source>
+        <translation>将所有显示器截取为一张图片，然后执行截图后的操作。“截图”中的“整个屏幕截图包含的内容”可将其限制为鼠标所在的显示器。</translation>
+    </message>
+    <message>
+        <source>Hotkey: draw a rectangle on the screen, and that part becomes a picture.</source>
+        <translation>快捷键：在屏幕上画一个矩形，该部分就会成为图片。</translation>
+    </message>
+    <message>
+        <source>Hotkey: select an area and scroll. Everything you scroll past becomes one long picture.</source>
+        <translation>快捷键：选择区域并滚动。滚动经过的内容会拼成一张长图。</translation>
+    </message>
+    <message>
+        <source>Hotkey: only the window you are using, without the rest of the desktop.</source>
+        <translation>快捷键：仅截取你正在使用的窗口，不含桌面其余部分。</translation>
+    </message>
+    <message>
+        <source>Hotkey: select an area and it is recorded. Press again to stop.</source>
+        <translation>快捷键：选择区域后开始录制。再按一次停止。</translation>
+    </message>
+    <message>
+        <source>Hotkey: select an area and it is recorded as a GIF. Press again to stop.</source>
+        <translation>快捷键：选择区域后录制为 GIF。再按一次停止。</translation>
+    </message>
+    <message>
+        <source>After a screenshot</source>
+        <translation>截图之后</translation>
+    </message>
+    <message>
+        <source>Screenshot shortcuts</source>
+        <translation>截图快捷键</translation>
+    </message>
+    <message>
+        <source>Recording the screen</source>
+        <translation>录制屏幕</translation>
+    </message>
+    <message>
+        <source>Clips of what just happened</source>
+        <translation>保存刚刚发生的片段</translation>
+    </message>
+    <message>
+        <source>Sharing with a link</source>
+        <translation>用链接分享</translation>
+    </message>
+    <message>
+        <source>A small card shows up after every screenshot, with buttons for what to do next. This is an example.</source>
+        <translation>每次截图后都会出现一张小卡片，上面有后续操作的按钮。这是一个示例。</translation>
+    </message>
+    <message>
+        <source>Click a button to remove it, click a faded one to put it back, or hold and drag to change the order.</source>
+        <translation>点击按钮可将其移除，点击变淡的按钮可恢复，按住并拖动可调整顺序。</translation>
+    </message>
+    <message>
+        <source>Draw a rectangle, and only that part becomes the picture.</source>
+        <translation>画一个矩形，只截取这一部分。</translation>
+    </message>
+    <message>
+        <source>All monitors in one picture.</source>
+        <translation>所有显示器合成一张图片。</translation>
+    </message>
+    <message>
+        <source>Only the monitor with the mouse, as chosen in Settings.</source>
+        <translation>仅鼠标所在的显示器（按设置中的选择）。</translation>
+    </message>
+    <message>
+        <source>Only the window you are using, without the rest of the desktop.</source>
+        <translation>仅截取当前使用的窗口，不含桌面其他部分。</translation>
+    </message>
+    <message>
+        <source>Select an area, and the text in it is copied, ready to paste.</source>
+        <translation>选择一个区域，其中的文字会被复制，可直接粘贴。</translation>
+    </message>
+    <message>
+        <source>Make a video of an area, a window or a whole monitor.</source>
+        <translation>录制某个区域、窗口或整个显示器的视频。</translation>
+    </message>
+    <message>
+        <source>Select an area and it is recorded. Press the same keys again to stop.</source>
+        <translation>选择一个区域即开始录制。再按一次相同的按键即可停止。</translation>
+    </message>
+    <message>
+        <source>Adds your voice to recordings.</source>
+        <translation>在录像中加入你的声音。</translation>
+    </message>
+    <message>
+        <source>Adds your voice to clips.</source>
+        <translation>在片段中加入你的声音。</translation>
+    </message>
+    <message>
+        <source>Press it right after something worth keeping. The clip is as long as chosen above.</source>
+        <translation>在精彩时刻发生后立即按下。片段长度为上方所选的长度。</translation>
+    </message>
+    <message>
+        <source>Changing the length while instant replay runs starts it over, and what it kept so far is lost.</source>
+        <translation>在即时回放运行时更改长度会使其重新开始，之前保留的内容将丢失。</translation>
+    </message>
+    <message>
+        <source>Unisic can send a file to a server and give you a link to paste anywhere.</source>
+        <translation>Unisic 可以把文件发送到服务器，并给你一个可以粘贴到任何地方的链接。</translation>
+    </message>
+    <message>
+        <source>Files go to this server</source>
+        <translation>文件会发送到此服务器</translation>
+    </message>
+    <message>
+        <source>Upload everything by itself</source>
+        <translation>自动上传所有内容</translation>
+    </message>
+    <message>
+        <source>On: every screenshot and recording is sent as soon as it is done, and anyone with the link can open it. Off: you choose, with the upload button on the card.</source>
+        <translation>开启：每张截图和每段录像完成后立即发送，任何拥有链接的人都能打开。关闭：由你通过卡片上的上传按钮决定。</translation>
+    </message>
+    <message>
+        <source>The link is ready to paste as soon as the upload ends.</source>
+        <translation>上传完成后即可粘贴链接。</translation>
+    </message>
+    <message>
+        <source>Sends the file, picture or text you copied, and gives you its link.</source>
+        <translation>发送你复制的文件、图片或文字，并给出链接。</translation>
+    </message>
+    <message>
+        <source>Another server, or your own, can be set up on the Servers page.</source>
+        <translation>可以在“服务器”页面设置其他服务器或你自己的服务器。</translation>
+    </message>
+    <message>
+        <source>Keeps the Unisic window out of your screenshots and recordings.</source>
+        <translation>让 Unisic 窗口不出现在截图和录像中。</translation>
+    </message>
+    <message>
+        <source>Unisic can do more. You will find these in the tray icon&apos;s menu:</source>
+        <translation>Unisic 还能做更多。你可以在托盘图标的菜单中找到：</translation>
+    </message>
+    <message>
+        <source>Select an area and scroll. Everything you scroll past becomes one long picture.</source>
+        <translation>选择一个区域并滚动，滚动经过的内容会拼成一张长图。</translation>
+    </message>
+    <message>
+        <source>Select an area and measure distances and angles in it.</source>
+        <translation>选择一个区域，测量其中的距离和角度。</translation>
+    </message>
+    <message>
+        <source>A short, silent animation that plays anywhere.</source>
+        <translation>一段无声的短动画，在哪里都能播放。</translation>
+    </message>
+    <message>
+        <source>Copy a link, then scan it with your phone.</source>
+        <translation>复制一个链接，然后用手机扫描。</translation>
+    </message>
+    <message>
+        <source>Goes through the main choices again: what happens after a screenshot, the shortcuts, recording, clips and sharing. Opening it changes nothing by itself; only what you change in it is saved.</source>
+        <translation>再次浏览主要选项：截图后的操作、快捷键、录制、片段和分享。仅打开它不会更改任何内容，只保存你在其中所做的更改。</translation>
+    </message>
+    <message>
+        <source>Watermark type</source>
+        <translation>水印类型</translation>
+    </message>
+    <message>
+        <source>This Unisic replaced the old one</source>
+        <translation>此 Unisic 已取代旧版</translation>
+    </message>
+    <message>
+        <source>Your settings and history are still here. You can uninstall the old version.</source>
+        <translation>您的设置和历史记录都已保留。您可以卸载旧版本。</translation>
+    </message>
+    <message>
+        <source>The old Unisic is still running</source>
+        <translation>旧版 Unisic 仍在运行</translation>
+    </message>
+    <message>
+        <source>It is recording, uploading or has instant replay on. Quit it from its tray icon, then start this one again.</source>
+        <translation>它正在录制、上传或已开启即时回放。请从其托盘图标退出，然后重新启动此版本。</translation>
+    </message>
+    <message>
+        <source>Theme “%1” moved to the trash</source>
+        <translation>主题“%1”已移到回收站</translation>
+    </message>
+    <message>
+        <source>No limit</source>
+        <translation>不限制</translation>
+    </message>
+    <message>
+        <source>Never</source>
+        <translation>从不</translation>
+    </message>
+    <message>
+        <source>Clip length</source>
+        <translation>剪辑时长</translation>
+    </message>
+    <message>
+        <source>Start instant replay automatically</source>
+        <translation>自动启动即时回放</translation>
+    </message>
+    <message>
+        <source>Instant replay messages</source>
+        <translation>即时回放消息</translation>
+    </message>
+    <message>
+        <source>Dot while instant replay runs</source>
+        <translation>即时回放运行时显示圆点</translation>
+    </message>
+    <message>
+        <source>System audio in clips</source>
+        <translation>剪辑中的系统音频</translation>
+    </message>
+    <message>
+        <source>Microphone in clips</source>
+        <translation>剪辑中的麦克风</translation>
+    </message>
+    <message>
+        <source>Pressed keys in clips</source>
+        <translation>剪辑中的按键</translation>
+    </message>
+    <message>
+        <source>Record chosen apps</source>
+        <translation>录制所选应用</translation>
+    </message>
+    <message>
+        <source>Test the microphone</source>
+        <translation>测试麦克风</translation>
+    </message>
+    <message>
+        <source>Line color</source>
+        <translation>描边颜色</translation>
+    </message>
+    <message>
+        <source>Line thickness</source>
+        <translation>描边粗细</translation>
+    </message>
+    <message>
+        <source>Watermark text</source>
+        <translation>水印文本</translation>
+    </message>
+    <message>
+        <source>Watermark position</source>
+        <translation>水印位置</translation>
+    </message>
+    <message>
+        <source>Watermark size</source>
+        <translation>水印大小</translation>
+    </message>
+    <message>
+        <source>Watermark text color</source>
+        <translation>水印文字颜色</translation>
+    </message>
+    <message>
+        <source>Watermark text font</source>
+        <translation>水印文字字体</translation>
+    </message>
+    <message>
+        <source>Screenshot sound</source>
+        <translation>截图提示音</translation>
+    </message>
+    <message>
+        <source>Recording finished sound</source>
+        <translation>录制完成提示音</translation>
+    </message>
+    <message>
+        <source>Show a card with buttons after a capture</source>
+        <translation>截图后显示带按钮的卡片</translation>
+    </message>
+    <message>
+        <source>Program to run after a capture</source>
+        <translation>截图后运行的程序</translation>
+    </message>
+    <message>
+        <source>Run this program</source>
+        <translation>运行此程序</translation>
+    </message>
+    <message>
+        <source>Upload new files from this folder</source>
+        <translation>上传此文件夹中的新文件</translation>
+    </message>
+    <message>
+        <source>See-through windows</source>
+        <translation>透明窗口</translation>
+    </message>
+    <message>
+        <source>Copy a report for a bug</source>
+        <translation>复制错误报告</translation>
+    </message>
+    <message>
+        <source>More themes</source>
+        <translation>更多主题</translation>
+    </message>
+    <message>
+        <source>Themes folder</source>
+        <translation>主题文件夹</translation>
+    </message>
+    <message>
+        <source>Processor (works everywhere)</source>
+        <translation>处理器（到处可用）</translation>
+    </message>
+    <message>
+        <source>AMD or Intel</source>
+        <translation>AMD 或 Intel</translation>
+    </message>
+    <message>
+        <source>Colored</source>
+        <translation>彩色</translation>
+    </message>
+    <message>
+        <source>Taking a screenshot</source>
+        <translation>截图</translation>
+    </message>
+    <message>
+        <source>App</source>
+        <translation>应用</translation>
+    </message>
+    <message>
+        <source>App windows</source>
+        <translation>应用窗口</translation>
+    </message>
+    <message>
+        <source>Troubleshooting</source>
+        <translation>故障排除</translation>
+    </message>
+    <message>
+        <source>Video and GIF</source>
+        <translation>视频和 GIF</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>声音</translation>
+    </message>
+    <message>
+        <source>Shown in recordings</source>
+        <translation>录制中显示的内容</translation>
+    </message>
+    <message>
+        <source>Game pictures</source>
+        <translation>游戏图片</translation>
+    </message>
+    <message>
+        <source>Files and folders</source>
+        <translation>文件和文件夹</translation>
+    </message>
+    <message>
+        <source>Uploading</source>
+        <translation>上传</translation>
+    </message>
+    <message>
+        <source>Adds the sound of the apps you tick. To record only them, turn Record system audio off.</source>
+        <translation>加入你勾选的应用的声音。若只想录制它们，请关闭“录制系统音频”。</translation>
+    </message>
+    <message>
+        <source>Already on: Upload to the server in After capture uploads clips too.</source>
+        <translation>已开启：“截图后”中的“上传到服务器”也会上传剪辑。</translation>
+    </message>
+    <message>
+        <source>Turn on Save to disk automatically first.</source>
+        <translation>请先开启“自动保存到磁盘”。</translation>
+    </message>
+    <message>
+        <source>Off, an ordinary system notification appears instead.</source>
+        <translation>关闭后改为显示普通的系统通知。</translation>
+    </message>
+    <message>
+        <source>Saves every capture into the folder set below.</source>
+        <translation>把每张截图保存到下方设置的文件夹。</translation>
+    </message>
+    <message>
+        <source>Shows the keys you press at the bottom of the clip.</source>
+        <translation>在剪辑底部显示你按下的按键。</translation>
+    </message>
+    <message>
+        <source>The volumes, the microphone input and the chosen apps count for clips too.</source>
+        <translation>音量、麦克风输入和所选应用同样适用于剪辑。</translation>
+    </message>
+    <message>
+        <source>Your voice. The microphone and its volume are set in Recording.</source>
+        <translation>你的声音。麦克风及其音量在“录制”中设置。</translation>
+    </message>
+    <message>
+        <source>Make your own and watch the app change as you pick colors, or get one other people made on unisic.app.</source>
+        <translation>自己制作主题，选颜色时应用会随之变化；也可以在 unisic.app 获取别人制作的主题。</translation>
+    </message>
+    <message>
+        <source>Long clips take gigabytes of disk space. Changing the length restarts instant replay and drops what it held. Hotkeys, under Advanced, has keys that save clips of other lengths.</source>
+        <translation>较长的剪辑会占用数 GB 磁盘空间。更改时长会重新启动即时回放，并丢弃已缓存的内容。“快捷键”的“高级”中有用于保存其他时长剪辑的按键。</translation>
+    </message>
+    <message>
+        <source>Runs the program above after every capture.</source>
+        <translation>每次截图后运行上方的程序。</translation>
+    </message>
+    <message>
+        <source>Put .json theme files in it. They show up in the Theme list and reload while you edit them.</source>
+        <translation>把 .json 主题文件放进去。它们会出现在“主题”列表中，并在你编辑时自动重新加载。</translation>
+    </message>
+    <message>
+        <source>What is behind a window shows through it. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.</source>
+        <translation>可以透过窗口看到后面的内容。磨砂玻璃柔和，Liquid Glass 清透，自定义可在下方设置。</translation>
+    </message>
+    <message>
+        <source>“System” takes icons from your desktop icon theme; “Unisic” uses the app&apos;s own one-color set that follows the theme.</source>
+        <translation>“系统”使用桌面图标主题中的图标；“Unisic”使用应用自带的单色图标集，跟随主题。</translation>
+    </message>
+    <message>
+        <source>Line thickness, text style and fill toggles last for that session only.</source>
+        <translation>描边宽度、文本样式和填充开关仅在本次会话内有效。</translation>
+    </message>
+    <message>
+        <source>How long the capture card stays on screen.</source>
+        <translation>截图卡片在屏幕上停留的时长。</translation>
+    </message>
+    <message>
+        <source>Auto-stops GIF recording after this many seconds.</source>
+        <translation>GIF 录制超过这么多秒后自动停止。</translation>
+    </message>
+    <message>
+        <source>The game&apos;s sound, and everything else you hear.</source>
+        <translation>游戏声音以及你听到的其他一切。</translation>
+    </message>
+    <message>
+        <source>NVIDIA (unavailable)</source>
+        <translation>NVIDIA（不可用）</translation>
+    </message>
+    <message>
+        <source>AMD (unavailable)</source>
+        <translation>AMD（不可用）</translation>
+    </message>
+    <message>
+        <source>Intel (unavailable)</source>
+        <translation>Intel（不可用）</translation>
+    </message>
+    <message>
+        <source>AMD or Intel (unavailable)</source>
+        <translation>AMD 或 Intel（不可用）</translation>
+    </message>
+    <message>
+        <source>A safety cap, since GIFs get huge fast. With No limit, recording runs until you stop it.</source>
+        <translation>这是一道保险上限，因为 GIF 体积很快就会变得很大。选择“不限制”时，录制会一直进行，直到你手动停止。</translation>
+    </message>
+    <message>
+        <source>After this many seconds the card disappears on its own. With Never it stays until you close it yourself.</source>
+        <translation>经过这么多秒后，卡片会自动消失。选择“从不”则保持打开，直到你手动关闭。</translation>
+    </message>
+    <message>
+        <source>Gives you a moment to switch windows or get ready. Off starts immediately. Applies to GIF and video, region and full screen.</source>
+        <translation>让你有时间切换窗口或做好准备。选择“关”则立即开始。适用于 GIF 和视频录制，区域和全屏都算。</translation>
+    </message>
+    <message>
+        <source>Hotkey: a clip of what just happened, as long as Clip length. Starts instant replay when it is off.</source>
+        <translation>快捷键：保存刚才发生的画面，时长由“剪辑时长”决定。即时回放关闭时会将其启动。</translation>
+    </message>
+    <message>
+        <source>While instant replay runs, each press saves the last moments, as long as Clip length, without stopping it.</source>
+        <translation>即时回放运行期间，每次按下都会保存最近的片段（时长为“剪辑时长”），且不会停止回放。</translation>
+    </message>
+    <message>
+        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only as much as Clip length says. A change restarts instant replay.</source>
+        <translation>最多保留会话最后 4 小时，运行期间写入会话录像文件夹：每小时约 2 到 15 GB，取决于屏幕和画质。“保存剪辑”仍只保存“剪辑时长”设定的长度。更改会重新启动即时回放。</translation>
+    </message>
+    <message>
+        <source>On: the capture notification is Unisic&apos;s own always-on-top card, with the position, style and hiding options below.
+Off or unsupported: a native desktop notification is shown instead. The capture feedback itself never disappears; turn off Show notifications to silence everything.</source>
+        <translation>开启：截图通知为 Unisic 自己的始终置顶卡片，下方可设置位置、样式和自动隐藏。
+关闭或不支持时：改为显示桌面原生通知。截图反馈本身永远不会消失；如需全部静音，请关闭“显示通知”。</translation>
+    </message>
+    <message>
+        <source>One stamp sits where Watermark position says. Tiled and Diagonal repeat a small stamp across the picture, staggered row by row, which is what makes a screenshot awkward to crop the mark out of. Four corners puts one in each corner. Diagonal band is a single large stamp running across the middle. Everything except One stamp covers the whole capture and ignores Watermark position.</source>
+        <translation>“单个水印”按“水印位置”的设定放置。“平铺”和“对角平铺”会在整张图上重复小水印，并逐行错开，这正是让截图难以裁掉标记的原因。“四角”在每个角各放一个。“对角条带”是一条横贯中部的大水印。除“单个水印”外，其余图案都覆盖整张截图，并忽略“水印位置”。</translation>
+    </message>
+    <message>
+        <source>Requires saving to be enabled. Canceling the dialog skips the save - the capture still lands in history and on the clipboard. The screenshots folder is the starting location.</source>
+        <translation>需要先启用保存。取消对话框会跳过保存，截图仍会进入历史记录和剪贴板。截图文件夹是起始位置。</translation>
+    </message>
+    <message>
+        <source>Uses the microphone chosen under Microphone input. Mixed with system audio when both are enabled. GIFs have no audio.</source>
+        <translation>使用“麦克风输入”中选择的麦克风。启用两者时会与系统音频混合。GIF 没有声音。</translation>
+    </message>
+    <message>
+        <source>With this on, colors, line thickness, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</source>
+        <translation>开启后，在编辑器或截图覆盖层中更改的颜色、线条粗细、字体、文字描边和背景开关以及形状填充不会覆盖已保存的默认值：下一次会话仍从“设置 &gt; 编辑器”中配置的值开始。</translation>
+    </message>
+    <message>
+        <source>Games are looked for while instant replay runs, or all the time with Start instant replay automatically set to While a game is running.</source>
+        <translation>即时回放运行时会查找游戏；若“自动启动即时回放”设为“游戏运行时”，则会一直查找。</translation>
+    </message>
+    <message>
+        <source>Watermark opacity: %1%</source>
+        <translation>水印不透明度：%1%</translation>
     </message>
 </context>
 </TS>

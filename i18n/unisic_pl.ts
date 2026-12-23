@@ -104,14 +104,14 @@
         <location filename="../src/AppContext.cpp" line="1821"/>
         <location filename="../src/main.cpp" line="358"/>
         <source>Another capture is already active</source>
-        <translation>Inne przechwytywanie jest już aktywne</translation>
+        <translation>Inny zrzut jest właśnie robiony</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="1537"/>
         <location filename="../src/AppContext.cpp" line="1568"/>
         <location filename="../src/AppContext.cpp" line="1632"/>
         <source>Capture canceled</source>
-        <translation>Przechwytywanie anulowane</translation>
+        <translation>Zrzut anulowany</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="1962"/>
@@ -365,7 +365,7 @@
     <message>
         <location filename="../src/diag/SmokeTests.cpp" line="6150"/>
         <source>Dev: Failure Chain: %1</source>
-        <translation>Dev: Łańcuch niepowodzeń: %1</translation>
+        <translation>Dev: Serwery zapasowe: %1</translation>
     </message>
     <message>
         <location filename="../src/diag/SmokeTests.cpp" line="6602"/>
@@ -480,7 +480,7 @@
     <message>
         <location filename="../src/AppContext.cpp" line="2875"/>
         <source>capture in progress</source>
-        <translation>trwa przechwytywanie</translation>
+        <translation>trwa robienie zrzutu</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="2877"/>
@@ -1051,7 +1051,7 @@
     <message>
         <location filename="../src/AppContext.cpp" line="5294"/>
         <source>Add capture sound</source>
-        <translation>Dodaj dźwięk przechwytywania</translation>
+        <translation>Dodaj dźwięk zrzutu</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="5301"/>
@@ -1066,7 +1066,7 @@
     <message>
         <location filename="../src/AppContext.cpp" line="5314"/>
         <source>Added capture sound &quot;%1&quot;</source>
-        <translation>Dodano dźwięk przechwytywania &quot;%1&quot;</translation>
+        <translation>Dodano dźwięk zrzutu &quot;%1&quot;</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="5322"/>
@@ -1112,7 +1112,7 @@
     <message>
         <location filename="../src/AppContext.cpp" line="4192"/>
         <source>Could not encode the capture</source>
-        <translation>Nie można zakodować przechwycenia</translation>
+        <translation>Nie można zakodować zrzutu</translation>
     </message>
     <message>
         <source>Recording the active window needs KWin - this session does not provide window positions, so pick a region instead.</source>
@@ -1443,12 +1443,12 @@
     <message>
         <location filename="../src/AppContext.cpp" line="7209"/>
         <source>Start instant replay</source>
-        <translation>Rozpocznij instant replay</translation>
+        <translation>Włącz powtórkę błyskawiczną</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="7210"/>
         <source>Save instant replay</source>
-        <translation>Zapisz instant replay</translation>
+        <translation>Zapisz powtórkę błyskawiczną</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="7338"/>
@@ -1490,7 +1490,7 @@
     <message>
         <location filename="../src/platform/DesktopShell.cpp" line="243"/>
         <source>Unisic starts hidden in the tray so its capture shortcuts work right after you log in.</source>
-        <translation>Unisic uruchamia się ukryty w zasobniku, żeby skróty przechwytywania działały zaraz po zalogowaniu.</translation>
+        <translation>Unisic uruchamia się ukryty w zasobniku, żeby jego skróty działały zaraz po zalogowaniu.</translation>
     </message>
     <message>
         <location filename="../src/platform/DesktopShell.cpp" line="251"/>
@@ -1517,7 +1517,7 @@
     <message>
         <location filename="../src/AppContext.cpp" line="1231"/>
         <source>Capture failed: %1</source>
-        <translation>Przechwytywanie nie powiodło się: %1</translation>
+        <translation>Zrzut się nie udał: %1</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="6620"/>
@@ -1531,7 +1531,7 @@
         <location filename="../src/AppContext.cpp" line="7194"/>
         <location filename="../src/diag/SmokeTests.cpp" line="6584"/>
         <source>Capture region</source>
-        <translation>Przechwyć obszar</translation>
+        <translation>Zrzut obszaru</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="4224"/>
@@ -1555,7 +1555,7 @@
         <location filename="../src/AppContext.cpp" line="1209"/>
         <location filename="../src/AppContext.cpp" line="1214"/>
         <source>Capture in %1…</source>
-        <translation>Przechwytywanie za %1…</translation>
+        <translation>Zrzut za %1…</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="1245"/>
@@ -1710,7 +1710,7 @@
         <location filename="../src/AppContext.cpp" line="6925"/>
         <location filename="../src/AppContext.cpp" line="7216"/>
         <source>Copy last capture</source>
-        <translation>Kopiuj ostatnie przechwycenie</translation>
+        <translation>Kopiuj ostatni zrzut</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="6628"/>
@@ -1810,7 +1810,7 @@
         <location filename="../src/AppContext.cpp" line="1548"/>
         <location filename="../src/AppContext.cpp" line="1549"/>
         <source>Selection is too small for scrolling capture</source>
-        <translation>Zaznaczenie jest za małe na przechwytywanie z przewijaniem</translation>
+        <translation>Zaznaczenie jest za małe na zrzut z przewijaniem</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="2726"/>
@@ -1835,7 +1835,7 @@
     <message>
         <location filename="../src/AppContext.cpp" line="7199"/>
         <source>Capture window</source>
-        <translation>Przechwyć okno</translation>
+        <translation>Zrzut okna</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="7204"/>
@@ -2030,12 +2030,12 @@
     <message>
         <location filename="../src/AppContext.cpp" line="6624"/>
         <source>Record GIF (start/stop)</source>
-        <translation>Nagraj GIF (start/stop)</translation>
+        <translation>Nagraj GIF (włącz/wyłącz)</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="6625"/>
         <source>Record video (start/stop)</source>
-        <translation>Nagraj wideo (start/stop)</translation>
+        <translation>Nagraj wideo (włącz/wyłącz)</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="416"/>
@@ -2407,7 +2407,7 @@
     <message>
         <location filename="../src/notify/CaptureNotification.cpp" line="203"/>
         <source>Could not save the capture. Check the save folder in Settings</source>
-        <translation>Nie udało się zapisać przechwycenia. Sprawdź folder zapisu w Ustawieniach</translation>
+        <translation>Nie udało się zapisać zrzutu. Sprawdź folder zapisu w Ustawieniach</translation>
     </message>
     <message>
         <location filename="../src/notify/CaptureNotification.cpp" line="173"/>
@@ -2417,7 +2417,7 @@
     <message>
         <location filename="../src/notify/CaptureNotification.cpp" line="252"/>
         <source>Not deleted: this capture is starred in History (unstar it first)</source>
-        <translation>Nie usunięto: to przechwycenie jest oznaczone w Historii (najpierw usuń oznaczenie)</translation>
+        <translation>Nie usunięto: ten element jest oznaczony w Historii (najpierw usuń oznaczenie)</translation>
     </message>
     <message>
         <location filename="../src/notify/CaptureNotification.cpp" line="200"/>
@@ -2439,7 +2439,7 @@
         <location filename="../qml/pages/CapturePage.qml" line="95"/>
         <location filename="../qml/pages/CapturePage.qml" line="476"/>
         <source>Capture</source>
-        <translation>Przechwyć</translation>
+        <translation>Zrzuty ekranu</translation>
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="100"/>
@@ -2486,7 +2486,7 @@
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="243"/>
         <source>More ways to capture</source>
-        <translation>Inne sposoby przechwytywania</translation>
+        <translation>Inne rodzaje zrzutów</translation>
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="259"/>
@@ -2543,7 +2543,7 @@
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="331"/>
         <source>After capture</source>
-        <translation>Po przechwyceniu</translation>
+        <translation>Po zrzucie</translation>
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="367"/>
@@ -2661,7 +2661,7 @@
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="312"/>
         <source>Capture options</source>
-        <translation>Opcje przechwytywania</translation>
+        <translation>Opcje zrzutu</translation>
     </message>
     <message>
         <source>Capture delay</source>
@@ -2861,9 +2861,9 @@
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="100"/>
-        <source>Instant replay is running and keeps the last %1 (%2 from its next start). Save a clip when something worth keeping happens.</source>
-        <extracomment>%1 is the length the running replay keeps, %2 the longer one set since, which applies from its next start.</extracomment>
-        <translation>Powtórka błyskawiczna działa i zachowuje ostatnie %1 (%2 od następnego uruchomienia). Zapisz klip, gdy wydarzy się coś wartego zachowania.</translation>
+        <source>Instant replay is running and keeps the last %1 (%2 once another window is in front). Save a clip when something worth keeping happens.</source>
+        <extracomment>%1 is the length the running replay keeps, %2 the longer one set since. The replay records the window in front, and that is Unisic itself for now.</extracomment>
+        <translation>Powtórka błyskawiczna działa i zachowuje ostatnie %1 (%2, gdy na wierzchu będzie inne okno). Zapisz klip, gdy wydarzy się coś wartego zachowania.</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="102"/>
@@ -2936,7 +2936,7 @@
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="172"/>
         <source>No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.</source>
-        <translation>Nie wykryto jeszcze żadnej gry. Pojawią się tu gry ze Steama, launcherów z Protonem, GameMode i aplikacji do grania w chmurze.</translation>
+        <translation>Nie wykryto jeszcze żadnej gry. Pojawią się tu gry ze Steama, programów z Protonem, GameMode i aplikacji do grania w chmurze.</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="173"/>
@@ -3015,7 +3015,7 @@
     <message>
         <location filename="../src/notify/DesktopNotifier.cpp" line="136"/>
         <source>Capture ready</source>
-        <translation>Przechwycenie gotowe</translation>
+        <translation>Zrzut gotowy</translation>
     </message>
     <message>
         <location filename="../src/notify/DesktopNotifier.cpp" line="112"/>
@@ -3121,7 +3121,7 @@
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="223"/>
         <source>Modular uploaders: custom HTTP APIs plus FTP/SFTP via curl. When an upload returns a link, it is copied to your clipboard.</source>
-        <translation>Modularne uploadery: własne API HTTP oraz FTP/SFTP przez curl. Gdy wysyłka zwróci link, jest on kopiowany do schowka.</translation>
+        <translation>Własne serwery: dowolne API HTTP oraz FTP/SFTP przez curl. Gdy wysyłka zwróci link, jest on kopiowany do schowka.</translation>
     </message>
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="224"/>
@@ -3137,12 +3137,12 @@
         <location filename="../qml/pages/DestinationsPage.qml" line="301"/>
         <location filename="../qml/pages/DestinationsPage.qml" line="319"/>
         <source>Failure Chain</source>
-        <translation>Łańcuch niepowodzeń</translation>
+        <translation>Serwery zapasowe</translation>
     </message>
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="334"/>
         <source>Drag a server to the top to make it the default. When the default fails, the next server down the list gets the capture; servers that still need setup are skipped. A server picked by hand (right-click Upload on the capture card) is never swapped for another.</source>
-        <translation>Przeciągnij serwer na górę, a stanie się domyślnym. Gdy domyślny zawiedzie, przechwycenie trafia na kolejny serwer w dół listy; serwery, które wymagają jeszcze konfiguracji, są pomijane. Serwer wybrany ręcznie (prawy klik na Wyślij w karcie po przechwyceniu) nigdy nie jest zamieniany na inny.</translation>
+        <translation>Przeciągnij serwer na górę, a stanie się domyślnym. Gdy domyślny zawiedzie, zrzut trafia na kolejny serwer w dół listy; serwery, które wymagają jeszcze konfiguracji, są pomijane. Serwer wybrany ręcznie (prawy klik na Wyślij w karcie po zrzucie) nigdy nie jest zamieniany na inny.</translation>
     </message>
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="417"/>
@@ -3309,7 +3309,7 @@
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="1234"/>
         <source>Where the uploaded file is reachable from. With neither this nor a URL extractor, a curl upload succeeds but no link can be copied.</source>
-        <translation>Adres, pod którym wysłany plik jest dostępny. Bez tego i bez ekstraktora adresu wysyłka curl się uda, ale nie będzie czego skopiować.</translation>
+        <translation>Adres, pod którym wysłany plik jest dostępny. Bez tego i bez wskazania, gdzie w odpowiedzi jest link, wysyłka curl się uda, ale nie będzie czego skopiować.</translation>
     </message>
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="1353"/>
@@ -3324,7 +3324,7 @@
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="18"/>
         <source>Import ShareX uploader (.sxcu)</source>
-        <translation>Importuj uploader ShareX (.sxcu)</translation>
+        <translation>Importuj serwer z ShareX (.sxcu)</translation>
     </message>
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="25"/>
@@ -3353,7 +3353,7 @@
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="20"/>
         <source>ShareX custom uploader (*.sxcu *.json)</source>
-        <translation>Własny uploader ShareX (*.sxcu *.json)</translation>
+        <translation>Serwer z ShareX (*.sxcu *.json)</translation>
     </message>
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="561"/>
@@ -3463,7 +3463,7 @@
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="1172"/>
         <source>URL extractor</source>
-        <translation>Ekstraktor URL</translation>
+        <translation>Gdzie jest link w odpowiedzi</translation>
     </message>
     <message>
         <location filename="../qml/pages/DestinationsPage.qml" line="1174"/>
@@ -3566,7 +3566,7 @@
     <message>
         <location filename="../qml/pages/EditPage.qml" line="353"/>
         <source>Editing an image never touches the original: the editor saves where your captures go, under a new name, unless you overwrite it yourself. Trimming always writes a new file next to the source.</source>
-        <translation>Edycja obrazu nie rusza oryginału: edytor zapisuje tam, gdzie lądują Twoje zrzuty, pod nową nazwą - chyba że sam nadpiszesz. Przycinanie zawsze tworzy nowy plik obok źródła.</translation>
+        <translation>Edycja obrazu nie rusza oryginału: edytor zapisuje tam, gdzie lądują Twoje zrzuty, pod nową nazwą, chyba że sam zastąpisz oryginał. Przycinanie zawsze tworzy nowy plik obok źródła.</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="363"/>
@@ -3677,7 +3677,7 @@
     <message>
         <location filename="../src/editor/EditorSession.cpp" line="342"/>
         <source>Redacted selected text</source>
-        <translation>Zredagowano zaznaczony tekst</translation>
+        <translation>Zamazano zaznaczony tekst</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/editor/EditorSession.cpp" line="378"/>
@@ -3699,9 +3699,9 @@
     <message numerus="yes">
         <source>Redacted %n match(es)</source>
         <translation type="vanished">
-            <numerusform>Zredagowano %n dopasowanie</numerusform>
-            <numerusform>Zredagowano %n dopasowania</numerusform>
-            <numerusform>Zredagowano %n dopasowań</numerusform>
+            <numerusform>Zamazano %n dopasowanie</numerusform>
+            <numerusform>Zamazano %n dopasowania</numerusform>
+            <numerusform>Zamazano %n dopasowań</numerusform>
         </translation>
     </message>
     <message>
@@ -4013,14 +4013,14 @@
     <message>
         <location filename="../qml/EditorWindow.qml" line="1411"/>
         <source>Redact selection</source>
-        <translation>Zredaguj zaznaczenie</translation>
+        <translation>Zamaż zaznaczenie</translation>
     </message>
     <message>
         <location filename="../qml/EditorWindow.qml" line="1371"/>
         <location filename="../qml/EditorWindow.qml" line="1727"/>
         <location filename="../qml/EditorWindow.qml" line="1937"/>
         <source>Auto-redact</source>
-        <translation>Auto-redakcja</translation>
+        <translation>Zamaż automatycznie</translation>
     </message>
     <message>
         <source>E-mail addresses</source>
@@ -4191,7 +4191,7 @@
     <message>
         <location filename="../qml/EditorWindow.qml" line="409"/>
         <source>Redaction</source>
-        <translation>Redakcja</translation>
+        <translation>Zamazanie</translation>
     </message>
     <message>
         <location filename="../qml/EditorWindow.qml" line="573"/>
@@ -4231,11 +4231,11 @@
     </message>
     <message>
         <source>Clicking a capture opens</source>
-        <translation>Kliknięcie przechwycenia otwiera</translation>
+        <translation>Kliknięcie zrzutu otwiera</translation>
     </message>
     <message>
         <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
-        <translation>Na karcie, w Historii i wśród ostatnich przechwyceń. Nagranie trafia do okna przycinania albo, zamiast pływającego podglądu, do odtwarzacza systemu.</translation>
+        <translation>Na karcie, w Historii i wśród ostatnich zrzutów. Nagranie trafia do okna przycinania albo, zamiast pływającego podglądu, do odtwarzacza systemu.</translation>
     </message>
     <message>
         <source>System app</source>
@@ -4534,7 +4534,7 @@
     <message>
         <location filename="../src/record/GifRecorder.cpp" line="775"/>
         <source>The shared screen doesn&apos;t match the one the region was selected on - pick &quot;%1&quot; in the sharing dialog</source>
-        <translation>Udostępniony ekran nie zgadza się z tym, na którym zaznaczono region - wybierz „%1” w oknie udostępniania</translation>
+        <translation>Udostępniony ekran nie zgadza się z tym, na którym zaznaczono obszar - wybierz „%1” w oknie udostępniania</translation>
     </message>
     <message>
         <location filename="../src/record/GifRecorder.cpp" line="820"/>
@@ -4764,7 +4764,7 @@
     <message>
         <location filename="../qml/components/HeaderSearch.qml" line="47"/>
         <source>Capture</source>
-        <translation>Przechwyć</translation>
+        <translation>Zrzuty ekranu</translation>
     </message>
     <message>
         <location filename="../qml/components/HeaderSearch.qml" line="47"/>
@@ -4819,7 +4819,7 @@
         <location filename="../qml/components/HeaderSearch.qml" line="59"/>
         <source>Capture</source>
         <comment>Settings category</comment>
-        <translation>Przechwytywanie</translation>
+        <translation>Zrzuty ekranu</translation>
     </message>
     <message>
         <location filename="../qml/components/HeaderSearch.qml" line="60"/>
@@ -4854,7 +4854,7 @@
         <location filename="../qml/components/HeaderSearch.qml" line="62"/>
         <source>After capture</source>
         <comment>Settings category</comment>
-        <translation>Po przechwyceniu</translation>
+        <translation>Po zrzucie</translation>
     </message>
     <message>
         <location filename="../qml/components/HeaderSearch.qml" line="63"/>
@@ -5020,7 +5020,7 @@ Zrzuty oznaczone (ulubione) w zaznaczeniu zostają - najpierw usuń im oznaczeni
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="325"/>
         <source>Capture type</source>
-        <translation>Typ przechwytywania</translation>
+        <translation>Rodzaj</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="334"/>
@@ -5090,7 +5090,7 @@ Zrzuty oznaczone (ulubione) w zaznaczeniu zostają - najpierw usuń im oznaczeni
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="555"/>
         <source>Capture history</source>
-        <translation>Historia przechwyceń</translation>
+        <translation>Historia zrzutów i nagrań</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="556"/>
@@ -5100,17 +5100,17 @@ Zrzuty oznaczone (ulubione) w zaznaczeniu zostają - najpierw usuń im oznaczeni
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="840"/>
         <source>Select this capture</source>
-        <translation>Zaznacz to przechwycenie</translation>
+        <translation>Zaznacz ten element</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="870"/>
         <source>Star this capture</source>
-        <translation>Oznacz to przechwycenie</translation>
+        <translation>Oznacz ten element</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="871"/>
         <source>Starred captures survive Clear all</source>
-        <translation>Oznaczone przechwycenia przetrwają Wyczyść wszystko</translation>
+        <translation>Oznaczone elementy zostają po Wyczyść wszystko</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="931"/>
@@ -5196,7 +5196,7 @@ Zrzuty oznaczone (ulubione) w zaznaczeniu zostają - najpierw usuń im oznaczeni
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="498"/>
         <source>Nothing here yet. Captures and recordings will appear here with thumbnails.</source>
-        <translation>Jeszcze nic tu nie ma. Przechwycenia i nagrania pojawią się tutaj z miniaturami.</translation>
+        <translation>Jeszcze nic tu nie ma. Zrzuty i nagrania pojawią się tutaj z miniaturami.</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="170"/>
@@ -5246,9 +5246,9 @@ Zrzuty oznaczone (ulubione) w zaznaczeniu zostają - najpierw usuń im oznaczeni
         <source>This removes every history entry AND moves the capture files to the trash.
 
 Starred (favorite) captures are kept, both the entry and the file.</source>
-        <translation>To usuwa każdy wpis historii I przenosi pliki przechwyceń do kosza.
+        <translation>To usuwa każdy wpis historii I przenosi pliki zrzutów do kosza.
 
-Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</translation>
+Oznaczone (ulubione) zrzuty są zachowywane, zarówno wpis, jak i plik.</translation>
     </message>
     <message>
         <location filename="../qml/pages/HistoryPage.qml" line="407"/>
@@ -5278,9 +5278,13 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
 <context>
     <name>Main</name>
     <message>
+        <source>Toggle full screen</source>
+        <translation>Włącz lub wyłącz pełny ekran</translation>
+    </message>
+    <message>
         <location filename="../qml/Main.qml" line="679"/>
         <source>Capture</source>
-        <translation>Przechwyć</translation>
+        <translation>Zrzuty</translation>
     </message>
     <message>
         <location filename="../qml/Main.qml" line="643"/>
@@ -5513,7 +5517,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <location filename="../src/notify/NotificationInhibitor.cpp" line="48"/>
         <source>Screen capture or recording in progress</source>
-        <translation>Trwa przechwytywanie lub nagrywanie ekranu</translation>
+        <translation>Trwa robienie zrzutu lub nagrywanie ekranu</translation>
     </message>
 </context>
 <context>
@@ -5522,7 +5526,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <location filename="../qml/NotificationPopup.qml" line="345"/>
         <location filename="../qml/NotificationPopup.qml" line="437"/>
         <source>Capture ready</source>
-        <translation>Przechwycenie gotowe</translation>
+        <translation>Zrzut gotowy</translation>
     </message>
     <message>
         <location filename="../qml/NotificationPopup.qml" line="179"/>
@@ -5579,17 +5583,17 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <location filename="../qml/NotificationPopup.qml" line="341"/>
         <source>Uploading a capture</source>
-        <translation>Wysyłanie przechwycenia</translation>
+        <translation>Wysyłanie pliku</translation>
     </message>
     <message>
         <location filename="../qml/NotificationPopup.qml" line="342"/>
         <source>Capture uploaded: %1</source>
-        <translation>Wysłano przechwycenie: %1</translation>
+        <translation>Wysłano plik: %1</translation>
     </message>
     <message>
         <location filename="../qml/NotificationPopup.qml" line="344"/>
         <source>Capture ready: %1</source>
-        <translation>Przechwycenie gotowe: %1</translation>
+        <translation>Gotowe: %1</translation>
     </message>
     <message>
         <location filename="../qml/NotificationPopup.qml" line="508"/>
@@ -5626,7 +5630,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <location filename="../qml/NotificationPopup.qml" line="274"/>
         <source>Capture thumbnail</source>
-        <translation>Miniatura przechwycenia</translation>
+        <translation>Miniatura</translation>
     </message>
     <message>
         <location filename="../qml/NotificationPopup.qml" line="276"/>
@@ -5666,7 +5670,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <location filename="../qml/OverlayWindow.qml" line="396"/>
         <source>Drag to select. Space or Enter captures, Escape cancels, arrow keys nudge the selection.</source>
-        <translation>Przeciągnij, aby zaznaczyć. Spacja lub Enter przechwytuje, Escape anuluje, strzałki przesuwają zaznaczenie.</translation>
+        <translation>Przeciągnij, aby zaznaczyć. Spacja lub Enter robi zrzut, Escape anuluje, strzałki przesuwają zaznaczenie.</translation>
     </message>
     <message>
         <location filename="../qml/OverlayWindow.qml" line="576"/>
@@ -5676,12 +5680,12 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <location filename="../qml/OverlayWindow.qml" line="595"/>
         <source> · click for the whole screen · Ctrl+drag to move · annotate with the toolbar · Space/Enter or double-click to capture · Esc to cancel</source>
-        <translation> · kliknij, aby przechwycić cały ekran · Ctrl+przeciągnij, aby przesunąć · adnotuj paskiem narzędzi · Spacja/Enter lub dwuklik, aby przechwycić · Esc, aby anulować</translation>
+        <translation> · kliknij, aby zrobić zrzut całego ekranu · Ctrl+przeciągnij, aby przesunąć · adnotuj paskiem narzędzi · Spacja/Enter lub dwuklik, aby zrobić zrzut · Esc, aby anulować</translation>
     </message>
     <message>
         <location filename="../qml/OverlayWindow.qml" line="710"/>
         <source>Capture tools</source>
-        <translation>Narzędzia przechwytywania</translation>
+        <translation>Narzędzia zaznaczania</translation>
     </message>
     <message>
         <location filename="../qml/OverlayWindow.qml" line="769"/>
@@ -5696,7 +5700,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <location filename="../qml/OverlayWindow.qml" line="65"/>
         <source>Capture</source>
-        <translation>Przechwyć</translation>
+        <translation>Zrzuty ekranu</translation>
     </message>
     <message>
         <location filename="../qml/OverlayWindow.qml" line="36"/>
@@ -5739,7 +5743,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <location filename="../qml/OverlayWindow.qml" line="395"/>
         <source>Capture region, %1</source>
-        <translation>Obszar przechwytywania, %1</translation>
+        <translation>Zaznaczony obszar, %1</translation>
     </message>
     <message>
         <location filename="../qml/OverlayWindow.qml" line="581"/>
@@ -5764,17 +5768,17 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <location filename="../qml/OverlayWindow.qml" line="593"/>
         <source> · Ctrl+drag to move · Space/Enter starts scrolling capture · Esc to cancel</source>
-        <translation> · Ctrl+przeciągnij, aby przesunąć · Spacja/Enter rozpoczyna przechwytywanie · Esc anuluje</translation>
+        <translation> · Ctrl+przeciągnij, aby przesunąć · Spacja/Enter zaczyna zrzut · Esc anuluje</translation>
     </message>
     <message>
         <location filename="../qml/OverlayWindow.qml" line="801"/>
         <source>Scrolling capture</source>
-        <translation>Przechwytywanie z przewijaniem</translation>
+        <translation>Zrzut z przewijaniem</translation>
     </message>
     <message>
         <location filename="../qml/OverlayWindow.qml" line="802"/>
         <source>Capture long screenshot by scrolling</source>
-        <translation>Przechwyć długi zrzut ekranu poprzez przewijanie</translation>
+        <translation>Zrób długi zrzut, przewijając</translation>
     </message>
     <message>
         <location filename="../qml/OverlayWindow.qml" line="815"/>
@@ -6061,13 +6065,13 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="163"/>
-        <source>Record a whole screen to a GIF</source>
-        <translation>Nagraj cały ekran do GIF-a</translation>
+        <source>Record the monitor with the mouse to a GIF</source>
+        <translation>Nagraj do GIF-a monitor, na którym jest mysz</translation>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="164"/>
-        <source>Record a whole screen to a video</source>
-        <translation>Nagraj cały ekran do wideo</translation>
+        <source>Record the monitor with the mouse to a video</source>
+        <translation>Nagraj do wideo monitor, na którym jest mysz</translation>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="176"/>
@@ -6399,7 +6403,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <location filename="../qml/components/RedactReview.qml" line="151"/>
         <location filename="../qml/components/RedactReview.qml" line="169"/>
         <source>Auto-redact</source>
-        <translation>Auto-redakcja</translation>
+        <translation>Zamaż automatycznie</translation>
     </message>
     <message>
         <location filename="../qml/components/RedactReview.qml" line="180"/>
@@ -6460,7 +6464,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <location filename="../qml/ScrollCaptureOverlay.qml" line="131"/>
         <source>Scroll down to capture...</source>
-        <translation>Przewiń w dół, aby przechwytywać...</translation>
+        <translation>Przewijaj w dół...</translation>
     </message>
     <message>
         <location filename="../qml/ScrollCaptureOverlay.qml" line="132"/>
@@ -6498,22 +6502,6 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <source>No controller connected.</source>
         <translation>Nie podłączono kontrolera.</translation>
-    </message>
-    <message>
-        <source>Buttons held together: start instant replay, or stop it.</source>
-        <translation>Przyciski przytrzymane razem: uruchom albo zatrzymaj powtórkę błyskawiczną.</translation>
-    </message>
-    <message>
-        <source>Controller: instant replay on/off</source>
-        <translation>Kontroler: powtórka błyskawiczna wł./wył.</translation>
-    </message>
-    <message>
-        <source>Buttons held together: save the last moments as a clip. Starts instant replay when it is off.</source>
-        <translation>Przyciski przytrzymane razem: zapisz ostatnie chwile jako klip. Uruchamia powtórkę błyskawiczną, gdy jest wyłączona.</translation>
-    </message>
-    <message>
-        <source>Controller: save clip</source>
-        <translation>Kontroler: zapisz klip</translation>
     </message>
     <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
@@ -6695,8 +6683,8 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <translation>Minimalistyczna ikona w Docku</translation>
     </message>
     <message>
-        <source>Shows the aperture alone in the Dock, without its tile.</source>
-        <translation>Pokazuje w Docku samą przysłonę, bez kafelka.</translation>
+        <source>The Dock shows only the round symbol of the icon, without the square behind it.</source>
+        <translation>Dock pokazuje tylko okrągły symbol ikony, bez kwadratu za nim.</translation>
     </message>
     <message>
         <source>Liquid Glass</source>
@@ -6720,7 +6708,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     </message>
     <message>
         <source>How strong the blur is, the desktop decides; the presets and Custom set how much of the window stays over it.</source>
-        <translation>Siłę rozmycia ustala pulpit; presety i Własne ustalają, ile okna zostaje nad nim.</translation>
+        <translation>Siłę rozmycia ustala pulpit; gotowe style i Własne ustalają, ile okna zostaje nad nim.</translation>
     </message>
     <message>
         <source>Makes window backgrounds see-through. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.</source>
@@ -6764,23 +6752,23 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     </message>
     <message>
         <source>With your own free key, games take their pictures from steamgriddb.com first, which gets each game&apos;s name. Left empty, nothing is sent and pictures come from the game launchers on this computer.</source>
-        <translation>Z własnym darmowym kluczem gry biorą obrazki najpierw z steamgriddb.com, który dostaje nazwę każdej gry. Gdy puste, nic nie jest wysyłane, a obrazki pochodzą z launcherów gier na tym komputerze.</translation>
+        <translation>Z własnym darmowym kluczem gry biorą obrazki najpierw z steamgriddb.com, który dostaje nazwę każdej gry. Gdy puste, nic nie jest wysyłane, a obrazki pochodzą z programów uruchamiających gry na tym komputerze.</translation>
     </message>
     <message>
         <source>When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</source>
         <translation>Gdy żadne inne źródło nie ma obrazka gry, używa obrazka z jej artykułu w Wikipedii. Wysyła nazwę gry do en.wikipedia.org.</translation>
     </message>
     <message>
-        <source>Icons of the drawing tools in the editor and on the capture overlay.</source>
-        <translation>Ikony narzędzi rysowania w edytorze i na nakładce przechwytywania.</translation>
+        <source>Whether the drawing tools use Unisic&apos;s own icons or the ones from your system.</source>
+        <translation>Czy narzędzia rysowania mają ikony Unisic, czy ikony z Twojego systemu.</translation>
     </message>
     <message>
         <source>Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.</source>
-        <translation>Uruchamiany po każdym przechwyceniu, bez powłoki, i zatrzymywany po dwóch minutach. $input to plik przechwycenia, $output opcjonalny plik wynikowy.</translation>
+        <translation>Uruchamiany po każdym zrzucie, bez powłoki, i zatrzymywany po dwóch minutach. $input to plik zrzutu, $output opcjonalny plik wynikowy.</translation>
     </message>
     <message>
         <source>Runs the command above after every capture.</source>
-        <translation>Uruchamia powyższe polecenie po każdym przechwyceniu.</translation>
+        <translation>Uruchamia powyższe polecenie po każdym zrzucie.</translation>
     </message>
     <message>
         <source>Where screenshots are saved.</source>
@@ -6820,7 +6808,7 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     </message>
     <message>
         <source>Volume of the capture and recording sounds. 0 mutes them.</source>
-        <translation>Głośność dźwięków przechwytywania i nagrywania. 0 je wycisza.</translation>
+        <translation>Głośność dźwięków zrzutu i nagrywania. 0 je wycisza.</translation>
     </message>
     <message>
         <source>Colors of the whole app. System follows your desktop&apos;s light or dark mode and accent color.</source>
@@ -6851,8 +6839,8 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <translation>Skrót: rozpocznij lub zatrzymaj film z okna na wierzchu.</translation>
     </message>
     <message>
-        <source>Hotkey: capture the full screen.</source>
-        <translation>Skrót: przechwyć cały ekran.</translation>
+        <source>Hotkey: all monitors in one picture. “Full screen captures” in Capture can change it to only the monitor with the mouse.</source>
+        <translation>Skrót: wszystkie monitory na jednym obrazie. „Przechwytywanie pełnego ekranu” w zakładce Przechwytywanie może to zmienić na sam monitor z myszą.</translation>
     </message>
     <message>
         <source>Starts Unisic hidden in the tray when you log in, so hotkeys work right away.</source>
@@ -6879,8 +6867,8 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
         <translation>Dotyczy zrzutów i nagrań.</translation>
     </message>
     <message>
-        <source>Taken from the default playback device. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
-        <translation>Pobierany z domyślnego urządzenia odtwarzania. Miksowany z mikrofonem, gdy oba są włączone. GIF-y nie mają dźwięku.</translation>
+        <source>Taken from every sound card output at once, so a game on the speakers and a call on the headphones are both recorded. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
+        <translation>Pobierany ze wszystkich wyjść kart dźwiękowych naraz, więc nagra się i gra na głośnikach, i rozmowa na słuchawkach. Miksowany z mikrofonem, gdy oba są włączone. GIF-y nie mają dźwięku.</translation>
     </message>
     <message>
         <source>Needs “Include mouse cursor”. Unisic draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it, so a game that hides the cursor stays cursor-less.</source>
@@ -6892,19 +6880,19 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     </message>
     <message>
         <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam or installed by another launcher, and cloud gaming apps such as GeForce NOW or Moonlight; it stops when the game closes. It keeps running while you record.</source>
-        <translation>Przy starcie Unisic: od uruchomienia, dopóki go nie zatrzymasz. Gdy działa gra: gry uruchomione przez Steam lub zainstalowane przez inny launcher oraz aplikacje do grania w chmurze, takie jak GeForce NOW czy Moonlight; zatrzymuje się, gdy gra się zamknie. Działa dalej, gdy nagrywasz.</translation>
+        <translation>Przy starcie Unisic: od uruchomienia, dopóki go nie zatrzymasz. Gdy działa gra: gry uruchomione przez Steam lub zainstalowane przez inny program do gier oraz aplikacje do grania w chmurze, takie jak GeForce NOW czy Moonlight; zatrzymuje się, gdy gra się zamknie. Działa dalej, gdy nagrywasz.</translation>
     </message>
     <message>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change applies the next time instant replay starts.</source>
-        <translation>Okno gry odnajduje okno uruchomionej gry, a gdy żadna gra nie zostanie wykryta, bierze okno na wierzchu. Nagranie podąża za tym oknem, jeśli pulpit na to pozwala, w przeciwnym razie obejmuje cały ekran. Zmiana działa od następnego startu natychmiastowej powtórki.</translation>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Okno gry odnajduje okno uruchomionej gry, a gdy żadna gra nie zostanie wykryta, bierze okno na wierzchu. Nagranie podąża za tym oknem, jeśli pulpit na to pozwala, w przeciwnym razie obejmuje cały ekran. Zmiana uruchamia powtórkę błyskawiczną od nowa, a to, co miała dotąd w buforze, przepada.</translation>
     </message>
     <message>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change applies the next time instant replay starts.</source>
-        <translation>Okno gry odnajduje okno uruchomionej gry, a gdy żadna gra nie zostanie wykryta, bierze okno na wierzchu, i nagrywa obszar ekranu zajęty przez to okno. Zmiana działa od następnego startu natychmiastowej powtórki.</translation>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Okno gry odnajduje okno uruchomionej gry, a gdy żadna gra nie zostanie wykryta, bierze okno na wierzchu, i nagrywa obszar ekranu zajęty przez to okno. Zmiana uruchamia powtórkę błyskawiczną od nowa, a to, co miała dotąd w buforze, przepada.</translation>
     </message>
     <message>
         <source>It never takes a click. Instant replay records what is on the screen, so the dot is in your clips too.</source>
-        <translation>Nigdy nie przechwytuje kliknięć. Natychmiastowa powtórka nagrywa to, co jest na ekranie, więc kropka jest też w Twoich klipach.</translation>
+        <translation>Nigdy nie blokuje kliknięć. Powtórka błyskawiczna nagrywa to, co jest na ekranie, więc kropka jest też w Twoich klipach.</translation>
     </message>
     <message>
         <source>“System” takes icons from your desktop icon theme; “custom” uses the bundled monochrome set that follows the app theme.</source>
@@ -6917,8 +6905,8 @@ Oznaczone (ulubione) przechwycenia są zachowywane, zarówno wpis, jak i plik.</
     <message>
         <source>On: the capture notification is Unisic&apos;s own always-on-top card, with the position, style and auto-hide options below.
 Off or unsupported: a native desktop notification is shown instead. The capture feedback itself never disappears; use the master switch above to silence everything.</source>
-        <translation>Włączone: powiadomienie o przechwyceniu to własna, zawsze widoczna karta Unisic z opcjami pozycji, stylu i automatycznego ukrywania poniżej.
-Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomienie pulpitu. Informacja o przechwyceniu nigdy nie znika; aby wyciszyć wszystko, użyj głównego przełącznika powyżej.</translation>
+        <translation>Włączone: powiadomienie o zrzucie to własna, zawsze widoczna karta Unisic z opcjami pozycji, stylu i automatycznego ukrywania poniżej.
+Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomienie pulpitu. Informacja o zrzucie nigdy nie znika; aby wyciszyć wszystko, użyj głównego przełącznika powyżej.</translation>
     </message>
     <message>
         <source>Applies to the card Unisic draws itself. Native desktop notifications are placed by the system and ignore this.</source>
@@ -6929,8 +6917,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <translation>Unisic już trzyma kartę z dala od paneli, które rezerwują dla siebie miejsce. Zwiększ to, gdy dok lub panel nadal zawadza.</translation>
     </message>
     <message>
-        <source>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
-        <translation>Przechwytuje cały ekran, a potem wykonuje akcje po przechwyceniu. „Przechwytywanie pełnego ekranu” w zakładce Przechwytywanie może zawęzić to do ekranu pod kursorem.</translation>
+        <source>Captures all monitors in one picture, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
+        <translation>Przechwytuje wszystkie monitory na jednym obrazie, a potem wykonuje akcje po przechwyceniu. „Przechwytywanie pełnego ekranu” w zakładce Przechwytywanie może zawęzić to do ekranu pod kursorem.</translation>
     </message>
     <message>
         <source>First press opens the recording setup for a region; pressing again while recording stops and saves the file. The emergency stop hotkey stops a recording at any time.</source>
@@ -6938,7 +6926,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <source>While instant replay runs, each press saves the last moments, as long as Replay length, without stopping it.</source>
-        <translation>Gdy działa natychmiastowa powtórka, każde naciśnięcie zapisuje ostatnie chwile, tak długie jak Długość powtórki, bez jej zatrzymywania.</translation>
+        <translation>Gdy działa powtórka błyskawiczna, każde naciśnięcie zapisuje ostatnie chwile, tak długie jak Długość powtórki, bez jej zatrzymywania.</translation>
     </message>
     <message>
         <source>Needs FFmpeg on the PATH.</source>
@@ -6966,7 +6954,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>
-        <translation>Znak jest wtapiany w gotowe przechwycenie raz, przed niezależnymi akcjami zapisu, schowka, wysyłania, historii i edytora. Nie zmienia istniejących plików.</translation>
+        <translation>Znak jest wtapiany w gotowy zrzut raz, przed niezależnymi akcjami zapisu, schowka, wysyłania, historii i edytora. Nie zmienia istniejących plików.</translation>
     </message>
     <message>
         <source>Recordings, GIFs and clips get the same stamp as screenshots, drawn once in its corner. A change shows up in a recording that is already running.</source>
@@ -6974,7 +6962,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <source>With this on, colors, stroke width, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</source>
-        <translation>Gdy to jest włączone, kolory, grubość linii, czcionka, przełączniki obrysu i tła tekstu oraz wypełnienie kształtów zmienione w edytorze lub na nakładce przechwytywania nie nadpisują zapisanych domyślnych: następna sesja zaczyna od tych ustawionych w Ustawieniach, Edytor.</translation>
+        <translation>Gdy to jest włączone, kolory, grubość linii, czcionka, przełączniki obrysu i tła tekstu oraz wypełnienie kształtów zmienione w edytorze lub na ekranie zaznaczania nie nadpisują zapisanych domyślnych: następna sesja zaczyna od tych ustawionych w Ustawieniach, Edytor.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2215"/>
@@ -6984,7 +6972,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3981"/>
         <source>A fullscreen capture has no on-screen feedback, so it can be hard to tell it happened. Pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off.</source>
-        <translation>Przechwycenie pełnego ekranu nie daje sygnału na ekranie, więc trudno poznać, że nastąpiło. Wybierz wbudowany dźwięk - Migawka, Klik, Bip, Ding lub Pop - dźwięk własny albo Wyłącz.</translation>
+        <translation>Zrzut całego ekranu nie daje sygnału na ekranie, więc trudno poznać, że się udał. Wybierz wbudowany dźwięk - Migawka, Klik, Bip, Ding lub Pop - dźwięk własny albo Wyłącz.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2278"/>
@@ -7016,7 +7004,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="364"/>
         <source>After capture</source>
-        <translation>Po przechwyceniu</translation>
+        <translation>Po zrzucie</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3535"/>
@@ -7036,7 +7024,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="363"/>
         <source>Capture</source>
-        <translation>Przechwytywanie</translation>
+        <translation>Zrzuty ekranu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2808"/>
@@ -7060,8 +7048,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2121"/>
-        <source>Detects the script and recognizes with the matching language pack.</source>
-        <translation>Wykrywa pismo i rozpoznaje pasującym pakietem językowym.</translation>
+        <source>Finds out which alphabet the text is in (Latin, Arabic, Chinese) and reads it with the language packs you have for it.</source>
+        <translation>Rozpoznaje, jakim alfabetem jest tekst (łaciński, arabski, chiński), i czyta go pakietami językowymi, które do niego masz.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2122"/>
@@ -7266,7 +7254,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1649"/>
         <source>Lists the shortcuts that are bound, where captures are saved and what happens after each one, and lets you change the theme, language and after-capture actions. Opening it from here never changes anything on its own - leave it with Skip and nothing is touched.</source>
-        <translation>Pokazuje przypisane skróty, miejsce zapisu zrzutów i to, co dzieje się po każdym z nich, oraz pozwala zmienić motyw, język i akcje po przechwyceniu. Otwarcie stąd samo z siebie niczego nie zmienia - wyjdź przyciskiem Pomiń i nic nie zostanie ruszone.</translation>
+        <translation>Pokazuje przypisane skróty, miejsce zapisu zrzutów i to, co dzieje się po każdym z nich, oraz pozwala zmienić motyw, język i akcje po zrzucie. Otwarcie stąd samo z siebie niczego nie zmienia - wyjdź przyciskiem Pomiń i nic nie zostanie ruszone.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1653"/>
@@ -7321,7 +7309,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1755"/>
         <source>Hide Unisic while capturing</source>
-        <translation>Ukryj Unisic podczas przechwytywania</translation>
+        <translation>Ukrywaj Unisic podczas robienia zrzutu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1757"/>
@@ -7336,17 +7324,17 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1769"/>
         <source>Do not disturb while capturing</source>
-        <translation>Nie przeszkadzaj podczas przechwytywania</translation>
+        <translation>Nie przeszkadzaj podczas robienia zrzutu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1772"/>
         <source>Temporarily pauses desktop notifications during captures and recordings.</source>
-        <translation>Tymczasowo wstrzymuje powiadomienia pulpitu podczas przechwytywania i nagrywania.</translation>
+        <translation>Tymczasowo wstrzymuje powiadomienia pulpitu podczas robienia zrzutu i nagrywania.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1774"/>
         <source>The previous notification state is restored as soon as capture stops, fails, or is canceled. Encoding and uploads do not keep notifications paused.</source>
-        <translation>Poprzedni stan powiadomień jest przywracany natychmiast po zakończeniu, błędzie lub anulowaniu przechwytywania. Kodowanie i wysyłanie nie wstrzymują powiadomień.</translation>
+        <translation>Poprzedni stan powiadomień jest przywracany natychmiast po zakończeniu, błędzie lub anulowaniu zrzutu lub nagrania. Kodowanie i wysyłanie nie wstrzymują powiadomień.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1789"/>
@@ -7361,7 +7349,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1792"/>
         <source>Region screenshots only: the rectangle of your most recent region capture is pre-selected on its screen, so repeating a shot is just Enter (or a drag to adjust). The rectangle survives an app restart. The tray menu and `unisic --recapture` still repeat it without opening the overlay at all.</source>
-        <translation>Tylko zrzuty obszaru: prostokąt ostatniego zrzutu obszaru jest wstępnie zaznaczony na swoim ekranie, więc powtórzenie ujęcia to tylko Enter (albo przeciągnięcie, aby dopasować). Prostokąt przetrwa restart aplikacji. Menu zasobnika i `unisic --recapture` nadal powtarzają go bez otwierania nakładki.</translation>
+        <translation>Tylko zrzuty obszaru: prostokąt ostatniego zrzutu obszaru jest wstępnie zaznaczony na swoim ekranie, więc powtórzenie ujęcia to tylko Enter (albo przeciągnięcie, aby dopasować). Prostokąt zostaje po ponownym uruchomieniu aplikacji. Menu zasobnika i `unisic --recapture` nadal powtarzają go bez otwierania nakładki.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1796"/>
@@ -7376,7 +7364,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1799"/>
         <source>“All monitors” grabs the whole workspace stitched together. “Screen under cursor” grabs only the monitor the pointer is on - handy on multi-monitor setups. Applies to the hotkey, the tray entry and `unisic --fullscreen` alike; the tray&apos;s dedicated screen-under-cursor entry and `unisic --monitor` always take a single screen.</source>
-        <translation>„Wszystkie monitory” przechwytuje cały pulpit zszyty w jedno. „Ekran pod kursorem” przechwytuje tylko monitor, na którym jest wskaźnik - przydatne przy wielu monitorach. Dotyczy skrótu, pozycji w zasobniku i `unisic --fullscreen`; dedykowana pozycja zasobnika oraz `unisic --monitor` zawsze biorą pojedynczy ekran.</translation>
+        <translation>„Wszystkie monitory” obejmuje cały pulpit złożony w jeden obraz. „Ekran pod kursorem” obejmuje tylko monitor, na którym jest wskaźnik - przydatne przy wielu monitorach. Dotyczy skrótu, pozycji w zasobniku i `unisic --fullscreen`; dedykowana pozycja zasobnika oraz `unisic --monitor` zawsze biorą pojedynczy ekran.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1802"/>
@@ -7439,8 +7427,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1853"/>
         <location filename="../qml/pages/SettingsPage.qml" line="1863"/>
-        <source>Preview mode</source>
-        <translation>Tryb podglądu</translation>
+        <source>What the preview shows</source>
+        <translation>Co pokazuje podgląd</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1809"/>
@@ -7492,8 +7480,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2221"/>
-        <source>How much detail the encoder keeps, from 0% to 100%.</source>
-        <translation>Ile szczegółów zachowuje koder, od 0% do 100%.</translation>
+        <source>Higher keeps small text sharper and makes a bigger file. 50% suits most recordings.</source>
+        <translation>Wyższa zostawia ostrzejszy drobny tekst i daje większy plik. 50% wystarcza do większości nagrań.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2222"/>
@@ -7553,8 +7541,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2364"/>
-        <source>Writes every source as its own named track instead of mixing them together.</source>
-        <translation>Zapisuje każde źródło jako osobną, nazwaną ścieżkę zamiast mieszać je razem.</translation>
+        <source>Keeps the microphone and the other sounds on tracks of their own, so you can change each one&apos;s volume later.</source>
+        <translation>Trzyma mikrofon i pozostałe dźwięki na osobnych ścieżkach, więc później zmienisz głośność każdego z osobna.</translation>
     </message>
     <message>
         <source>For editing: the microphone stays separate from system audio, so you can duck one against the other later. Needs at least two sources - with one there is nothing to separate and the recording keeps its single track. Some players show only the first track, so leave this off for a clip meant to be watched as is.</source>
@@ -7628,7 +7616,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3448"/>
         <source>Run after capture</source>
-        <translation>Uruchom po przechwyceniu</translation>
+        <translation>Uruchom po zrzucie</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3430"/>
@@ -7731,7 +7719,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2473"/>
         <source>A screenkey-style pill at the bottom of the recording shows shortcuts and typed keys, with held modifiers and a ×N repeat counter. Works in GIF and video recordings. Key labels use the physical (US) key legend.</source>
-        <translation>Pastylka w stylu screenkey na dole nagrania pokazuje skróty i wpisywane klawisze, z przytrzymanymi modyfikatorami i licznikiem powtórzeń ×N. Działa w nagraniach GIF i wideo. Etykiety klawiszy używają fizycznego (US) układu klawiatury.</translation>
+        <translation>Pasek na dole nagrania pokazuje skróty i wpisywane klawisze, z przytrzymanymi modyfikatorami i licznikiem powtórzeń ×N. Działa w nagraniach GIF i wideo. Etykiety klawiszy używają fizycznego (US) układu klawiatury.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2351"/>
@@ -7758,8 +7746,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1636"/>
-        <source>Check that every packaged runtime tool is present.</source>
-        <translation>Sprawdź, czy wszystkie narzędzia uruchomieniowe z pakietu są obecne.</translation>
+        <source>Checks that the helper programs Unisic needs are there and names the missing ones.</source>
+        <translation>Sprawdza, czy są programy pomocnicze, których Unisic potrzebuje, i wymienia brakujące.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1330"/>
@@ -7827,8 +7815,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2354"/>
-        <source>Record only the applications you tick, one or several.</source>
-        <translation>Nagrywaj tylko zaznaczone aplikacje, jedną lub kilka.</translation>
+        <source>Records the apps you tick. To hear only them, turn Record system audio off, since it takes every sound.</source>
+        <translation>Nagrywa zaznaczone aplikacje. Aby słychać było tylko je, wyłącz Nagrywaj dźwięk systemowy, bo ono bierze każdy dźwięk.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2356"/>
@@ -7892,8 +7880,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <translation>Klipy o innej długości</translation>
     </message>
     <message>
-        <source>Hotkey: save a clip of this length. Instant replay keeps as much as the longest one in use needs.</source>
-        <translation>Skrót: zapisz klip tej długości. Powtórka błyskawiczna trzyma tyle, ile potrzebuje najdłuższy używany skrót.</translation>
+        <source>Hotkey: save a clip of the length picked here. Instant replay keeps enough footage for the longest one.</source>
+        <translation>Skrót: zapisz klip o długości wybranej tutaj. Powtórka błyskawiczna trzyma tyle nagrania, ile potrzebuje najdłuższy.</translation>
     </message>
     <message>
         <source>Save clip (length 1)</source>
@@ -8015,8 +8003,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Removes text, DPI and description metadata from saved files.</source>
-        <translation>Usuwa z zapisanych plików metadane tekstu, DPI i opisu.</translation>
+        <source>Saves files without the hidden details a picture can carry, such as a description, comments or DPI.</source>
+        <translation>Zapisuje pliki bez ukrytych danych, które obraz może nosić, jak opis, komentarze czy DPI.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
@@ -8053,7 +8041,7 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <location filename="../qml/pages/SettingsPage.qml" line="2515"/>
         <location filename="../qml/pages/SettingsPage.qml" line="2525"/>
         <source>Logo image</source>
-        <translation>Obraz logo</translation>
+        <translation>Obrazek z logo</translation>
     </message>
     <message>
         <source>Watermark text</source>
@@ -8118,9 +8106,9 @@ Applies to the next capture.</source>
 Kompaktowy: ciaśniejsza karta ze średnią miniaturą, nazwą pliku i tymi samymi akcjami.
 Mały: jeden wąski rząd z drobnymi ikonami akcji.
 Minimalny: pigułka z samą nazwą pliku; kliknięcie otwiera pływający podgląd.
-Miniatura: obraz na pierwszym planie, przechwycenie wypełnia kartę, a akcje pozostają nad nim widoczne.
+Miniatura: obraz na pierwszym planie, zrzut wypełnia kartę, a akcje pozostają nad nim widoczne.
 
-Dotyczy następnego przechwycenia.</translation>
+Dotyczy następnego zrzutu.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3930"/>
@@ -8130,7 +8118,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3932"/>
         <source>Gap between the capture card and the edge of the screen.</source>
-        <translation>Odstęp między kartą przechwytywania a krawędzią ekranu.</translation>
+        <translation>Odstęp między kartą po zrzucie a krawędzią ekranu.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="695"/>
@@ -8237,7 +8225,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2943"/>
         <source>Shown over fullscreen games too, and never takes a click. Instant replay records the screen, so a clip that covers the moment the sign was up shows it.</source>
-        <translation>Widać go także nad grami na pełnym ekranie i nigdy nie przechwytuje kliknięć. Powtórka błyskawiczna nagrywa ekran, więc klip obejmujący chwilę, gdy znak był widoczny, go pokaże.</translation>
+        <translation>Widać go także nad grami na pełnym ekranie i nigdy nie blokuje kliknięć. Powtórka błyskawiczna nagrywa ekran, więc klip obejmujący chwilę, gdy znak był widoczny, go pokaże.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2950"/>
@@ -8348,7 +8336,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3362"/>
         <source>Each capture</source>
-        <translation>Każde przechwycenie</translation>
+        <translation>Każdy zrzut</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3388"/>
@@ -8452,8 +8440,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3788"/>
-        <source>Format for uploaded pictures, independent of what lands on disk.</source>
-        <translation>Format wysyłanych obrazów, niezależny od tego, co ląduje na dysku.</translation>
+        <source>Pictures are converted to this format when uploaded. The file on your disk stays as it is.</source>
+        <translation>Obrazy są zamieniane na ten format przy wysyłaniu. Plik na dysku zostaje bez zmian.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3789"/>
@@ -8477,7 +8465,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1969"/>
         <source>A sample capture, stamped by the same code your screenshots go through.</source>
-        <translation>Przykładowe przechwycenie, ostemplowane tym samym kodem, przez który przechodzą Twoje zrzuty.</translation>
+        <translation>Przykładowy zrzut, oznaczony tym samym kodem, przez który przechodzą Twoje zrzuty.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2014"/>
@@ -8486,8 +8474,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2016"/>
-        <source>One stamp, or a ready-made layout that covers the whole capture.</source>
-        <translation>Jeden znak albo gotowy układ pokrywający cały zrzut.</translation>
+        <source>One watermark in one place, or several spread over the whole screenshot.</source>
+        <translation>Jeden znak wodny w jednym miejscu albo kilka rozłożonych na całym zrzucie.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2017"/>
@@ -8525,13 +8513,13 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2048"/>
-        <source>How big the stamp is, against the size the pattern picks itself.</source>
-        <translation>Jak duży jest znak względem rozmiaru, który wzór dobiera sam.</translation>
+        <source>How big the watermark is. 100% is the usual size for the chosen pattern.</source>
+        <translation>Jak duży jest znak wodny. 100% to zwykły rozmiar dla wybranego wzoru.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2049"/>
         <source>100% is the pattern&apos;s own size, which is a fraction of the capture&apos;s shorter side - so one setting looks the same on a 720p window and a 4K screen. Below 100% the stamp shrinks and a tiled pattern packs tighter; above it the stamp grows and the tiles spread out. A logo is scaled from the file you chose, so pushing a small logo far past 100% will look soft.</source>
-        <translation>100% to własny rozmiar wzoru, będący ułamkiem krótszego boku przechwycenia - więc jedno ustawienie wygląda tak samo w oknie 720p i na ekranie 4K. Poniżej 100% znak maleje, a kafelki układają się ciaśniej; powyżej znak rośnie, a kafelki się rozsuwają. Logo jest skalowane z wybranego przez Ciebie pliku, więc małe logo mocno powyżej 100% będzie nieostre.</translation>
+        <translation>100% to własny rozmiar wzoru, będący ułamkiem krótszego boku zrzutu - więc jedno ustawienie wygląda tak samo w oknie 720p i na ekranie 4K. Poniżej 100% znak maleje, a kafelki układają się ciaśniej; powyżej znak rośnie, a kafelki się rozsuwają. Logo jest skalowane z wybranego przez Ciebie pliku, więc małe logo mocno powyżej 100% będzie nieostre.</translation>
     </message>
     <message>
         <source>Reset to 100%</source>
@@ -8570,7 +8558,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4074"/>
         <source>Separate from the finished-recording cue: this fires when capture actually starts. Pick a bundled cue - Shutter, Click, Beep, Ding or Pop - a custom sound, or Off.</source>
-        <translation>Niezależny od sygnału zakończenia nagrywania: uruchamia się, gdy przechwytywanie faktycznie się zaczyna. Wybierz wbudowany dźwięk - Migawka, Klik, Bip, Ding lub Pop - dźwięk własny albo Wyłącz.</translation>
+        <translation>Niezależny od sygnału zakończenia nagrywania: uruchamia się, gdy nagrywanie faktycznie się zaczyna. Wybierz wbudowany dźwięk - Migawka, Klik, Bip, Ding lub Pop - dźwięk własny albo Wyłącz.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4112"/>
@@ -8648,13 +8636,13 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4726"/>
-        <source>Hotkey: start or stop a video of the whole screen.</source>
-        <translation>Skrót: rozpocznij lub zatrzymaj nagrywanie wideo całego ekranu.</translation>
+        <source>Hotkey: start or stop a video of the monitor with the mouse.</source>
+        <translation>Skrót: rozpocznij lub zatrzymaj nagrywanie wideo monitora, na którym jest mysz.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4734"/>
-        <source>Hotkey: start or stop a GIF of the whole screen.</source>
-        <translation>Skrót: rozpocznij lub zatrzymaj nagrywanie GIF-a całego ekranu.</translation>
+        <source>Hotkey: start or stop a GIF of the monitor with the mouse.</source>
+        <translation>Skrót: rozpocznij lub zatrzymaj nagrywanie GIF-a z monitora, na którym jest mysz.</translation>
     </message>
     <message>
         <source>Hotkey: start or stop a video of one window you pick.</source>
@@ -8772,7 +8760,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4849"/>
         <source>Per-hotkey task presets</source>
-        <translation>Presety zadań dla skrótów</translation>
+        <translation>Własne zadania dla skrótów</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4817"/>
@@ -8786,8 +8774,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4853"/>
-        <source>Each screenshot hotkey can run its own action profile without changing the global After capture switches.</source>
-        <translation>Każdy skrót zrzutu ekranu może uruchamiać własny profil akcji bez zmiany globalnych przełączników Po przechwyceniu.</translation>
+        <source>Each screenshot hotkey can do something else with its picture, for example only copy it. The After capture switches stay as they are.</source>
+        <translation>Każdy skrót zrzutu ekranu może robić z obrazem coś innego, na przykład tylko go kopiować. Przełączniki Po przechwyceniu zostają bez zmian.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4858"/>
@@ -8824,8 +8812,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2664"/>
-        <source>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first.</source>
-        <translation>Bufor składa się ze stałej liczby dwusekundowych fragmentów w pamięci podręcznej na dysku, a nie z surowych klatek w RAM, i na bieżąco usuwa najstarsze. Zapis kopiuje gotowe fragmenty bez zatrzymywania bufora. Długie powtórki zajmują gigabajty miejsca na dysku, a zapis najpierw je kopiuje.</translation>
+        <source>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first. Choosing a longer one restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Bufor składa się ze stałej liczby dwusekundowych fragmentów w pamięci podręcznej na dysku, a nie z surowych klatek w RAM, i na bieżąco usuwa najstarsze. Zapis kopiuje gotowe fragmenty bez zatrzymywania bufora. Długie powtórki zajmują gigabajty miejsca na dysku, a zapis najpierw je kopiuje. Wybranie dłuższej uruchamia powtórkę błyskawiczną od nowa, a to, co miała dotąd w buforze, przepada.</translation>
     </message>
     <message>
         <source>Start instant replay automatically</source>
@@ -8938,7 +8926,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2995"/>
         <source>A saved instant replay opens in the trim window, ready to cut and share.</source>
-        <translation>Zapisana natychmiastowa powtórka otwiera się w oknie przycinania, gotowa do wycięcia i udostępnienia.</translation>
+        <translation>Zapisana powtórka błyskawiczna otwiera się w oknie przycinania, gotowa do wycięcia i udostępnienia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="391"/>
@@ -9054,7 +9042,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5087"/>
         <source>Direct screen capture</source>
-        <translation>Bezpośrednie przechwytywanie ekranu</translation>
+        <translation>Bezpośredni zrzut ekranu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5088"/>
@@ -9078,12 +9066,12 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5111"/>
         <source>Copy log</source>
-        <translation>Kopiuj log</translation>
+        <translation>Kopiuj dziennik</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5113"/>
         <source>Smoke test log copied</source>
-        <translation>Skopiowano log testu</translation>
+        <translation>Skopiowano dziennik testu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5169"/>
@@ -9143,7 +9131,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5192"/>
         <source>Auto-redact review</source>
-        <translation>Przegląd auto-redakcji</translation>
+        <translation>Przegląd automatycznego zamazywania</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5193"/>
@@ -9153,7 +9141,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5194"/>
         <source>Capture page layout</source>
-        <translation>Układ strony Przechwyć</translation>
+        <translation>Układ strony „Zrzuty ekranu”</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5195"/>
@@ -9328,7 +9316,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2236"/>
         <source>Automatic uses a hardware encoder that really encodes on this machine (NVIDIA NVENC, AMD AMF or Intel Quick Sync; VAAPI on Linux), and falls back to software otherwise - a hardware encoder that is merely listed but broken is skipped. Hardware encoding accelerates MP4 (H.264); WebM uses AV1 on NVIDIA GPUs with an AV1 encoder (RTX 40 series and newer) and software VP9 everywhere else. Instant replay clips are encoded the same way.</source>
-        <translation>Automatyczny używa enkodera sprzętowego, który faktycznie enkoduje na tej maszynie (NVIDIA NVENC, AMD AMF lub Intel Quick Sync; na Linuksie też VAAPI), a w przeciwnym razie wraca do programowego - enkoder sprzętowy, który jest tylko wymieniony, ale nie działa, jest pomijany. Enkodowanie sprzętowe przyspiesza MP4 (H.264); WebM używa AV1 na kartach NVIDIA z enkoderem AV1 (RTX serii 40 i nowsze), a wszędzie indziej programowego VP9. Klipy natychmiastowej powtórki są kodowane tak samo.</translation>
+        <translation>Automatyczny używa enkodera sprzętowego, który faktycznie enkoduje na tej maszynie (NVIDIA NVENC, AMD AMF lub Intel Quick Sync; na Linuksie też VAAPI), a w przeciwnym razie wraca do programowego - enkoder sprzętowy, który jest tylko wymieniony, ale nie działa, jest pomijany. Enkodowanie sprzętowe przyspiesza MP4 (H.264); WebM używa AV1 na kartach NVIDIA z enkoderem AV1 (RTX serii 40 i nowsze), a wszędzie indziej programowego VP9. Klipy powtórki błyskawicznej są kodowane tak samo.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2256"/>
@@ -9337,8 +9325,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2670"/>
-        <source>Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.</source>
-        <translation>Cały ekran: monitor pod kursorem. Okno gry: gra, sama tam, gdzie pulpit na to pozwala.</translation>
+        <source>Whole screen: everything on the monitor where the mouse is. Game window: only the game, if your system allows it.</source>
+        <translation>Cały ekran: wszystko na monitorze, na którym jest mysz. Okno gry: tylko gra, jeśli system na to pozwala.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2727"/>
@@ -9456,7 +9444,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4567"/>
         <source>Registered directly with Windows (RegisterHotKey). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
-        <translation>Zarejestrowane bezpośrednio w systemie Windows (RegisterHotKey). Każda akcja może mieć kilka przypisań: nagraj jedno, potem użyj małego chipa, aby dodać alternatywy (do 4). Usuń przypisanie jego ×.</translation>
+        <translation>Zarejestrowane bezpośrednio w systemie Windows (RegisterHotKey). Każda akcja może mieć kilka przypisań: nagraj jedno, potem małym przyciskiem dodaj kolejne (do 4). Usuń przypisanie jego ×.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4589"/>
@@ -9540,7 +9528,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5269"/>
         <source>Task preset</source>
-        <translation>Preset zadania</translation>
+        <translation>Zadania skrótu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5270"/>
@@ -9570,7 +9558,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4945"/>
         <source>This desktop offers neither KGlobalAccel nor a working GlobalShortcuts portal, so Unisic cannot register global shortcuts itself. Instead each capture action can be bound to a command in your desktop&apos;s own shortcut settings; a running Unisic instance then picks it up.</source>
-        <translation>Ten pulpit nie oferuje ani KGlobalAccel, ani działającego portalu GlobalShortcuts, więc Unisic nie może sam zarejestrować skrótów globalnych. Zamiast tego każdą akcję przechwytywania można przypisać do polecenia w ustawieniach skrótów pulpitu; działająca instancja Unisic je wtedy podchwyci.</translation>
+        <translation>Ten pulpit nie oferuje ani KGlobalAccel, ani działającego portalu GlobalShortcuts, więc Unisic nie może sam zarejestrować skrótów globalnych. Zamiast tego każdą akcję Unisic można przypisać do polecenia w ustawieniach skrótów pulpitu; działająca instancja Unisic je wtedy podchwyci.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4599"/>
@@ -9611,7 +9599,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4565"/>
         <source>Registered directly with the X server (XGrabKey) for this X11 session. Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
-        <translation>Zarejestrowane bezpośrednio w serwerze X (XGrabKey) dla tej sesji X11. Każda akcja może mieć kilka przypisań: nagraj jedno, potem użyj małego chipa, aby dodać alternatywy (do 4). Usuń przypisanie jego ×.</translation>
+        <translation>Zarejestrowane bezpośrednio w serwerze X (XGrabKey) dla tej sesji X11. Każda akcja może mieć kilka przypisań: nagraj jedno, potem małym przyciskiem dodaj kolejne (do 4). Usuń przypisanie jego ×.</translation>
     </message>
     <message>
         <source>Hide advanced shortcuts</source>
@@ -9683,7 +9671,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5229"/>
         <source>Failure Chain</source>
-        <translation>Łańcuch niepowodzeń</translation>
+        <translation>Serwery zapasowe</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5231"/>
@@ -9713,7 +9701,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5266"/>
         <source>Hide while capturing</source>
-        <translation>Ukryj podczas przechwytywania</translation>
+        <translation>Ukrywaj podczas robienia zrzutu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5271"/>
@@ -9753,7 +9741,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5285"/>
         <source>Trim audio edit</source>
-        <translation>Edycja audio w trimmerze</translation>
+        <translation>Edycja dźwięku w oknie przycinania</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5286"/>
@@ -9788,7 +9776,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5299"/>
         <source>OCR highlight + redact</source>
-        <translation>Podświetlanie i redakcja OCR</translation>
+        <translation>Podświetlanie i zamazywanie tekstu (OCR)</translation>
     </message>
     <message>
         <source>Auto-redact pattern</source>
@@ -9797,7 +9785,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5301"/>
         <source>Style presets</source>
-        <translation>Presety stylu</translation>
+        <translation>Zapisane style</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5302"/>
@@ -9812,7 +9800,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5308"/>
         <source>Auto-restart gate</source>
-        <translation>Bramka auto-restartu</translation>
+        <translation>Warunki samoczynnego restartu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5309"/>
@@ -9918,8 +9906,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2235"/>
-        <source>Automatic picks a working hardware encoder; it is much faster than software.</source>
-        <translation>Automatyczny wybiera działający enkoder sprzętowy; jest dużo szybszy od programowego.</translation>
+        <source>What compresses the video: the graphics card (faster) or the processor. Automatic picks what works on this computer.</source>
+        <translation>Co kompresuje wideo: karta graficzna (szybciej) czy procesor. Automatyczny wybiera to, co działa na tym komputerze.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2240"/>
@@ -9934,7 +9922,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2836"/>
         <source>Sends every saved clip to your upload server, even when uploading after capture is off.</source>
-        <translation>Wysyła każdy zapisany klip na Twój serwer, nawet gdy wysyłanie po przechwyceniu jest wyłączone.</translation>
+        <translation>Wysyła każdy zapisany klip na Twój serwer, nawet gdy wysyłanie po zrzucie jest wyłączone.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2837"/>
@@ -9949,7 +9937,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3682"/>
         <source>Keeps busy capture folders tidy. The subfolder is created under both the screenshots and the recordings folder above.</source>
-        <translation>Utrzymuje porządek w zapełnionych folderach przechwytywania. Podfolder tworzony jest zarówno w folderze zrzutów, jak i nagrań powyżej.</translation>
+        <translation>Utrzymuje porządek w zapełnionych folderach. Podfolder powstaje zarówno w folderze zrzutów, jak i nagrań powyżej.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1949"/>
@@ -9969,7 +9957,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3871"/>
         <source>Covers toasts and capture notifications alike. When off, Unisic stays completely silent: captures, uploads and errors produce no visual feedback outside the main window.</source>
-        <translation>Obejmuje zarówno dymki, jak i powiadomienia o przechwyceniu. Gdy wyłączone, Unisic pozostaje całkowicie cichy: przechwycenia, wysyłki i błędy nie dają żadnej wizualnej informacji poza głównym oknem.</translation>
+        <translation>Obejmuje zarówno dymki, jak i powiadomienia o zrzucie. Gdy wyłączone, Unisic pozostaje całkowicie cichy: zrzuty, wysyłki i błędy nie dają żadnej wizualnej informacji poza głównym oknem.</translation>
     </message>
     <message>
         <source>Show app notifications (stylized)</source>
@@ -9977,8 +9965,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3882"/>
-        <source>Draws capture notifications as Unisic&apos;s own themed card.</source>
-        <translation>Rysuje powiadomienia o przechwyceniu jako własną, dopasowaną do motywu kartę Unisic.</translation>
+        <source>After a capture, shows Unisic&apos;s own card with buttons instead of an ordinary system notification.</source>
+        <translation>Po zrzucie pokazuje kartę Unisic z przyciskami zamiast zwykłego powiadomienia systemu.</translation>
     </message>
     <message>
         <source>Notification auto-hide</source>
@@ -9987,7 +9975,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3948"/>
         <source>How long the capture card stays on screen. 0 keeps it open.</source>
-        <translation>Jak długo karta przechwycenia pozostaje na ekranie. 0 = pozostaje otwarta.</translation>
+        <translation>Jak długo karta po zrzucie pozostaje na ekranie. 0 = pozostaje otwarta.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3949"/>
@@ -10002,7 +9990,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1739"/>
         <source>Capture behavior</source>
-        <translation>Przechwytywanie</translation>
+        <translation>Robienie zrzutów</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1782"/>
@@ -10012,8 +10000,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1784"/>
-        <source>Takes the screenshot the moment you release the selection.</source>
-        <translation>Wykonuje zrzut w chwili puszczenia przycisku myszy po zaznaczeniu.</translation>
+        <source>Let go of the mouse button and the screenshot is taken at once, with no Enter or double-click.</source>
+        <translation>Puszczasz przycisk myszy i zrzut robi się od razu, bez Enter i dwukrotnego kliknięcia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1785"/>
@@ -10110,7 +10098,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5300"/>
         <source>Auto-redact</source>
-        <translation>Auto-redakcja</translation>
+        <translation>Zamaż automatycznie</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5306"/>
@@ -10196,38 +10184,38 @@ Dotyczy następnego przechwycenia.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="1741"/>
         <location filename="../qml/pages/SettingsPage.qml" line="5244"/>
         <source>Capture delay</source>
-        <translation>Opóźnienie przechwytywania</translation>
+        <translation>Opóźnienie zrzutu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5166"/>
         <source>Capture fullscreen</source>
-        <translation>Przechwyć pełny ekran</translation>
+        <translation>Zrzut całego ekranu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1829"/>
         <source>Capture overlay</source>
-        <translation>Nakładka przechwytywania</translation>
+        <translation>Zaznaczanie na ekranie</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5167"/>
         <source>Capture region</source>
-        <translation>Przechwyć obszar</translation>
+        <translation>Zrzut obszaru</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3978"/>
         <location filename="../qml/pages/SettingsPage.qml" line="5236"/>
         <source>Capture sound</source>
-        <translation>Dźwięk przechwytywania</translation>
+        <translation>Dźwięk zrzutu</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5168"/>
         <source>Capture window</source>
-        <translation>Przechwyć okno</translation>
+        <translation>Zrzut okna</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2316"/>
-        <source>Captures what you hear (system output) into video recordings.</source>
-        <translation>Nagrywa to, co słyszysz (wyjście systemowe) do nagrań wideo.</translation>
+        <source>Records the sound the computer plays, such as games, music and calls.</source>
+        <translation>Nagrywa dźwięk, który odtwarza komputer: gry, muzykę, rozmowy.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2325"/>
@@ -10277,8 +10265,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2292"/>
-        <source>Color fidelity of the generated GIF.</source>
-        <translation>Wierność kolorów wygenerowanego GIF-a.</translation>
+        <source>How close the colors of a GIF are to the screen. Better takes longer and makes a bigger file.</source>
+        <translation>Jak bliskie ekranowi są kolory GIF-a. Lepsza trwa dłużej i daje większy plik.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2130"/>
@@ -10294,8 +10282,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3590"/>
-        <source>Compression quality for lossy formats.</source>
-        <translation>Jakość kompresji dla formatów stratnych.</translation>
+        <source>Lower makes smaller files with a worse picture. PNG always keeps full quality.</source>
+        <translation>Niższa daje mniejsze pliki i gorszy obraz. PNG zawsze ma pełną jakość.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3470"/>
@@ -10355,7 +10343,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5054"/>
         <source>Detected from org.freedesktop.Notifications on the session bus. Without it (e.g. bare Sway) capture cards need the layer-shell path instead.</source>
-        <translation>Wykrywane przez org.freedesktop.Notifications na szynie sesji. Bez niego (np. goły Sway) karty przechwycenia wymagają ścieżki layer-shell.</translation>
+        <translation>Wykrywane przez org.freedesktop.Notifications na szynie sesji. Bez niego (np. goły Sway) karty po zrzucie wymagają ścieżki layer-shell.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5047"/>
@@ -10376,7 +10364,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1764"/>
         <source>Draws the mouse pointer into the capture.</source>
-        <translation>Rysuje wskaźnik myszy na przechwyceniu.</translation>
+        <translation>Rysuje wskaźnik myszy na zrzucie.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5198"/>
@@ -10417,7 +10405,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3374"/>
         <source>Files are named from the filename template. When off, a capture exists only in the notification/editor until you save it explicitly.</source>
-        <translation>Pliki nazywane są według szablonu nazwy. Gdy wyłączone, przechwycenie istnieje tylko w powiadomieniu/edytorze, dopóki nie zapiszesz go ręcznie.</translation>
+        <translation>Pliki nazywane są według szablonu nazwy. Gdy wyłączone, zrzut istnieje tylko w powiadomieniu/edytorze, dopóki nie zapiszesz go ręcznie.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="398"/>
@@ -10426,13 +10414,13 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2214"/>
-        <source>Frames per second for video recordings.</source>
-        <translation>Klatki na sekundę nagrań wideo.</translation>
+        <source>How smooth recorded video is. More frames per second look smoother and make a bigger file.</source>
+        <translation>Jak płynne jest nagranie. Więcej klatek na sekundę to płynniejszy ruch i większy plik.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2270"/>
-        <source>Frames per second sampled into the GIF.</source>
-        <translation>Klatki na sekundę próbkowane do GIF-a.</translation>
+        <source>How smooth a GIF is. More frames per second look smoother and make a much bigger file.</source>
+        <translation>Jak płynny jest GIF. Więcej klatek na sekundę to płynniejszy ruch i dużo większy plik.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4633"/>
@@ -10452,7 +10440,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4715"/>
         <source>GIF start/stop</source>
-        <translation>GIF start/stop</translation>
+        <translation>GIF: włącz/wyłącz nagrywanie</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="363"/>
@@ -10463,7 +10451,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1744"/>
         <source>Gives you time to open menus or tooltips that would close when the capture UI appears. Applies to every capture mode, including hotkeys.</source>
-        <translation>Daje czas na otwarcie menu lub podpowiedzi, które zamknęłyby się po pojawieniu się interfejsu przechwytywania. Dotyczy każdego trybu, także skrótów.</translation>
+        <translation>Daje czas na otwarcie menu lub podpowiedzi, które zamknęłyby się po pojawieniu się ekranu zaznaczania. Dotyczy każdego trybu, także skrótów.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4556"/>
@@ -10541,7 +10529,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3897"/>
         <source>How the capture card looks, from full card to tiny pill.</source>
-        <translation>Jak wygląda karta przechwytywania, od pełnej karty po małą pigułkę.</translation>
+        <translation>Jak wygląda karta po zrzucie, od pełnej karty po małą pigułkę.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3263"/>
@@ -10582,7 +10570,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5061"/>
         <source>Layer-shell powers the always-on-top capture card, the selection overlay above fullscreen apps and the pinned preview. KWin, wlroots and COSMIC have it; GNOME does not.</source>
-        <translation>Layer-shell zasila zawsze-na-wierzchu kartę przechwytywania, nakładkę zaznaczania nad aplikacjami pełnoekranowymi i przypięty podgląd. Mają go KWin, wlroots i COSMIC; GNOME nie.</translation>
+        <translation>Layer-shell zasila zawsze-na-wierzchu kartę po zrzucie, nakładkę zaznaczania nad aplikacjami pełnoekranowymi i przypięty podgląd. Mają go KWin, wlroots i COSMIC; GNOME nie.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="382"/>
@@ -10625,8 +10613,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3964"/>
-        <source>Mutes capture cards while a fullscreen app or DND is active.</source>
-        <translation>Wycisza karty przechwytywania, gdy aktywna jest aplikacja pełnoekranowa lub tryb Nie przeszkadzać.</translation>
+        <source>No card appears after a capture while an app fills the screen or Do Not Disturb is on.</source>
+        <translation>Po zrzucie nie pojawia się karta, gdy aplikacja zajmuje cały ekran albo działa tryb Nie przeszkadzać.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4987"/>
@@ -10683,7 +10671,7 @@ Dotyczy następnego przechwycenia.</translation>
         <location filename="../qml/pages/SettingsPage.qml" line="2655"/>
         <location filename="../qml/pages/SettingsPage.qml" line="3990"/>
         <source>Off</source>
-        <translation>Wyłącz</translation>
+        <translation>Wyłączone</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2826"/>
@@ -10726,12 +10714,12 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3667"/>
         <source>Opens each capture in your image viewer after saving.</source>
-        <translation>Otwiera każde przechwycenie w przeglądarce obrazów po zapisaniu.</translation>
+        <translation>Otwiera każdy zrzut w przeglądarce obrazów po zapisaniu.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3394"/>
         <source>Opens every capture in the annotation editor.</source>
-        <translation>Otwiera każde przechwycenie w edytorze adnotacji.</translation>
+        <translation>Otwiera każdy zrzut w edytorze adnotacji.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4672"/>
@@ -10741,7 +10729,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4645"/>
         <source>Opens the selection overlay with annotation tools, so you can draw on the frozen screen before the capture is finalized.</source>
-        <translation>Otwiera nakładkę zaznaczania z narzędziami adnotacji, aby rysować na zamrożonym ekranie przed sfinalizowaniem przechwycenia.</translation>
+        <translation>Otwiera nakładkę zaznaczania z narzędziami adnotacji, aby rysować na zamrożonym ekranie przed sfinalizowaniem zrzutu.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3477"/>
@@ -10787,7 +10775,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3380"/>
         <source>Puts every capture on the clipboard automatically.</source>
-        <translation>Umieszcza każde przechwycenie w schowku automatycznie.</translation>
+        <translation>Umieszcza każdy zrzut w schowku automatycznie.</translation>
     </message>
     <message>
         <source>Quality (JPEG/WebP): %1</source>
@@ -10899,12 +10887,12 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3373"/>
         <source>Saves every capture into your save folder without asking.</source>
-        <translation>Zapisuje każde przechwycenie do folderu zapisu bez pytania.</translation>
+        <translation>Zapisuje każdy zrzut do folderu zapisu bez pytania.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3918"/>
         <source>Screen corner where the capture card appears.</source>
-        <translation>Róg ekranu, w którym pojawia się karta przechwytywania.</translation>
+        <translation>Róg ekranu, w którym pojawia się karta po zrzucie.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1060"/>
@@ -11014,8 +11002,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2129"/>
-        <source>Tesseract language spec used when recognizing text.</source>
-        <translation>Specyfikacja języka Tesseract używana przy rozpoznawaniu tekstu.</translation>
+        <source>Languages to look for in the picture, as Tesseract codes: “eng”, or “pol+eng” for two.</source>
+        <translation>Języki, których szukać na obrazie, jako kody Tesseract: „eng” albo „pol+eng” dla dwóch.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5182"/>
@@ -11025,7 +11013,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="5240"/>
         <source>Text render</source>
-        <translation>Renderowanie tekstu</translation>
+        <translation>Rysowanie tekstu</translation>
     </message>
     <message>
         <location filename="../qml/pages/EditPage.qml" line="304"/>
@@ -11041,7 +11029,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3395"/>
         <source>The editor never blocks other after-capture actions: saving, copying and uploading run independently at the same time.</source>
-        <translation>Edytor nigdy nie blokuje innych akcji po przechwyceniu: zapisywanie, kopiowanie i wysyłanie działają niezależnie w tym samym czasie.</translation>
+        <translation>Edytor nigdy nie blokuje innych akcji po zrzucie: zapisywanie, kopiowanie i wysyłanie działają niezależnie w tym samym czasie.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4160"/>
@@ -11110,7 +11098,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3387"/>
         <source>Uploads every capture immediately after taking it.</source>
-        <translation>Wysyła każde przechwycenie natychmiast po jego wykonaniu.</translation>
+        <translation>Wysyła każdy zrzut od razu po jego zrobieniu.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4207"/>
@@ -11134,7 +11122,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3965"/>
         <source>Uses the notification server&apos;s inhibition state (fullscreen application, Do Not Disturb, screen sharing). Inhibitors that were already stuck when Unisic started are ignored, so a misbehaving third-party app can&apos;t silence your capture feedback forever.</source>
-        <translation>Używa stanu wstrzymania serwera powiadomień (aplikacja pełnoekranowa, Nie przeszkadzać, udostępnianie ekranu). Blokady już zawieszone w chwili startu Unisic są ignorowane, więc źle działająca aplikacja nie wyciszy Twojego sygnału przechwytywania na zawsze.</translation>
+        <translation>Używa stanu wstrzymania serwera powiadomień (aplikacja pełnoekranowa, Nie przeszkadzać, udostępnianie ekranu). Blokady już zawieszone w chwili startu Unisic są ignorowane, więc źle działająca aplikacja nie wyciszy dźwięku zrzutu na zawsze.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3668"/>
@@ -11149,12 +11137,12 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4704"/>
         <source>Video start/stop</source>
-        <translation>Wideo start/stop</translation>
+        <translation>Wideo: włącz/wyłącz nagrywanie</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1743"/>
         <source>Waits this long before taking the capture.</source>
-        <translation>Czeka tyle przed wykonaniem przechwycenia.</translation>
+        <translation>Czeka tyle przed zrobieniem zrzutu.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4210"/>
@@ -11299,7 +11287,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3512"/>
         <source>History keeps the entry and its link. Uploads you start by hand keep their file, and so does every capture while an after-capture program is set, because that program may still be reading it.</source>
-        <translation>Historia zachowuje wpis i jego link. Pliki wysłane ręcznie zostają na miejscu, podobnie jak każdy zrzut, gdy ustawiony jest program po przechwyceniu, bo ten program może go jeszcze czytać.</translation>
+        <translation>Historia zachowuje wpis i jego link. Pliki wysłane ręcznie zostają na miejscu, podobnie jak każdy zrzut, gdy ustawiony jest program po zrzucie, bo ten program może go jeszcze czytać.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2960"/>
@@ -11314,7 +11302,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
         <source>It never takes a click. Instant replay records what is on the screen, so the dot can end up in your clips too.</source>
-        <translation>Nigdy nie przechwytuje kliknięć. Powtórka błyskawiczna nagrywa to, co jest na ekranie, więc kropka może trafić też do klipów.</translation>
+        <translation>Nigdy nie blokuje kliknięć. Powtórka błyskawiczna nagrywa to, co jest na ekranie, więc kropka może trafić też do klipów.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2968"/>
@@ -11343,8 +11331,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2844"/>
-        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change applies the next time instant replay starts.</source>
-        <translation>Do ostatnich 4 godzin sesji, zapisywanych do folderu nagrań sesji, póki trwa: około 2 do 15 GB na godzinę, zależnie od ekranu i jakości. Zapisz klip nadal zapisuje tylko długość powtórki. Zmiana działa od następnego uruchomienia powtórki błyskawicznej.</translation>
+        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change restarts instant replay.</source>
+        <translation>Do ostatnich 4 godzin sesji, zapisywanych do folderu nagrań sesji, póki trwa: około 2 do 15 GB na godzinę, zależnie od ekranu i jakości. Zapisz klip nadal zapisuje tylko długość powtórki. Zmiana uruchamia powtórkę błyskawiczną od nowa.</translation>
     </message>
     <message>
         <source>“Panels” puts the tools in a rail on the left and the active tool&apos;s options in a column on the right. “Top bar” keeps the rail and puts the options in a bar across the top, like Photoshop. “Bottom bar” keeps the rail and floats the options over the bottom of the image. “Floating” gives the image the whole window, with the same controls in pills over its edges. Open editors switch at once.</source>
@@ -11567,7 +11555,7 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <source>The screen the capture card appears on.</source>
-        <translation>Ekran, na którym pojawia się karta przechwytywania.</translation>
+        <translation>Ekran, na którym pojawia się karta po zrzucie.</translation>
     </message>
     <message>
         <source>Primary screen</source>
@@ -11962,7 +11950,7 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <source>Right-click or Delete removes this preset</source>
-        <translation>Prawy przycisk lub Delete usuwa ten preset</translation>
+        <translation>Prawy przycisk lub Delete usuwa ten styl</translation>
     </message>
     <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="607"/>
@@ -12069,22 +12057,22 @@ Dotyczy następnego przechwycenia.</translation>
         <location filename="../qml/components/ToolPropsBar.qml" line="1196"/>
         <location filename="../qml/components/ToolPropsBar.qml" line="1210"/>
         <source>Style presets</source>
-        <translation>Presety stylu</translation>
+        <translation>Zapisane style</translation>
     </message>
     <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="1211"/>
         <source>Left and right arrows move between the presets, Space applies one</source>
-        <translation>Strzałki w lewo i w prawo przechodzą między presetami, Spacja stosuje wybrany</translation>
+        <translation>Strzałki w lewo i w prawo przechodzą między stylami, Spacja stosuje wybrany</translation>
     </message>
     <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="1228"/>
         <source>Style preset %1, %2 px</source>
-        <translation>Preset stylu %1, %2 px</translation>
+        <translation>Zapisany styl %1, %2 px</translation>
     </message>
     <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="1232"/>
         <source>Middle-click to delete this preset</source>
-        <translation>Kliknij środkowym przyciskiem, aby usunąć ten preset</translation>
+        <translation>Kliknij środkowym przyciskiem, aby usunąć ten styl</translation>
     </message>
     <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="1247"/>
@@ -12094,7 +12082,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="1267"/>
         <source>Save current style as a preset</source>
-        <translation>Zapisz bieżący styl jako preset</translation>
+        <translation>Zapisz bieżący styl</translation>
     </message>
     <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="868"/>
@@ -13327,7 +13315,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="396"/>
         <source>What happens after a capture</source>
-        <translation>Co dzieje się po przechwyceniu</translation>
+        <translation>Co dzieje się po zrzucie</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="403"/>
@@ -13372,7 +13360,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="457"/>
         <source>Ask where to save every capture</source>
-        <translation>Pytaj, gdzie zapisać każde przechwycenie</translation>
+        <translation>Pytaj, gdzie zapisać każdy zrzut</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="458"/>
@@ -13397,17 +13385,17 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="470"/>
         <source>Starts hidden in the tray, so the capture hotkeys work right after you log in.</source>
-        <translation>Startuje ukryty w zasobniku, więc skróty przechwytywania działają zaraz po zalogowaniu.</translation>
+        <translation>Startuje ukryty w zasobniku, więc skróty działają zaraz po zalogowaniu.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="488"/>
         <source>The capture card</source>
-        <translation>Karta po przechwyceniu</translation>
+        <translation>Karta po zrzucie</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="495"/>
         <source>What pops up after each capture. The preview below is empty - nothing is being captured.</source>
-        <translation>To, co pojawia się po każdym przechwyceniu. Podgląd poniżej jest pusty - nic nie jest przechwytywane.</translation>
+        <translation>To, co pojawia się po każdym zrzucie. Podgląd poniżej jest pusty, nic nie jest teraz robione.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="512"/>
@@ -13422,7 +13410,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="520"/>
         <source>Show the card after each capture</source>
-        <translation>Pokazuj kartę po każdym przechwyceniu</translation>
+        <translation>Pokazuj kartę po każdym zrzucie</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="521"/>
@@ -13516,8 +13504,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="618"/>
-        <source>Capture the full screen</source>
-        <translation>Przechwyć pełny ekran</translation>
+        <source>Capture the full screen (all monitors)</source>
+        <translation>Przechwyć pełny ekran (wszystkie monitory)</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="619"/>
@@ -13532,7 +13520,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="621"/>
         <source>Record video (start and stop)</source>
-        <translation>Nagrywaj wideo (start i stop)</translation>
+        <translation>Nagrywaj wideo (włącz i wyłącz)</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="656"/>
@@ -13542,7 +13530,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="657"/>
         <source>Bind the capture keys in your desktop&apos;s own keyboard settings instead. The tray icon and the Capture page work regardless.</source>
-        <translation>Przypisz klawisze przechwytywania w ustawieniach klawiatury swojego środowiska. Ikona w zasobniku i strona Przechwyć działają niezależnie od tego.</translation>
+        <translation>Przypisz klawisze w ustawieniach klawiatury swojego środowiska. Ikona w zasobniku i strona „Zrzuty ekranu” działają niezależnie od tego.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="675"/>
@@ -13557,12 +13545,12 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="705"/>
         <source>Press %1 to grab your first region - or use the tray icon and the Capture page.</source>
-        <translation>Naciśnij %1, aby zrobić pierwszy zrzut obszaru - albo użyj ikony w zasobniku i strony Przechwyć.</translation>
+        <translation>Naciśnij %1, aby zrobić pierwszy zrzut obszaru - albo użyj ikony w zasobniku i strony „Zrzuty ekranu”.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="707"/>
         <source>Take your first capture from the tray icon or the Capture page.</source>
-        <translation>Zrób pierwszy zrzut z ikony w zasobniku lub ze strony Przechwyć.</translation>
+        <translation>Zrób pierwszy zrzut z ikony w zasobniku lub ze strony „Zrzuty ekranu”.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="716"/>
@@ -13884,7 +13872,7 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <location filename="../src/upload/UploadManager.cpp" line="815"/>
         <source>This .sxcu uses ShareX RegexList response parsing, which Unisic can&apos;t import yet. Edit the destination&apos;s URL extractor to a $json:…$ or $text$ token after importing.</source>
-        <translation>Ten plik .sxcu używa parsowania odpowiedzi ShareX RegexList, którego Unisic jeszcze nie importuje. Po zaimportowaniu zmień ekstraktor URL serwera na token $json:…$ lub $text$.</translation>
+        <translation>Ten plik .sxcu używa parsowania odpowiedzi ShareX RegexList, którego Unisic jeszcze nie importuje. Po zaimportowaniu w ustawieniach serwera wpisz w polu „Gdzie jest link w odpowiedzi” znacznik $json:…$ lub $text$.</translation>
     </message>
     <message>
         <location filename="../src/upload/UploadManager.cpp" line="899"/>
@@ -14055,6 +14043,979 @@ Dotyczy następnego przechwycenia.</translation>
     <message>
         <source>Unavailable: this Windows does not expose the Focus Assist setting it needs.</source>
         <translation>Niedostępne: ta wersja Windows nie udostępnia potrzebnego ustawienia Asystenta koncentracji.</translation>
+    </message>
+</context>
+<context>
+    <name>UnisicGpui</name>
+    <message>
+        <source>Tesseract is not installed, so OCR can't recognize anything with it yet. Install it, e.g. “tesseract”.</source>
+        <translation>Tesseract nie jest zainstalowany, więc OCR nie może jeszcze nic nim rozpoznać. Zainstaluj go, np. „tesseract”.</translation>
+    </message>
+    <message>
+        <source>Enter a request URL</source>
+        <translation>Podaj adres żądania</translation>
+    </message>
+    <message>
+        <source>Enter a name</source>
+        <translation>Podaj nazwę</translation>
+    </message>
+    <message>
+        <source>No data folder (%1). Servers are kept in the temporary folder for now.</source>
+        <translation>Brak folderu danych (%1). Serwery są na razie trzymane w folderze tymczasowym.</translation>
+    </message>
+    <message>
+        <source>The curl program was not found. Install curl: Unisic uploads through it.</source>
+        <translation>Nie znaleziono programu curl. Zainstaluj curl: Unisic wysyła przez niego pliki.</translation>
+    </message>
+    <message>
+        <source>The file dialog could not be opened: %1</source>
+        <translation>Nie udało się otworzyć okna wyboru pliku: %1</translation>
+    </message>
+    <message>
+        <source>Could not run curl (%1). Is it installed?</source>
+        <translation>Nie udało się uruchomić curl (%1). Czy jest zainstalowany?</translation>
+    </message>
+    <message>
+        <source>The file is %1, %2 takes at most %3</source>
+        <translation>Plik ma %1, a %2 przyjmuje najwyżej %3</translation>
+    </message>
+    <message>
+        <source>The server did not finish within %1 s; the upload was stopped</source>
+        <translation>Serwer nie skończył w ciągu %1 s; wysyłanie zatrzymano</translation>
+    </message>
+    <message>
+        <source>Lost track of curl: %1</source>
+        <translation>Utracono kontakt z curl: %1</translation>
+    </message>
+    <message>
+        <source>a recording is already running</source>
+        <translation>nagrywanie już trwa</translation>
+    </message>
+    <message>
+        <source>A clip is already being saved</source>
+        <translation>Klip jest już zapisywany</translation>
+    </message>
+    <message>
+        <source>the recorder crashed</source>
+        <translation>moduł nagrywania uległ awarii</translation>
+    </message>
+    <message>
+        <source>%1 is not a folder</source>
+        <translation>%1 nie jest folderem</translation>
+    </message>
+    <message>
+        <source>%1 sent no frame in 15 s</source>
+        <translation>%1: brak klatki od 15 s</translation>
+    </message>
+    <message>
+        <source>Instant replay stopped before the clip was saved</source>
+        <translation>Powtórka błyskawiczna zatrzymała się, zanim klip został zapisany</translation>
+    </message>
+    <message>
+        <source>screen recording is not supported on this system yet</source>
+        <translation>nagrywanie ekranu nie jest jeszcze obsługiwane w tym systemie</translation>
+    </message>
+    <message>
+        <source>%1; the downloaded one is used after a restart</source>
+        <translation>%1; pobrana wersja będzie używana po ponownym uruchomieniu</translation>
+    </message>
+    <message>
+        <source>Cannot write the download: there is no data folder</source>
+        <translation>Nie można zapisać pobranego pliku: brak folderu danych</translation>
+    </message>
+    <message>
+        <source>Cannot check the download: %1</source>
+        <translation>Nie można sprawdzić pobranego pliku: %1</translation>
+    </message>
+    <message>
+        <source>the curl program was not found</source>
+        <translation>nie znaleziono programu curl</translation>
+    </message>
+    <message>
+        <source>only https addresses are read</source>
+        <translation>czytane są tylko adresy https</translation>
+    </message>
+    <message>
+        <source>the answer is too large</source>
+        <translation>odpowiedź jest za duża</translation>
+    </message>
+    <message>
+        <source>the download is larger than the release says</source>
+        <translation>pobrany plik jest większy, niż podaje wydanie</translation>
+    </message>
+    <message>
+        <source>the download took too long</source>
+        <translation>pobieranie trwało za długo</translation>
+    </message>
+    <message>
+        <source>the server answered HTTP %1</source>
+        <translation>serwer odpowiedział HTTP %1</translation>
+    </message>
+    <message>
+        <source>the release publishes no size or checksum to check the download against - nothing was installed</source>
+        <translation>wydanie nie podaje rozmiaru ani sumy kontrolnej, z którymi można porównać pobrany plik - nic nie zainstalowano</translation>
+    </message>
+    <message>
+        <source>. Launch Unisic from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running.</source>
+        <translation>. Uruchom Unisic z menu aplikacji, żeby KDE nadało mu uprawnienia, i sprawdź, czy działa xdg-desktop-portal-kde.</translation>
+    </message>
+    <message>
+        <source>. Install an xdg-desktop-portal backend for your desktop.</source>
+        <translation>. Zainstaluj backend xdg-desktop-portal dla swojego pulpitu.</translation>
+    </message>
+    <message>
+        <source>Could not copy the capture: %1</source>
+        <translation>Nie udało się skopiować zrzutu: %1</translation>
+    </message>
+    <message>
+        <source>scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet</source>
+        <translation>zrzut z przewijaniem wymaga KWin, sesji X11 albo kompozytora z layer-shell, na tym pulpicie nie jest jeszcze obsługiwany</translation>
+    </message>
+    <message>
+        <source>Trimming a recording is not part of this build yet</source>
+        <translation>Przycinanie nagrań nie jest jeszcze częścią tej wersji</translation>
+    </message>
+    <message>
+        <source>Printing is not part of this build yet</source>
+        <translation>Drukowanie nie jest jeszcze częścią tej wersji</translation>
+    </message>
+    <message>
+        <source>Always start with the defaults</source>
+        <translation>Zawsze zaczynaj od ustawień domyślnych</translation>
+    </message>
+    <message>
+        <source>Click a tool to hide it from the editor and the capture overlay.</source>
+        <translation>Kliknij narzędzie, aby ukryć je w edytorze i na ekranie zaznaczania.</translation>
+    </message>
+    <message>
+        <source>Colors, line width, text style and fill you change while drawing are forgotten when you finish. Next time you start from these settings.</source>
+        <translation>Kolory, grubość linii, styl tekstu i wypełnienie zmienione podczas rysowania znikają po zakończeniu. Następnym razem zaczynasz od tych ustawień.</translation>
+    </message>
+    <message>
+        <source>Puts the same stamp on every recording, GIF and instant replay clip.</source>
+        <translation>Nakłada ten sam znak na każde nagranie, GIF i klip z powtórki błyskawicznej.</translation>
+    </message>
+    <message>
+        <source>Shown tools</source>
+        <translation>Widoczne narzędzia</translation>
+    </message>
+    <message>
+        <source>The label stamped onto the capture. In recordings %game% and %date% become the game and the day.</source>
+        <translation>Tekst nakładany na zrzut. W nagraniach %game% i %date% zamieniają się w nazwę gry i datę.</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Zaawansowane</translation>
+    </message>
+    <message>
+        <source>Not available on macOS.</source>
+        <translation>Niedostępne na macOS.</translation>
+    </message>
+    <message>
+        <source>Registered directly with macOS (RegisterEventHotKey). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
+        <translation>Rejestrowane bezpośrednio w macOS (RegisterEventHotKey). Każda akcja może mieć kilka skrótów: nagraj jeden, potem małym przyciskiem dodaj kolejne (do 4). Skrót usuwa się jego znakiem ×.</translation>
+    </message>
+    <message>
+        <source>Some upload servers could not be read and were left out. The file was kept as %1.</source>
+        <translation>Niektórych serwerów wysyłania nie udało się odczytać i zostały pominięte. Plik zachowano jako %1.</translation>
+    </message>
+    <message>
+        <source>This copy's folder is read-only - it can't update itself from here.</source>
+        <translation>Folder tej kopii jest tylko do odczytu - nie może ona stąd zaktualizować się sama.</translation>
+    </message>
+    <message>
+        <source>could not unpack the new version</source>
+        <translation>nie udało się rozpakować nowej wersji</translation>
+    </message>
+    <message>
+        <source>Crop freely (C)</source>
+        <translation>Kadruj dowolnie (C)</translation>
+    </message>
+    <message>
+        <source>Crop freely, or stop cropping</source>
+        <translation>Kadruj dowolnie lub zakończ kadrowanie</translation>
+    </message>
+    <message>
+        <source>Crop, left edge</source>
+        <translation>Kadr, lewa krawędź</translation>
+    </message>
+    <message>
+        <source>Crop, right edge</source>
+        <translation>Kadr, prawa krawędź</translation>
+    </message>
+    <message>
+        <source>Crop, top edge</source>
+        <translation>Kadr, górna krawędź</translation>
+    </message>
+    <message>
+        <source>Crop, bottom edge</source>
+        <translation>Kadr, dolna krawędź</translation>
+    </message>
+    <message>
+        <source>Rotate and flip</source>
+        <translation>Obrót i odbicie</translation>
+    </message>
+    <message>
+        <source>Colors</source>
+        <translation>Kolory</translation>
+    </message>
+    <message>
+        <source>Brightness</source>
+        <translation>Jasność</translation>
+    </message>
+    <message>
+        <source>Contrast</source>
+        <translation>Kontrast</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>Nasycenie</translation>
+    </message>
+    <message>
+        <source>Fades</source>
+        <translation>Ściemnianie</translation>
+    </message>
+    <message>
+        <source>Fade in</source>
+        <translation>Rozjaśnienie na początku</translation>
+    </message>
+    <message>
+        <source>Fade out</source>
+        <translation>Ściemnienie na końcu</translation>
+    </message>
+    <message>
+        <source>Fades, a turned picture and changed colors are re-encoded, so this is off.</source>
+        <translation>Ściemnianie, obrócony obraz i zmienione kolory wymagają ponownego kodowania, więc ta opcja jest wyłączona.</translation>
+    </message>
+    <message>
+        <source>Words of your own, or a picture such as a logo.</source>
+        <translation>Własny tekst albo obrazek, na przykład logo.</translation>
+    </message>
+    <message>
+        <source>What happens to a screenshot taken with this hotkey, and where it is uploaded.</source>
+        <translation>Co dzieje się ze zrzutem zrobionym tym skrótem i dokąd jest wysyłany.</translation>
+    </message>
+    <message>
+        <source>Color of the watermark&apos;s letters. A thin shadow keeps them readable on any background.</source>
+        <translation>Kolor liter znaku wodnego. Cienki cień sprawia, że widać je na każdym tle.</translation>
+    </message>
+    <message>
+        <source>Any font installed on this computer.</source>
+        <translation>Dowolna czcionka zainstalowana na tym komputerze.</translation>
+    </message>
+    <message>
+        <source>Settings are not loaded</source>
+        <translation>Ustawienia nie są wczytane</translation>
+    </message>
+    <message>
+        <source>Could not read %1</source>
+        <translation>Nie udało się odczytać %1</translation>
+    </message>
+    <message>
+        <source>Could not write %1</source>
+        <translation>Nie udało się zapisać %1</translation>
+    </message>
+    <message>
+        <source>(unset)</source>
+        <translation>(nie ustawiono)</translation>
+    </message>
+    <message>
+        <source>COSMIC: Settings → Keyboard → Custom shortcuts → Add shortcut, one per command.</source>
+        <translation>COSMIC: Ustawienia → Klawiatura → Własne skróty → Dodaj skrót, osobno dla każdego polecenia.</translation>
+    </message>
+    <message>
+        <source>GNOME: Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, one per command.</source>
+        <translation>GNOME: Ustawienia → Klawiatura → Wyświetl i dostosuj skróty → Własne skróty, osobno dla każdego polecenia.</translation>
+    </message>
+    <message>
+        <source>Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts → Add custom shortcut, one per command.</source>
+        <translation>Cinnamon: Ustawienia systemowe → Klawiatura → Skróty → Własne skróty → Dodaj własny skrót, osobno dla każdego polecenia.</translation>
+    </message>
+    <message>
+        <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
+        <translation>Xfce: Ustawienia → Klawiatura → Skróty programów → Dodaj, osobno dla każdego polecenia.</translation>
+    </message>
+    <message>
+        <source>Singularity: add each command as a &lt;keybind&gt; inside &lt;keyboard&gt; in ~/.config/labwc/rc.xml, e.g.</source>
+        <translation>Singularity: dodaj każde polecenie jako &lt;keybind&gt; wewnątrz &lt;keyboard&gt; w pliku ~/.config/labwc/rc.xml, np.</translation>
+    </message>
+    <message>
+        <source>then run `labwc --reconfigure`. Note: Singularity rewrites this file when you edit its own shortcuts, so prefer the automatic setup above.</source>
+        <translation>potem uruchom `labwc --reconfigure`. Uwaga: Singularity nadpisuje ten plik, gdy zmieniasz jego własne skróty, więc lepiej użyć automatycznej konfiguracji powyżej.</translation>
+    </message>
+    <message>
+        <source>Upload succeeded but no URL found in response: %1</source>
+        <translation>Plik wysłano, ale w odpowiedzi serwera nie ma linku: %1</translation>
+    </message>
+    <message>
+        <source>This release has no macOS build - it can&apos;t be installed in place</source>
+        <translation>To wydanie nie ma wersji dla macOS - nie można go zainstalować w miejscu</translation>
+    </message>
+    <message>
+        <source>Unisic may not record the screen: allow it under System Settings &gt; Privacy &amp; Security &gt; Screen Recording</source>
+        <translation>Unisic nie ma zgody na nagrywanie ekranu: włącz ją w Ustawienia systemowe &gt; Prywatność i ochrona &gt; Nagrywanie ekranu</translation>
+    </message>
+    <message>
+        <source>Controller %1</source>
+        <translation>Kontroler %1</translation>
+    </message>
+    <message>
+        <source>Screenshot the full screen</source>
+        <translation>Zrzut całego ekranu</translation>
+    </message>
+    <message>
+        <source>Screenshot a selected area</source>
+        <translation>Zrzut zaznaczonego obszaru</translation>
+    </message>
+    <message>
+        <source>Screenshot a long page by scrolling</source>
+        <translation>Długi zrzut strony z przewijaniem</translation>
+    </message>
+    <message>
+        <source>Screenshot the active window</source>
+        <translation>Zrzut aktywnego okna</translation>
+    </message>
+    <message>
+        <source>Screenshot the monitor with the mouse</source>
+        <translation>Zrzut monitora z kursorem</translation>
+    </message>
+    <message>
+        <source>Screenshot a chosen monitor</source>
+        <translation>Zrzut wybranego monitora</translation>
+    </message>
+    <message>
+        <source>Screenshot the last area again</source>
+        <translation>Ponów zrzut ostatniego obszaru</translation>
+    </message>
+    <message>
+        <source>Copy text from the screen (OCR)</source>
+        <translation>Skopiuj tekst z ekranu (OCR)</translation>
+    </message>
+    <message>
+        <source>Copy the last screenshot again</source>
+        <translation>Skopiuj ponownie ostatni zrzut</translation>
+    </message>
+    <message>
+        <source>Measure distances on the screen</source>
+        <translation>Zmierz odległości na ekranie</translation>
+    </message>
+    <message>
+        <source>Record a video of a selected area</source>
+        <translation>Nagraj wideo zaznaczonego obszaru</translation>
+    </message>
+    <message>
+        <source>Record a GIF of a selected area</source>
+        <translation>Nagraj GIF zaznaczonego obszaru</translation>
+    </message>
+    <message>
+        <source>Record a video of the monitor with the mouse</source>
+        <translation>Nagraj wideo monitora z kursorem</translation>
+    </message>
+    <message>
+        <source>Record a GIF of the monitor with the mouse</source>
+        <translation>Nagraj GIF monitora z kursorem</translation>
+    </message>
+    <message>
+        <source>Record a video of a window</source>
+        <translation>Nagraj wideo okna</translation>
+    </message>
+    <message>
+        <source>Save the last moments as a clip</source>
+        <translation>Zapisz ostatnie chwile jako klip</translation>
+    </message>
+    <message>
+        <source>Turn instant replay on or off</source>
+        <translation>Włącz lub wyłącz powtórkę błyskawiczną</translation>
+    </message>
+    <message>
+        <source>Open a recording in the clip editor</source>
+        <translation>Otwórz nagranie w edytorze klipów</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (1)</source>
+        <translation>Zapisz klip o własnej długości (1)</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (2)</source>
+        <translation>Zapisz klip o własnej długości (2)</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (3)</source>
+        <translation>Zapisz klip o własnej długości (3)</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (4)</source>
+        <translation>Zapisz klip o własnej długości (4)</translation>
+    </message>
+    <message>
+        <source>Open an image in the editor</source>
+        <translation>Otwórz obraz w edytorze</translation>
+    </message>
+    <message>
+        <source>Upload a file to the server</source>
+        <translation>Wyślij plik na serwer</translation>
+    </message>
+    <message>
+        <source>Upload what you copied to the server</source>
+        <translation>Wyślij na serwer to, co skopiowano</translation>
+    </message>
+    <message>
+        <source>Show copied text as a QR code</source>
+        <translation>Pokaż skopiowany tekst jako kod QR</translation>
+    </message>
+    <message>
+        <source>Take the screenshot when the mouse button is released</source>
+        <translation>Rób zrzut od razu po puszczeniu przycisku myszy</translation>
+    </message>
+    <message>
+        <source>Remember the last selected area</source>
+        <translation>Pamiętaj ostatnio zaznaczony obszar</translation>
+    </message>
+    <message>
+        <source>What a full screen screenshot includes</source>
+        <translation>Co obejmuje zrzut całego ekranu</translation>
+    </message>
+    <message>
+        <source>Show a magnifier while selecting</source>
+        <translation>Pokazuj lupę podczas zaznaczania</translation>
+    </message>
+    <message>
+        <source>Watermark arrangement</source>
+        <translation>Układ znaku wodnego</translation>
+    </message>
+    <message>
+        <source>Add a watermark to screenshots</source>
+        <translation>Dodawaj znak wodny do zrzutów</translation>
+    </message>
+    <message>
+        <source>Add a watermark to recordings</source>
+        <translation>Dodawaj znak wodny do nagrań</translation>
+    </message>
+    <message>
+        <source>Glow around the cursor</source>
+        <translation>Poświata wokół kursora</translation>
+    </message>
+    <message>
+        <source>Glow color</source>
+        <translation>Kolor poświaty</translation>
+    </message>
+    <message>
+        <source>Default aspect ratio</source>
+        <translation>Domyślne proporcje obrazu</translation>
+    </message>
+    <message>
+        <source>Remove hidden data from saved images</source>
+        <translation>Usuwaj ukryte dane z zapisywanych obrazów</translation>
+    </message>
+    <message>
+        <source>After a screenshot taken with a hotkey</source>
+        <translation>Po zrzucie zrobionym skrótem</translation>
+    </message>
+    <message>
+        <source>After a full screen screenshot</source>
+        <translation>Po zrzucie całego ekranu</translation>
+    </message>
+    <message>
+        <source>After a screenshot of a selected area</source>
+        <translation>Po zrzucie zaznaczonego obszaru</translation>
+    </message>
+    <message>
+        <source>After a screenshot of a window</source>
+        <translation>Po zrzucie okna</translation>
+    </message>
+    <message>
+        <source>Hotkeys that work in every app</source>
+        <translation>Skróty działające w każdej aplikacji</translation>
+    </message>
+    <message>
+        <source>Each screenshot hotkey can do something else with its picture, for example only copy it. The switches on the After capture page stay as they are.</source>
+        <translation>Każdy skrót zrzutu ekranu może robić z obrazem coś innego, na przykład tylko go kopiować. Przełączniki na stronie „Po zrzucie” zostają bez zmian.</translation>
+    </message>
+    <message>
+        <source>Hotkey: all monitors in one picture. “What a full screen screenshot includes” in Capture can change it to only the monitor with the mouse.</source>
+        <translation>Skrót: wszystkie monitory na jednym obrazie. Opcja „Co obejmuje zrzut całego ekranu” na stronie „Zrzuty ekranu” może to zmienić na sam monitor z kursorem.</translation>
+    </message>
+    <message>
+        <source>Captures all monitors in one picture, then runs the after-capture actions. “What a full screen screenshot includes” in Capture can narrow it to the monitor with the mouse.</source>
+        <translation>Robi jeden obraz ze wszystkich monitorów, a potem wykonuje akcje po zrzucie. Opcja „Co obejmuje zrzut całego ekranu” na stronie „Zrzuty ekranu” może to zawęzić do monitora z kursorem.</translation>
+    </message>
+    <message>
+        <source>Hotkey: draw a rectangle on the screen, and that part becomes a picture.</source>
+        <translation>Skrót: narysuj prostokąt na ekranie, a ten fragment stanie się obrazem.</translation>
+    </message>
+    <message>
+        <source>Hotkey: select an area and scroll. Everything you scroll past becomes one long picture.</source>
+        <translation>Skrót: zaznacz obszar i przewijaj. Wszystko, co przewiniesz, złoży się w jeden długi obraz.</translation>
+    </message>
+    <message>
+        <source>Hotkey: only the window you are using, without the rest of the desktop.</source>
+        <translation>Skrót: tylko okno, z którego właśnie korzystasz, bez reszty pulpitu.</translation>
+    </message>
+    <message>
+        <source>Hotkey: select an area and it is recorded. Press again to stop.</source>
+        <translation>Skrót: zaznacz obszar, a zostanie nagrany. Naciśnij ponownie, aby zatrzymać.</translation>
+    </message>
+    <message>
+        <source>Hotkey: select an area and it is recorded as a GIF. Press again to stop.</source>
+        <translation>Skrót: zaznacz obszar, a zostanie nagrany jako GIF. Naciśnij ponownie, aby zatrzymać.</translation>
+    </message>
+    <message>
+        <source>After a screenshot</source>
+        <translation>Po zrzucie ekranu</translation>
+    </message>
+    <message>
+        <source>Screenshot shortcuts</source>
+        <translation>Skróty do zrzutów ekranu</translation>
+    </message>
+    <message>
+        <source>Recording the screen</source>
+        <translation>Nagrywanie ekranu</translation>
+    </message>
+    <message>
+        <source>Clips of what just happened</source>
+        <translation>Klipy z tego, co się właśnie stało</translation>
+    </message>
+    <message>
+        <source>Sharing with a link</source>
+        <translation>Udostępnianie linkiem</translation>
+    </message>
+    <message>
+        <source>A small card shows up after every screenshot, with buttons for what to do next. This is an example.</source>
+        <translation>Po każdym zrzucie pojawia się mała karta z przyciskami do dalszych kroków. To jest przykład.</translation>
+    </message>
+    <message>
+        <source>Click a button to remove it, click a faded one to put it back, or hold and drag to change the order.</source>
+        <translation>Kliknij przycisk, aby go usunąć, kliknij wyblakły, aby go przywrócić, albo przytrzymaj i przeciągnij, aby zmienić kolejność.</translation>
+    </message>
+    <message>
+        <source>Draw a rectangle, and only that part becomes the picture.</source>
+        <translation>Narysuj prostokąt, a na obrazie będzie tylko ten fragment.</translation>
+    </message>
+    <message>
+        <source>All monitors in one picture.</source>
+        <translation>Wszystkie monitory na jednym obrazie.</translation>
+    </message>
+    <message>
+        <source>Only the monitor with the mouse, as chosen in Settings.</source>
+        <translation>Tylko monitor, na którym jest mysz, zgodnie z wyborem w Ustawieniach.</translation>
+    </message>
+    <message>
+        <source>Only the window you are using, without the rest of the desktop.</source>
+        <translation>Tylko okno, którego używasz, bez reszty pulpitu.</translation>
+    </message>
+    <message>
+        <source>Select an area, and the text in it is copied, ready to paste.</source>
+        <translation>Zaznacz obszar, a tekst z niego zostanie skopiowany, gotowy do wklejenia.</translation>
+    </message>
+    <message>
+        <source>Make a video of an area, a window or a whole monitor.</source>
+        <translation>Nagraj wideo z fragmentu ekranu, okna albo całego monitora.</translation>
+    </message>
+    <message>
+        <source>Select an area and it is recorded. Press the same keys again to stop.</source>
+        <translation>Zaznacz obszar, a zacznie się nagrywać. Naciśnij te same klawisze ponownie, aby zatrzymać.</translation>
+    </message>
+    <message>
+        <source>Adds your voice to recordings.</source>
+        <translation>Dodaje twój głos do nagrań.</translation>
+    </message>
+    <message>
+        <source>Adds your voice to clips.</source>
+        <translation>Dodaje twój głos do klipów.</translation>
+    </message>
+    <message>
+        <source>Press it right after something worth keeping. The clip is as long as chosen above.</source>
+        <translation>Naciśnij zaraz po czymś, co warto zachować. Klip będzie miał długość wybraną wyżej.</translation>
+    </message>
+    <message>
+        <source>Changing the length while instant replay runs starts it over, and what it kept so far is lost.</source>
+        <translation>Zmiana długości w trakcie działania powtórki uruchamia ją od nowa, a to, co dotąd zapamiętała, przepada.</translation>
+    </message>
+    <message>
+        <source>Unisic can send a file to a server and give you a link to paste anywhere.</source>
+        <translation>Unisic może wysłać plik na serwer i dać ci link do wklejenia gdziekolwiek.</translation>
+    </message>
+    <message>
+        <source>Files go to this server</source>
+        <translation>Pliki trafiają na ten serwer</translation>
+    </message>
+    <message>
+        <source>Upload everything by itself</source>
+        <translation>Wysyłaj wszystko automatycznie</translation>
+    </message>
+    <message>
+        <source>On: every screenshot and recording is sent as soon as it is done, and anyone with the link can open it. Off: you choose, with the upload button on the card.</source>
+        <translation>Włączone: każdy zrzut i każde nagranie jest wysyłane od razu, a otworzy je każdy, kto ma link. Wyłączone: decydujesz sam przyciskiem wysyłania na karcie.</translation>
+    </message>
+    <message>
+        <source>The link is ready to paste as soon as the upload ends.</source>
+        <translation>Link jest gotowy do wklejenia zaraz po wysłaniu.</translation>
+    </message>
+    <message>
+        <source>Sends the file, picture or text you copied, and gives you its link.</source>
+        <translation>Wysyła skopiowany plik, obraz lub tekst i daje ci link do niego.</translation>
+    </message>
+    <message>
+        <source>Another server, or your own, can be set up on the Servers page.</source>
+        <translation>Inny serwer, także własny, ustawisz na stronie Serwery.</translation>
+    </message>
+    <message>
+        <source>Keeps the Unisic window out of your screenshots and recordings.</source>
+        <translation>Dzięki temu okno Unisic nie trafia na zrzuty i nagrania.</translation>
+    </message>
+    <message>
+        <source>Unisic can do more. You will find these in the tray icon&apos;s menu:</source>
+        <translation>Unisic potrafi więcej. To znajdziesz w menu ikony w zasobniku:</translation>
+    </message>
+    <message>
+        <source>Select an area and scroll. Everything you scroll past becomes one long picture.</source>
+        <translation>Zaznacz obszar i przewijaj. Wszystko, co przewiniesz, stanie się jednym długim obrazem.</translation>
+    </message>
+    <message>
+        <source>Select an area and measure distances and angles in it.</source>
+        <translation>Zaznacz obszar i zmierz w nim odległości i kąty.</translation>
+    </message>
+    <message>
+        <source>A short, silent animation that plays anywhere.</source>
+        <translation>Krótka animacja bez dźwięku, którą odtworzysz wszędzie.</translation>
+    </message>
+    <message>
+        <source>Copy a link, then scan it with your phone.</source>
+        <translation>Skopiuj link, a potem zeskanuj go telefonem.</translation>
+    </message>
+    <message>
+        <source>Goes through the main choices again: what happens after a screenshot, the shortcuts, recording, clips and sharing. Opening it changes nothing by itself; only what you change in it is saved.</source>
+        <translation>Prowadzi jeszcze raz przez najważniejsze wybory: co dzieje się po zrzucie, skróty, nagrywanie, klipy i udostępnianie. Samo otwarcie niczego nie zmienia, zapisuje się tylko to, co w nim zmienisz.</translation>
+    </message>
+    <message>
+        <source>Watermark type</source>
+        <translation>Typ znaku wodnego</translation>
+    </message>
+    <message>
+        <source>This Unisic replaced the old one</source>
+        <translation>Ten Unisic zastąpił starego</translation>
+    </message>
+    <message>
+        <source>Your settings and history are still here. You can uninstall the old version.</source>
+        <translation>Ustawienia i historia zostały. Starą wersję możesz odinstalować.</translation>
+    </message>
+    <message>
+        <source>The old Unisic is still running</source>
+        <translation>Stary Unisic nadal działa</translation>
+    </message>
+    <message>
+        <source>It is recording, uploading or has instant replay on. Quit it from its tray icon, then start this one again.</source>
+        <translation>Nagrywa, wysyła plik albo ma włączoną powtórkę błyskawiczną. Zakończ go z ikony w zasobniku i uruchom ten ponownie.</translation>
+    </message>
+    <message>
+        <source>Theme “%1” moved to the trash</source>
+        <translation>Motyw „%1” przeniesiono do kosza</translation>
+    </message>
+    <message>
+        <source>No limit</source>
+        <translation>Bez limitu</translation>
+    </message>
+    <message>
+        <source>Never</source>
+        <translation>Nigdy</translation>
+    </message>
+    <message>
+        <source>Clip length</source>
+        <translation>Długość klipu</translation>
+    </message>
+    <message>
+        <source>Start instant replay automatically</source>
+        <translation>Uruchamiaj powtórkę błyskawiczną automatycznie</translation>
+    </message>
+    <message>
+        <source>Instant replay messages</source>
+        <translation>Komunikaty powtórki błyskawicznej</translation>
+    </message>
+    <message>
+        <source>Dot while instant replay runs</source>
+        <translation>Kropka, gdy działa powtórka błyskawiczna</translation>
+    </message>
+    <message>
+        <source>System audio in clips</source>
+        <translation>Dźwięk systemowy w klipach</translation>
+    </message>
+    <message>
+        <source>Microphone in clips</source>
+        <translation>Mikrofon w klipach</translation>
+    </message>
+    <message>
+        <source>Pressed keys in clips</source>
+        <translation>Naciśnięte klawisze w klipach</translation>
+    </message>
+    <message>
+        <source>Record chosen apps</source>
+        <translation>Nagrywaj wybrane aplikacje</translation>
+    </message>
+    <message>
+        <source>Test the microphone</source>
+        <translation>Sprawdź mikrofon</translation>
+    </message>
+    <message>
+        <source>Line color</source>
+        <translation>Kolor linii</translation>
+    </message>
+    <message>
+        <source>Line thickness</source>
+        <translation>Grubość linii</translation>
+    </message>
+    <message>
+        <source>Watermark text</source>
+        <translation>Tekst znaku wodnego</translation>
+    </message>
+    <message>
+        <source>Watermark position</source>
+        <translation>Pozycja znaku wodnego</translation>
+    </message>
+    <message>
+        <source>Watermark size</source>
+        <translation>Rozmiar znaku wodnego</translation>
+    </message>
+    <message>
+        <source>Watermark text color</source>
+        <translation>Kolor tekstu znaku wodnego</translation>
+    </message>
+    <message>
+        <source>Watermark text font</source>
+        <translation>Czcionka tekstu znaku wodnego</translation>
+    </message>
+    <message>
+        <source>Screenshot sound</source>
+        <translation>Dźwięk zrzutu</translation>
+    </message>
+    <message>
+        <source>Recording finished sound</source>
+        <translation>Dźwięk końca nagrywania</translation>
+    </message>
+    <message>
+        <source>Show a card with buttons after a capture</source>
+        <translation>Pokazuj kartę z przyciskami po zrzucie</translation>
+    </message>
+    <message>
+        <source>Program to run after a capture</source>
+        <translation>Program uruchamiany po zrzucie</translation>
+    </message>
+    <message>
+        <source>Run this program</source>
+        <translation>Uruchamiaj ten program</translation>
+    </message>
+    <message>
+        <source>Upload new files from this folder</source>
+        <translation>Wysyłaj nowe pliki z tego folderu</translation>
+    </message>
+    <message>
+        <source>See-through windows</source>
+        <translation>Przezroczyste okna</translation>
+    </message>
+    <message>
+        <source>Copy a report for a bug</source>
+        <translation>Skopiuj raport o błędzie</translation>
+    </message>
+    <message>
+        <source>More themes</source>
+        <translation>Więcej motywów</translation>
+    </message>
+    <message>
+        <source>Themes folder</source>
+        <translation>Folder motywów</translation>
+    </message>
+    <message>
+        <source>Processor (works everywhere)</source>
+        <translation>Procesor (działa wszędzie)</translation>
+    </message>
+    <message>
+        <source>AMD or Intel</source>
+        <translation>AMD lub Intel</translation>
+    </message>
+    <message>
+        <source>Colored</source>
+        <translation>Kolorowy</translation>
+    </message>
+    <message>
+        <source>Taking a screenshot</source>
+        <translation>Robienie zrzutu</translation>
+    </message>
+    <message>
+        <source>App</source>
+        <translation>Aplikacja</translation>
+    </message>
+    <message>
+        <source>App windows</source>
+        <translation>Okna aplikacji</translation>
+    </message>
+    <message>
+        <source>Troubleshooting</source>
+        <translation>Rozwiązywanie problemów</translation>
+    </message>
+    <message>
+        <source>Video and GIF</source>
+        <translation>Wideo i GIF</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Dźwięk</translation>
+    </message>
+    <message>
+        <source>Shown in recordings</source>
+        <translation>Widoczne na nagraniach</translation>
+    </message>
+    <message>
+        <source>Game pictures</source>
+        <translation>Obrazki gier</translation>
+    </message>
+    <message>
+        <source>Files and folders</source>
+        <translation>Pliki i foldery</translation>
+    </message>
+    <message>
+        <source>Uploading</source>
+        <translation>Wysyłanie</translation>
+    </message>
+    <message>
+        <source>Adds the sound of the apps you tick. To record only them, turn Record system audio off.</source>
+        <translation>Dodaje dźwięk zaznaczonych aplikacji. Aby nagrać tylko je, wyłącz „Nagrywaj dźwięk systemowy”.</translation>
+    </message>
+    <message>
+        <source>Already on: Upload to the server in After capture uploads clips too.</source>
+        <translation>Już włączone: „Wyślij na serwer” w zakładce „Po zrzucie” wysyła też klipy.</translation>
+    </message>
+    <message>
+        <source>Turn on Save to disk automatically first.</source>
+        <translation>Najpierw włącz „Zapisuj na dysk automatycznie”.</translation>
+    </message>
+    <message>
+        <source>Off, an ordinary system notification appears instead.</source>
+        <translation>Po wyłączeniu pojawia się zwykłe powiadomienie systemowe.</translation>
+    </message>
+    <message>
+        <source>Saves every capture into the folder set below.</source>
+        <translation>Zapisuje każdy zrzut do folderu ustawionego poniżej.</translation>
+    </message>
+    <message>
+        <source>Shows the keys you press at the bottom of the clip.</source>
+        <translation>Pokazuje naciskane klawisze na dole klipu.</translation>
+    </message>
+    <message>
+        <source>The volumes, the microphone input and the chosen apps count for clips too.</source>
+        <translation>Głośności, wejście mikrofonu i wybrane aplikacje dotyczą też klipów.</translation>
+    </message>
+    <message>
+        <source>Your voice. The microphone and its volume are set in Recording.</source>
+        <translation>Twój głos. Mikrofon i jego głośność ustawiasz w zakładce „Nagrywanie”.</translation>
+    </message>
+    <message>
+        <source>Make your own and watch the app change as you pick colors, or get one other people made on unisic.app.</source>
+        <translation>Zrób własny i patrz, jak aplikacja zmienia się przy wyborze kolorów, albo weź z unisic.app motyw zrobiony przez kogoś innego.</translation>
+    </message>
+    <message>
+        <source>Long clips take gigabytes of disk space. Changing the length restarts instant replay and drops what it held. Hotkeys, under Advanced, has keys that save clips of other lengths.</source>
+        <translation>Długie klipy zajmują gigabajty na dysku. Zmiana długości uruchamia powtórkę błyskawiczną od nowa i usuwa to, co trzymała. W zakładce „Skróty”, w sekcji „Zaawansowane”, są klawisze zapisujące klipy o innej długości.</translation>
+    </message>
+    <message>
+        <source>Runs the program above after every capture.</source>
+        <translation>Uruchamia powyższy program po każdym zrzucie.</translation>
+    </message>
+    <message>
+        <source>Put .json theme files in it. They show up in the Theme list and reload while you edit them.</source>
+        <translation>Wrzuć do niego pliki motywów .json. Pojawią się na liście „Motyw” i będą się odświeżać podczas edycji.</translation>
+    </message>
+    <message>
+        <source>What is behind a window shows through it. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.</source>
+        <translation>Przez okno widać to, co jest za nim. Matowe szkło to miękka tafla, Liquid Glass przejrzysta, Własne ustawiasz poniżej.</translation>
+    </message>
+    <message>
+        <source>“System” takes icons from your desktop icon theme; “Unisic” uses the app&apos;s own one-color set that follows the theme.</source>
+        <translation>„Systemowe” bierze ikony z motywu ikon pulpitu; „Unisic” używa własnego jednokolorowego zestawu aplikacji, który dopasowuje się do motywu.</translation>
+    </message>
+    <message>
+        <source>Line thickness, text style and fill toggles last for that session only.</source>
+        <translation>Grubość linii, styl tekstu i przełączniki wypełnienia obowiązują tylko w tej sesji.</translation>
+    </message>
+    <message>
+        <source>How long the capture card stays on screen.</source>
+        <translation>Jak długo karta po zrzucie pozostaje na ekranie.</translation>
+    </message>
+    <message>
+        <source>Auto-stops GIF recording after this many seconds.</source>
+        <translation>Automatycznie zatrzymuje nagrywanie GIF-a po tylu sekundach.</translation>
+    </message>
+    <message>
+        <source>The game&apos;s sound, and everything else you hear.</source>
+        <translation>Dźwięk gry i wszystko inne, co słyszysz.</translation>
+    </message>
+    <message>
+        <source>NVIDIA (unavailable)</source>
+        <translation>NVIDIA (niedostępne)</translation>
+    </message>
+    <message>
+        <source>AMD (unavailable)</source>
+        <translation>AMD (niedostępne)</translation>
+    </message>
+    <message>
+        <source>Intel (unavailable)</source>
+        <translation>Intel (niedostępne)</translation>
+    </message>
+    <message>
+        <source>AMD or Intel (unavailable)</source>
+        <translation>AMD lub Intel (niedostępne)</translation>
+    </message>
+    <message>
+        <source>A safety cap, since GIFs get huge fast. With No limit, recording runs until you stop it.</source>
+        <translation>Zabezpieczenie, bo GIF-y szybko rosną. Przy „Bez limitu” nagrywanie trwa aż do zatrzymania.</translation>
+    </message>
+    <message>
+        <source>After this many seconds the card disappears on its own. With Never it stays until you close it yourself.</source>
+        <translation>Po tylu sekundach karta znika sama. Przy „Nigdy” zostaje, dopóki jej nie zamkniesz.</translation>
+    </message>
+    <message>
+        <source>Gives you a moment to switch windows or get ready. Off starts immediately. Applies to GIF and video, region and full screen.</source>
+        <translation>Daje chwilę na przełączenie okien lub przygotowanie się. Przy „Wyłączone” nagrywanie rusza od razu. Dotyczy GIF-a i wideo, obszaru i pełnego ekranu.</translation>
+    </message>
+    <message>
+        <source>Hotkey: a clip of what just happened, as long as Clip length. Starts instant replay when it is off.</source>
+        <translation>Skrót: klip z tego, co się właśnie wydarzyło, o długości ustawionej w „Długość klipu”. Włącza powtórkę błyskawiczną, jeśli jest wyłączona.</translation>
+    </message>
+    <message>
+        <source>While instant replay runs, each press saves the last moments, as long as Clip length, without stopping it.</source>
+        <translation>Gdy działa powtórka błyskawiczna, każde naciśnięcie zapisuje ostatnie chwile, tak długie, jak ustawia „Długość klipu”, bez jej zatrzymywania.</translation>
+    </message>
+    <message>
+        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only as much as Clip length says. A change restarts instant replay.</source>
+        <translation>Do ostatnich 4 godzin sesji, zapisywanych do folderu nagrań sesji, póki trwa: około 2 do 15 GB na godzinę, zależnie od ekranu i jakości. Zapisz klip nadal zapisuje tylko tyle, ile ustawia „Długość klipu”. Zmiana uruchamia powtórkę błyskawiczną od nowa.</translation>
+    </message>
+    <message>
+        <source>On: the capture notification is Unisic&apos;s own always-on-top card, with the position, style and hiding options below.
+Off or unsupported: a native desktop notification is shown instead. The capture feedback itself never disappears; turn off Show notifications to silence everything.</source>
+        <translation>Włączone: powiadomienie o zrzucie to własna, zawsze widoczna karta Unisic z opcjami pozycji, stylu i automatycznego ukrywania poniżej.
+Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomienie pulpitu. Informacja o zrzucie nigdy nie znika; aby wyciszyć wszystko, wyłącz „Pokaż powiadomienia”.</translation>
+    </message>
+    <message>
+        <source>One stamp sits where Watermark position says. Tiled and Diagonal repeat a small stamp across the picture, staggered row by row, which is what makes a screenshot awkward to crop the mark out of. Four corners puts one in each corner. Diagonal band is a single large stamp running across the middle. Everything except One stamp covers the whole capture and ignores Watermark position.</source>
+        <translation>Jeden znak trafia tam, gdzie wskazuje „Pozycja znaku wodnego”. Kafelki i Ukośne kafelki powtarzają mały znak na całym obrazie, z przesunięciem co drugi rząd, i właśnie to utrudnia wycięcie znaku ze zrzutu. Cztery rogi umieszczają po jednym w każdym rogu. Ukośny pas to jeden duży znak biegnący przez środek. Wszystko poza Jednym znakiem pokrywa cały zrzut i ignoruje „Pozycję znaku wodnego”.</translation>
+    </message>
+    <message>
+        <source>Requires saving to be enabled. Canceling the dialog skips the save - the capture still lands in history and on the clipboard. The screenshots folder is the starting location.</source>
+        <translation>Wymaga włączonego zapisywania. Anulowanie okna pomija zapis - zrzut i tak trafia do historii oraz do schowka. Folder zrzutów jest lokalizacją początkową.</translation>
+    </message>
+    <message>
+        <source>Uses the microphone chosen under Microphone input. Mixed with system audio when both are enabled. GIFs have no audio.</source>
+        <translation>Używa mikrofonu wybranego w „Wejście mikrofonu”. Miksowane z dźwiękiem systemowym, gdy oba są włączone. GIF-y nie mają dźwięku.</translation>
+    </message>
+    <message>
+        <source>With this on, colors, line thickness, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</source>
+        <translation>Gdy to jest włączone, kolory, grubość linii, czcionka, przełączniki obrysu i tła tekstu oraz wypełnienie kształtów zmienione w edytorze lub na ekranie zaznaczania nie nadpisują zapisanych domyślnych: następna sesja zaczyna od tych ustawionych w Ustawieniach, Edytor.</translation>
+    </message>
+    <message>
+        <source>Games are looked for while instant replay runs, or all the time with Start instant replay automatically set to While a game is running.</source>
+        <translation>Gry są wyszukiwane, gdy działa powtórka błyskawiczna, albo cały czas, gdy Uruchamiaj powtórkę błyskawiczną automatycznie ma ustawione Gdy działa gra.</translation>
+    </message>
+    <message>
+        <source>Watermark opacity: %1%</source>
+        <translation>Krycie znaku wodnego: %1%</translation>
     </message>
 </context>
 </TS>

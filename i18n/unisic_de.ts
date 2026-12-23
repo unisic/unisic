@@ -529,12 +529,12 @@
     <message>
         <location filename="../src/AppContext.cpp" line="225"/>
         <source>Click to open Unisic and install it.</source>
-        <translation>Klicke, um Unisic zu öffnen und das Update zu installieren.</translation>
+        <translation>Klicken Sie, um Unisic zu öffnen und das Update zu installieren.</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="226"/>
         <source>Update it the way you installed Unisic. Click to open it.</source>
-        <translation>Aktualisiere es auf dem Weg, auf dem du Unisic installiert hast. Klicke, um es zu öffnen.</translation>
+        <translation>Aktualisieren Sie es auf dem Weg, auf dem Sie Unisic installiert haben. Klicken Sie, um es zu öffnen.</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="396"/>
@@ -545,7 +545,7 @@
     <message>
         <location filename="../src/AppContext.cpp" line="437"/>
         <source>Your settings file was damaged. It was kept as %1 and the defaults were loaded.</source>
-        <translation>Deine Einstellungsdatei war beschädigt. Sie wurde als %1 aufbewahrt und die Standardwerte wurden geladen.</translation>
+        <translation>Ihre Einstellungsdatei war beschädigt. Sie wurde als %1 aufbewahrt und die Standardwerte wurden geladen.</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="1127"/>
@@ -1311,7 +1311,7 @@
     <message>
         <location filename="../src/AppContext.cpp" line="1962"/>
         <source>No window to record. Click the window first, then start the recording.</source>
-        <translation>Kein Fenster zum Aufnehmen. Klicke zuerst auf das Fenster und starte dann die Aufnahme.</translation>
+        <translation>Kein Fenster zum Aufnehmen. Klicken Sie zuerst auf das Fenster und starten Sie dann die Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/components/ClipOsdPreview.qml" line="69"/>
@@ -1691,12 +1691,12 @@
     <message>
         <location filename="../src/AppContext.cpp" line="5984"/>
         <source>GIF needs ffmpeg. Use Save as to write another format</source>
-        <translation>GIF braucht ffmpeg. Nutze Speichern unter für ein anderes Format</translation>
+        <translation>GIF braucht ffmpeg. Nutzen Sie Speichern unter für ein anderes Format</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="5985"/>
         <source>Can&apos;t write %1 back as %2. Use Save as</source>
-        <translation>%1 lässt sich nicht wieder als %2 schreiben. Nutze Speichern unter</translation>
+        <translation>%1 lässt sich nicht wieder als %2 schreiben. Nutzen Sie Speichern unter</translation>
     </message>
     <message>
         <location filename="../src/AppContext.cpp" line="5995"/>
@@ -2280,7 +2280,7 @@
     </message>
     <message>
         <source>Click to restart now.</source>
-        <translation>Klicke, um jetzt neu zu starten.</translation>
+        <translation>Klicken Sie, um jetzt neu zu starten.</translation>
     </message>
     <message>
         <source>To restart now, use the Unisic icon in the menu bar.</source>
@@ -2860,9 +2860,9 @@
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="100"/>
-        <source>Instant replay is running and keeps the last %1 (%2 from its next start). Save a clip when something worth keeping happens.</source>
-        <extracomment>%1 is the length the running replay keeps, %2 the longer one set since, which applies from its next start.</extracomment>
-        <translation>Die Sofortwiedergabe läuft und behält die letzten %1 (%2 ab ihrem nächsten Start). Speichere einen Clip, wenn etwas Sehenswertes passiert.</translation>
+        <source>Instant replay is running and keeps the last %1 (%2 once another window is in front). Save a clip when something worth keeping happens.</source>
+        <extracomment>%1 is the length the running replay keeps, %2 the longer one set since. The replay records the window in front, and that is Unisic itself for now.</extracomment>
+        <translation>Die Sofortwiedergabe läuft und behält die letzten %1 (%2, sobald ein anderes Fenster vorn ist). Speichere einen Clip, wenn etwas Sehenswertes passiert.</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="102"/>
@@ -2872,7 +2872,7 @@
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="103"/>
         <source>Instant replay keeps the last moments of the screen in the background. Start it, then save a clip after the moment happened.</source>
-        <translation>Die Sofortwiedergabe behält im Hintergrund die letzten Momente des Bildschirms. Starte sie und speichere einen Clip, nachdem es passiert ist.</translation>
+        <translation>Die Sofortwiedergabe behält im Hintergrund die letzten Momente des Bildschirms. Starten Sie sie und speichern Sie einen Clip, nachdem es passiert ist.</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="113"/>
@@ -2961,12 +2961,12 @@
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="215"/>
         <source>Every instant replay session is saved here when it stops. Click one to cut clips from it.</source>
-        <translation>Jede Sitzung der Sofortwiedergabe wird hier gespeichert, wenn sie stoppt. Klicke auf eine, um Clips daraus zu schneiden.</translation>
+        <translation>Jede Sitzung der Sofortwiedergabe wird hier gespeichert, wenn sie stoppt. Klicken Sie auf eine, um Clips daraus zu schneiden.</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="216"/>
         <source>Turn on Keep the whole session to save every instant replay session here and cut clips from it later.</source>
-        <translation>Schalte Ganze Sitzung behalten ein, um jede Sitzung der Sofortwiedergabe hier zu speichern und später Clips daraus zu schneiden.</translation>
+        <translation>Schalten Sie Ganze Sitzung behalten ein, um jede Sitzung der Sofortwiedergabe hier zu speichern und später Clips daraus zu schneiden.</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="229"/>
@@ -2976,7 +2976,7 @@
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="230"/>
         <source>Saved clips show up here. Click one to cut it.</source>
-        <translation>Gespeicherte Clips erscheinen hier. Klicke einen an, um ihn zu schneiden.</translation>
+        <translation>Gespeicherte Clips erscheinen hier. Klicken Sie einen an, um ihn zu schneiden.</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="256"/>
@@ -5261,7 +5261,7 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     <message>
         <location filename="../src/history/HistoryStore.cpp" line="186"/>
         <source>Your capture history was damaged. It was kept as %1 and a new history started.</source>
-        <translation>Dein Aufnahmeverlauf war beschädigt. Er wurde als %1 aufbewahrt und ein neuer Verlauf wurde begonnen.</translation>
+        <translation>Ihr Aufnahmeverlauf war beschädigt. Er wurde als %1 aufbewahrt und ein neuer Verlauf wurde begonnen.</translation>
     </message>
     <message>
         <location filename="../src/history/HistoryStore.cpp" line="241"/>
@@ -5271,6 +5271,10 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
 </context>
 <context>
     <name>Main</name>
+    <message>
+        <source>Toggle full screen</source>
+        <translation>Vollbild ein- oder ausschalten</translation>
+    </message>
     <message>
         <location filename="../qml/Main.qml" line="144"/>
         <location filename="../qml/Main.qml" line="206"/>
@@ -6049,13 +6053,13 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="163"/>
-        <source>Record a whole screen to a GIF</source>
-        <translation>Einen ganzen Bildschirm als GIF aufnehmen</translation>
+        <source>Record the monitor with the mouse to a GIF</source>
+        <translation>Den Monitor mit der Maus als GIF aufnehmen</translation>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="164"/>
-        <source>Record a whole screen to a video</source>
-        <translation>Einen ganzen Bildschirm als Video aufnehmen</translation>
+        <source>Record the monitor with the mouse to a video</source>
+        <translation>Den Monitor mit der Maus als Video aufnehmen</translation>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="175"/>
@@ -6493,22 +6497,6 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
         <translation>Kein Controller verbunden.</translation>
     </message>
     <message>
-        <source>Buttons held together: start instant replay, or stop it.</source>
-        <translation>Zusammen gehaltene Tasten: Sofortwiedergabe starten oder stoppen.</translation>
-    </message>
-    <message>
-        <source>Controller: instant replay on/off</source>
-        <translation>Controller: Sofortwiedergabe an/aus</translation>
-    </message>
-    <message>
-        <source>Buttons held together: save the last moments as a clip. Starts instant replay when it is off.</source>
-        <translation>Zusammen gehaltene Tasten: die letzten Momente als Clip speichern. Startet die Sofortwiedergabe, wenn sie aus ist.</translation>
-    </message>
-    <message>
-        <source>Controller: save clip</source>
-        <translation>Controller: Clip speichern</translation>
-    </message>
-    <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
         <translation>Clips vom Controller speichern, auch im Spiel: Halten Sie Home (die Xbox- oder PS-Taste) und drücken Sie eine Schultertaste.</translation>
     </message>
@@ -6534,7 +6522,7 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>An error was found in the log. You can send it to us: Settings › General › Activity log.</source>
-        <translation>Im Protokoll wurde ein Fehler gefunden. Du kannst ihn uns senden: Einstellungen › Allgemein › Aktivitätsprotokoll.</translation>
+        <translation>Im Protokoll wurde ein Fehler gefunden. Sie können ihn uns senden: Einstellungen › Allgemein › Aktivitätsprotokoll.</translation>
     </message>
     <message>
         <source>Report to us</source>
@@ -6542,7 +6530,7 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>Report copied. Paste it into the form that opened.</source>
-        <translation>Bericht kopiert. Füge ihn in das geöffnete Formular ein.</translation>
+        <translation>Bericht kopiert. Fügen Sie ihn in das geöffnete Formular ein.</translation>
     </message>
     <message>
         <source>The mode for weaker computers turns glass off.</source>
@@ -6550,7 +6538,7 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
-        <translation>Solange er eingeschaltet ist, laufen Aufnahmen, Clips und GIFs mit höchstens 30 Bildern pro Sekunde, GIFs entstehen höchstens in der Qualität „Ausgewogen“, und ein MP4 wird schon während der Aufnahme komprimiert statt am Ende noch einmal, außer es wurde pausiert. Es ist früher fertig, die Datei kann aber mehrfach größer sein, wenn keine Grafikkarte sie kodiert. Fensterglas und Animationen sind aus. Deine eigenen Einstellungen bleiben erhalten und kommen zurück, wenn du ihn ausschaltest.</translation>
+        <translation>Solange er eingeschaltet ist, laufen Aufnahmen, Clips und GIFs mit höchstens 30 Bildern pro Sekunde, GIFs entstehen höchstens in der Qualität „Ausgewogen“, und ein MP4 wird schon während der Aufnahme komprimiert statt am Ende noch einmal, außer es wurde pausiert. Es ist früher fertig, die Datei kann aber mehrfach größer sein, wenn keine Grafikkarte sie kodiert. Fensterglas und Animationen sind aus. Ihre eigenen Einstellungen bleiben erhalten und kommen zurück, wenn Sie ihn ausschalten.</translation>
     </message>
     <message>
         <source>Use a game controller</source>
@@ -6577,7 +6565,7 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>Pick the colors of your own theme and see them on the whole app as you go. It is saved to the themes folder.</source>
-        <translation>Wähle die Farben deines eigenen Themes und sieh sie sofort in der ganzen App. Es wird im Themes-Ordner gespeichert.</translation>
+        <translation>Wählen Sie die Farben Ihres eigenen Themes und sehen Sie sie sofort in der ganzen App. Es wird im Themes-Ordner gespeichert.</translation>
     </message>
     <message>
         <source>Create theme</source>
@@ -6617,7 +6605,7 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>The whole app shows the colors as you pick them. Cancel puts your theme back.</source>
-        <translation>Die ganze App zeigt die Farben, sobald du sie wählst. Abbrechen stellt dein Theme wieder her.</translation>
+        <translation>Die ganze App zeigt die Farben, sobald Sie sie wählen. Abbrechen stellt Ihr Theme wieder her.</translation>
     </message>
     <message>
         <source>Save theme</source>
@@ -6688,8 +6676,8 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
         <translation>Minimales Dock-Symbol</translation>
     </message>
     <message>
-        <source>Shows the aperture alone in the Dock, without its tile.</source>
-        <translation>Zeigt im Dock nur die Blende, ohne ihre Kachel.</translation>
+        <source>The Dock shows only the round symbol of the icon, without the square behind it.</source>
+        <translation>Das Dock zeigt nur das runde Zeichen des Symbols, ohne das Quadrat dahinter.</translation>
     </message>
     <message>
         <source>Liquid Glass</source>
@@ -6717,11 +6705,11 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>Makes window backgrounds see-through. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.</source>
-        <translation>Macht Fensterhintergründe durchscheinend. Milchglas ist eine weiche Scheibe, Liquid Glass eine klare, Benutzerdefiniert stellst du unten ein.</translation>
+        <translation>Macht Fensterhintergründe durchscheinend. Milchglas ist eine weiche Scheibe, Liquid Glass eine klare, Benutzerdefiniert stellen Sie unten ein.</translation>
     </message>
     <message>
         <source>Makes window backgrounds see-through. Frosted glass takes the strength set in COSMIC&apos;s Appearance settings, where turning it on turns it on here too. Liquid Glass is a clear pane, Custom sets both below.</source>
-        <translation>Macht Fensterhintergründe durchscheinend. Milchglas übernimmt die Stärke aus den Darstellungseinstellungen von COSMIC; dort eingeschaltet, ist es auch hier an. Liquid Glass ist eine klare Scheibe, Benutzerdefiniert stellst du unten ein.</translation>
+        <translation>Macht Fensterhintergründe durchscheinend. Milchglas übernimmt die Stärke aus den Darstellungseinstellungen von COSMIC; dort eingeschaltet, ist es auch hier an. Liquid Glass ist eine klare Scheibe, Benutzerdefiniert stellen Sie unten ein.</translation>
     </message>
     <message>
         <source>This desktop does not let apps pause its notifications.</source>
@@ -6737,11 +6725,11 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>The game&apos;s sound, and everything else you hear. Apart from the switch for recordings.</source>
-        <translation>Der Ton des Spiels und alles andere, was du hörst. Unabhängig vom Schalter für Aufnahmen.</translation>
+        <translation>Der Ton des Spiels und alles andere, was Sie hören. Unabhängig vom Schalter für Aufnahmen.</translation>
     </message>
     <message>
         <source>Your voice, from the microphone input chosen under Recording.</source>
-        <translation>Deine Stimme, vom unter Aufnahme gewählten Mikrofoneingang.</translation>
+        <translation>Ihre Stimme, vom unter Aufnahme gewählten Mikrofoneingang.</translation>
     </message>
     <message>
         <source>Where saved clips go. Left empty, they go to the recordings folder.</source>
@@ -6749,7 +6737,7 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>The session is written here while it runs, so pick a big drive rather than the system disk. Left empty, it goes to the clips folder.</source>
-        <translation>Die Sitzung wird hierhin geschrieben, während sie läuft. Wähle also ein großes Laufwerk statt der Systemplatte. Leer gelassen, landet sie im Clip-Ordner.</translation>
+        <translation>Die Sitzung wird hierhin geschrieben, während sie läuft. Wählen Sie also ein großes Laufwerk statt der Systemplatte. Leer gelassen, landet sie im Clip-Ordner.</translation>
     </message>
     <message>
         <source>SteamGridDB API key</source>
@@ -6757,15 +6745,15 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>With your own free key, games take their pictures from steamgriddb.com first, which gets each game&apos;s name. Left empty, nothing is sent and pictures come from the game launchers on this computer.</source>
-        <translation>Mit deinem eigenen kostenlosen Schlüssel holen Spiele ihre Bilder zuerst von steamgriddb.com, das dafür den Namen jedes Spiels erhält. Leer gelassen, wird nichts gesendet und die Bilder kommen von den Spiele-Launchern auf diesem Computer.</translation>
+        <translation>Mit Ihrem eigenen kostenlosen Schlüssel holen Spiele ihre Bilder zuerst von steamgriddb.com, das dafür den Namen jedes Spiels erhält. Leer gelassen, wird nichts gesendet und die Bilder kommen von den Spiele-Launchern auf diesem Computer.</translation>
     </message>
     <message>
         <source>When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</source>
         <translation>Hat keine andere Quelle ein Bild eines Spiels, wird das aus seinem Wikipedia-Artikel verwendet. Sendet den Namen des Spiels an en.wikipedia.org.</translation>
     </message>
     <message>
-        <source>Icons of the drawing tools in the editor and on the capture overlay.</source>
-        <translation>Symbole der Zeichenwerkzeuge im Editor und im Aufnahme-Overlay.</translation>
+        <source>Whether the drawing tools use Unisic&apos;s own icons or the ones from your system.</source>
+        <translation>Ob die Zeichenwerkzeuge die Symbole von Unisic oder die Ihres Systems verwenden.</translation>
     </message>
     <message>
         <source>Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.</source>
@@ -6793,7 +6781,7 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>Click a button on the preview to hide it from the card.</source>
-        <translation>Klicke in der Vorschau auf eine Schaltfläche, um sie auf der Karte auszublenden.</translation>
+        <translation>Klicken Sie in der Vorschau auf eine Schaltfläche, um sie auf der Karte auszublenden.</translation>
     </message>
     <message>
         <source>This desktop has no notification service and does not let Unisic draw its own card, so no notification can be shown.</source>
@@ -6817,11 +6805,11 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>Colors of the whole app. System follows your desktop&apos;s light or dark mode and accent color.</source>
-        <translation>Farben der ganzen App. System folgt dem hellen oder dunklen Modus und der Akzentfarbe deines Desktops.</translation>
+        <translation>Farben der ganzen App. System folgt dem hellen oder dunklen Modus und der Akzentfarbe Ihres Desktops.</translation>
     </message>
     <message>
         <source>Put .json theme files in the themes folder. They show up in the list above and reload while you edit them.</source>
-        <translation>Lege .json-Themedateien in den Themes-Ordner. Sie erscheinen in der Liste oben und laden neu, während du sie bearbeitest.</translation>
+        <translation>Legen Sie .json-Themedateien in den Themes-Ordner. Sie erscheinen in der Liste oben und laden neu, während Sie sie bearbeiten.</translation>
     </message>
     <message>
         <source>On: the desktop&apos;s own title bar and borders. Off: Unisic draws its own title bar in the app&apos;s colors.</source>
@@ -6833,7 +6821,7 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
-        <translation>Klicke auf ein Symbol, um es im Infobereich zu verwenden. Eigene .png- und .svg-Dateien im Symbolordner erscheinen hier ebenfalls.</translation>
+        <translation>Klicken Sie auf ein Symbol, um es im Infobereich zu verwenden. Eigene .png- und .svg-Dateien im Symbolordner erscheinen hier ebenfalls.</translation>
     </message>
     <message>
         <source>Hotkey: start or stop a video of the window you pick.</source>
@@ -6844,8 +6832,8 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
         <translation>Tastenkürzel: Video des vordersten Fensters starten oder stoppen.</translation>
     </message>
     <message>
-        <source>Hotkey: capture the full screen.</source>
-        <translation>Tastenkürzel: den ganzen Bildschirm aufnehmen.</translation>
+        <source>Hotkey: all monitors in one picture. “Full screen captures” in Capture can change it to only the monitor with the mouse.</source>
+        <translation>Tastenkürzel: alle Monitore in einem Bild. „Vollbildaufnahmen“ unter Aufnahme kann das auf den Monitor mit der Maus beschränken.</translation>
     </message>
     <message>
         <source>Starts Unisic hidden in the tray when you log in, so hotkeys work right away.</source>
@@ -6853,15 +6841,15 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>Only the list of the latest versions is fetched, from GitHub or, on the Test builds channel, from unisic.deandark.me; nothing about you or your system is sent. Where Unisic can update itself, the new version is downloaded in the background and starts on the next launch. An install from a package manager is updated by that package manager.</source>
-        <translation>Abgerufen wird nur die Liste der neuesten Versionen, von GitHub oder im Kanal „Testversionen“ von unisic.deandark.me; nichts über dich oder dein System wird gesendet. Wo Unisic sich selbst aktualisieren kann, wird die neue Version im Hintergrund geladen und startet beim nächsten Start. Eine Installation aus einem Paketmanager aktualisiert dieser Paketmanager.</translation>
+        <translation>Abgerufen wird nur die Liste der neuesten Versionen, von GitHub oder im Kanal „Testversionen“ von unisic.deandark.me; nichts über Sie oder Ihr System wird gesendet. Wo Unisic sich selbst aktualisieren kann, wird die neue Version im Hintergrund geladen und startet beim nächsten Start. Eine Installation aus einem Paketmanager aktualisiert dieser Paketmanager.</translation>
     </message>
     <message>
         <source>Lists the helper programs and data files Unisic uses and names any that are missing, so you know what to repair.</source>
-        <translation>Listet die Hilfsprogramme und Datendateien auf, die Unisic nutzt, und nennt fehlende, damit du weißt, was zu reparieren ist.</translation>
+        <translation>Listet die Hilfsprogramme und Datendateien auf, die Unisic nutzt, und nennt fehlende, damit Sie wissen, was zu reparieren ist.</translation>
     </message>
     <message>
         <source>Copies your Unisic version, desktop and session, and the tools Unisic found to the clipboard. Nothing is sent anywhere: you paste it into an issue yourself.</source>
-        <translation>Kopiert deine Unisic-Version, Desktop und Sitzung sowie die von Unisic gefundenen Werkzeuge in die Zwischenablage. Nichts wird irgendwohin gesendet: du fügst es selbst in ein Issue ein.</translation>
+        <translation>Kopiert Ihre Unisic-Version, Desktop und Sitzung sowie die von Unisic gefundenen Werkzeuge in die Zwischenablage. Nichts wird irgendwohin gesendet: Sie fügen es selbst in ein Issue ein.</translation>
     </message>
     <message>
         <source>Applies to screenshots and recordings. Where the desktop offers only its plain screenshot dialog, the cursor cannot be included.</source>
@@ -6872,8 +6860,8 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
         <translation>Gilt für Screenshots und Aufnahmen.</translation>
     </message>
     <message>
-        <source>Taken from the default playback device. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
-        <translation>Wird vom Standard-Wiedergabegerät aufgenommen. Mit dem Mikrofon gemischt, wenn beide aktiv sind. GIFs haben keinen Ton.</translation>
+        <source>Taken from every sound card output at once, so a game on the speakers and a call on the headphones are both recorded. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
+        <translation>Kommt von allen Ausgängen der Soundkarten zugleich, also werden ein Spiel auf den Lautsprechern und ein Anruf auf den Kopfhörern beide aufgenommen. Wird mit dem Mikrofon gemischt, wenn beide an sind. GIFs haben keinen Ton.</translation>
     </message>
     <message>
         <source>Needs “Include mouse cursor”. Unisic draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it, so a game that hides the cursor stays cursor-less.</source>
@@ -6881,27 +6869,27 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
     </message>
     <message>
         <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, Proton games from Heroic, Lutris or Bottles, games using GameMode, and cloud gaming in the GeForce NOW, Steam Link, Moonlight, Boosteroid or Greenlight app, or in a browser app window; it stops when the game closes. It keeps running while you record.</source>
-        <translation>Beim Start von Unisic: vom Start, bis du es stoppst. Während ein Spiel läuft: von Steam gestartete Spiele, Proton-Spiele aus Heroic, Lutris oder Bottles, Spiele mit GameMode und Cloud-Gaming in der App GeForce NOW, Steam Link, Moonlight, Boosteroid oder Greenlight oder in einem Browser-App-Fenster; es stoppt, wenn das Spiel endet. Es läuft weiter, während du aufnimmst.</translation>
+        <translation>Beim Start von Unisic: vom Start, bis Sie es stoppen. Während ein Spiel läuft: von Steam gestartete Spiele, Proton-Spiele aus Heroic, Lutris oder Bottles, Spiele mit GameMode und Cloud-Gaming in der App GeForce NOW, Steam Link, Moonlight, Boosteroid oder Greenlight oder in einem Browser-App-Fenster; es stoppt, wenn das Spiel endet. Es läuft weiter, während Sie aufnehmen.</translation>
     </message>
     <message>
         <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam or installed by another launcher, and cloud gaming apps such as GeForce NOW or Moonlight; it stops when the game closes. It keeps running while you record.</source>
-        <translation>Beim Start von Unisic: vom Start, bis du es stoppst. Während ein Spiel läuft: von Steam gestartete oder von einem anderen Launcher installierte Spiele sowie Cloud-Gaming-Apps wie GeForce NOW oder Moonlight; es stoppt, wenn das Spiel endet. Es läuft weiter, während du aufnimmst.</translation>
+        <translation>Beim Start von Unisic: vom Start, bis Sie es stoppen. Während ein Spiel läuft: von Steam gestartete oder von einem anderen Launcher installierte Spiele sowie Cloud-Gaming-Apps wie GeForce NOW oder Moonlight; es stoppt, wenn das Spiel endet. Es läuft weiter, während Sie aufnehmen.</translation>
     </message>
     <message>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change applies the next time instant replay starts.</source>
-        <translation>Spielfenster findet das Fenster des laufenden Spiels oder nimmt das vorderste Fenster, wenn kein Spiel erkannt wird. Die Aufnahme folgt diesem Fenster, wo der Desktop es erlaubt, sonst nimmt sie den ganzen Bildschirm auf. Eine Änderung gilt ab dem nächsten Start der Sofortwiederholung.</translation>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Spielfenster findet das Fenster des laufenden Spiels oder nimmt das vorderste Fenster, wenn kein Spiel erkannt wird. Die Aufnahme folgt diesem Fenster, wo der Desktop es erlaubt, sonst nimmt sie den ganzen Bildschirm auf. Eine Änderung startet die Sofortwiedergabe neu, und das bisher Aufgezeichnete geht verloren.</translation>
     </message>
     <message>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change applies the next time instant replay starts.</source>
-        <translation>Spielfenster findet das Fenster des laufenden Spiels oder nimmt das vorderste Fenster, wenn kein Spiel erkannt wird, und nimmt den Bildschirmbereich dieses Fensters auf. Eine Änderung gilt ab dem nächsten Start der Sofortwiederholung.</translation>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Spielfenster findet das Fenster des laufenden Spiels oder nimmt das vorderste Fenster, wenn kein Spiel erkannt wird, und nimmt den Bildschirmbereich dieses Fensters auf. Eine Änderung startet die Sofortwiedergabe neu, und das bisher Aufgezeichnete geht verloren.</translation>
     </message>
     <message>
         <source>It never takes a click. Instant replay records what is on the screen, so the dot is in your clips too.</source>
-        <translation>Er nimmt nie einen Klick an. Die Sofortwiederholung nimmt auf, was auf dem Bildschirm ist, der Punkt ist also auch in deinen Clips.</translation>
+        <translation>Er nimmt nie einen Klick an. Die Sofortwiedergabe nimmt auf, was auf dem Bildschirm ist, der Punkt ist also auch in Ihren Clips.</translation>
     </message>
     <message>
         <source>“System” takes icons from your desktop icon theme; “custom” uses the bundled monochrome set that follows the app theme.</source>
-        <translation>„System“ nimmt die Symbole aus dem Symbolthema deines Desktops; „Eigene“ nutzt den mitgelieferten einfarbigen Satz, der dem App-Thema folgt.</translation>
+        <translation>„System“ nimmt die Symbole aus dem Symbolthema Ihres Desktops; „Eigene“ nutzt den mitgelieferten einfarbigen Satz, der dem App-Thema folgt.</translation>
     </message>
     <message>
         <source>If the program is missing or fails, the other actions still run. Example: oxipng -o 4 $input --out $output</source>
@@ -6922,8 +6910,8 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <translation>Unisic hält die Karte bereits von Leisten fern, die sich Platz reservieren. Erhöhe den Wert, wenn ein Dock oder eine Leiste trotzdem im Weg ist.</translation>
     </message>
     <message>
-        <source>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
-        <translation>Nimmt den ganzen Bildschirm auf und führt dann die Aktionen nach der Aufnahme aus. „Vollbildaufnahmen“ unter Aufnahme kann das auf den Bildschirm unter dem Mauszeiger begrenzen.</translation>
+        <source>Captures all monitors in one picture, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
+        <translation>Nimmt alle Monitore in einem Bild auf und führt dann die Aktionen nach der Aufnahme aus. „Vollbildaufnahmen“ unter Aufnahme kann das auf den Bildschirm unter dem Mauszeiger begrenzen.</translation>
     </message>
     <message>
         <source>First press opens the recording setup for a region; pressing again while recording stops and saves the file. The emergency stop hotkey stops a recording at any time.</source>
@@ -6931,7 +6919,7 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <source>While instant replay runs, each press saves the last moments, as long as Replay length, without stopping it.</source>
-        <translation>Während die Sofortwiederholung läuft, speichert jeder Druck die letzten Momente in der Länge der Wiederholungsdauer, ohne sie zu stoppen.</translation>
+        <translation>Während die Sofortwiedergabe läuft, speichert jeder Druck die letzten Momente in der Länge der Wiederholungsdauer, ohne sie zu stoppen.</translation>
     </message>
     <message>
         <source>Needs FFmpeg on the PATH.</source>
@@ -6947,7 +6935,7 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <source>While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.</source>
-        <translation>Während du den Bildschirm aufnimmst oder die Sofortwiedergabe läuft, zeigt dein Discord-Profil das an, mit dem Spiel, von dem du Clips aufnimmst, und seit wann. Das sieht jeder, der dein Profil sehen kann. Benötigt die Discord-App auf diesem Computer.</translation>
+        <translation>Während Sie den Bildschirm aufnehmen oder die Sofortwiedergabe läuft, zeigt Ihr Discord-Profil das an, mit dem Spiel, von dem Sie Clips aufnehmen, und seit wann. Das sieht jeder, der Ihr Profil sehen kann. Benötigt die Discord-App auf diesem Computer.</translation>
     </message>
     <message>
         <source>Anonymous mode in Discord</source>
@@ -6955,7 +6943,7 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <source>Your profile does not show that you are clipping, nor the game. A screen recording still shows.</source>
-        <translation>Dein Profil zeigt weder, dass du Clips aufnimmst, noch das Spiel. Eine Bildschirmaufnahme wird weiterhin angezeigt.</translation>
+        <translation>Ihr Profil zeigt weder, dass Sie Clips aufnehmen, noch das Spiel. Eine Bildschirmaufnahme wird weiterhin angezeigt.</translation>
     </message>
     <message>
         <source>The stamp is baked into the final capture once, before the independent save, clipboard, upload, history and editor actions. It does not alter existing files.</source>
@@ -7185,8 +7173,8 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3964"/>
-        <source>Mutes capture cards while a fullscreen app or DND is active.</source>
-        <translation>Schaltet Aufnahmekarten stumm, solange eine Vollbildanwendung oder Nicht stören aktiv ist.</translation>
+        <source>No card appears after a capture while an app fills the screen or Do Not Disturb is on.</source>
+        <translation>Nach einer Aufnahme erscheint keine Karte, solange eine App den ganzen Bildschirm füllt oder Nicht stören an ist.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3965"/>
@@ -7200,8 +7188,8 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2129"/>
-        <source>Tesseract language spec used when recognizing text.</source>
-        <translation>Tesseract-Sprachangabe für die Texterkennung.</translation>
+        <source>Languages to look for in the picture, as Tesseract codes: “eng”, or “pol+eng” for two.</source>
+        <translation>Sprachen, nach denen im Bild gesucht wird, als Tesseract-Codes: „eng“ oder „pol+eng“ für zwei.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2130"/>
@@ -7363,8 +7351,8 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3590"/>
-        <source>Compression quality for lossy formats.</source>
-        <translation>Kompressionsqualität für verlustbehaftete Formate.</translation>
+        <source>Lower makes smaller files with a worse picture. PNG always keeps full quality.</source>
+        <translation>Niedriger macht kleinere Dateien mit schlechterem Bild. PNG behält immer die volle Qualität.</translation>
     </message>
     <message>
         <source>Higher means better fidelity and larger files. PNG ignores this setting because it is always lossless.</source>
@@ -7566,7 +7554,7 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2499"/>
         <source>Puts your text or logo on every recording, GIF and instant replay clip.</source>
-        <translation>Setzt deinen Text oder dein Logo auf jede Aufnahme, jedes GIF und jeden Sofortwiederholungs-Clip.</translation>
+        <translation>Setzt Ihren Text oder Ihr Logo auf jede Aufnahme, jedes GIF und jeden Sofortwiedergabe-Clip.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2500"/>
@@ -7576,7 +7564,7 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2507"/>
         <source>A sample frame, stamped by the same code your recordings go through.</source>
-        <translation>Ein Beispielbild, gekennzeichnet vom selben Code, den deine Aufnahmen durchlaufen.</translation>
+        <translation>Ein Beispielbild, gekennzeichnet vom selben Code, den Ihre Aufnahmen durchlaufen.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1973"/>
@@ -7587,7 +7575,7 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2530"/>
         <source>%game% puts in the game you play, %date% today&apos;s date.</source>
-        <translation>%game% setzt das Spiel ein, das du spielst, %date% das heutige Datum.</translation>
+        <translation>%game% setzt das Spiel ein, das Sie spielen, %date% das heutige Datum.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2623"/>
@@ -7668,8 +7656,8 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2664"/>
-        <source>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first.</source>
-        <translation>Der Ringpuffer besteht aus einer festen Anzahl von Zwei-Sekunden-Segmenten im Festplatten-Cache, nicht aus Rohbildern im RAM, und verwirft laufend die ältesten. Speichern kopiert die fertigen Segmente, ohne den Puffer anzuhalten. Lange Replays belegen Gigabytes an Speicherplatz, und Speichern kopiert sie zuerst.</translation>
+        <source>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first. Choosing a longer one restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Der Ringpuffer besteht aus einer festen Anzahl von Zwei-Sekunden-Segmenten im Festplatten-Cache, nicht aus Rohbildern im RAM, und verwirft laufend die ältesten. Speichern kopiert die fertigen Segmente, ohne den Puffer anzuhalten. Lange Replays belegen Gigabytes an Speicherplatz, und Speichern kopiert sie zuerst. Eine längere Dauer startet die Sofortwiedergabe neu, und das bisher Aufgezeichnete geht verloren.</translation>
     </message>
     <message>
         <source>Start instant replay automatically</source>
@@ -7682,7 +7670,7 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <source>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam, and on Linux games using GameMode (Lutris, Heroic, gamemoderun); it stops when the game closes. Starting a recording pauses it, and it comes back afterwards.</source>
-        <translation type="vanished">Beim Start von Unisic: ab dem Start, bis du es stoppst. Während ein Spiel läuft: über Steam gestartete Spiele und unter Linux Spiele mit GameMode (Lutris, Heroic, gamemoderun); es stoppt, wenn das Spiel beendet wird. Eine Aufnahme pausiert es, danach läuft es wieder.</translation>
+        <translation type="vanished">Beim Start von Unisic: ab dem Start, bis Sie es stoppen. Während ein Spiel läuft: über Steam gestartete Spiele und unter Linux Spiele mit GameMode (Lutris, Heroic, gamemoderun); es stoppt, wenn das Spiel beendet wird. Eine Aufnahme pausiert es, danach läuft es wieder.</translation>
     </message>
     <message>
         <source>Record</source>
@@ -7865,8 +7853,8 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3882"/>
-        <source>Draws capture notifications as Unisic&apos;s own themed card.</source>
-        <translation>Zeichnet Aufnahmebenachrichtigungen als Unisics eigene gestaltete Karte.</translation>
+        <source>After a capture, shows Unisic&apos;s own card with buttons instead of an ordinary system notification.</source>
+        <translation>Zeigt nach einer Aufnahme die eigene Karte von Unisic mit Schaltflächen statt einer normalen Systembenachrichtigung.</translation>
     </message>
     <message>
         <source>Notification auto-hide</source>
@@ -8437,8 +8425,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2270"/>
-        <source>Frames per second sampled into the GIF.</source>
-        <translation>Bilder je Sekunde, die ins GIF übernommen werden.</translation>
+        <source>How smooth a GIF is. More frames per second look smoother and make a much bigger file.</source>
+        <translation>Wie flüssig ein GIF ist. Mehr Bilder pro Sekunde wirken flüssiger und machen die Datei viel größer.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2271"/>
@@ -8458,8 +8446,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1784"/>
-        <source>Takes the screenshot the moment you release the selection.</source>
-        <translation>Erstellt das Bildschirmfoto in dem Moment, in dem Sie die Auswahl loslassen.</translation>
+        <source>Let go of the mouse button and the screenshot is taken at once, with no Enter or double-click.</source>
+        <translation>Sobald Sie die Maustaste loslassen, wird das Bildschirmfoto gemacht, ohne Enter oder Doppelklick.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1785"/>
@@ -8739,7 +8727,7 @@ Gilt ab der nächsten Aufnahme.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2236"/>
         <source>Automatic uses a hardware encoder that really encodes on this machine (NVIDIA NVENC, AMD AMF or Intel Quick Sync; VAAPI on Linux), and falls back to software otherwise - a hardware encoder that is merely listed but broken is skipped. Hardware encoding accelerates MP4 (H.264); WebM uses AV1 on NVIDIA GPUs with an AV1 encoder (RTX 40 series and newer) and software VP9 everywhere else. Instant replay clips are encoded the same way.</source>
-        <translation>Automatisch verwendet einen Hardware-Encoder, der auf diesem Rechner tatsächlich kodiert (NVIDIA NVENC, AMD AMF oder Intel Quick Sync; unter Linux auch VAAPI), und weicht sonst auf Software aus - ein Hardware-Encoder, der nur aufgeführt, aber defekt ist, wird übersprungen. Hardwarekodierung beschleunigt MP4 (H.264); WebM nutzt AV1 auf NVIDIA-Grafikkarten mit AV1-Encoder (RTX-40-Serie und neuer) und sonst überall VP9 in Software. Sofortwiederholungs-Clips werden genauso kodiert.</translation>
+        <translation>Automatisch verwendet einen Hardware-Encoder, der auf diesem Rechner tatsächlich kodiert (NVIDIA NVENC, AMD AMF oder Intel Quick Sync; unter Linux auch VAAPI), und weicht sonst auf Software aus - ein Hardware-Encoder, der nur aufgeführt, aber defekt ist, wird übersprungen. Hardwarekodierung beschleunigt MP4 (H.264); WebM nutzt AV1 auf NVIDIA-Grafikkarten mit AV1-Encoder (RTX-40-Serie und neuer) und sonst überall VP9 in Software. Sofortwiedergabe-Clips werden genauso kodiert.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2256"/>
@@ -8748,8 +8736,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2670"/>
-        <source>Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.</source>
-        <translation>Ganzer Bildschirm: der Monitor unter dem Zeiger. Spielfenster: das Spiel, allein, wo der Desktop es zulässt.</translation>
+        <source>Whole screen: everything on the monitor where the mouse is. Game window: only the game, if your system allows it.</source>
+        <translation>Ganzer Bildschirm: alles auf dem Monitor, auf dem die Maus ist. Spielfenster: nur das Spiel, wenn Ihr System es erlaubt.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2727"/>
@@ -8823,7 +8811,7 @@ Gilt ab der nächsten Aufnahme.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2836"/>
         <source>Sends every saved clip to your upload server, even when uploading after capture is off.</source>
-        <translation>Lädt jeden gespeicherten Clip auf deinen Server hoch, auch wenn das Hochladen nach der Aufnahme aus ist.</translation>
+        <translation>Lädt jeden gespeicherten Clip auf Ihren Server hoch, auch wenn das Hochladen nach der Aufnahme aus ist.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2837"/>
@@ -8833,8 +8821,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1853"/>
         <location filename="../qml/pages/SettingsPage.qml" line="1863"/>
-        <source>Preview mode</source>
-        <translation>Vorschaumodus</translation>
+        <source>What the preview shows</source>
+        <translation>Was die Vorschau zeigt</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1809"/>
@@ -9012,8 +9000,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2292"/>
-        <source>Color fidelity of the generated GIF.</source>
-        <translation>Farbtreue des erzeugten GIF.</translation>
+        <source>How close the colors of a GIF are to the screen. Better takes longer and makes a bigger file.</source>
+        <translation>Wie nah die Farben eines GIFs am Bildschirm sind. Besser dauert länger und macht die Datei größer.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2293"/>
@@ -9041,8 +9029,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2214"/>
-        <source>Frames per second for video recordings.</source>
-        <translation>Bilder je Sekunde für Videoaufnahmen.</translation>
+        <source>How smooth recorded video is. More frames per second look smoother and make a bigger file.</source>
+        <translation>Wie flüssig das Video ist. Mehr Bilder pro Sekunde wirken flüssiger und machen die Datei größer.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2215"/>
@@ -9096,8 +9084,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2121"/>
-        <source>Detects the script and recognizes with the matching language pack.</source>
-        <translation>Erkennt die Schrift und liest mit dem passenden Sprachpaket.</translation>
+        <source>Finds out which alphabet the text is in (Latin, Arabic, Chinese) and reads it with the language packs you have for it.</source>
+        <translation>Erkennt, in welcher Schrift der Text steht (lateinisch, arabisch, chinesisch), und liest ihn mit den Sprachpaketen, die Sie dafür haben.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2122"/>
@@ -9179,8 +9167,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2316"/>
-        <source>Captures what you hear (system output) into video recordings.</source>
-        <translation>Nimmt in Videoaufnahmen auf, was Sie hören (die Systemausgabe).</translation>
+        <source>Records the sound the computer plays, such as games, music and calls.</source>
+        <translation>Nimmt den Ton auf, den der Computer abspielt, etwa Spiele, Musik und Anrufe.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2319"/>
@@ -9231,8 +9219,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1636"/>
-        <source>Check that every packaged runtime tool is present.</source>
-        <translation>Prüfen Sie, ob alle mitgelieferten Laufzeitwerkzeuge vorhanden sind.</translation>
+        <source>Checks that the helper programs Unisic needs are there and names the missing ones.</source>
+        <translation>Prüft, ob die Hilfsprogramme, die Unisic braucht, vorhanden sind, und nennt die fehlenden.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1330"/>
@@ -9300,8 +9288,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2354"/>
-        <source>Record only the applications you tick, one or several.</source>
-        <translation>Nur die angehakten Anwendungen aufnehmen, eine oder mehrere.</translation>
+        <source>Records the apps you tick. To hear only them, turn Record system audio off, since it takes every sound.</source>
+        <translation>Nimmt die angehakten Apps auf. Damit nur sie zu hören sind, schalte Systemton aufnehmen aus, denn das nimmt jeden Ton auf.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2356"/>
@@ -9356,8 +9344,8 @@ Gilt ab der nächsten Aufnahme.</translation>
         <translation>Clips anderer Länge</translation>
     </message>
     <message>
-        <source>Hotkey: save a clip of this length. Instant replay keeps as much as the longest one in use needs.</source>
-        <translation>Tastenkürzel: einen Clip dieser Länge speichern. Die Sofortwiedergabe behält so viel, wie das längste belegte Kürzel braucht.</translation>
+        <source>Hotkey: save a clip of the length picked here. Instant replay keeps enough footage for the longest one.</source>
+        <translation>Tastenkürzel: einen Clip in der hier gewählten Länge speichern. Die Sofortwiedergabe behält genug Material für den längsten.</translation>
     </message>
     <message>
         <source>Save clip (length 1)</source>
@@ -9444,8 +9432,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Removes text, DPI and description metadata from saved files.</source>
-        <translation>Entfernt Text, DPI und Beschreibungen aus den gespeicherten Dateien.</translation>
+        <source>Saves files without the hidden details a picture can carry, such as a description, comments or DPI.</source>
+        <translation>Speichert Dateien ohne die versteckten Angaben, die ein Bild enthalten kann, etwa Beschreibung, Kommentare oder DPI.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
@@ -9654,7 +9642,7 @@ Gilt ab der nächsten Aufnahme.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
         <source>It never takes a click. Instant replay records what is on the screen, so the dot can end up in your clips too.</source>
-        <translation>Sie nimmt nie einen Klick an. Die Sofortwiedergabe nimmt auf, was auf dem Bildschirm ist, daher kann der Punkt auch in deinen Clips landen.</translation>
+        <translation>Sie nimmt nie einen Klick an. Die Sofortwiedergabe nimmt auf, was auf dem Bildschirm ist, daher kann der Punkt auch in Ihren Clips landen.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2968"/>
@@ -9671,7 +9659,7 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <source>Your voice, from the microphone chosen under Recording &gt; Audio. Apart from the switch for recordings.</source>
-        <translation type="vanished">Deine Stimme, vom Mikrofon, das unter Aufnahme &gt; Audio gewählt ist. Unabhängig vom Schalter für Aufnahmen.</translation>
+        <translation type="vanished">Ihre Stimme, vom Mikrofon, das unter Aufnahme &gt; Audio gewählt ist. Unabhängig vom Schalter für Aufnahmen.</translation>
     </message>
     <message>
         <source>Show pressed keys in clips</source>
@@ -9683,8 +9671,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2844"/>
-        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change applies the next time instant replay starts.</source>
-        <translation>Bis zu den letzten 4 Stunden einer Sitzung, die während sie läuft in den Ordner für Sitzungsaufnahmen geschrieben werden: etwa 2 bis 15 GB pro Stunde, je nach Bildschirm und Qualität. Clip speichern speichert weiterhin nur die Wiedergabelänge. Eine Änderung gilt beim nächsten Start der Sofortwiedergabe.</translation>
+        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change restarts instant replay.</source>
+        <translation>Bis zu den letzten 4 Stunden einer Sitzung, die während sie läuft in den Ordner für Sitzungsaufnahmen geschrieben werden: etwa 2 bis 15 GB pro Stunde, je nach Bildschirm und Qualität. Clip speichern speichert weiterhin nur die Wiedergabelänge. Eine Änderung startet die Sofortwiedergabe neu.</translation>
     </message>
     <message>
         <source>“Panels” puts the tools in a rail on the left and the active tool&apos;s options in a column on the right. “Top bar” keeps the rail and puts the options in a bar across the top, like Photoshop. “Floating” gives the image the whole window, with the same controls in pills over its edges. Open editors switch at once.</source>
@@ -9787,8 +9775,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3788"/>
-        <source>Format for uploaded pictures, independent of what lands on disk.</source>
-        <translation>Format hochgeladener Bilder, unabhängig davon, was auf der Platte landet.</translation>
+        <source>Pictures are converted to this format when uploaded. The file on your disk stays as it is.</source>
+        <translation>Bilder werden beim Hochladen in dieses Format umgewandelt. Die Datei auf Ihrer Festplatte bleibt, wie sie ist.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3789"/>
@@ -9821,8 +9809,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2016"/>
-        <source>One stamp, or a ready-made layout that covers the whole capture.</source>
-        <translation>Ein einzelner Stempel oder ein fertiges Layout, das die ganze Aufnahme abdeckt.</translation>
+        <source>One watermark in one place, or several spread over the whole screenshot.</source>
+        <translation>Ein Wasserzeichen an einer Stelle oder mehrere über das ganze Bildschirmfoto verteilt.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2017"/>
@@ -9860,8 +9848,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2048"/>
-        <source>How big the stamp is, against the size the pattern picks itself.</source>
-        <translation>Wie groß der Stempel gegenüber der Größe ist, die das Muster selbst wählt.</translation>
+        <source>How big the watermark is. 100% is the usual size for the chosen pattern.</source>
+        <translation>Wie groß das Wasserzeichen ist. 100% ist die übliche Größe für das gewählte Muster.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2049"/>
@@ -10000,13 +9988,13 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4726"/>
-        <source>Hotkey: start or stop a video of the whole screen.</source>
-        <translation>Tastenkürzel: ein Video des ganzen Bildschirms starten oder beenden.</translation>
+        <source>Hotkey: start or stop a video of the monitor with the mouse.</source>
+        <translation>Tastenkürzel: ein Video des Monitors mit der Maus starten oder beenden.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4734"/>
-        <source>Hotkey: start or stop a GIF of the whole screen.</source>
-        <translation>Tastenkürzel: ein GIF des ganzen Bildschirms starten oder beenden.</translation>
+        <source>Hotkey: start or stop a GIF of the monitor with the mouse.</source>
+        <translation>Tastenkürzel: ein GIF des Monitors mit der Maus starten oder beenden.</translation>
     </message>
     <message>
         <source>Hotkey: start or stop a video of one window you pick.</source>
@@ -10158,8 +10146,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4853"/>
-        <source>Each screenshot hotkey can run its own action profile without changing the global After capture switches.</source>
-        <translation>Jedes Tastenkürzel für Bildschirmfotos kann sein eigenes Aktionsprofil ausführen, ohne die allgemeinen Schalter unter „Nach der Aufnahme“ zu ändern.</translation>
+        <source>Each screenshot hotkey can do something else with its picture, for example only copy it. The After capture switches stay as they are.</source>
+        <translation>Jedes Tastenkürzel für Bildschirmfotos kann mit seinem Bild etwas anderes tun, es zum Beispiel nur kopieren. Die Schalter unter „Nach der Aufnahme“ bleiben, wie sie sind.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4858"/>
@@ -10183,7 +10171,7 @@ Gilt ab der nächsten Aufnahme.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2843"/>
         <source>Stopping instant replay saves everything it recorded as one session recording, to cut clips from later on the Clips page.</source>
-        <translation>Das Stoppen der Sofortwiedergabe speichert alles Aufgenommene als eine Sitzungsaufnahme, aus der du später auf der Seite „Clips“ Clips schneidest.</translation>
+        <translation>Das Stoppen der Sofortwiedergabe speichert alles Aufgenommene als eine Sitzungsaufnahme, aus der Sie später auf der Seite „Clips“ Clips schneiden.</translation>
     </message>
     <message>
         <source>Up to the last 4 hours of a session, on disk in the cache while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change applies the next time instant replay starts.</source>
@@ -10226,7 +10214,7 @@ Gilt ab der nächsten Aufnahme.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2722"/>
         <source>Your voice.</source>
-        <translation>Deine Stimme.</translation>
+        <translation>Ihre Stimme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2789"/>
@@ -10313,7 +10301,7 @@ Gilt ab der nächsten Aufnahme.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3388"/>
         <source>Uses the server selected on the Servers page. What happens with the link afterwards is set under After upload below.</source>
-        <translation>Verwendet den auf der Seite Server ausgewählten Server. Was danach mit dem Link passiert, legst du weiter unten unter Nach dem Hochladen fest.</translation>
+        <translation>Verwendet den auf der Seite Server ausgewählten Server. Was danach mit dem Link passiert, legen Sie weiter unten unter Nach dem Hochladen fest.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3406"/>
@@ -10590,7 +10578,7 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <source>For games that Steam, Heroic and Lutris have no picture of. With your own free SteamGridDB API key, Unisic sends such a game&apos;s name to steamgriddb.com and keeps the picture it finds. Left empty, nothing is sent.</source>
-        <translation type="vanished">Für Spiele, von denen Steam, Heroic und Lutris kein Bild haben. Mit deinem eigenen kostenlosen SteamGridDB-API-Schlüssel sendet Unisic den Namen eines solchen Spiels an steamgriddb.com und behält das gefundene Bild. Leer gelassen wird nichts gesendet.</translation>
+        <translation type="vanished">Für Spiele, von denen Steam, Heroic und Lutris kein Bild haben. Mit Ihrem eigenen kostenlosen SteamGridDB-API-Schlüssel sendet Unisic den Namen eines solchen Spiels an steamgriddb.com und behält das gefundene Bild. Leer gelassen wird nichts gesendet.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2912"/>
@@ -10744,8 +10732,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2235"/>
-        <source>Automatic picks a working hardware encoder; it is much faster than software.</source>
-        <translation>Automatisch wählt einen funktionierenden Hardware-Encoder; er ist deutlich schneller als Software.</translation>
+        <source>What compresses the video: the graphics card (faster) or the processor. Automatic picks what works on this computer.</source>
+        <translation>Was das Video komprimiert: die Grafikkarte (schneller) oder der Prozessor. Automatisch nimmt, was auf diesem Computer funktioniert.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2240"/>
@@ -10803,8 +10791,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2221"/>
-        <source>How much detail the encoder keeps, from 0% to 100%.</source>
-        <translation>Wie viele Details der Encoder behält, von 0 % bis 100 %.</translation>
+        <source>Higher keeps small text sharper and makes a bigger file. 50% suits most recordings.</source>
+        <translation>Höher hält kleinen Text schärfer und macht die Datei größer. 50% passt für die meisten Aufnahmen.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2222"/>
@@ -10819,8 +10807,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2364"/>
-        <source>Writes every source as its own named track instead of mixing them together.</source>
-        <translation>Schreibt jede Quelle als eigene benannte Spur, statt sie zusammenzumischen.</translation>
+        <source>Keeps the microphone and the other sounds on tracks of their own, so you can change each one&apos;s volume later.</source>
+        <translation>Legt das Mikrofon und die anderen Töne auf eigene Spuren, damit Sie später jede Lautstärke einzeln ändern können.</translation>
     </message>
     <message>
         <source>For editing: the microphone stays separate from system audio, so you can duck one against the other later. Needs at least two sources - with one there is nothing to separate and the recording keeps its single track. Some players show only the first track, so leave this off for a clip meant to be watched as is.</source>
@@ -12165,7 +12153,7 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <source>Drag across a track under the timeline to pick a part of it, then cut it out or make it louder or quieter with the buttons over it.</source>
-        <translation>Ziehe über eine Spur unter der Zeitleiste, um einen Abschnitt davon zu wählen, und schneide ihn dann mit den Knöpfen darüber heraus oder mach ihn lauter oder leiser.</translation>
+        <translation>Ziehen Sie über eine Spur unter der Zeitleiste, um einen Abschnitt davon zu wählen, und schneiden Sie ihn dann mit den Knöpfen darüber heraus oder machen Sie ihn lauter oder leiser.</translation>
     </message>
     <message>
         <source>Drag to pick a part of %1</source>
@@ -13224,11 +13212,11 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <source>Instant replay keeps the last moments of the screen in the background, so you can save a clip after something happened.</source>
-        <translation>Die Sofortwiedergabe behält die letzten Momente des Bildschirms im Hintergrund, so speicherst du einen Clip, nachdem etwas passiert ist.</translation>
+        <translation>Die Sofortwiedergabe behält die letzten Momente des Bildschirms im Hintergrund, so speichern Sie einen Clip, nachdem etwas passiert ist.</translation>
     </message>
     <message>
         <source>Replay length, what to record and more live on the Clips page.</source>
-        <translation>Länge der Wiedergabe, was aufgenommen wird und mehr findest du auf der Seite Clips.</translation>
+        <translation>Länge der Wiedergabe, was aufgenommen wird und mehr finden Sie auf der Seite Clips.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="203"/>
@@ -13508,8 +13496,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="618"/>
-        <source>Capture the full screen</source>
-        <translation>Den ganzen Bildschirm aufnehmen</translation>
+        <source>Capture the full screen (all monitors)</source>
+        <translation>Ganzen Bildschirm aufnehmen (alle Monitore)</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="619"/>
@@ -14047,6 +14035,979 @@ Gilt ab der nächsten Aufnahme.</translation>
     <message>
         <source>Unavailable: this Windows does not expose the Focus Assist setting it needs.</source>
         <translation>Nicht verfügbar: Diese Windows-Version stellt die benötigte Einstellung des Benachrichtigungsassistenten nicht bereit.</translation>
+    </message>
+</context>
+<context>
+    <name>UnisicGpui</name>
+    <message>
+        <source>Tesseract is not installed, so OCR can't recognize anything with it yet. Install it, e.g. “tesseract”.</source>
+        <translation>Tesseract ist nicht installiert, daher kann OCR damit noch nichts erkennen. Installiere es, z. B. „tesseract“.</translation>
+    </message>
+    <message>
+        <source>Enter a request URL</source>
+        <translation>Geben Sie eine Anfrage-URL ein</translation>
+    </message>
+    <message>
+        <source>Enter a name</source>
+        <translation>Geben Sie einen Namen ein</translation>
+    </message>
+    <message>
+        <source>No data folder (%1). Servers are kept in the temporary folder for now.</source>
+        <translation>Kein Datenordner (%1). Die Server liegen vorerst im temporären Ordner.</translation>
+    </message>
+    <message>
+        <source>The curl program was not found. Install curl: Unisic uploads through it.</source>
+        <translation>Das Programm curl wurde nicht gefunden. Installiere curl: Unisic lädt damit hoch.</translation>
+    </message>
+    <message>
+        <source>The file dialog could not be opened: %1</source>
+        <translation>Der Dateidialog konnte nicht geöffnet werden: %1</translation>
+    </message>
+    <message>
+        <source>Could not run curl (%1). Is it installed?</source>
+        <translation>curl konnte nicht ausgeführt werden (%1). Ist es installiert?</translation>
+    </message>
+    <message>
+        <source>The file is %1, %2 takes at most %3</source>
+        <translation>Die Datei ist %1 groß, %2 nimmt höchstens %3 an</translation>
+    </message>
+    <message>
+        <source>The server did not finish within %1 s; the upload was stopped</source>
+        <translation>Der Server wurde nicht innerhalb von %1 s fertig; das Hochladen wurde abgebrochen</translation>
+    </message>
+    <message>
+        <source>Lost track of curl: %1</source>
+        <translation>Verbindung zu curl verloren: %1</translation>
+    </message>
+    <message>
+        <source>a recording is already running</source>
+        <translation>eine Aufnahme läuft bereits</translation>
+    </message>
+    <message>
+        <source>A clip is already being saved</source>
+        <translation>Ein Clip wird bereits gespeichert</translation>
+    </message>
+    <message>
+        <source>the recorder crashed</source>
+        <translation>der Rekorder ist abgestürzt</translation>
+    </message>
+    <message>
+        <source>%1 is not a folder</source>
+        <translation>%1 ist kein Ordner</translation>
+    </message>
+    <message>
+        <source>%1 sent no frame in 15 s</source>
+        <translation>%1 hat 15 s lang kein Bild geliefert</translation>
+    </message>
+    <message>
+        <source>Instant replay stopped before the clip was saved</source>
+        <translation>Die Sofortwiedergabe wurde beendet, bevor der Clip gespeichert war</translation>
+    </message>
+    <message>
+        <source>screen recording is not supported on this system yet</source>
+        <translation>Bildschirmaufnahme wird auf diesem System noch nicht unterstützt</translation>
+    </message>
+    <message>
+        <source>%1; the downloaded one is used after a restart</source>
+        <translation>%1; die heruntergeladene Version wird nach einem Neustart verwendet</translation>
+    </message>
+    <message>
+        <source>Cannot write the download: there is no data folder</source>
+        <translation>Der Download kann nicht gespeichert werden: Es gibt keinen Datenordner</translation>
+    </message>
+    <message>
+        <source>Cannot check the download: %1</source>
+        <translation>Der Download kann nicht geprüft werden: %1</translation>
+    </message>
+    <message>
+        <source>the curl program was not found</source>
+        <translation>das Programm curl wurde nicht gefunden</translation>
+    </message>
+    <message>
+        <source>only https addresses are read</source>
+        <translation>nur https-Adressen werden gelesen</translation>
+    </message>
+    <message>
+        <source>the answer is too large</source>
+        <translation>die Antwort ist zu groß</translation>
+    </message>
+    <message>
+        <source>the download is larger than the release says</source>
+        <translation>der Download ist größer, als die Veröffentlichung angibt</translation>
+    </message>
+    <message>
+        <source>the download took too long</source>
+        <translation>der Download hat zu lange gedauert</translation>
+    </message>
+    <message>
+        <source>the server answered HTTP %1</source>
+        <translation>der Server antwortete mit HTTP %1</translation>
+    </message>
+    <message>
+        <source>the release publishes no size or checksum to check the download against - nothing was installed</source>
+        <translation>die Veröffentlichung nennt keine Größe oder Prüfsumme, mit der sich der Download prüfen ließe - es wurde nichts installiert</translation>
+    </message>
+    <message>
+        <source>. Launch Unisic from the application menu so KDE authorizes it, and check that xdg-desktop-portal-kde is running.</source>
+        <translation>. Starten Sie Unisic über das Anwendungsmenü, damit KDE es autorisiert, und prüfen Sie, ob xdg-desktop-portal-kde läuft.</translation>
+    </message>
+    <message>
+        <source>. Install an xdg-desktop-portal backend for your desktop.</source>
+        <translation>. Installieren Sie ein xdg-desktop-portal-Backend für Ihre Desktop-Umgebung.</translation>
+    </message>
+    <message>
+        <source>Could not copy the capture: %1</source>
+        <translation>Die Aufnahme konnte nicht kopiert werden: %1</translation>
+    </message>
+    <message>
+        <source>scrolling capture needs KWin, an X11 session or a compositor with a layer shell, it is not supported on this desktop yet</source>
+        <translation>Scroll-Aufnahme braucht KWin, eine X11-Sitzung oder einen Compositor mit Layer-Shell, auf diesem Desktop wird sie noch nicht unterstützt</translation>
+    </message>
+    <message>
+        <source>Trimming a recording is not part of this build yet</source>
+        <translation>Das Zuschneiden von Aufnahmen ist in dieser Version noch nicht enthalten</translation>
+    </message>
+    <message>
+        <source>Printing is not part of this build yet</source>
+        <translation>Drucken ist in dieser Version noch nicht enthalten</translation>
+    </message>
+    <message>
+        <source>Always start with the defaults</source>
+        <translation>Immer mit den Standardwerten beginnen</translation>
+    </message>
+    <message>
+        <source>Click a tool to hide it from the editor and the capture overlay.</source>
+        <translation>Klicken Sie auf ein Werkzeug, um es im Editor und auf der Aufnahmeebene auszublenden.</translation>
+    </message>
+    <message>
+        <source>Colors, line width, text style and fill you change while drawing are forgotten when you finish. Next time you start from these settings.</source>
+        <translation>Farben, Strichstärke, Textstil und Füllung, die Sie beim Zeichnen ändern, werden danach vergessen. Beim nächsten Mal gelten wieder diese Einstellungen.</translation>
+    </message>
+    <message>
+        <source>Puts the same stamp on every recording, GIF and instant replay clip.</source>
+        <translation>Setzt denselben Stempel auf jede Aufnahme, jedes GIF und jeden Clip der Sofortwiedergabe.</translation>
+    </message>
+    <message>
+        <source>Shown tools</source>
+        <translation>Angezeigte Werkzeuge</translation>
+    </message>
+    <message>
+        <source>The label stamped onto the capture. In recordings %game% and %date% become the game and the day.</source>
+        <translation>Der Text, der auf die Aufnahme gesetzt wird. In Aufnahmen werden %game% und %date% zum Spiel und zum Datum.</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Erweitert</translation>
+    </message>
+    <message>
+        <source>Not available on macOS.</source>
+        <translation>Unter macOS nicht verfügbar.</translation>
+    </message>
+    <message>
+        <source>Registered directly with macOS (RegisterEventHotKey). Each action can hold several bindings: record one, then use the small chip to add alternatives (up to 4). Remove a binding with its ×.</source>
+        <translation>Direkt bei macOS registriert (RegisterEventHotKey). Jede Aktion kann mehrere Kürzel haben: Nehmen Sie eines auf und fügen Sie über die kleine Schaltfläche weitere hinzu (bis zu 4). Entfernen Sie ein Kürzel mit seinem ×.</translation>
+    </message>
+    <message>
+        <source>Some upload servers could not be read and were left out. The file was kept as %1.</source>
+        <translation>Einige Upload-Server konnten nicht gelesen werden und wurden ausgelassen. Die Datei wurde als %1 aufbewahrt.</translation>
+    </message>
+    <message>
+        <source>This copy's folder is read-only - it can't update itself from here.</source>
+        <translation>Der Ordner dieser Kopie ist schreibgeschützt - sie kann sich von hier aus nicht selbst aktualisieren.</translation>
+    </message>
+    <message>
+        <source>could not unpack the new version</source>
+        <translation>die neue Version konnte nicht entpackt werden</translation>
+    </message>
+    <message>
+        <source>Crop freely (C)</source>
+        <translation>Frei zuschneiden (C)</translation>
+    </message>
+    <message>
+        <source>Crop freely, or stop cropping</source>
+        <translation>Frei zuschneiden oder das Zuschneiden beenden</translation>
+    </message>
+    <message>
+        <source>Crop, left edge</source>
+        <translation>Zuschnitt, linke Kante</translation>
+    </message>
+    <message>
+        <source>Crop, right edge</source>
+        <translation>Zuschnitt, rechte Kante</translation>
+    </message>
+    <message>
+        <source>Crop, top edge</source>
+        <translation>Zuschnitt, obere Kante</translation>
+    </message>
+    <message>
+        <source>Crop, bottom edge</source>
+        <translation>Zuschnitt, untere Kante</translation>
+    </message>
+    <message>
+        <source>Rotate and flip</source>
+        <translation>Drehen und spiegeln</translation>
+    </message>
+    <message>
+        <source>Colors</source>
+        <translation>Farben</translation>
+    </message>
+    <message>
+        <source>Brightness</source>
+        <translation>Helligkeit</translation>
+    </message>
+    <message>
+        <source>Contrast</source>
+        <translation>Kontrast</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>Sättigung</translation>
+    </message>
+    <message>
+        <source>Fades</source>
+        <translation>Ein- und Ausblenden</translation>
+    </message>
+    <message>
+        <source>Fade in</source>
+        <translation>Einblenden</translation>
+    </message>
+    <message>
+        <source>Fade out</source>
+        <translation>Ausblenden</translation>
+    </message>
+    <message>
+        <source>Fades, a turned picture and changed colors are re-encoded, so this is off.</source>
+        <translation>Blenden, ein gedrehtes Bild und geänderte Farben werden neu kodiert, daher ist das aus.</translation>
+    </message>
+    <message>
+        <source>Words of your own, or a picture such as a logo.</source>
+        <translation>Eigener Text oder ein Bild, zum Beispiel ein Logo.</translation>
+    </message>
+    <message>
+        <source>What happens to a screenshot taken with this hotkey, and where it is uploaded.</source>
+        <translation>Was mit einem Bildschirmfoto dieses Tastenkürzels geschieht und wohin es hochgeladen wird.</translation>
+    </message>
+    <message>
+        <source>Color of the watermark&apos;s letters. A thin shadow keeps them readable on any background.</source>
+        <translation>Farbe der Buchstaben des Wasserzeichens. Ein feiner Schatten hält sie auf jedem Hintergrund lesbar.</translation>
+    </message>
+    <message>
+        <source>Any font installed on this computer.</source>
+        <translation>Jede Schriftart, die auf diesem Computer installiert ist.</translation>
+    </message>
+    <message>
+        <source>Settings are not loaded</source>
+        <translation>Die Einstellungen sind nicht geladen</translation>
+    </message>
+    <message>
+        <source>Could not read %1</source>
+        <translation>%1 konnte nicht gelesen werden</translation>
+    </message>
+    <message>
+        <source>Could not write %1</source>
+        <translation>%1 konnte nicht geschrieben werden</translation>
+    </message>
+    <message>
+        <source>(unset)</source>
+        <translation>(nicht festgelegt)</translation>
+    </message>
+    <message>
+        <source>COSMIC: Settings → Keyboard → Custom shortcuts → Add shortcut, one per command.</source>
+        <translation>COSMIC: Einstellungen → Tastatur → Eigene Tastenkürzel → Tastenkürzel hinzufügen, eins pro Befehl.</translation>
+    </message>
+    <message>
+        <source>GNOME: Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, one per command.</source>
+        <translation>GNOME: Einstellungen → Tastatur → Tastenkürzel ansehen und anpassen → Eigene Tastenkürzel, eins pro Befehl.</translation>
+    </message>
+    <message>
+        <source>Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts → Add custom shortcut, one per command.</source>
+        <translation>Cinnamon: Systemeinstellungen → Tastatur → Tastenkürzel → Eigene Tastenkürzel → Eigenes Tastenkürzel hinzufügen, eins pro Befehl.</translation>
+    </message>
+    <message>
+        <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
+        <translation>Xfce: Einstellungen → Tastatur → Tastenkürzel für Anwendungen → Hinzufügen, eins pro Befehl.</translation>
+    </message>
+    <message>
+        <source>Singularity: add each command as a &lt;keybind&gt; inside &lt;keyboard&gt; in ~/.config/labwc/rc.xml, e.g.</source>
+        <translation>Singularity: Fügen Sie jeden Befehl als &lt;keybind&gt; innerhalb von &lt;keyboard&gt; in ~/.config/labwc/rc.xml ein, z. B.</translation>
+    </message>
+    <message>
+        <source>then run `labwc --reconfigure`. Note: Singularity rewrites this file when you edit its own shortcuts, so prefer the automatic setup above.</source>
+        <translation>führen Sie dann `labwc --reconfigure` aus. Hinweis: Singularity schreibt diese Datei neu, wenn Sie dessen eigene Tastenkürzel ändern. Nutzen Sie daher lieber die automatische Einrichtung oben.</translation>
+    </message>
+    <message>
+        <source>Upload succeeded but no URL found in response: %1</source>
+        <translation>Hochgeladen, aber die Antwort des Servers enthält keinen Link: %1</translation>
+    </message>
+    <message>
+        <source>This release has no macOS build - it can&apos;t be installed in place</source>
+        <translation>Diese Version hat keinen macOS-Build und kann nicht direkt installiert werden</translation>
+    </message>
+    <message>
+        <source>Unisic may not record the screen: allow it under System Settings &gt; Privacy &amp; Security &gt; Screen Recording</source>
+        <translation>Unisic darf den Bildschirm nicht aufnehmen: Erlauben Sie es unter Systemeinstellungen &gt; Datenschutz &amp; Sicherheit &gt; Bildschirmaufnahme</translation>
+    </message>
+    <message>
+        <source>Controller %1</source>
+        <translation>Controller %1</translation>
+    </message>
+    <message>
+        <source>Screenshot the full screen</source>
+        <translation>Screenshot vom ganzen Bildschirm</translation>
+    </message>
+    <message>
+        <source>Screenshot a selected area</source>
+        <translation>Screenshot von einem ausgewählten Bereich</translation>
+    </message>
+    <message>
+        <source>Screenshot a long page by scrolling</source>
+        <translation>Langer Screenshot durch Scrollen</translation>
+    </message>
+    <message>
+        <source>Screenshot the active window</source>
+        <translation>Screenshot vom aktiven Fenster</translation>
+    </message>
+    <message>
+        <source>Screenshot the monitor with the mouse</source>
+        <translation>Screenshot vom Monitor mit der Maus</translation>
+    </message>
+    <message>
+        <source>Screenshot a chosen monitor</source>
+        <translation>Screenshot von einem gewählten Monitor</translation>
+    </message>
+    <message>
+        <source>Screenshot the last area again</source>
+        <translation>Letzten Bereich erneut aufnehmen</translation>
+    </message>
+    <message>
+        <source>Copy text from the screen (OCR)</source>
+        <translation>Text vom Bildschirm kopieren (OCR)</translation>
+    </message>
+    <message>
+        <source>Copy the last screenshot again</source>
+        <translation>Letzten Screenshot erneut kopieren</translation>
+    </message>
+    <message>
+        <source>Measure distances on the screen</source>
+        <translation>Abstände auf dem Bildschirm messen</translation>
+    </message>
+    <message>
+        <source>Record a video of a selected area</source>
+        <translation>Video von einem ausgewählten Bereich aufnehmen</translation>
+    </message>
+    <message>
+        <source>Record a GIF of a selected area</source>
+        <translation>GIF von einem ausgewählten Bereich aufnehmen</translation>
+    </message>
+    <message>
+        <source>Record a video of the monitor with the mouse</source>
+        <translation>Video vom Monitor mit der Maus aufnehmen</translation>
+    </message>
+    <message>
+        <source>Record a GIF of the monitor with the mouse</source>
+        <translation>GIF vom Monitor mit der Maus aufnehmen</translation>
+    </message>
+    <message>
+        <source>Record a video of a window</source>
+        <translation>Video von einem Fenster aufnehmen</translation>
+    </message>
+    <message>
+        <source>Save the last moments as a clip</source>
+        <translation>Die letzten Momente als Clip speichern</translation>
+    </message>
+    <message>
+        <source>Turn instant replay on or off</source>
+        <translation>Sofortwiedergabe ein- oder ausschalten</translation>
+    </message>
+    <message>
+        <source>Open a recording in the clip editor</source>
+        <translation>Aufnahme im Clip-Editor öffnen</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (1)</source>
+        <translation>Clip mit eigener Länge speichern (1)</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (2)</source>
+        <translation>Clip mit eigener Länge speichern (2)</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (3)</source>
+        <translation>Clip mit eigener Länge speichern (3)</translation>
+    </message>
+    <message>
+        <source>Save a clip of its own length (4)</source>
+        <translation>Clip mit eigener Länge speichern (4)</translation>
+    </message>
+    <message>
+        <source>Open an image in the editor</source>
+        <translation>Bild im Editor öffnen</translation>
+    </message>
+    <message>
+        <source>Upload a file to the server</source>
+        <translation>Datei auf den Server hochladen</translation>
+    </message>
+    <message>
+        <source>Upload what you copied to the server</source>
+        <translation>Kopiertes auf den Server hochladen</translation>
+    </message>
+    <message>
+        <source>Show copied text as a QR code</source>
+        <translation>Kopierten Text als QR-Code anzeigen</translation>
+    </message>
+    <message>
+        <source>Take the screenshot when the mouse button is released</source>
+        <translation>Screenshot beim Loslassen der Maustaste aufnehmen</translation>
+    </message>
+    <message>
+        <source>Remember the last selected area</source>
+        <translation>Zuletzt ausgewählten Bereich merken</translation>
+    </message>
+    <message>
+        <source>What a full screen screenshot includes</source>
+        <translation>Was ein Screenshot vom ganzen Bildschirm umfasst</translation>
+    </message>
+    <message>
+        <source>Show a magnifier while selecting</source>
+        <translation>Beim Auswählen eine Lupe anzeigen</translation>
+    </message>
+    <message>
+        <source>Watermark arrangement</source>
+        <translation>Anordnung des Wasserzeichens</translation>
+    </message>
+    <message>
+        <source>Add a watermark to screenshots</source>
+        <translation>Wasserzeichen in Screenshots einfügen</translation>
+    </message>
+    <message>
+        <source>Add a watermark to recordings</source>
+        <translation>Wasserzeichen in Aufnahmen einfügen</translation>
+    </message>
+    <message>
+        <source>Glow around the cursor</source>
+        <translation>Leuchten um den Mauszeiger</translation>
+    </message>
+    <message>
+        <source>Glow color</source>
+        <translation>Farbe des Leuchtens</translation>
+    </message>
+    <message>
+        <source>Default aspect ratio</source>
+        <translation>Standard-Seitenverhältnis</translation>
+    </message>
+    <message>
+        <source>Remove hidden data from saved images</source>
+        <translation>Versteckte Daten aus gespeicherten Bildern entfernen</translation>
+    </message>
+    <message>
+        <source>After a screenshot taken with a hotkey</source>
+        <translation>Nach einem Screenshot per Tastenkürzel</translation>
+    </message>
+    <message>
+        <source>After a full screen screenshot</source>
+        <translation>Nach einem Screenshot vom ganzen Bildschirm</translation>
+    </message>
+    <message>
+        <source>After a screenshot of a selected area</source>
+        <translation>Nach einem Screenshot von einem Bereich</translation>
+    </message>
+    <message>
+        <source>After a screenshot of a window</source>
+        <translation>Nach einem Screenshot von einem Fenster</translation>
+    </message>
+    <message>
+        <source>Hotkeys that work in every app</source>
+        <translation>Tastenkürzel, die in jeder App funktionieren</translation>
+    </message>
+    <message>
+        <source>Each screenshot hotkey can do something else with its picture, for example only copy it. The switches on the After capture page stay as they are.</source>
+        <translation>Jedes Screenshot-Tastenkürzel kann mit seinem Bild etwas anderes tun, zum Beispiel es nur kopieren. Die Schalter auf der Seite „Nach der Aufnahme“ bleiben unverändert.</translation>
+    </message>
+    <message>
+        <source>Hotkey: all monitors in one picture. “What a full screen screenshot includes” in Capture can change it to only the monitor with the mouse.</source>
+        <translation>Tastenkürzel: alle Monitore in einem Bild. „Was ein Screenshot vom ganzen Bildschirm umfasst“ unter „Aufnahme“ kann es auf den Monitor mit der Maus beschränken.</translation>
+    </message>
+    <message>
+        <source>Captures all monitors in one picture, then runs the after-capture actions. “What a full screen screenshot includes” in Capture can narrow it to the monitor with the mouse.</source>
+        <translation>Nimmt alle Monitore in einem Bild auf und führt danach die Aktionen nach der Aufnahme aus. „Was ein Screenshot vom ganzen Bildschirm umfasst“ unter „Aufnahme“ kann es auf den Monitor mit der Maus beschränken.</translation>
+    </message>
+    <message>
+        <source>Hotkey: draw a rectangle on the screen, and that part becomes a picture.</source>
+        <translation>Tastenkürzel: Ziehen Sie ein Rechteck auf dem Bildschirm auf, dieser Teil wird zum Bild.</translation>
+    </message>
+    <message>
+        <source>Hotkey: select an area and scroll. Everything you scroll past becomes one long picture.</source>
+        <translation>Tastenkürzel: Bereich auswählen und scrollen. Alles, was vorbeiläuft, wird zu einem langen Bild.</translation>
+    </message>
+    <message>
+        <source>Hotkey: only the window you are using, without the rest of the desktop.</source>
+        <translation>Tastenkürzel: nur das Fenster, das Sie gerade benutzen, ohne den restlichen Desktop.</translation>
+    </message>
+    <message>
+        <source>Hotkey: select an area and it is recorded. Press again to stop.</source>
+        <translation>Tastenkürzel: Bereich auswählen, er wird aufgenommen. Zum Beenden erneut drücken.</translation>
+    </message>
+    <message>
+        <source>Hotkey: select an area and it is recorded as a GIF. Press again to stop.</source>
+        <translation>Tastenkürzel: Bereich auswählen, er wird als GIF aufgenommen. Zum Beenden erneut drücken.</translation>
+    </message>
+    <message>
+        <source>After a screenshot</source>
+        <translation>Nach einem Screenshot</translation>
+    </message>
+    <message>
+        <source>Screenshot shortcuts</source>
+        <translation>Tastenkürzel für Screenshots</translation>
+    </message>
+    <message>
+        <source>Recording the screen</source>
+        <translation>Bildschirm aufnehmen</translation>
+    </message>
+    <message>
+        <source>Clips of what just happened</source>
+        <translation>Clips von dem, was gerade passiert ist</translation>
+    </message>
+    <message>
+        <source>Sharing with a link</source>
+        <translation>Per Link teilen</translation>
+    </message>
+    <message>
+        <source>A small card shows up after every screenshot, with buttons for what to do next. This is an example.</source>
+        <translation>Nach jedem Screenshot erscheint eine kleine Karte mit Schaltflächen für die nächsten Schritte. Das ist ein Beispiel.</translation>
+    </message>
+    <message>
+        <source>Click a button to remove it, click a faded one to put it back, or hold and drag to change the order.</source>
+        <translation>Klicken Sie auf eine Schaltfläche, um sie zu entfernen, auf eine verblasste, um sie zurückzuholen, oder halten und ziehen Sie sie, um die Reihenfolge zu ändern.</translation>
+    </message>
+    <message>
+        <source>Draw a rectangle, and only that part becomes the picture.</source>
+        <translation>Ziehen Sie ein Rechteck auf, und nur dieser Teil wird zum Bild.</translation>
+    </message>
+    <message>
+        <source>All monitors in one picture.</source>
+        <translation>Alle Monitore in einem Bild.</translation>
+    </message>
+    <message>
+        <source>Only the monitor with the mouse, as chosen in Settings.</source>
+        <translation>Nur der Monitor mit der Maus, wie in den Einstellungen gewählt.</translation>
+    </message>
+    <message>
+        <source>Only the window you are using, without the rest of the desktop.</source>
+        <translation>Nur das Fenster, das Sie gerade benutzen, ohne den Rest des Desktops.</translation>
+    </message>
+    <message>
+        <source>Select an area, and the text in it is copied, ready to paste.</source>
+        <translation>Wählen Sie einen Bereich, und der Text darin wird kopiert, bereit zum Einfügen.</translation>
+    </message>
+    <message>
+        <source>Make a video of an area, a window or a whole monitor.</source>
+        <translation>Nehmen Sie ein Video von einem Bereich, einem Fenster oder einem ganzen Monitor auf.</translation>
+    </message>
+    <message>
+        <source>Select an area and it is recorded. Press the same keys again to stop.</source>
+        <translation>Wählen Sie einen Bereich, und er wird aufgenommen. Drücken Sie dieselben Tasten noch einmal, um zu stoppen.</translation>
+    </message>
+    <message>
+        <source>Adds your voice to recordings.</source>
+        <translation>Fügt Aufnahmen Ihre Stimme hinzu.</translation>
+    </message>
+    <message>
+        <source>Adds your voice to clips.</source>
+        <translation>Fügt Clips Ihre Stimme hinzu.</translation>
+    </message>
+    <message>
+        <source>Press it right after something worth keeping. The clip is as long as chosen above.</source>
+        <translation>Drücken Sie es direkt nach etwas, das Sie behalten wollen. Der Clip ist so lang wie oben gewählt.</translation>
+    </message>
+    <message>
+        <source>Changing the length while instant replay runs starts it over, and what it kept so far is lost.</source>
+        <translation>Ändern Sie die Länge, während die Sofortwiedergabe läuft, beginnt sie von vorn, und das bisher Behaltene geht verloren.</translation>
+    </message>
+    <message>
+        <source>Unisic can send a file to a server and give you a link to paste anywhere.</source>
+        <translation>Unisic kann eine Datei an einen Server senden und Ihnen einen Link geben, den Sie überall einfügen können.</translation>
+    </message>
+    <message>
+        <source>Files go to this server</source>
+        <translation>Dateien gehen an diesen Server</translation>
+    </message>
+    <message>
+        <source>Upload everything by itself</source>
+        <translation>Alles automatisch hochladen</translation>
+    </message>
+    <message>
+        <source>On: every screenshot and recording is sent as soon as it is done, and anyone with the link can open it. Off: you choose, with the upload button on the card.</source>
+        <translation>An: Jeder Screenshot und jede Aufnahme wird sofort gesendet, und jeder mit dem Link kann sie öffnen. Aus: Sie entscheiden selbst mit der Hochladen-Schaltfläche auf der Karte.</translation>
+    </message>
+    <message>
+        <source>The link is ready to paste as soon as the upload ends.</source>
+        <translation>Der Link kann eingefügt werden, sobald das Hochladen fertig ist.</translation>
+    </message>
+    <message>
+        <source>Sends the file, picture or text you copied, and gives you its link.</source>
+        <translation>Sendet die kopierte Datei, das Bild oder den Text und gibt Ihnen den Link dazu.</translation>
+    </message>
+    <message>
+        <source>Another server, or your own, can be set up on the Servers page.</source>
+        <translation>Einen anderen oder Ihren eigenen Server richten Sie auf der Seite „Server“ ein.</translation>
+    </message>
+    <message>
+        <source>Keeps the Unisic window out of your screenshots and recordings.</source>
+        <translation>Hält das Unisic-Fenster aus Ihren Screenshots und Aufnahmen heraus.</translation>
+    </message>
+    <message>
+        <source>Unisic can do more. You will find these in the tray icon&apos;s menu:</source>
+        <translation>Unisic kann noch mehr. Das finden Sie im Menü des Symbols im Infobereich:</translation>
+    </message>
+    <message>
+        <source>Select an area and scroll. Everything you scroll past becomes one long picture.</source>
+        <translation>Wählen Sie einen Bereich und scrollen Sie. Alles, was vorbeiläuft, wird zu einem langen Bild.</translation>
+    </message>
+    <message>
+        <source>Select an area and measure distances and angles in it.</source>
+        <translation>Wählen Sie einen Bereich und messen Sie darin Abstände und Winkel.</translation>
+    </message>
+    <message>
+        <source>A short, silent animation that plays anywhere.</source>
+        <translation>Eine kurze Animation ohne Ton, die überall läuft.</translation>
+    </message>
+    <message>
+        <source>Copy a link, then scan it with your phone.</source>
+        <translation>Kopieren Sie einen Link und scannen Sie ihn dann mit dem Handy.</translation>
+    </message>
+    <message>
+        <source>Goes through the main choices again: what happens after a screenshot, the shortcuts, recording, clips and sharing. Opening it changes nothing by itself; only what you change in it is saved.</source>
+        <translation>Führt noch einmal durch die wichtigsten Entscheidungen: was nach einem Screenshot passiert, Tastenkürzel, Aufnahme, Clips und Teilen. Das Öffnen allein ändert nichts; gespeichert wird nur, was Sie darin ändern.</translation>
+    </message>
+    <message>
+        <source>Watermark type</source>
+        <translation>Art des Wasserzeichens</translation>
+    </message>
+    <message>
+        <source>This Unisic replaced the old one</source>
+        <translation>Dieses Unisic hat das alte ersetzt</translation>
+    </message>
+    <message>
+        <source>Your settings and history are still here. You can uninstall the old version.</source>
+        <translation>Einstellungen und Verlauf sind noch da. Die alte Version können Sie deinstallieren.</translation>
+    </message>
+    <message>
+        <source>The old Unisic is still running</source>
+        <translation>Das alte Unisic läuft noch</translation>
+    </message>
+    <message>
+        <source>It is recording, uploading or has instant replay on. Quit it from its tray icon, then start this one again.</source>
+        <translation>Es nimmt auf, lädt hoch oder hat die Sofortwiedergabe an. Beenden Sie es über sein Symbol im Infobereich und starten Sie dann dieses neu.</translation>
+    </message>
+    <message>
+        <source>Theme “%1” moved to the trash</source>
+        <translation>Farbschema „%1“ in den Papierkorb verschoben</translation>
+    </message>
+    <message>
+        <source>No limit</source>
+        <translation>Ohne Limit</translation>
+    </message>
+    <message>
+        <source>Never</source>
+        <translation>Nie</translation>
+    </message>
+    <message>
+        <source>Clip length</source>
+        <translation>Clip-Länge</translation>
+    </message>
+    <message>
+        <source>Start instant replay automatically</source>
+        <translation>Sofortwiedergabe automatisch starten</translation>
+    </message>
+    <message>
+        <source>Instant replay messages</source>
+        <translation>Meldungen der Sofortwiedergabe</translation>
+    </message>
+    <message>
+        <source>Dot while instant replay runs</source>
+        <translation>Punkt, solange die Sofortwiedergabe läuft</translation>
+    </message>
+    <message>
+        <source>System audio in clips</source>
+        <translation>Systemton in Clips</translation>
+    </message>
+    <message>
+        <source>Microphone in clips</source>
+        <translation>Mikrofon in Clips</translation>
+    </message>
+    <message>
+        <source>Pressed keys in clips</source>
+        <translation>Gedrückte Tasten in Clips</translation>
+    </message>
+    <message>
+        <source>Record chosen apps</source>
+        <translation>Ausgewählte Apps aufnehmen</translation>
+    </message>
+    <message>
+        <source>Test the microphone</source>
+        <translation>Mikrofon testen</translation>
+    </message>
+    <message>
+        <source>Line color</source>
+        <translation>Linienfarbe</translation>
+    </message>
+    <message>
+        <source>Line thickness</source>
+        <translation>Linienbreite</translation>
+    </message>
+    <message>
+        <source>Watermark text</source>
+        <translation>Text des Wasserzeichens</translation>
+    </message>
+    <message>
+        <source>Watermark position</source>
+        <translation>Position des Wasserzeichens</translation>
+    </message>
+    <message>
+        <source>Watermark size</source>
+        <translation>Größe des Wasserzeichens</translation>
+    </message>
+    <message>
+        <source>Watermark text color</source>
+        <translation>Textfarbe des Wasserzeichens</translation>
+    </message>
+    <message>
+        <source>Watermark text font</source>
+        <translation>Schriftart des Wasserzeichens</translation>
+    </message>
+    <message>
+        <source>Screenshot sound</source>
+        <translation>Ton bei Bildschirmfotos</translation>
+    </message>
+    <message>
+        <source>Recording finished sound</source>
+        <translation>Ton, wenn die Aufnahme fertig ist</translation>
+    </message>
+    <message>
+        <source>Show a card with buttons after a capture</source>
+        <translation>Nach einer Aufnahme eine Karte mit Schaltflächen anzeigen</translation>
+    </message>
+    <message>
+        <source>Program to run after a capture</source>
+        <translation>Programm nach einer Aufnahme</translation>
+    </message>
+    <message>
+        <source>Run this program</source>
+        <translation>Dieses Programm ausführen</translation>
+    </message>
+    <message>
+        <source>Upload new files from this folder</source>
+        <translation>Neue Dateien aus diesem Ordner hochladen</translation>
+    </message>
+    <message>
+        <source>See-through windows</source>
+        <translation>Durchscheinende Fenster</translation>
+    </message>
+    <message>
+        <source>Copy a report for a bug</source>
+        <translation>Bericht für eine Fehlermeldung kopieren</translation>
+    </message>
+    <message>
+        <source>More themes</source>
+        <translation>Weitere Farbschemata</translation>
+    </message>
+    <message>
+        <source>Themes folder</source>
+        <translation>Ordner der Farbschemata</translation>
+    </message>
+    <message>
+        <source>Processor (works everywhere)</source>
+        <translation>Prozessor (funktioniert überall)</translation>
+    </message>
+    <message>
+        <source>AMD or Intel</source>
+        <translation>AMD oder Intel</translation>
+    </message>
+    <message>
+        <source>Colored</source>
+        <translation>Farbig</translation>
+    </message>
+    <message>
+        <source>Taking a screenshot</source>
+        <translation>Bildschirmfoto aufnehmen</translation>
+    </message>
+    <message>
+        <source>App</source>
+        <translation>App</translation>
+    </message>
+    <message>
+        <source>App windows</source>
+        <translation>App-Fenster</translation>
+    </message>
+    <message>
+        <source>Troubleshooting</source>
+        <translation>Fehlerbehebung</translation>
+    </message>
+    <message>
+        <source>Video and GIF</source>
+        <translation>Video und GIF</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Ton</translation>
+    </message>
+    <message>
+        <source>Shown in recordings</source>
+        <translation>In Aufnahmen sichtbar</translation>
+    </message>
+    <message>
+        <source>Game pictures</source>
+        <translation>Spielbilder</translation>
+    </message>
+    <message>
+        <source>Files and folders</source>
+        <translation>Dateien und Ordner</translation>
+    </message>
+    <message>
+        <source>Uploading</source>
+        <translation>Hochladen</translation>
+    </message>
+    <message>
+        <source>Adds the sound of the apps you tick. To record only them, turn Record system audio off.</source>
+        <translation>Fügt den Ton der angehakten Apps hinzu. Um nur sie aufzunehmen, schalten Sie „Systemton aufnehmen“ aus.</translation>
+    </message>
+    <message>
+        <source>Already on: Upload to the server in After capture uploads clips too.</source>
+        <translation>Schon aktiv: „Auf den Server hochladen“ unter „Nach der Aufnahme“ lädt auch Clips hoch.</translation>
+    </message>
+    <message>
+        <source>Turn on Save to disk automatically first.</source>
+        <translation>Schalten Sie zuerst „Automatisch auf die Festplatte speichern“ ein.</translation>
+    </message>
+    <message>
+        <source>Off, an ordinary system notification appears instead.</source>
+        <translation>Ausgeschaltet erscheint stattdessen eine normale Systembenachrichtigung.</translation>
+    </message>
+    <message>
+        <source>Saves every capture into the folder set below.</source>
+        <translation>Speichert jede Aufnahme in dem unten eingestellten Ordner.</translation>
+    </message>
+    <message>
+        <source>Shows the keys you press at the bottom of the clip.</source>
+        <translation>Zeigt die gedrückten Tasten unten im Clip.</translation>
+    </message>
+    <message>
+        <source>The volumes, the microphone input and the chosen apps count for clips too.</source>
+        <translation>Lautstärken, Mikrofoneingang und ausgewählte Apps gelten auch für Clips.</translation>
+    </message>
+    <message>
+        <source>Your voice. The microphone and its volume are set in Recording.</source>
+        <translation>Ihre Stimme. Mikrofon und Lautstärke stellen Sie unter „Aufzeichnung“ ein.</translation>
+    </message>
+    <message>
+        <source>Make your own and watch the app change as you pick colors, or get one other people made on unisic.app.</source>
+        <translation>Erstellen Sie ein eigenes und sehen Sie zu, wie sich die App bei der Farbwahl ändert, oder holen Sie sich auf unisic.app eines von anderen.</translation>
+    </message>
+    <message>
+        <source>Long clips take gigabytes of disk space. Changing the length restarts instant replay and drops what it held. Hotkeys, under Advanced, has keys that save clips of other lengths.</source>
+        <translation>Lange Clips belegen Gigabytes auf der Festplatte. Eine neue Länge startet die Sofortwiedergabe neu und verwirft, was sie gespeichert hatte. Unter „Tastenkürzel“, „Erweitert“, gibt es Tasten für Clips mit anderen Längen.</translation>
+    </message>
+    <message>
+        <source>Runs the program above after every capture.</source>
+        <translation>Führt das Programm oben nach jeder Aufnahme aus.</translation>
+    </message>
+    <message>
+        <source>Put .json theme files in it. They show up in the Theme list and reload while you edit them.</source>
+        <translation>Legen Sie .json-Dateien mit Farbschemata hinein. Sie erscheinen in der Liste „Farbschema“ und laden neu, während Sie sie bearbeiten.</translation>
+    </message>
+    <message>
+        <source>What is behind a window shows through it. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.</source>
+        <translation>Was hinter einem Fenster liegt, scheint durch. Milchglas ist eine weiche Scheibe, Liquid Glass eine klare, Benutzerdefiniert stellen Sie unten ein.</translation>
+    </message>
+    <message>
+        <source>“System” takes icons from your desktop icon theme; “Unisic” uses the app&apos;s own one-color set that follows the theme.</source>
+        <translation>„System“ nimmt die Symbole aus dem Symbolthema Ihres Desktops; „Unisic“ nutzt den eigenen einfarbigen Satz der App, der dem Farbschema folgt.</translation>
+    </message>
+    <message>
+        <source>Line thickness, text style and fill toggles last for that session only.</source>
+        <translation>Linienbreite, Textstil und Füllschalter gelten nur für diese Sitzung.</translation>
+    </message>
+    <message>
+        <source>How long the capture card stays on screen.</source>
+        <translation>Wie lange die Aufnahmekarte auf dem Bildschirm bleibt.</translation>
+    </message>
+    <message>
+        <source>Auto-stops GIF recording after this many seconds.</source>
+        <translation>Stoppt die GIF-Aufnahme nach so vielen Sekunden automatisch.</translation>
+    </message>
+    <message>
+        <source>The game&apos;s sound, and everything else you hear.</source>
+        <translation>Der Ton des Spiels und alles andere, was Sie hören.</translation>
+    </message>
+    <message>
+        <source>NVIDIA (unavailable)</source>
+        <translation>NVIDIA (nicht verfügbar)</translation>
+    </message>
+    <message>
+        <source>AMD (unavailable)</source>
+        <translation>AMD (nicht verfügbar)</translation>
+    </message>
+    <message>
+        <source>Intel (unavailable)</source>
+        <translation>Intel (nicht verfügbar)</translation>
+    </message>
+    <message>
+        <source>AMD or Intel (unavailable)</source>
+        <translation>AMD oder Intel (nicht verfügbar)</translation>
+    </message>
+    <message>
+        <source>A safety cap, since GIFs get huge fast. With No limit, recording runs until you stop it.</source>
+        <translation>Eine Sicherung, denn GIFs werden schnell riesig. Mit „Ohne Limit“ läuft die Aufnahme, bis Sie sie stoppen.</translation>
+    </message>
+    <message>
+        <source>After this many seconds the card disappears on its own. With Never it stays until you close it yourself.</source>
+        <translation>Nach so vielen Sekunden verschwindet die Karte von selbst. Mit „Nie“ bleibt sie offen, bis Sie sie selbst schließen.</translation>
+    </message>
+    <message>
+        <source>Gives you a moment to switch windows or get ready. Off starts immediately. Applies to GIF and video, region and full screen.</source>
+        <translation>Gibt Ihnen einen Moment, um Fenster zu wechseln oder sich bereitzumachen. Mit „Aus“ startet die Aufnahme sofort. Gilt für GIF und Video, Bereich und Vollbild.</translation>
+    </message>
+    <message>
+        <source>Hotkey: a clip of what just happened, as long as Clip length. Starts instant replay when it is off.</source>
+        <translation>Tastenkürzel: ein Clip von dem, was gerade passiert ist, so lang wie „Clip-Länge“. Startet die Sofortwiedergabe, wenn sie aus ist.</translation>
+    </message>
+    <message>
+        <source>While instant replay runs, each press saves the last moments, as long as Clip length, without stopping it.</source>
+        <translation>Während die Sofortwiedergabe läuft, speichert jeder Druck die letzten Momente so lang wie „Clip-Länge“, ohne sie zu stoppen.</translation>
+    </message>
+    <message>
+        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only as much as Clip length says. A change restarts instant replay.</source>
+        <translation>Bis zu den letzten 4 Stunden einer Sitzung, die während sie läuft in den Ordner für Sitzungsaufnahmen geschrieben werden: etwa 2 bis 15 GB pro Stunde, je nach Bildschirm und Qualität. Clip speichern speichert weiterhin nur so viel, wie „Clip-Länge“ angibt. Eine Änderung startet die Sofortwiedergabe neu.</translation>
+    </message>
+    <message>
+        <source>On: the capture notification is Unisic&apos;s own always-on-top card, with the position, style and hiding options below.
+Off or unsupported: a native desktop notification is shown instead. The capture feedback itself never disappears; turn off Show notifications to silence everything.</source>
+        <translation>An: Die Aufnahmebenachrichtigung ist Unisics eigene, stets sichtbare Karte, mit den Optionen für Position, Stil und automatisches Ausblenden darunter.
+Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachrichtigung. Die Rückmeldung zur Aufnahme verschwindet nie; schalten Sie „Benachrichtigungen anzeigen“ aus, um alles stummzuschalten.</translation>
+    </message>
+    <message>
+        <source>One stamp sits where Watermark position says. Tiled and Diagonal repeat a small stamp across the picture, staggered row by row, which is what makes a screenshot awkward to crop the mark out of. Four corners puts one in each corner. Diagonal band is a single large stamp running across the middle. Everything except One stamp covers the whole capture and ignores Watermark position.</source>
+        <translation>Ein einzelner Stempel sitzt dort, wo „Position des Wasserzeichens“ es angibt. Gekachelt und Diagonal gekachelt wiederholen einen kleinen Stempel über das ganze Bild, Reihe für Reihe versetzt, und genau das macht es schwer, die Markierung aus einem Screenshot herauszuschneiden. Vier Ecken setzt in jede Ecke einen. Diagonales Band ist ein einzelner großer Stempel quer durch die Mitte. Alles außer Ein Stempel deckt die ganze Aufnahme ab und ignoriert „Position des Wasserzeichens“.</translation>
+    </message>
+    <message>
+        <source>Requires saving to be enabled. Canceling the dialog skips the save - the capture still lands in history and on the clipboard. The screenshots folder is the starting location.</source>
+        <translation>Setzt voraus, dass das Speichern eingeschaltet ist. Ein Abbruch des Dialogs überspringt das Speichern - die Aufnahme landet trotzdem im Verlauf und in der Zwischenablage. Der Ordner für Bildschirmfotos ist der Startort.</translation>
+    </message>
+    <message>
+        <source>Uses the microphone chosen under Microphone input. Mixed with system audio when both are enabled. GIFs have no audio.</source>
+        <translation>Verwendet das unter „Mikrofoneingang“ gewählte Mikrofon. Wird mit dem Systemton gemischt, wenn beides an ist. GIFs haben keinen Ton.</translation>
+    </message>
+    <message>
+        <source>With this on, colors, line thickness, font, the text outline and background toggles and shape fill changed in the editor or on the capture overlay do not overwrite your saved defaults: the next session starts again from the ones configured in Settings, Editor.</source>
+        <translation>Ist dies aktiv, überschreiben Farben, Linienbreite, Schrift, die Schalter für Textumriss und Texthintergrund sowie die Formfüllung, die im Editor oder im Aufnahme-Overlay geändert werden, Ihre gespeicherten Standards nicht: Die nächste Sitzung beginnt wieder mit denen aus Einstellungen, Editor.</translation>
+    </message>
+    <message>
+        <source>Games are looked for while instant replay runs, or all the time with Start instant replay automatically set to While a game is running.</source>
+        <translation>Spiele werden gesucht, solange die Sofortwiedergabe läuft, oder ständig, wenn Sofortwiedergabe automatisch starten auf Während ein Spiel läuft steht.</translation>
+    </message>
+    <message>
+        <source>Watermark opacity: %1%</source>
+        <translation>Deckkraft des Wasserzeichens: %1 %</translation>
     </message>
 </context>
 </TS>

@@ -7,6 +7,7 @@ edition.workspace = true
 dirs = "6"
 image = { version = "0.25.10", default-features = false, features = ["png", "tiff"] }
 jiff = "0.2.46"
+unisic-i18n = { path = "../unisic-i18n" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 percent-encoding = "2.3.2"

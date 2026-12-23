@@ -6,7 +6,7 @@ mod raster;
 mod text;
 
 pub use raster::{composite, composite_over};
-pub use text::{Layout, TextStyle, callout_at, callout_tail_height, fit_callout, measure, text_bounds};
+pub use text::{Layout, TextStyle, callout_at, callout_tail_height, families as font_families, fit_callout, measure, text_bounds};
 
 /// How near a press takes a handle of the selected mark (hitAnnotHandle).
 pub const HANDLE_REACH: f32 = 12.;

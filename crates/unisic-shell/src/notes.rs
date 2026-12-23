@@ -79,10 +79,10 @@ fn changelog(md: &str, version: &str, polish: bool) -> String {
 #[derive(Debug, PartialEq)]
 struct Section {
     name: String,
-    items: Vec<(String, String)>,
+    items: Vec<String>,
 }
 
-/// "**Name**" opens a section, "- **Title**: body" is an item, and a line that is
+/// "**Name**" opens a section, "- text" is an item, and a line that is
 /// neither continues the item above it or, before any item, is the lead text.
 fn parse(md: &str) -> (String, Vec<Section>) {
     let (mut pre, mut sections) = (Vec::new(), Vec::<Section>::new());
@@ -100,17 +100,13 @@ fn parse(md: &str) -> (String, Vec<Section>) {
         }
         let item = line.strip_prefix(['-', '*']).filter(|rest| rest.starts_with(char::is_whitespace)).map(str::trim_start);
         if let Some(body) = item {
-            // The title is at least one char long, so the search starts past it.
-            let first = body.strip_prefix("**").and_then(|b| b.chars().next()).map_or(0, char::len_utf8);
-            let titled = body.strip_prefix("**").and_then(|b| b[first..].find("**").map(|at| (&b[..first + at], &b[first + at + 2..])));
-            let (title, body) = titled.map_or(("", body), |(t, rest)| (t, rest.strip_prefix(':').unwrap_or(rest).trim_start()));
             if sections.is_empty() {
                 sections.push(Section { name: String::new(), items: Vec::new() });
             }
-            sections.last_mut().expect("just filled").items.push((title.to_owned(), body.to_owned()));
+            sections.last_mut().expect("just filled").items.push(body.to_owned());
             in_item = true;
         } else if let Some(item) = sections.last_mut().and_then(|s| s.items.last_mut()).filter(|_| in_item) {
-            item.1 = format!("{} {line}", item.1);
+            *item = format!("{item} {line}");
         } else {
             pre.push(line);
         }
@@ -311,23 +307,15 @@ impl Render for Notes {
                         .flex_col()
                         .gap(px(SPACING_S))
                         .when(!section.name.is_empty(), |d| d.child(div().flex().child(chip)))
-                        .children(section.items.iter().map(|(title, text)| {
+                        .children(section.items.iter().map(|text| {
                             div()
-                                .relative()
                                 .w_full()
-                                .py(px(SPACING_M))
-                                .pl(px(SPACING_M + 4.))
-                                .pr(px(SPACING_M))
+                                .pl(px(10.))
                                 .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .rounded(px(RADIUS_M))
-                                .bg(rgb(SURFACE_HI))
-                                .border_1()
-                                .border_color(DIVIDER)
-                                .child(div().absolute().left_0().top(px(7.)).bottom(px(7.)).w(px(3.)).rounded(px(1.5)).bg(gpui::Rgba { a: 0.65, ..tint }))
-                                .when(!title.is_empty(), |d| d.child(div().font_weight(FontWeight::SEMIBOLD).child(SharedString::from(title.clone()))))
-                                .when(!text.is_empty(), |d| d.child(div().text_color(TEXT_SECONDARY).child(markdown(next(), text))))
+                                .gap(px(SPACING_S))
+                                // The dot sits at the middle of the first line.
+                                .child(div().h(gpui::rems(1.4)).flex().flex_none().items_center().child(div().size(px(5.)).rounded_full().bg(gpui::Rgba { a: 0.65, ..tint })))
+                                .child(div().flex_1().min_w_0().line_height(gpui::rems(1.4)).child(markdown(next(), text)))
                         }))
                 }))
                 // Notes with no "- " items at all are shown as they are.
@@ -348,7 +336,7 @@ impl Render for Notes {
                     .text_color(rgb(ACCENT))
                     .cursor_pointer()
                     .hover_fade(|d| d.text_color(rgb(ACCENT_LIGHTER)))
-                    .on_click(|_, _, cx| cx.open_url("https://github.com/unisic/unisic/releases"))
+                    .on_click(cx.listener(|this, _, _, cx| cx.open_url(if this.polish { "https://unisic.app/pl/changelog/" } else { "https://unisic.app/changelog/" })))
                     .child(tr("Full release history →")),
             )
             .child(button("notes-close", tr("Got it"), "", Variant::Filled, true).on_click(|_, _, cx| crate::dialogs::close(cx)));
@@ -392,7 +380,7 @@ impl Render for Notes {
 mod tests {
     use super::*;
 
-    const MD: &str = "# Notes\n\n## 0.9.0\n\n### English\nLead text.\n\n**New**\n- **Title**: body\n  goes on\n- plain item\n\n**Fixed**:\n* **A** B\n\n### Polski\n**Nowe**\n- **Tytuł**: treść\n\n## 0.8.0\n\n### English\n- old\n";
+    const MD: &str = "# Notes\n\n## 0.9.0\n\n### English\nLead text.\n\n**New**\n- an item\n  goes on\n- plain item\n\n**Fixed**:\n* other mark\n\n### Polski\n**Nowe**\n- treść\n\n## 0.8.0\n\n### English\n- old\n";
 
     #[test]
     fn the_notes_stay_unseen_until_this_version_is_marked() {
@@ -407,7 +395,7 @@ mod tests {
 
     #[test]
     fn the_changelog_gives_one_version_in_one_language() {
-        assert_eq!(changelog(MD, "0.9.0", true), "**Nowe**\n- **Tytuł**: treść");
+        assert_eq!(changelog(MD, "0.9.0", true), "**Nowe**\n- treść");
         assert_eq!(changelog(MD, "0.8.0", false), "- old");
         assert_eq!(changelog(MD, "0.8.0", true), "");
         assert_eq!(changelog(MD, "0.7.0", false), "");
@@ -419,17 +407,16 @@ mod tests {
     fn notes_parse_into_sections_and_items() {
         let (pre, sections) = parse(&changelog(MD, "0.9.0", false));
         assert_eq!(pre, "Lead text.");
-        let item = |t: &str, b: &str| (t.to_owned(), b.to_owned());
         assert_eq!(
             sections,
             [
-                Section { name: "New".into(), items: vec![item("Title", "body goes on"), item("", "plain item")] },
-                Section { name: "Fixed".into(), items: vec![item("A", "B")] },
+                Section { name: "New".into(), items: vec!["an item goes on".into(), "plain item".into()] },
+                Section { name: "Fixed".into(), items: vec!["other mark".into()] },
             ]
         );
         // Items before any heading get a nameless section; a line after a blank one is lead text.
         let (pre, sections) = parse("- one\n\nafter");
-        assert_eq!((pre.as_str(), sections), ("after", vec![Section { name: String::new(), items: vec![item("", "one")] }]));
+        assert_eq!((pre.as_str(), sections), ("after", vec![Section { name: String::new(), items: vec!["one".into()] }]));
         assert_eq!(tint("Nowości"), rgb(RELEASE_NEW));
         assert_eq!(tint("Poprawione"), rgb(RELEASE_FIXED));
         assert_eq!(tint("Added"), TEXT_SECONDARY.rgba());

@@ -56,8 +56,8 @@ const TOOLS: &[(&str, &[&str])] = &[
     ("grim", &["grim"]),
     ("PipeWire tools", &["pw-record", "pw-dump", "pw-play"]),
 ];
-// RuntimeTools_win.cpp: curl comes in System32, ffmpeg from the user (winget, see
-// CZYTAJ.txt); the rest goes through the system's own APIs.
+// RuntimeTools_win.cpp: curl comes in System32, ffmpeg beside the exe
+// (packaging/windows/ffmpeg.sh); the rest goes through the system's own APIs.
 #[cfg(windows)]
 const TOOLS: &[(&str, &[&str])] = &[("ffmpeg / ffprobe", &["ffmpeg", "ffprobe"]), ("curl", &["curl"])];
 // macOS: ffmpeg beside the binary in the app bundle, else Homebrew's; screencapture, curl
@@ -526,7 +526,7 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
                 cx.global_mut::<Shell>().themes = (read, ids, names.leak());
             }
             let preview = cx.try_global::<crate::welcome::CardPreview>().map(|p| p.0.clone());
-            crate::welcome::body(cx.global::<Shell>(), preview, cx).into_any_element()
+            crate::welcome::body(cx.global::<Shell>(), preview, window.viewport_size().width >= px(crate::welcome::RAIL_FROM), cx).into_any_element()
         }
         Dialog::Log => {
             let view = cx.global::<Shell>().log.clone().unwrap_or_else(|| cx.new(crate::logview::LogView::new));
@@ -726,7 +726,7 @@ mod tests {
         assert_eq!(identity(Dialog::Log, 0).0, "Activity log");
         assert!(identity(Dialog::Notes, 0).0.starts_with("What's new in Unisic "));
         let (name, about) = identity(Dialog::Welcome, 3);
-        assert_eq!((name.as_str(), about.as_deref()), ("Welcome to Unisic", Some("Setup step 4 of 8: How Unisic behaves")));
+        assert_eq!((name.as_str(), about.as_deref()), ("Welcome to Unisic", Some("Setup step 4 of 9: Screenshot shortcuts")));
     }
 
     #[test]
@@ -806,7 +806,7 @@ mod tests {
             Shell::install_for_test(&dir.join("unisic.conf"), cx);
             unisic_kit::settings::set(cx, "saveDirectory", shots.to_string_lossy().into_owned());
             show(Dialog::Welcome, cx);
-            cx.global_mut::<Shell>().step = 2;
+            cx.global_mut::<Shell>().step = 1;
         });
         let (_, cx) = cx.add_window_view(|_, _| Page);
         cx.simulate_resize(gpui::size(px(1000.), px(800.)));
@@ -827,6 +827,9 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(saved("saveDirectory", cx), shots.to_string_lossy());
+        let rail = cx.debug_bounds("welcome-go-5").expect("the rail");
+        cx.simulate_click(rail.center(), Default::default());
+        cx.run_until_parked();
         press("welcome-clips", cx);
         cx.simulate_path_prompt_response(|_| Some(vec![clips.clone()]));
         cx.run_until_parked();

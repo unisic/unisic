@@ -2860,9 +2860,9 @@
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="100"/>
-        <source>Instant replay is running and keeps the last %1 (%2 from its next start). Save a clip when something worth keeping happens.</source>
-        <extracomment>%1 is the length the running replay keeps, %2 the longer one set since, which applies from its next start.</extracomment>
-        <translation>Instant replay is running and keeps the last %1 (%2 from its next start). Save a clip when something worth keeping happens.</translation>
+        <source>Instant replay is running and keeps the last %1 (%2 once another window is in front). Save a clip when something worth keeping happens.</source>
+        <extracomment>%1 is the length the running replay keeps, %2 the longer one set since. The replay records the window in front, and that is Unisic itself for now.</extracomment>
+        <translation>Instant replay is running and keeps the last %1 (%2 once another window is in front). Save a clip when something worth keeping happens.</translation>
     </message>
     <message>
         <location filename="../qml/pages/ClipsPage.qml" line="102"/>
@@ -6049,13 +6049,13 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="163"/>
-        <source>Record a whole screen to a GIF</source>
-        <translation>Record a whole screen to a GIF</translation>
+        <source>Record the monitor with the mouse to a GIF</source>
+        <translation>Record the monitor with the mouse to a GIF</translation>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="164"/>
-        <source>Record a whole screen to a video</source>
-        <translation>Record a whole screen to a video</translation>
+        <source>Record the monitor with the mouse to a video</source>
+        <translation>Record the monitor with the mouse to a video</translation>
     </message>
     <message>
         <location filename="../qml/pages/RecordPage.qml" line="175"/>
@@ -6493,22 +6493,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>No controller connected.</translation>
     </message>
     <message>
-        <source>Buttons held together: start instant replay, or stop it.</source>
-        <translation>Buttons held together: start instant replay, or stop it.</translation>
-    </message>
-    <message>
-        <source>Controller: instant replay on/off</source>
-        <translation>Controller: instant replay on/off</translation>
-    </message>
-    <message>
-        <source>Buttons held together: save the last moments as a clip. Starts instant replay when it is off.</source>
-        <translation>Buttons held together: save the last moments as a clip. Starts instant replay when it is off.</translation>
-    </message>
-    <message>
-        <source>Controller: save clip</source>
-        <translation>Controller: save clip</translation>
-    </message>
-    <message>
         <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
         <translation>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</translation>
     </message>
@@ -6688,8 +6672,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>Minimal Dock icon</translation>
     </message>
     <message>
-        <source>Shows the aperture alone in the Dock, without its tile.</source>
-        <translation>Shows the aperture alone in the Dock, without its tile.</translation>
+        <source>The Dock shows only the round symbol of the icon, without the square behind it.</source>
+        <translation>The Dock shows only the round symbol of the icon, without the square behind it.</translation>
     </message>
     <message>
         <source>Liquid Glass</source>
@@ -6764,8 +6748,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game&apos;s name to en.wikipedia.org.</translation>
     </message>
     <message>
-        <source>Icons of the drawing tools in the editor and on the capture overlay.</source>
-        <translation>Icons of the drawing tools in the editor and on the capture overlay.</translation>
+        <source>Whether the drawing tools use Unisic&apos;s own icons or the ones from your system.</source>
+        <translation>Whether the drawing tools use Unisic&apos;s own icons or the ones from your system.</translation>
     </message>
     <message>
         <source>Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.</source>
@@ -6844,8 +6828,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>Hotkey: start or stop a video of the window in front.</translation>
     </message>
     <message>
-        <source>Hotkey: capture the full screen.</source>
-        <translation>Hotkey: capture the full screen.</translation>
+        <source>Hotkey: all monitors in one picture. “Full screen captures” in Capture can change it to only the monitor with the mouse.</source>
+        <translation>Hotkey: all monitors in one picture. “Full screen captures” in Capture can change it to only the monitor with the mouse.</translation>
     </message>
     <message>
         <source>Starts Unisic hidden in the tray when you log in, so hotkeys work right away.</source>
@@ -6872,8 +6856,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>Applies to screenshots and recordings.</translation>
     </message>
     <message>
-        <source>Taken from the default playback device. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
-        <translation>Taken from the default playback device. Mixed with the microphone when both are enabled. GIFs have no audio.</translation>
+        <source>Taken from every sound card output at once, so a game on the speakers and a call on the headphones are both recorded. Mixed with the microphone when both are enabled. GIFs have no audio.</source>
+        <translation>Taken from every sound card output at once, so a game on the speakers and a call on the headphones are both recorded. Mixed with the microphone when both are enabled. GIFs have no audio.</translation>
     </message>
     <message>
         <source>Needs “Include mouse cursor”. Unisic draws the pointer itself, sharp and with a halo. The pointer is hidden whenever the desktop hides it, so a game that hides the cursor stays cursor-less.</source>
@@ -6888,12 +6872,12 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>When Unisic starts: from launch until you stop it. While a game is running: games started by Steam or installed by another launcher, and cloud gaming apps such as GeForce NOW or Moonlight; it stops when the game closes. It keeps running while you record.</translation>
     </message>
     <message>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change applies the next time instant replay starts.</source>
-        <translation>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change applies the next time instant replay starts.</translation>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Game window finds the running game&apos;s window, or takes the window in front when no game is detected. The recording follows that window where the desktop allows it, otherwise it takes the whole screen. A change restarts instant replay, and what it held so far is dropped.</translation>
     </message>
     <message>
-        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change applies the next time instant replay starts.</source>
-        <translation>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change applies the next time instant replay starts.</translation>
+        <source>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Game window finds the running game&apos;s window, or takes the window in front when no game is detected, and records that window&apos;s area of the screen. A change restarts instant replay, and what it held so far is dropped.</translation>
     </message>
     <message>
         <source>It never takes a click. Instant replay records what is on the screen, so the dot is in your clips too.</source>
@@ -6922,8 +6906,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>Unisic already keeps the card clear of panels that reserve space for themselves. Raise this when a dock or panel still sits in the way.</translation>
     </message>
     <message>
-        <source>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
-        <translation>Captures the whole screen, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</translation>
+        <source>Captures all monitors in one picture, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</source>
+        <translation>Captures all monitors in one picture, then runs the after-capture actions. “Full screen captures” in Capture can narrow it to the screen under the cursor.</translation>
     </message>
     <message>
         <source>First press opens the recording setup for a region; pressing again while recording stops and saves the file. The emergency stop hotkey stops a recording at any time.</source>
@@ -7185,8 +7169,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3964"/>
-        <source>Mutes capture cards while a fullscreen app or DND is active.</source>
-        <translation>Mutes capture cards while a fullscreen app or DND is active.</translation>
+        <source>No card appears after a capture while an app fills the screen or Do Not Disturb is on.</source>
+        <translation>No card appears after a capture while an app fills the screen or Do Not Disturb is on.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3965"/>
@@ -7200,8 +7184,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2129"/>
-        <source>Tesseract language spec used when recognizing text.</source>
-        <translation>Tesseract language spec used when recognizing text.</translation>
+        <source>Languages to look for in the picture, as Tesseract codes: “eng”, or “pol+eng” for two.</source>
+        <translation>Languages to look for in the picture, as Tesseract codes: “eng”, or “pol+eng” for two.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2130"/>
@@ -7363,8 +7347,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3590"/>
-        <source>Compression quality for lossy formats.</source>
-        <translation>Compression quality for lossy formats.</translation>
+        <source>Lower makes smaller files with a worse picture. PNG always keeps full quality.</source>
+        <translation>Lower makes smaller files with a worse picture. PNG always keeps full quality.</translation>
     </message>
     <message>
         <source>Higher means better fidelity and larger files. PNG ignores this setting because it is always lossless.</source>
@@ -7668,8 +7652,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2664"/>
-        <source>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first.</source>
-        <translation>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first.</translation>
+        <source>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first. Choosing a longer one restarts instant replay, and what it held so far is dropped.</source>
+        <translation>The ring uses fixed-count two-second segments in the disk cache, not raw frames in RAM, and drops the oldest as it goes. Saving snapshots completed segments without stopping the ring. Long replays take gigabytes of disk space, and saving one copies it first. Choosing a longer one restarts instant replay, and what it held so far is dropped.</translation>
     </message>
     <message>
         <source>Start instant replay automatically</source>
@@ -7865,8 +7849,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3882"/>
-        <source>Draws capture notifications as Unisic&apos;s own themed card.</source>
-        <translation>Draws capture notifications as Unisic&apos;s own themed card.</translation>
+        <source>After a capture, shows Unisic&apos;s own card with buttons instead of an ordinary system notification.</source>
+        <translation>After a capture, shows Unisic&apos;s own card with buttons instead of an ordinary system notification.</translation>
     </message>
     <message>
         <source>Notification auto-hide</source>
@@ -8437,8 +8421,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2270"/>
-        <source>Frames per second sampled into the GIF.</source>
-        <translation>Frames per second sampled into the GIF.</translation>
+        <source>How smooth a GIF is. More frames per second look smoother and make a much bigger file.</source>
+        <translation>How smooth a GIF is. More frames per second look smoother and make a much bigger file.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2271"/>
@@ -8458,8 +8442,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1784"/>
-        <source>Takes the screenshot the moment you release the selection.</source>
-        <translation>Takes the screenshot the moment you release the selection.</translation>
+        <source>Let go of the mouse button and the screenshot is taken at once, with no Enter or double-click.</source>
+        <translation>Let go of the mouse button and the screenshot is taken at once, with no Enter or double-click.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1785"/>
@@ -8748,8 +8732,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2670"/>
-        <source>Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.</source>
-        <translation>Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.</translation>
+        <source>Whole screen: everything on the monitor where the mouse is. Game window: only the game, if your system allows it.</source>
+        <translation>Whole screen: everything on the monitor where the mouse is. Game window: only the game, if your system allows it.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2727"/>
@@ -8833,8 +8817,8 @@ Applies to the next capture.</translation>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1853"/>
         <location filename="../qml/pages/SettingsPage.qml" line="1863"/>
-        <source>Preview mode</source>
-        <translation>Preview mode</translation>
+        <source>What the preview shows</source>
+        <translation>What the preview shows</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1809"/>
@@ -9012,8 +8996,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2292"/>
-        <source>Color fidelity of the generated GIF.</source>
-        <translation>Color fidelity of the generated GIF.</translation>
+        <source>How close the colors of a GIF are to the screen. Better takes longer and makes a bigger file.</source>
+        <translation>How close the colors of a GIF are to the screen. Better takes longer and makes a bigger file.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2293"/>
@@ -9041,8 +9025,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2214"/>
-        <source>Frames per second for video recordings.</source>
-        <translation>Frames per second for video recordings.</translation>
+        <source>How smooth recorded video is. More frames per second look smoother and make a bigger file.</source>
+        <translation>How smooth recorded video is. More frames per second look smoother and make a bigger file.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2215"/>
@@ -9096,8 +9080,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2121"/>
-        <source>Detects the script and recognizes with the matching language pack.</source>
-        <translation>Detects the script and recognizes with the matching language pack.</translation>
+        <source>Finds out which alphabet the text is in (Latin, Arabic, Chinese) and reads it with the language packs you have for it.</source>
+        <translation>Finds out which alphabet the text is in (Latin, Arabic, Chinese) and reads it with the language packs you have for it.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2122"/>
@@ -9179,8 +9163,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2316"/>
-        <source>Captures what you hear (system output) into video recordings.</source>
-        <translation>Captures what you hear (system output) into video recordings.</translation>
+        <source>Records the sound the computer plays, such as games, music and calls.</source>
+        <translation>Records the sound the computer plays, such as games, music and calls.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2319"/>
@@ -9231,8 +9215,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1636"/>
-        <source>Check that every packaged runtime tool is present.</source>
-        <translation>Check that every packaged runtime tool is present.</translation>
+        <source>Checks that the helper programs Unisic needs are there and names the missing ones.</source>
+        <translation>Checks that the helper programs Unisic needs are there and names the missing ones.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1330"/>
@@ -9300,8 +9284,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2354"/>
-        <source>Record only the applications you tick, one or several.</source>
-        <translation>Record only the applications you tick, one or several.</translation>
+        <source>Records the apps you tick. To hear only them, turn Record system audio off, since it takes every sound.</source>
+        <translation>Records the apps you tick. To hear only them, turn Record system audio off, since it takes every sound.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2356"/>
@@ -9356,8 +9340,8 @@ Applies to the next capture.</translation>
         <translation>Clips of other lengths</translation>
     </message>
     <message>
-        <source>Hotkey: save a clip of this length. Instant replay keeps as much as the longest one in use needs.</source>
-        <translation>Hotkey: save a clip of this length. Instant replay keeps as much as the longest one in use needs.</translation>
+        <source>Hotkey: save a clip of the length picked here. Instant replay keeps enough footage for the longest one.</source>
+        <translation>Hotkey: save a clip of the length picked here. Instant replay keeps enough footage for the longest one.</translation>
     </message>
     <message>
         <source>Save clip (length 1)</source>
@@ -9444,8 +9428,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Removes text, DPI and description metadata from saved files.</source>
-        <translation>Removes text, DPI and description metadata from saved files.</translation>
+        <source>Saves files without the hidden details a picture can carry, such as a description, comments or DPI.</source>
+        <translation>Saves files without the hidden details a picture can carry, such as a description, comments or DPI.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
@@ -9683,8 +9667,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2844"/>
-        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change applies the next time instant replay starts.</source>
-        <translation>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change applies the next time instant replay starts.</translation>
+        <source>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change restarts instant replay.</source>
+        <translation>Up to the last 4 hours of a session, written into the session recordings folder while it runs: about 2 to 15 GB per hour, depending on the screen and the quality. Save clip still saves only the replay length. A change restarts instant replay.</translation>
     </message>
     <message>
         <source>“Panels” puts the tools in a rail on the left and the active tool&apos;s options in a column on the right. “Top bar” keeps the rail and puts the options in a bar across the top, like Photoshop. “Floating” gives the image the whole window, with the same controls in pills over its edges. Open editors switch at once.</source>
@@ -9787,8 +9771,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3788"/>
-        <source>Format for uploaded pictures, independent of what lands on disk.</source>
-        <translation>Format for uploaded pictures, independent of what lands on disk.</translation>
+        <source>Pictures are converted to this format when uploaded. The file on your disk stays as it is.</source>
+        <translation>Pictures are converted to this format when uploaded. The file on your disk stays as it is.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3789"/>
@@ -9821,8 +9805,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2016"/>
-        <source>One stamp, or a ready-made layout that covers the whole capture.</source>
-        <translation>One stamp, or a ready-made layout that covers the whole capture.</translation>
+        <source>One watermark in one place, or several spread over the whole screenshot.</source>
+        <translation>One watermark in one place, or several spread over the whole screenshot.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2017"/>
@@ -9860,8 +9844,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2048"/>
-        <source>How big the stamp is, against the size the pattern picks itself.</source>
-        <translation>How big the stamp is, against the size the pattern picks itself.</translation>
+        <source>How big the watermark is. 100% is the usual size for the chosen pattern.</source>
+        <translation>How big the watermark is. 100% is the usual size for the chosen pattern.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2049"/>
@@ -10000,13 +9984,13 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4726"/>
-        <source>Hotkey: start or stop a video of the whole screen.</source>
-        <translation>Hotkey: start or stop a video of the whole screen.</translation>
+        <source>Hotkey: start or stop a video of the monitor with the mouse.</source>
+        <translation>Hotkey: start or stop a video of the monitor with the mouse.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4734"/>
-        <source>Hotkey: start or stop a GIF of the whole screen.</source>
-        <translation>Hotkey: start or stop a GIF of the whole screen.</translation>
+        <source>Hotkey: start or stop a GIF of the monitor with the mouse.</source>
+        <translation>Hotkey: start or stop a GIF of the monitor with the mouse.</translation>
     </message>
     <message>
         <source>Hotkey: start or stop a video of one window you pick.</source>
@@ -10158,8 +10142,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4853"/>
-        <source>Each screenshot hotkey can run its own action profile without changing the global After capture switches.</source>
-        <translation>Each screenshot hotkey can run its own action profile without changing the global After capture switches.</translation>
+        <source>Each screenshot hotkey can do something else with its picture, for example only copy it. The After capture switches stay as they are.</source>
+        <translation>Each screenshot hotkey can do something else with its picture, for example only copy it. The After capture switches stay as they are.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="4858"/>
@@ -10739,8 +10723,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2235"/>
-        <source>Automatic picks a working hardware encoder; it is much faster than software.</source>
-        <translation>Automatic picks a working hardware encoder; it is much faster than software.</translation>
+        <source>What compresses the video: the graphics card (faster) or the processor. Automatic picks what works on this computer.</source>
+        <translation>What compresses the video: the graphics card (faster) or the processor. Automatic picks what works on this computer.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2240"/>
@@ -10798,8 +10782,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2221"/>
-        <source>How much detail the encoder keeps, from 0% to 100%.</source>
-        <translation>How much detail the encoder keeps, from 0% to 100%.</translation>
+        <source>Higher keeps small text sharper and makes a bigger file. 50% suits most recordings.</source>
+        <translation>Higher keeps small text sharper and makes a bigger file. 50% suits most recordings.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2222"/>
@@ -10814,8 +10798,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2364"/>
-        <source>Writes every source as its own named track instead of mixing them together.</source>
-        <translation>Writes every source as its own named track instead of mixing them together.</translation>
+        <source>Keeps the microphone and the other sounds on tracks of their own, so you can change each one&apos;s volume later.</source>
+        <translation>Keeps the microphone and the other sounds on tracks of their own, so you can change each one&apos;s volume later.</translation>
     </message>
     <message>
         <source>For editing: the microphone stays separate from system audio, so you can duck one against the other later. Needs at least two sources - with one there is nothing to separate and the recording keeps its single track. Some players show only the first track, so leave this off for a clip meant to be watched as is.</source>
@@ -13508,8 +13492,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="618"/>
-        <source>Capture the full screen</source>
-        <translation>Capture the full screen</translation>
+        <source>Capture the full screen (all monitors)</source>
+        <translation>Capture the full screen (all monitors)</translation>
     </message>
     <message>
         <location filename="../qml/components/UWelcome.qml" line="619"/>

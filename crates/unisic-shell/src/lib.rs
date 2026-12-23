@@ -23,12 +23,13 @@ pub mod logview;
 pub mod notes;
 pub mod notify;
 pub mod sound;
+pub mod replace;
 mod store;
 pub mod tray;
 pub mod update;
 pub mod welcome;
 
-use unisic_i18n::{tr, trc};
+use unisic_i18n::tr;
 use gpui::{App, Global};
 use std::{collections::HashMap, rc::Rc, sync::OnceLock};
 use unisic_kit::settings;
@@ -188,41 +189,47 @@ impl Action {
         Action::ALL.into_iter().find(|a| a.id() == id)
     }
 
-    /// The name the desktop's shortcut settings show (hotkeyActions() friendly names).
-    pub fn label(self) -> &'static str {
+    /// What the action does, in English: the one name its Settings row, the tray, the welcome
+    /// tour and the desktop's own shortcut settings show.
+    pub const fn name(self) -> &'static str {
         match self {
-            Action::CaptureFullscreen => tr("Capture full screen"),
-            Action::CaptureRegion => tr("Capture region"),
-            Action::CaptureScroll => tr("Capture scrolling region"),
-            Action::CaptureWindow => tr("Capture active window"),
-            Action::OcrRegion => trc("AppContext", "OCR region (copy text)"),
-            Action::CopyLast => trc("AppContext", "Copy last capture"),
-            Action::Measure => tr("Measure"),
-            Action::RecordVideo => tr("Record video (start/stop)"),
-            Action::RecordGif => tr("Record GIF (start/stop)"),
-            Action::RecordScreen => tr("Record video (full screen)"),
-            Action::GifScreen => tr("Record GIF (full screen)"),
-            Action::RecordWindow => tr("Record video (window)"),
-            Action::PauseRecording => tr("Pause/resume recording"),
-            Action::StopRecording => tr("Stop recording (emergency)"),
-            Action::InstantReplay => tr("Save clip (instant replay)"),
-            Action::ReplayToggle => tr("Instant replay on/off"),
-            Action::TrimVideo => tr("Trim a video"),
-            Action::Clip(0) => tr("Save clip (length 1)"),
-            Action::Clip(1) => tr("Save clip (length 2)"),
-            Action::Clip(2) => tr("Save clip (length 3)"),
-            Action::Clip(_) => tr("Save clip (length 4)"),
-            Action::EditImage => tr("Edit an image"),
-            Action::UploadFile => tr("Upload a file…"),
-            Action::UploadClipboard => tr("Upload clipboard"),
-            Action::QrClipboard => tr("QR code of copied text"),
-            Action::CaptureScreen => tr("Capture screen under cursor"),
-            Action::CaptureMonitor => tr("Capture monitor"),
-            Action::Recapture => tr("Re-capture last region"),
-            Action::Show => tr("Open Unisic"),
-            Action::Quit => tr("Quit"),
-            Action::SmokeTest => tr("Developer smoke test"),
+            Action::CaptureFullscreen => "Screenshot the full screen",
+            Action::CaptureRegion => "Screenshot a selected area",
+            Action::CaptureScroll => "Screenshot a long page by scrolling",
+            Action::CaptureWindow => "Screenshot the active window",
+            Action::OcrRegion => "Copy text from the screen (OCR)",
+            Action::CopyLast => "Copy the last screenshot again",
+            Action::Measure => "Measure distances on the screen",
+            Action::RecordVideo => "Record a video of a selected area",
+            Action::RecordGif => "Record a GIF of a selected area",
+            Action::RecordScreen => "Record a video of the monitor with the mouse",
+            Action::GifScreen => "Record a GIF of the monitor with the mouse",
+            Action::RecordWindow => "Record a video of a window",
+            Action::PauseRecording => "Pause or resume recording",
+            Action::StopRecording => "Stop recording",
+            Action::InstantReplay => "Save the last moments as a clip",
+            Action::ReplayToggle => "Turn instant replay on or off",
+            Action::TrimVideo => "Open a recording in the clip editor",
+            Action::Clip(0) => "Save a clip of its own length (1)",
+            Action::Clip(1) => "Save a clip of its own length (2)",
+            Action::Clip(2) => "Save a clip of its own length (3)",
+            Action::Clip(_) => "Save a clip of its own length (4)",
+            Action::EditImage => "Open an image in the editor",
+            Action::UploadFile => "Upload a file to the server",
+            Action::UploadClipboard => "Upload what you copied to the server",
+            Action::QrClipboard => "Show copied text as a QR code",
+            Action::CaptureScreen => "Screenshot the monitor with the mouse",
+            Action::CaptureMonitor => "Screenshot a chosen monitor",
+            Action::Recapture => "Screenshot the last area again",
+            Action::Show => "Open Unisic",
+            Action::Quit => "Quit",
+            Action::SmokeTest => "Developer smoke test",
         }
+    }
+
+    /// `name` in the interface language.
+    pub fn label(self) -> &'static str {
+        tr(self.name())
     }
 }
 
@@ -508,7 +515,13 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     errors::start(cx);
     follow_theme_files(cx);
     dialogs::first_run(cx);
+    binder::adopt(cx);
     binder::arm_reassert(cx);
+    match replace::found() {
+        Some(replace::Found::Replaced) => notify::news(tr("This Unisic replaced the old one").into(), tr("Your settings and history are still here. You can uninstall the old version.").into(), cx),
+        Some(replace::Found::Busy) => notify::news(tr("The old Unisic is still running").into(), tr("It is recording, uploading or has instant replay on. Quit it from its tray icon, then start this one again.").into(), cx),
+        None => {}
+    }
     hotkeys::observe_recording(cx);
     gamepad::observe_recording(cx);
     gamepad::sync(cx);

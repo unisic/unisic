@@ -169,11 +169,14 @@ fn play_with(file: &Path, volume: i32, id: &str, cx: &App) {
 
 /// The player's arguments: the file, a notification's media role (WirePlumber then does
 /// not duck other streams for it, as it does for music), and the volume when not 100.
+/// WirePlumber keeps one volume and mute for the whole role: without `restore-props`
+/// off, muted notification sounds silence the cues, and a cue's volume becomes every
+/// notification's.
 fn args(player: &str, file: &Path, volume: i32) -> Vec<String> {
     let mut args = vec![file.to_string_lossy().into_owned()];
     match player {
-        "pw-play" => args.extend(["--media-role".into(), "Notification".into()]),
-        "paplay" => args.push("--property=media.role=event".into()),
+        "pw-play" => args.extend(["--media-role", "Notification", "-P", "{ state.restore-props = false }"].map(String::from)),
+        "paplay" => args.extend(["--property=media.role=event", "--property=state.restore-props=false"].map(String::from)),
         _ => {}
     }
     if volume != 100 {
@@ -254,9 +257,10 @@ mod tests {
     #[test]
     fn the_player_gets_the_originals_role_and_volume_flags() {
         let f = Path::new("/c/shutter.wav");
-        assert_eq!(args("pw-play", f, 75), ["/c/shutter.wav", "--media-role", "Notification", "--volume", "0.75"]);
-        assert_eq!(args("paplay", f, 75), ["/c/shutter.wav", "--property=media.role=event", "--volume", "49152"]);
-        assert_eq!(args("pw-play", f, 100), ["/c/shutter.wav", "--media-role", "Notification"]);
+        let own = "{ state.restore-props = false }";
+        assert_eq!(args("pw-play", f, 75), ["/c/shutter.wav", "--media-role", "Notification", "-P", own, "--volume", "0.75"]);
+        assert_eq!(args("paplay", f, 75), ["/c/shutter.wav", "--property=media.role=event", "--property=state.restore-props=false", "--volume", "49152"]);
+        assert_eq!(args("pw-play", f, 100), ["/c/shutter.wav", "--media-role", "Notification", "-P", own]);
         assert_eq!(args("aplay", f, 30), ["/c/shutter.wav"]);
     }
 

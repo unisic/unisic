@@ -9,7 +9,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as platform;
 #[cfg(target_os = "linux")]
-pub use linux::x11_work_area;
+pub use linux::{run_script as run_kwin_script, x11_work_area};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -32,6 +32,8 @@ pub use image;
 /// The name the desktop shows our windows under: window app id, .desktop file and icon.
 /// A debug build has its own, gray icon, so it is told apart from a release beside it.
 pub const DESKTOP_ID: &str = if cfg!(debug_assertions) { "app.unisic.UnisicGpuiDev" } else { "app.unisic.UnisicGpui" };
+/// What menus and login settings call the app.
+pub const DISPLAY_NAME: &str = if cfg!(debug_assertions) { "Unisic GPUI (dev)" } else { "Unisic" };
 pub use platform::ensure_desktop_file;
 
 /// Straight-alpha RGBA, rows tightly packed.
@@ -87,13 +89,45 @@ impl CaptureError {
 }
 
 pub fn capture(target: Target) -> Result<Image, CaptureError> {
-    capture_with(target, false)
+    capture_with(target, Show::default())
 }
 
-/// `cursor` draws the pointer into the shot where the backend can: KWin, GNOME Shell
-/// and wlr-screencopy. The portal and Windows' GDI leave it out either way.
-pub fn capture_with(target: Target, cursor: bool) -> Result<Image, CaptureError> {
-    platform::capture(&target, cursor)
+/// What a shot shows besides the desktop.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Show {
+    /// The pointer, where the backend can draw it: KWin, GNOME Shell and wlr-screencopy.
+    /// The portal and Windows' GDI leave it out either way.
+    pub cursor: bool,
+    /// Our own windows. Only KWin leaves them out by itself, and does so without this;
+    /// every other backend takes what is on the screen.
+    pub own: bool,
+}
+
+pub fn capture_with(target: Target, show: Show) -> Result<Image, CaptureError> {
+    platform::capture(&target, show)
+}
+
+/// Whether an active-window shot takes the window under ours while ours is the active one:
+/// KWin's script finds it, nothing else can. Blocks for a few D-Bus calls the first time.
+pub fn takes_window_under_ours() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::on_kwin();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// Has KWin put our window titled `caption` back where it was each time it is hidden and
+/// shown again or closed and reopened, for as long as we run: a Wayland window cannot
+/// place itself, and KWin places one that comes back as a new one. Does nothing without
+/// KWin. Blocks for a few D-Bus calls.
+pub fn keep_window_place(caption: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux::keep_place(caption);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = caption;
+        Ok(())
+    }
 }
 
 /// The backend a full-screen capture tries first, by name, and whether it draws the
@@ -236,10 +270,9 @@ pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
 }
 
 /// Every monitor at once, each in its own image at its native resolution where the
-/// backend allows, with the pointer in it when `cursor` and the backend can. Never asks
-/// through a dialog.
-pub fn capture_monitors(cursor: bool) -> Result<Vec<Monitor>, CaptureError> {
-    platform::capture_monitors(cursor)
+/// backend allows. Never asks through a dialog.
+pub fn capture_monitors(show: Show) -> Result<Vec<Monitor>, CaptureError> {
+    platform::capture_monitors(show)
 }
 
 /// Stills of one rectangle of the desktop taken one after another, the frames of a

@@ -119,17 +119,17 @@ impl EditPage {
                             .aria_label(format!("{}: {}", tr("Layout"), tr(LAYOUTS[layout]))),
                     ))
                     .child(inspector_row(
-                        tr("Stroke color"),
+                        tr("Line color"),
                         "",
                         div()
                             .id("strokeColors")
                             .role(Role::Group)
-                            .aria_label(tr("Stroke color"))
+                            .aria_label(tr("Line color"))
                             .flex()
                             .gap(px(6.))
                             .children(dots),
                     ))
-                    .child(value_row("strokeWidth", tr("Stroke width"), STROKE_WIDTHS, "editorStrokeWidth"))
+                    .child(value_row("strokeWidth", tr("Line thickness"), STROKE_WIDTHS, "editorStrokeWidth"))
                     .child(value_row("textSize", tr("Text size"), TEXT_SIZES, "editorFontSize"))
                     .child(switch(
                         "resetColors",
@@ -140,7 +140,7 @@ impl EditPage {
                     .child(switch(
                         "resetTools",
                         tr("Always start with the default tool options"),
-                        tr("Stroke width, text style and fill toggles last for that session only."),
+                        tr("Line thickness, text style and fill toggles last for that session only."),
                         "editorResetTools",
                     )),
             )
@@ -240,9 +240,9 @@ impl Render for EditPage {
                             .flex()
                             .flex_wrap()
                             .gap(px(flow_sp))
-                            .child(open("editImage", edit_image_art, tr("Edit an image"), tr("Annotate, crop, blur"), "hotkeyEditImage", trc("SettingsPage", "Edit an image")).on_click(|_, _, cx| open::open_dialog(open::OpenKind::Image, cx)))
+                            .child(open("editImage", edit_image_art, tr("Edit an image"), tr("Annotate, crop, blur"), "hotkeyEditImage", unisic_shell::Action::EditImage.label()).on_click(|_, _, cx| open::open_dialog(open::OpenKind::Image, cx)))
                             // The same dialog: the original only lists recordings first in it.
-                            .child(open("trimVideo", trim_video_art, tr("Trim a video"), tr("Cut a start and an end"), "hotkeyTrimVideo", trc("SettingsPage", "Open in the clip editor")).on_click(|_, _, cx| open::open_dialog(open::OpenKind::Video, cx))),
+                            .child(open("trimVideo", trim_video_art, tr("Trim a video"), tr("Cut a start and an end"), "hotkeyTrimVideo", unisic_shell::Action::TrimVideo.label()).on_click(|_, _, cx| open::open_dialog(open::OpenKind::Video, cx))),
                     ),
             )
             .child(

@@ -529,7 +529,7 @@ fn answer(dest: &Destination, request: &Request, name: &str, out: Output) -> Res
         return Err(if flagged && !said.is_empty() {
             arg(tr("Server reported error: %1"), &[&said])
         } else {
-            format!("Upload succeeded but no URL found in response: {}", head(&body, 300))
+            arg(tr("Upload succeeded but no URL found in response: %1"), &[&head(&body, 300)])
         });
     }
     Ok(links(if !dest.public_url_base.is_empty() {

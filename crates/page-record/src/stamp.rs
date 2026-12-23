@@ -20,6 +20,8 @@ struct Config {
     enabled: bool,
     text: String,
     logo: Option<String>,
+    color: String,
+    font: String,
     opacity: i32,
     position: String,
     scale: i32,
@@ -48,6 +50,8 @@ pub fn refresh(cx: &App) {
         enabled: settings::flag(cx, "replayWatermarkEnabled"),
         text: settings::text(cx, "watermarkText"),
         logo: (settings::text(cx, "watermarkType") == "image").then(|| settings::text(cx, "watermarkImagePath")),
+        color: settings::text(cx, "watermarkColor"),
+        font: settings::text(cx, "watermarkFont"),
         opacity: settings::int(cx, "watermarkOpacity").clamp(10, 100),
         position: settings::text(cx, "watermarkPosition"),
         scale: settings::int(cx, "watermarkScale").clamp(10, 400),
@@ -72,7 +76,7 @@ fn build(width: u32, height: u32) -> Option<(Sprite, [i32; 2])> {
     let logo = config.logo.as_ref().and_then(|path| watermark::load_logo(Path::new(path)));
     // %date% is the day the stamp is drawn.
     let text = unisic_after::template::expand_stamp(&config.text, &config.game, jiff::Zoned::now().date());
-    watermark::stamp(&mut canvas, &Mark { text: &text, logo: logo.as_ref(), opacity: config.opacity, position: &config.position, pattern: "single", scale: config.scale });
+    watermark::stamp(&mut canvas, &Mark { text: &text, logo: logo.as_ref(), color: &config.color, font: &config.font, opacity: config.opacity, position: &config.position, pattern: "single", scale: config.scale });
     let (w, h) = (width as usize, height as usize);
     let data = canvas.data();
     let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
@@ -93,16 +97,21 @@ fn build(width: u32, height: u32) -> Option<(Sprite, [i32; 2])> {
     Some((Sprite { width: (right - left) as u32, height: (bottom - top) as u32, data: cropped }, [left as i32, top as i32]))
 }
 
+/// The mark is one for the whole process: tests that set it take turns.
+#[cfg(test)]
+pub static TURN: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_mark_is_cropped_to_its_corner_and_follows_its_version() {
+        let _turn = TURN.lock().unwrap();
         *CONFIG.lock().unwrap() = None;
         assert!(build(640, 360).is_none(), "off by default");
         let before = VERSION.load(Relaxed);
-        store(|c| *c = Config { enabled: true, text: "Unisic %game%".into(), logo: Some("/nonexistent.png".into()), opacity: 80, position: "bottom-right".into(), scale: 100, game: String::new() });
+        store(|c| *c = Config { enabled: true, text: "Unisic %game%".into(), logo: Some("/nonexistent.png".into()), color: "#1E90FF".into(), font: String::new(), opacity: 80, position: "bottom-right".into(), scale: 100, game: String::new() });
         set_game("Celeste");
         set_game("Celeste");
         assert_eq!(VERSION.load(Relaxed), before + 2, "an unchanged game draws nothing again");
@@ -111,6 +120,8 @@ mod tests {
         assert_eq!(sprite.data.len(), (sprite.width * sprite.height * 4) as usize);
         assert!(at[0] > 320 && at[1] > 180 && sprite.width < 320 && sprite.height < 60, "{at:?} {}x{}", sprite.width, sprite.height);
         assert!(at[0] as u32 + sprite.width <= 640 - 12 && at[1] as u32 + sprite.height <= 360 - 12);
+        // In the color set: more blue than red wherever it is not the shadow.
+        assert!(sprite.data.chunks(4).any(|p| p[2] > 150 && p[0] < 60));
         // Its opacity is in the pixels: nothing is fully opaque at 80%.
         assert!(sprite.data.chunks(4).all(|p| p[3] <= 205) && sprite.data.chunks(4).any(|p| p[3] > 150));
     }

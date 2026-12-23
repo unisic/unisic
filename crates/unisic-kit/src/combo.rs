@@ -3,7 +3,7 @@
 // a time. The page owns the options and the selected index; the kit owns open/closed.
 use crate::{
     anim::{Tween, mix},
-    kit::{icon, text_field},
+    kit::{icon, icon_button_tip, text_field},
     theme::*,
 };
 use gpui::{
@@ -157,6 +157,8 @@ type OnCustom = Rc<dyn Fn(i32, &mut Window, &mut App)>;
 
 // The Custom field's row under the presets: a divider, the field and the gaps around them.
 const CUSTOM_H: f32 = 46.;
+// A removable option's trash can and the gap before it.
+const REMOVE_W: f32 = 34.;
 // A searchable list's filter field and the gap under it, and the list's least width.
 const SEARCH_H: f32 = 40.;
 const SEARCH_W: f32 = 240.;
@@ -176,6 +178,7 @@ pub struct ComboBox {
     search: bool,
     font_preview: bool,
     label: Option<Label>,
+    remove: Option<(usize, OnSelect)>,
 }
 
 type Label = Rc<dyn Fn(usize, &'static str) -> &'static str>;
@@ -215,6 +218,7 @@ pub fn combo_box(id: impl Into<ElementId>, options: &'static [&'static str], sel
         search: false,
         font_preview: false,
         label: None,
+        remove: None,
     }
 }
 
@@ -258,6 +262,13 @@ impl ComboBox {
     /// are the interface's and leaves a user's names. The page still gets indices.
     pub fn label(mut self, f: impl Fn(usize, &'static str) -> &'static str + 'static) -> Self {
         self.label = Some(Rc::new(f));
+        self
+    }
+
+    /// Gives the options from `from` on a trash can (Delete on the keyboard). `f` gets the
+    /// index; the list stays open, so several can go one after another.
+    pub fn removable(mut self, from: usize, f: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
+        self.remove = Some((from, Rc::new(f)));
         self
     }
 
@@ -325,7 +336,7 @@ fn pick(state: &Entity<ComboState>, on_select: &Option<OnSelect>, ix: usize, win
 
 impl RenderOnce for ComboBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ComboBox { id, base, options, selected, on_select, face, custom, inert, tip, search, font_preview, label } = self;
+        let ComboBox { id, base, options, selected, on_select, face, custom, inert, tip, search, font_preview, label, remove } = self;
         let count = options.len();
         // What the options read as; the indices stay those of `options`.
         let options: std::borrow::Cow<[&'static str]> = match label {
@@ -367,7 +378,7 @@ impl RenderOnce for ComboBox {
             0.
         } else {
             let widest = entries.iter().map(|&i| crate::kit::text_width(window, options[i], FONT_M, gpui::FontWeight::NORMAL, None)).fold(0., f32::max);
-            (widest + 20. + 5. + 15. + 2. * LIST_PAD).ceil()
+            (widest + 20. + 5. + 15. + 2. * LIST_PAD + if remove.is_some() { REMOVE_W } else { 0. }).ceil()
         };
         let (open, shown, hover, ring, place, above) = state.update(cx, |s, _| {
             if focused && !s.was_focused {
@@ -394,6 +405,7 @@ impl RenderOnce for ComboBox {
         let key_state = state.clone();
         let hover_state = state.clone();
         let key_select = on_select.clone();
+        let key_remove = remove.clone();
         let text: SharedString = value_text.clone().unwrap_or_else(|| options.get(selected).copied().unwrap_or("").into());
         let key_custom = on_custom.clone();
         let key_entries = entries.clone();
@@ -464,6 +476,16 @@ impl RenderOnce for ComboBox {
                             None => set_open(&key_state, !open, selected, cx),
                         }
                         key_state.update(cx, |s, _| s.keyboard = true);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    "delete" if open && key_remove.is_some() => {
+                        let ix = highlight.and_then(|row| key_entries.get(row));
+                        if let (Some(ix), Some((from, f))) = (ix, &key_remove)
+                            && ix >= from
+                        {
+                            f(ix, window, cx);
+                        }
                         cx.stop_propagation();
                         return;
                     }
@@ -588,6 +610,16 @@ impl RenderOnce for ComboBox {
                         .flex_none()
                         .when(ticked, |d| d.child(icon("checkmark", 15.).text_color(rgb(ACCENT)))),
                 )
+                .when_some(remove.clone().filter(|_| open), |d, (from, f)| {
+                    // The rows without one keep its room, so the ticks stay in one column.
+                    d.child(div().w(px(REMOVE_W)).flex_none().flex().justify_end().when(ix >= from, |d| {
+                        let name = unisic_i18n::trc("EditorWindow", "Delete %1").replace("%1", label);
+                        d.child(icon_button_tip(("remove", ix), "line-trash", 15., false, "", (28., 28.)).aria_label(name).on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            f(&ix, window, cx);
+                        }))
+                    }))
+                })
         });
         let list = div()
             .id("list")
@@ -855,6 +887,36 @@ mod tests {
     }
 
     // Closed and focused, Down picks the next option: that tells which field Tab reached.
+    struct Removable {
+        picked: usize,
+        gone: Vec<usize>,
+    }
+
+    impl Render for Removable {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                combo_box("removable", &["a", "b", "c"], self.picked)
+                    .on_select(assign(cx, |v| &mut v.picked))
+                    .removable(1, cx.listener(|this, &ix, _, _| this.gone.push(ix))),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn a_trash_can_removes_without_picking_or_closing(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Removable { picked: 0, gone: vec![] });
+        let click = |x: f32, y: f32, cx: &mut gpui::VisualTestContext| cx.simulate_click(point(px(x), px(y)), gpui::Modifiers::default());
+        click(60., 20., cx);
+        click(190., 103., cx);
+        click(190., 137., cx);
+        assert_eq!(view.read_with(cx, |v, _| (v.picked, v.gone.clone())), (0, vec![1, 2]));
+        // Delete takes the row the arrows reached, never one that has no trash can.
+        cx.simulate_keystrokes("home delete down delete");
+        assert_eq!(view.read_with(cx, |v, _| v.gone.clone()), [1, 2, 1]);
+        click(60., 103., cx);
+        assert_eq!(view.read_with(cx, |v, _| v.picked), 1);
+    }
+
     #[gpui::test]
     fn tab_skips_an_inert_combo(cx: &mut gpui::TestAppContext) {
         cx.update(crate::kit::bind_text_keys);

@@ -330,7 +330,7 @@ pub(crate) fn screens() -> Result<Vec<Monitor>, String> {
         let monitor = |(name, geometry): (String, [i32; 4])| Monitor { name, geometry, image: Image::new(geometry[2] as u32, 1) };
         return Ok(unisic_record::x11::monitors(None)?.into_iter().map(monitor).collect());
     }
-    let mut monitors = unisic_capture::capture_monitors(false).map_err(|e| e.to_string())?;
+    let mut monitors = unisic_capture::capture_monitors(Default::default()).map_err(|e| e.to_string())?;
     pointer_first(&mut monitors, unisic_capture::pointer_screen().map(|(name, ..)| name).as_deref());
     Ok(monitors)
 }
@@ -635,7 +635,7 @@ async fn pick_area(output: Output, windows: bool, owner: Option<AnyWindowHandle>
     hide(owner, true, cx);
     // kSelfHideSettleMs: let the compositor show a frame without us.
     cx.background_executor().timer(Duration::from_millis(180)).await;
-    let (frozen, windows, spans) = cx.background_spawn(async move { (region::freeze(false), if windows { listed_windows() } else { Vec::new() }, source::spans()) }).await;
+    let (frozen, windows, spans) = cx.background_spawn(async move { (region::freeze(Default::default()), if windows { listed_windows() } else { Vec::new() }, source::spans()) }).await;
     let (tx, rx) = futures_channel();
     let screens: Vec<_> = frozen.iter().flatten().map(screen_place).collect();
     let purpose = if matches!(output, Output::Gif) { region::Purpose::Gif } else { region::Purpose::Video };
@@ -725,6 +725,7 @@ mod tests {
 
     #[gpui::test]
     fn a_sound_switch_turned_on_the_overlay_counts_for_the_recording(cx: &mut gpui::TestAppContext) {
+        let _turn = crate::stamp::TURN.lock().unwrap();
         let file = std::env::temp_dir().join(format!("unisic-record-sound-{}.conf", std::process::id()));
         let _ = std::fs::remove_file(&file);
         cx.update(|cx| {

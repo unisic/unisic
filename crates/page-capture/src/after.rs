@@ -544,12 +544,13 @@ pub fn watermark(cx: &gpui::App) -> Option<impl FnOnce(Image) -> Image + Send + 
         return None;
     }
     let logo = (text(cx, "watermarkType") == "image").then(|| text(cx, "watermarkImagePath"));
+    let (color, font) = (text(cx, "watermarkColor"), text(cx, "watermarkFont"));
     let (words, opacity, position, pattern, scale) =
         (text(cx, "watermarkText"), int(cx, "watermarkOpacity"), text(cx, "watermarkPosition"), text(cx, "watermarkPattern"), int(cx, "watermarkScale"));
     Some(move |mut image: Image| {
         use page_settings::watermark::{Mark, load_logo, stamp_image};
         let logo = logo.and_then(|path| load_logo(Path::new(&path)));
-        stamp_image(&mut image, &Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale });
+        stamp_image(&mut image, &Mark { text: &words, logo: logo.as_ref(), color: &color, font: &font, opacity, position: &position, pattern: &pattern, scale });
         image
     })
 }

@@ -6,31 +6,35 @@ use crate::Action;
 /// Icon, action, label, group. A separator goes between groups; group 4 (Open Unisic,
 /// Quit) cannot be hidden: the menu always keeps a way into the window and a way out.
 pub const MENU: &[(&str, Action, &str, u8)] = &[
-    ("region", Action::CaptureRegion, "Capture region", 0),
-    ("monitor", Action::CaptureFullscreen, "Capture full screen", 0),
-    ("monitor", Action::CaptureScreen, "Capture screen under cursor", 0),
-    ("monitor", Action::CaptureMonitor, "Capture monitor", 0),
-    ("window", Action::CaptureWindow, "Capture window", 0),
-    ("line-scroll", Action::CaptureScroll, "Capture scrolling region", 0),
-    ("region", Action::Recapture, "Re-capture last region", 0),
-    ("measure", Action::Measure, "Measure", 0),
-    ("ocr", Action::OcrRegion, "Select text…", 0),
-    ("media-record", Action::RecordVideo, "Record video (region)", 1),
-    ("media-record", Action::RecordScreen, "Record video (full screen)", 1),
-    ("media-record", Action::RecordWindow, "Record video (window)", 1),
-    ("gif", Action::RecordGif, "Record GIF (region)", 1),
-    ("gif", Action::GifScreen, "Record GIF (full screen)", 1),
+    entry("region", Action::CaptureRegion, 0),
+    entry("monitor", Action::CaptureFullscreen, 0),
+    entry("monitor", Action::CaptureScreen, 0),
+    entry("monitor", Action::CaptureMonitor, 0),
+    entry("window", Action::CaptureWindow, 0),
+    entry("line-scroll", Action::CaptureScroll, 0),
+    entry("region", Action::Recapture, 0),
+    entry("measure", Action::Measure, 0),
+    entry("ocr", Action::OcrRegion, 0),
+    entry("media-record", Action::RecordVideo, 1),
+    entry("media-record", Action::RecordScreen, 1),
+    entry("media-record", Action::RecordWindow, 1),
+    entry("gif", Action::RecordGif, 1),
+    entry("gif", Action::GifScreen, 1),
     ("media-record", Action::ReplayToggle, "Start instant replay", 1),
-    ("document-save", Action::InstantReplay, "Save instant replay", 1),
-    ("stop", Action::StopRecording, "Stop recording", 1),
-    ("content-copy", Action::CopyLast, "Copy last capture", 2),
-    ("upload-cloud", Action::UploadFile, "Upload a file…", 2),
-    ("document-send", Action::UploadClipboard, "Upload clipboard", 2),
-    ("view-preview", Action::QrClipboard, "QR code of copied text", 2),
-    ("monitor", Action::Show, "Open Unisic", 4),
-    ("close", Action::Quit, "Quit", 4),
+    entry("document-save", Action::InstantReplay, 1),
+    entry("stop", Action::StopRecording, 1),
+    entry("content-copy", Action::CopyLast, 2),
+    entry("upload-cloud", Action::UploadFile, 2),
+    entry("document-send", Action::UploadClipboard, 2),
+    entry("view-preview", Action::QrClipboard, 2),
+    entry("monitor", Action::Show, 4),
+    entry("close", Action::Quit, 4),
 ];
 pub const LOCKED_GROUP: u8 = 4;
+
+const fn entry(icon: &'static str, action: Action, group: u8) -> (&'static str, Action, &'static str, u8) {
+    (icon, action, action.name(), group)
+}
 
 /// What the menu shows differently from one opening to the next (the original's
 /// aboutToShow). Whoever owns the fact sets it through `crate::set_tray_state`.
@@ -39,11 +43,11 @@ pub struct Dynamic {
     pub recording: bool,
     /// The recording stopped and its file is being written; Stop still shows.
     pub encoding: bool,
-    /// Instant replay is buffering: "Save instant replay" replaces "Start instant replay".
+    /// Instant replay is buffering: the entry that saves a clip replaces "Start instant replay".
     pub replay: bool,
     /// A region was captured before, so it can be captured again.
     pub has_last_region: bool,
-    /// Connector name and pixel size per screen, for the "Capture monitor" submenu.
+    /// Connector name and pixel size per screen, for the submenu of `CaptureMonitor`.
     pub screens: Vec<(String, u32, u32)>,
 }
 
@@ -63,7 +67,7 @@ type Rgb = [u8; 3];
 const RED: Rgb = [0xE7, 0x4C, 0x3C];
 const GREEN: Rgb = [0x2E, 0xCC, 0x71];
 
-const TITLE: &str = "Unisic (gpui)";
+const TITLE: &str = unisic_capture::DISPLAY_NAME;
 
 /// The icon's tooltip where it is one text: the name, and under it the update entry's label.
 #[cfg(any(windows, target_os = "macos", test))]
@@ -71,7 +75,7 @@ fn tip(update: Option<&str>) -> String {
     update.map_or(TITLE.into(), |label| format!("{TITLE}\n{label}"))
 }
 
-/// Submenu rows of "Capture monitor" start here; separators count up from 1000.
+/// Submenu rows of `CaptureMonitor` start here; separators count up from 1000.
 const SCREEN_ID: i32 = 2000;
 
 /// One row of the menu as dbusmenu sees it: id (1-based index into MENU, 0 for a
@@ -92,7 +96,7 @@ fn layout(hidden: &[Action], supported: &[Action], now: &Dynamic) -> Vec<Item> {
         let shown = match action {
             Action::ReplayToggle => !now.replay,
             Action::InstantReplay => now.replay,
-            // One screen: "Capture full screen" already is that screen.
+            // One screen: `CaptureFullscreen` already is that screen.
             Action::CaptureMonitor => now.screens.len() > 1,
             _ => true,
         };
@@ -142,9 +146,9 @@ fn with_update(mut items: Vec<Item>, update: Option<&str>) -> Vec<Item> {
     items
 }
 
-/// AppContext::trayMenuCheck: with Capture region, Select text, Open and Quit hidden,
+/// AppContext::trayMenuCheck: with CaptureRegion, OcrRegion, Show and Quit hidden,
 /// the first two leave the menu and the locked pair stays, no separator leads, trails
-/// or doubles, every entry has its glyph, and "Capture monitor" lists the `screens`,
+/// or doubles, every entry has its glyph, and `CaptureMonitor` lists the `screens`,
 /// shown only when there is more than one.
 pub fn menu_check(screens: usize) -> String {
     let all: Vec<Action> = MENU.iter().map(|e| e.1).collect();
@@ -153,15 +157,15 @@ pub fn menu_check(screens: usize) -> String {
     let labels: Vec<&str> = rows.iter().filter(|r| r.id != 0).map(|r| r.label.as_str()).collect();
     let separator = |r: Option<&Item>| r.is_some_and(|r| r.id == 0);
     let stray = separator(rows.first()) || separator(rows.last()) || rows.windows(2).any(|w| w[0].id == 0 && w[1].id == 0);
-    let monitor = rows.iter().find(|r| r.label == "Capture monitor");
+    let monitor = rows.iter().find(|r| r.label == Action::CaptureMonitor.name());
     let (entries, shown) = (monitor.map_or(0, |m| m.children.len()), monitor.is_some());
     let monitors = shown == (screens > 1) && (!shown || entries == screens);
     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     let no_glyph: Vec<&str> = MENU.iter().map(|e| e.0).filter(|name| draw::menu_svg(name).is_empty()).collect();
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     let no_glyph: Vec<&str> = Vec::new();
-    let hidden = !labels.contains(&"Capture region") && !labels.contains(&"Select text…");
-    let kept = ["Capture full screen", "Open Unisic", "Quit"].iter().all(|l| labels.contains(l));
+    let hidden = !labels.contains(&Action::CaptureRegion.name()) && !labels.contains(&Action::OcrRegion.name());
+    let kept = [Action::CaptureFullscreen.name(), "Open Unisic", "Quit"].iter().all(|l| labels.contains(l));
     if !hidden || !kept || stray || !no_glyph.is_empty() || !monitors {
         return format!(
             "FAIL (hidden gone={hidden}, others + Open/Quit kept={kept}, stray separator={stray}, no glyph: {}, monitor submenu {entries} entries for {screens} screens, shown={shown})",
@@ -800,7 +804,7 @@ mod linux {
         }
         #[zbus(property)]
         fn title(&self) -> &str {
-            if cfg!(debug_assertions) { "Unisic (gpui dev)" } else { "Unisic (gpui)" }
+            TITLE
         }
         #[zbus(property)]
         fn status(&self) -> &str {
@@ -1235,7 +1239,7 @@ mod tests {
         // Without a second screen or a running replay, two entries are out; a
         // separator sits between each of the four groups.
         assert_eq!(all.len(), MENU.len() - 2 + 3);
-        assert_eq!((all[0].id, all[0].label.as_str(), all[0].enabled), (1, "Capture region", true));
+        assert_eq!((all[0].id, all[0].label.as_str(), all[0].enabled), (1, Action::CaptureRegion.name(), true));
         assert!(!all[1].enabled);
         let quit = all.last().unwrap();
         assert_eq!((quit.label.as_str(), quit.enabled), ("Quit", true));
@@ -1244,7 +1248,7 @@ mod tests {
         let hidden: Vec<Action> = MENU.iter().filter(|e| e.3 != 2).map(|e| e.1).collect();
         let rows = layout(&hidden, &[], &now);
         let labels: Vec<&str> = rows.iter().map(|i| i.label.as_str()).collect();
-        assert_eq!(labels, ["Copy last capture", "Upload a file…", "Upload clipboard", "QR code of copied text", "", "Open Unisic", "Quit"]);
+        assert_eq!(labels, [Action::CopyLast.name(), Action::UploadFile.name(), Action::UploadClipboard.name(), Action::QrClipboard.name(), "", "Open Unisic", "Quit"]);
     }
 
     #[test]
@@ -1253,7 +1257,7 @@ mod tests {
         let labels = |hidden: &[Action], update| -> Vec<String> { with_update(layout(hidden, &all, &now), update).into_iter().map(|i| i.label).collect() };
         assert_eq!(labels(&[], None).len(), layout(&[], &all, &now).len());
         let shown = labels(&[], Some("Restart to update to Unisic 0.2.0"));
-        assert_eq!(shown[shown.len() - 6..], ["QR code of copied text", "", "Restart to update to Unisic 0.2.0", "", "Open Unisic", "Quit"]);
+        assert_eq!(shown[shown.len() - 6..], [Action::QrClipboard.name(), "", "Restart to update to Unisic 0.2.0", "", "Open Unisic", "Quit"]);
         // Everything hidden: the entry stays, with the locked pair.
         assert_eq!(labels(&all, Some("Update available - Unisic 0.2.0")), ["Update available - Unisic 0.2.0", "", "Open Unisic", "Quit"]);
         let row = with_update(layout(&all, &all, &now), Some("x")).remove(0);
@@ -1298,7 +1302,7 @@ mod tests {
         assert!(Dynamic { replay: true, ..encoding.clone() }.badged());
         // An update's green dot gives way to the red one.
         assert_eq!((recording.dot(true), encoding.dot(true), encoding.dot(false)), (Some(RED), Some(GREEN), None));
-        assert_eq!((tip(None).as_str(), tip(Some("news")).as_str()), ("Unisic (gpui)", "Unisic (gpui)\nnews"));
+        assert_eq!((tip(None).as_str(), tip(Some("news")).as_str()), (TITLE, format!("{TITLE}\nnews").as_str()));
     }
 
     #[test]
@@ -1306,7 +1310,7 @@ mod tests {
         let all: Vec<Action> = MENU.iter().map(|e| e.1).collect();
         let now = Dynamic { screens: vec![("DP-1".into(), 1920, 1080), ("DP-2".into(), 1280, 720)], ..Default::default() };
         let rows = layout(&[], &all, &now);
-        assert_eq!(picked(&rows, 1).map(|r| r.label.as_str()), Some("Capture region"));
+        assert_eq!(picked(&rows, 1).map(|r| r.label.as_str()), Some(Action::CaptureRegion.name()));
         assert_eq!(picked(&rows, SCREEN_ID + 1).map(|r| r.label.as_str()), Some("DP-2 (1280x720)"));
         // Nothing chosen, a separator, a greyed row (no recording to stop), an id of no row.
         let stop = MENU.iter().position(|e| e.1 == Action::StopRecording).unwrap() as i32 + 1;

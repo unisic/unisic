@@ -191,7 +191,7 @@ fn watermark_preview(cx: &mut App) -> Task<String> {
 /// pattern and the mark.
 fn with_mark<T: Send + 'static>(cx: &mut App, f: fn(bool, &str, &page_settings::watermark::Mark) -> T) -> Task<T> {
     let s = unisic_kit::settings::get(cx);
-    let (on, logo, opacity, position, pattern, scale, words) = (
+    let (on, logo, opacity, position, pattern, scale, words, color, font) = (
         s.watermark_enabled(),
         (s.watermark_type() == "image").then(|| s.watermark_image_path()),
         s.watermark_opacity(),
@@ -199,11 +199,13 @@ fn with_mark<T: Send + 'static>(cx: &mut App, f: fn(bool, &str, &page_settings::
         s.watermark_pattern(),
         s.watermark_scale(),
         s.watermark_text(),
+        s.watermark_color(),
+        s.watermark_font(),
     );
     cx.background_spawn(async move {
             use page_settings::watermark::{Mark, load_logo};
             let logo = logo.and_then(|path| load_logo(Path::new(&path)));
-            f(on, &pattern, &Mark { text: &words, logo: logo.as_ref(), opacity, position: &position, pattern: &pattern, scale })
+            f(on, &pattern, &Mark { text: &words, logo: logo.as_ref(), color: &color, font: &font, opacity, position: &position, pattern: &pattern, scale })
     })
 }
 
@@ -828,7 +830,7 @@ fn recapture_region(cx: &mut App) -> Task<String> {
         if !screens().iter().any(|s| s.0 == screen) {
             return format!("SKIP (screen \"{screen}\" not connected)");
         }
-        match page_capture::recapture(&screen, rect, false) {
+        match page_capture::recapture(&screen, rect, Default::default()) {
             Err(e) => format!("…\n  re-capture: FAIL ({e})"),
             Ok(img) => {
                 let verdict = if img.width() > 1 && img.height() > 1 { "PASS" } else { "FAIL (rect off-screen)" };

@@ -37,10 +37,16 @@ impl Default for TextStyle {
     }
 }
 
+/// The svg font-family list of `family`, with the default families behind it. Quoted: a
+/// bare name that starts with a digit is no family name.
+pub fn families(family: &str) -> String {
+    if family.is_empty() { FAMILY.to_owned() } else { format!("'{}', {FAMILY}", escape(&family.replace(['"', '\''], ""))) }
+}
+
 impl TextStyle {
     /// The svg attributes that pick the face.
     fn face(&self) -> String {
-        let family = if self.family.is_empty() { FAMILY.to_owned() } else { format!("{}, {FAMILY}", escape(&self.family).replace('"', "")) };
+        let family = families(&self.family);
         format!(r#"font-family="{family}" font-weight="{}" font-style="{}""#, if self.bold { "bold" } else { "normal" }, if self.italic { "italic" } else { "normal" })
     }
 }

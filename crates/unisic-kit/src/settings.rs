@@ -244,12 +244,17 @@ pub fn keys_of(hotkey: &str) -> Vec<String> {
 }
 
 /// A UValueCombo over the whole-number setting `name`: the presets (as "30 s", the
-/// first one names the suffix), the value itself in the field, and Custom for the rest.
+/// last one names the suffix; a first one without a number, as "No limit", is 0), the value itself in the field, and Custom for the rest.
 pub fn value_combo(id: impl Into<gpui::ElementId>, cx: &App, name: &'static str, presets: &'static [&'static str]) -> crate::combo::ComboBox {
     let v = int(cx, name);
-    let suffix = presets.first().map_or("", |p| p.trim_start_matches(|c: char| c.is_ascii_digit()));
+    let suffix = presets.last().map_or("", |p| p.trim_start_matches(|c: char| c.is_ascii_digit()));
+    let shown = match presets.first() {
+        Some(zero) if v == 0 && number(zero) == 0 => unisic_i18n::trc("SettingsPage", zero).to_owned(),
+        _ => format!("{v}{suffix}"),
+    };
     crate::combo::combo_box(id, presets, nearest(presets, v))
-        .value(format!("{v}{suffix}"), move |v, _, cx| set(cx, name, v))
+        .label(|_, option| unisic_i18n::trc("SettingsPage", option))
+        .value(shown, move |v, _, cx| set(cx, name, v))
         .on_select(move |&ix: &usize, _, cx| set(cx, name, number(presets[ix])))
 }
 

@@ -61,6 +61,8 @@ settings! {
     str watermark_image_path set_watermark_image_path "watermarkImagePath" "image/watermarkImagePath" = "";
     str watermark_pattern set_watermark_pattern "watermarkPattern" "image/watermarkPattern" = "single";
     int watermark_scale set_watermark_scale "watermarkScale" "image/watermarkScale" = 100, 10..=400;
+    str watermark_color set_watermark_color "watermarkColor" "image/watermarkColor" = "#FFFFFF";
+    str watermark_font set_watermark_font "watermarkFont" "image/watermarkFont" = "";
     bool show_notifications set_show_notifications "showNotifications" "showNotifications" = true;
     bool system_check_seen set_system_check_seen "systemCheckSeen" "systemCheckSeen" = false;
     str crash_notice_seen set_crash_notice_seen "crashNoticeSeen" "crashNoticeSeen" = "";

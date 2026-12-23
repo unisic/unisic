@@ -1,5 +1,6 @@
 ; Per-user Windows installer for the folder the release zip holds (unisic-gpui.exe,
-; onnxruntime.dll and the Visual C++ runtime DLLs it links, share\unisic\models).
+; ffmpeg.exe and ffprobe.exe from ffmpeg.sh, onnxruntime.dll and the Visual C++ runtime
+; DLLs it links, share\unisic\models).
 ; Built with NSIS 3 on any OS:
 ;
 ;   makensis -DVERSION=<x.y.z[-suffix]> -DVERSION_NUMERIC=<x.y.z.0>
@@ -39,6 +40,9 @@
 
 Unicode true
 SetCompressor /SOLID lzma
+; ffmpeg.exe and ffprobe.exe are nearly the same 110 MB: a dictionary longer than one of
+; them stores the second as a copy. Setup needs that much memory while it unpacks.
+SetCompressorDictSize 128
 RequestExecutionLevel user
 ManifestDPIAware true
 
@@ -100,6 +104,18 @@ FunctionEnd
 ; point at them. Its settings and history stay where they are, for the copy on
 ; the first start. Its login item becomes this app's.
 Function ReplaceOriginal
+  ; The user may have picked another folder for this app than the original's.
+  ReadRegStr $1 HKCU "${QT_UNINSTALL_KEY}" "InstallLocation"
+  ${If} $1 != ""
+  ${AndIf} ${FileExists} "$1\bin\unisic.exe"
+    RMDir /r "$1\bin"
+    RMDir /r "$1\share"
+    Delete "$1\unins*.exe"
+    Delete "$1\unins*.dat"
+    Delete "$1\unins*.msg"
+    ; Only when nothing else is in it.
+    RMDir "$1"
+  ${EndIf}
   ; Only a folder that holds the original: the user may point the wizard anywhere.
   ${If} ${FileExists} "$INSTDIR\bin\unisic.exe"
     RMDir /r "$INSTDIR\bin"
@@ -134,6 +150,10 @@ Section "Unisic" SecMain
   RMDir "$INSTDIR\share"
   SetOutPath "$INSTDIR"
   File "${BUNDLE}\${EXE}"
+  File "${BUNDLE}\ffmpeg.exe"
+  File "${BUNDLE}\ffprobe.exe"
+  File "${BUNDLE}\ffmpeg-LICENSE.txt"
+  File "${BUNDLE}\FFMPEG.txt"
   File "${BUNDLE}\onnxruntime.dll"
   File "${BUNDLE}\onnxruntime-LICENSE.txt"
   File "${BUNDLE}\onnxruntime-ThirdPartyNotices.txt"
@@ -173,6 +193,10 @@ SectionEnd
 Section "Uninstall"
   !insertmacro CloseUnisic
   Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\ffmpeg.exe"
+  Delete "$INSTDIR\ffprobe.exe"
+  Delete "$INSTDIR\ffmpeg-LICENSE.txt"
+  Delete "$INSTDIR\FFMPEG.txt"
   Delete "$INSTDIR\onnxruntime.dll"
   Delete "$INSTDIR\onnxruntime-LICENSE.txt"
   Delete "$INSTDIR\onnxruntime-ThirdPartyNotices.txt"

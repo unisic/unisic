@@ -14,7 +14,7 @@ use unisic_history::filter::{Filter, game_thumbnail};
 const LENGTHS: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 const SOURCES: &[&str] = &["Whole screen", "Game window"];
 const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
-const STYLES: &[&str] = &["Pill", "Compact", "Dot", "Tinted"];
+const STYLES: &[&str] = &["Pill", "Compact", "Dot", "Colored"];
 const FRAMES: &[&str] = &["As recorded", "16:9", "9:16", "1:1"];
 const SIZES: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 // The value each combo entry stores, in the order of the lists above.
@@ -83,7 +83,7 @@ impl ClipsPage {
                 inspector_section(compact, true)
                     .child(section_label(tr("Instant replay")).id("replayHeading").role(Role::Heading))
                     .child(inspector_row(
-                        trc("RecordPage", "Replay length"),
+                        tr("Clip length"),
                         "",
                         settings::value_combo("length", cx, "instantReplaySeconds", LENGTHS).w(px(104.)),
                     ))
@@ -95,11 +95,11 @@ impl ClipsPage {
                         SOURCE_IDS,
                         combo_w(SOURCES, 150.),
                     ))
-                    .child(labeled(tr("Start automatically"), combo("auto", tr("Start automatically"), AUTO, "instantReplayAuto", AUTO_IDS).w_full()))
-                    .child(switch("systemAudio", tr("Record system audio"), "clipSystemAudio"))
-                    .child(switch("mic", tr("Record microphone"), "clipMicrophone"))
+                    .child(labeled(tr("Start instant replay automatically"), combo("auto", tr("Start instant replay automatically"), AUTO, "instantReplayAuto", AUTO_IDS).w_full()))
+                    .child(switch("systemAudio", tr("System audio in clips"), "clipSystemAudio"))
+                    .child(switch("mic", tr("Microphone in clips"), "clipMicrophone"))
                     .child(switch("tracks", tr("Separate audio tracks"), "separateAudioTracks"))
-                    .child(switch("osd", tr("On-screen indicator"), "clipIndicator"))
+                    .child(switch("osd", tr("Instant replay messages"), "clipIndicator"))
                     .child(
                         combo_row(
                             "style",
@@ -120,7 +120,7 @@ impl ClipsPage {
                     .child(switch("openReplay", tr("Open saved clips in the editor"), "clipOpenReplay"))
                     .child(combo_row(
                         "frame",
-                        tr("Default frame"),
+                        tr("Default aspect ratio"),
                         FRAMES,
                         "clipAspect",
                         FRAME_IDS,
@@ -153,6 +153,7 @@ impl Render for ClipsPage {
             let r = r.read(cx);
             (r.active(), r.clip_seconds(cx), r.length_pending(cx))
         };
+        let pending = pending && replay::waits_for_window(cx);
         let chosen_secs = settings::int(cx, "instantReplaySeconds").max(0) as u32;
         let len = length_label(clip_secs);
         let available = page_record::available(cx);
@@ -160,7 +161,7 @@ impl Render for ClipsPage {
         let lede: SharedString = if !available {
             tr("Instant replay is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen.").into()
         } else if active && pending {
-            arg(tr("Instant replay is running and keeps the last %1 (%2 from its next start). Save a clip when something worth keeping happens."), &[&len, &length_label(chosen_secs)])
+            arg(tr("Instant replay is running and keeps the last %1 (%2 once another window is in front). Save a clip when something worth keeping happens."), &[&len, &length_label(chosen_secs)])
             .into()
         } else if active {
             arg(tr("Instant replay is running and keeps the last %1. Save a clip when something worth keeping happens."), &[&len]).into()
@@ -252,7 +253,7 @@ impl Render for ClipsPage {
             Some(if settings::text(cx, "instantReplayAuto") == "game" || active {
                 tr("No game seen yet. Games from Steam, Proton launchers, GameMode and cloud gaming apps show up here.").into()
             } else {
-                tr("Games are looked for while instant replay runs, or all the time with Start automatically set to While a game is running.").into()
+                tr("Games are looked for while instant replay runs, or all the time with Start instant replay automatically set to While a game is running.").into()
             })
         } else {
             None
@@ -361,12 +362,9 @@ impl Render for ClipsPage {
     }
 }
 
+/// In seconds, as the length control in the inspector says it.
 fn length_label(s: u32) -> String {
-    if s < 60 {
-        arg(tr("%1 s"), &[&s])
-    } else {
-        arg(tr("%1 min"), &[&(s as f32 / 60.).round()])
-    }
+    arg(tr("%1 s"), &[&s])
 }
 
 /// The game's part of a replay or session file name, "Hades II · 20:00"; any other name

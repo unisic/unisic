@@ -2119,9 +2119,8 @@ mod tests {
 
     #[test]
     fn the_tables_are_in_the_catalogues() {
-        let port_only = include_str!("../../../i18n/port-only.txt");
         for (_, text) in SHORTCUTS {
-            assert!(unisic_i18n::known("TrimWindow", "", text) || port_only.lines().any(|l| l == *text), "{text}");
+            assert!(unisic_i18n::known("TrimWindow", "", text), "{text}");
         }
         for text in ASPECTS.iter().map(|a| a.1).chain([SIZES[0].1]) {
             assert!(unisic_i18n::known("", "", text) && !unisic_i18n::needs_context(text), "{text}");

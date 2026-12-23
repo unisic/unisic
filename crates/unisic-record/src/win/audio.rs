@@ -1,6 +1,6 @@
 //! One audio source of a recording, after AudioCapture_win.cpp. The ffmpeg on Windows has
 //! no input that reads a playback device, so the endpoint is recorded here through WASAPI:
-//! the default output in loopback mode for system audio, a capture endpoint for the
+//! every hardware output in loopback mode for system audio, a capture endpoint for the
 //! microphone, and process loopback (Windows 10 2004 and later) for one application's
 //! process tree. One thread per source owns every COM object and writes raw PCM into a
 //! named pipe, which ffmpeg opens like a file.
@@ -25,15 +25,15 @@ use std::{
 };
 use windows::{
     Win32::{
-        Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
+        Devices::FunctionDiscovery::{PKEY_Device_EnumeratorName, PKEY_Device_FriendlyName},
         Foundation::{
-            CloseHandle, E_ACCESSDENIED, E_FAIL, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, ERROR_TIMEOUT, HANDLE, HLOCAL, LocalFree, S_OK, WAIT_OBJECT_0,
+            CloseHandle, E_ACCESSDENIED, E_FAIL, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, ERROR_TIMEOUT, HANDLE, HLOCAL, LocalFree, PROPERTYKEY, S_OK, WAIT_OBJECT_0,
             WAIT_TIMEOUT,
         },
         Media::Audio::{
             AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_UNSUPPORTED_FORMAT, AUDCLNT_SHAREMODE_SHARED,
             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, ActivateAudioInterfaceAsync,
-            AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
+            AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, EDataFlow, IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
             IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient, IAudioRenderClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
             MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, eCapture, eConsole, eRender,
         },
@@ -58,6 +58,7 @@ use windows::{
             },
             Variant::{VT_BLOB, VT_LPWSTR},
         },
+        UI::Shell::PropertiesSystem::IPropertyStore,
     },
     core::{GUID, HRESULT, HSTRING, Interface, PCWSTR, PWSTR, Ref, implement, s, w},
 };
@@ -67,6 +68,8 @@ use windows::{
 const ENGINE_BUFFER: i64 = TICKS / 2;
 const PIPE_BUFFER: u32 = 64 * 1024;
 const E_NOTFOUND: HRESULT = HRESULT(super::NOT_FOUND as i32);
+/// ERROR_ALREADY_ASSIGNED: this output is the default now, which has a stream of its own.
+const IS_DEFAULT: HRESULT = HRESULT(0x8007_0055_u32 as i32);
 
 const _: () = assert!(E_ACCESSDENIED.0 as u32 == super::ACCESS_DENIED && AUDCLNT_E_DEVICE_INVALIDATED.0 as u32 == super::DEVICE_INVALIDATED);
 
@@ -139,7 +142,7 @@ impl Format {
 /// numbers so the struct crosses threads.
 struct Shared {
     source: Sound,
-    /// Microphone endpoint id; empty is the default input.
+    /// Endpoint id; empty is the default input, or the default output.
     device: String,
     /// Application: the root of the captured tree; 0 while a slot waits for one.
     pid: AtomicU32,
@@ -164,6 +167,12 @@ impl Drop for Shared {
 impl Shared {
     fn new(source: Sound, device: &str, stop: isize) -> Self {
         Self { source, device: device.to_string(), pid: AtomicU32::new(0), process: AtomicIsize::new(0), heard: AtomicBool::new(false), pipe: -1, stop }
+    }
+
+    /// The system sound of one output, beside the stream that follows the default one. It
+    /// rests while its output is the default, or the sound there would be recorded twice.
+    fn one_output(&self) -> bool {
+        self.source == Sound::System && !self.device.is_empty()
     }
 
     /// Whether a lost stream is worth opening: not for an application that has exited,
@@ -416,11 +425,11 @@ fn create_pipe(name: &str) -> isize {
 unsafe fn open_device(s: &Shared) -> windows::core::Result<IMMDevice> {
     unsafe {
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        if s.source == Sound::System {
-            return enumerator.GetDefaultAudioEndpoint(eRender, eConsole);
-        }
         if s.device.is_empty() {
-            return enumerator.GetDefaultAudioEndpoint(eCapture, eConsole);
+            return enumerator.GetDefaultAudioEndpoint(if s.source == Sound::System { eRender } else { eCapture }, eConsole);
+        }
+        if s.one_output() && enumerator.GetDefaultAudioEndpoint(eRender, eConsole).is_ok_and(|default| endpoint_id(&default) == s.device) {
+            return Err(IS_DEFAULT.into());
         }
         let device = enumerator.GetDevice(&HSTRING::from(s.device.as_str()))?;
         // GetDevice also hands out an endpoint that is unplugged or disabled.
@@ -685,8 +694,10 @@ unsafe fn pump(s: &Shared, st: &mut Stream, mut format: Format) {
                     // default output or microphone: no error, silence from then on.
                     // Reopen on the new default.
                     default_check_at = qpc_now() + TICKS;
-                    let id = open_device(s).map(|device| endpoint_id(&device)).unwrap_or_default();
-                    if !id.is_empty() && id != st.endpoint {
+                    let device = open_device(s);
+                    let resting = device.as_ref().is_err_and(|e| e.code() == IS_DEFAULT);
+                    let id = device.map(|device| endpoint_id(&device)).unwrap_or_default();
+                    if resting || (!id.is_empty() && id != st.endpoint) {
                         st.reset();
                         retry_at = 0;
                     }
@@ -706,11 +717,12 @@ unsafe fn pump(s: &Shared, st: &mut Stream, mut format: Format) {
             } else if qpc_now() >= retry_at && s.source_alive() {
                 let started = open_stream(s, &mut format, false, st).and_then(|()| st.start());
                 if let Err(e) = started {
-                    // Once per failure, not on every retry.
-                    if !failing {
+                    // Once per failure, not on every retry; resting is none.
+                    let resting = e.code() == IS_DEFAULT;
+                    if !failing && !resting {
                         eprintln!("unisic-record: opening the {:?} stream failed, retrying every second, hr {:#010x}", s.source, e.code().0);
                     }
-                    failing = true;
+                    failing = !resting;
                     st.reset();
                     retry_at = qpc_now() + TICKS;
                 } else {
@@ -741,10 +753,11 @@ fn run(s: Arc<Shared>, opened: mpsc::SyncSender<Result<Format, HRESULT>>) {
         {
             let mut st = Stream::default();
             let mut format = Format::standard();
-            // An empty slot opens once an application takes it, in the standard format.
+            // An empty slot opens once an application takes it, in the standard format; one more
+            // output opens there too, so that it resting or refusing stops no recording.
             let hr = match () {
                 _ if co.is_err() => Err(co),
-                _ if !s.source_alive() => Ok(()),
+                _ if !s.source_alive() || s.one_output() => Ok(()),
                 _ => open_stream(&s, &mut format, true, &mut st).map_err(|e| e.code()),
             };
             let ok = hr.is_ok();
@@ -769,12 +782,12 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// `device`: for a microphone an id from `input_devices`, empty for the default
-    /// input; ignored for the system. An application opens as an empty slot, silence
+    /// `device`: an id from `input_devices`, or for the system from `other_outputs`; empty
+    /// for the default one. An application opens as an empty slot, silence
     /// until `AppSlots` points it at a process.
     pub fn open(source: Sound, device: &str) -> Result<Self, String> {
         let device = device.trim();
-        let mut shared = Shared::new(source, if source == Sound::Microphone { device } else { "" }, 0);
+        let mut shared = Shared::new(source, device, 0);
         let unique = GUID::new().map_or(qpc_now() as u128, |guid| guid.to_u128());
         let url = format!(r"\\.\pipe\unisic-audio-{}-{unique:032x}", std::process::id());
         let setup = unisic_i18n::tr("Could not set up audio recording");
@@ -1072,27 +1085,50 @@ const MAX_LISTED: u32 = 256;
 
 /// Capture-capable inputs as (id, label). Blocking: call it off the UI thread.
 pub fn input_devices() -> Vec<(String, String)> {
+    endpoints(eCapture).into_iter().map(|(id, label, _)| (id, label)).collect()
+}
+
+/// The outputs to record beside the default one, as (id, label): an application can play to
+/// headphones while the default is the speakers. The default is listed too, for when
+/// another becomes the default. Hardware only, as on Linux: what a virtual output plays ends
+/// on a hardware one, and recording both would double it. So with a virtual default, or
+/// with one output, there are none. Blocking.
+pub fn other_outputs() -> Vec<(String, String)> {
+    let default = with_com(|| {
+        // SAFETY: COM is up; the interfaces are dropped before the closure returns.
+        unsafe {
+            let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok().map(|device| endpoint_id(&device))
+        }
+    });
+    super::outputs_beside(&default.unwrap_or_default(), endpoints(eRender))
+}
+
+/// The active endpoints as (id, label, enumerator of the device behind it, "USB").
+fn endpoints(flow: EDataFlow) -> Vec<(String, String, String)> {
     with_com(|| {
         let mut out = Vec::new();
-        // SAFETY: COM is up; the property value is cleared after it is read.
+        // SAFETY: COM is up; the property values are cleared after they are read.
+        let text = |props: &IPropertyStore, key: &PROPERTYKEY| unsafe {
+            let Ok(mut value) = props.GetValue(key) else { return String::new() };
+            let text = if value.Anonymous.Anonymous.vt == VT_LPWSTR { value.Anonymous.Anonymous.Anonymous.pwszVal.to_string().unwrap_or_default() } else { String::new() };
+            let _ = PropVariantClear(&mut value);
+            text
+        };
+        // SAFETY: COM is up; every interface is dropped before the closure returns.
         let _ = unsafe {
             (|| -> windows::core::Result<()> {
                 let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-                let devices = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+                let devices = enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
                 for i in 0..devices.GetCount()?.min(MAX_LISTED) {
                     let Ok(device) = devices.Item(i) else { continue };
                     let id = endpoint_id(&device);
                     if id.is_empty() {
                         continue;
                     }
-                    let mut label = String::new();
-                    if let Ok(mut name) = device.OpenPropertyStore(STGM_READ).and_then(|props| props.GetValue(&PKEY_Device_FriendlyName)) {
-                        if name.Anonymous.Anonymous.vt == VT_LPWSTR {
-                            label = name.Anonymous.Anonymous.Anonymous.pwszVal.to_string().unwrap_or_default();
-                        }
-                        let _ = PropVariantClear(&mut name);
-                    }
-                    out.push((id.clone(), if label.is_empty() { id } else { label }));
+                    let props = device.OpenPropertyStore(STGM_READ).ok();
+                    let [label, bus] = [&PKEY_Device_FriendlyName, &PKEY_Device_EnumeratorName].map(|key| props.as_ref().map(|props| text(props, key)).unwrap_or_default());
+                    out.push((id.clone(), if label.is_empty() { id } else { label }, bus));
                 }
                 Ok(())
             })()

@@ -412,7 +412,10 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
     // of its own with the menu bar above it.
     #[cfg(any(windows, target_os = "macos"))]
     if dev::fake().is_none() {
-        let opened = cx.update(|cx| cx.open_window(options(WindowKind::PopUp, WindowBounds::Windowed(bounds)), build()));
+        // A windowed pop-up on Windows keeps a caption style: its outermost pixels were that
+        // frame, and a drag begun in the corner of the screen moved the overlay.
+        let covering = if cfg!(windows) { WindowBounds::Fullscreen(bounds) } else { WindowBounds::Windowed(bounds) };
+        let opened = cx.update(|cx| cx.open_window(options(WindowKind::PopUp, covering), build()));
         return opened.await.map(Into::into).map_err(|e| format!("{name}: {e}"));
     }
     let fullscreen = dev::fake().is_none();

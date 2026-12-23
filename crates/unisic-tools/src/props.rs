@@ -648,7 +648,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             };
             // The ring enters on the swatch of the colour in use, the first when the picker gave it.
             let entry = palette.iter().chain(&recent).position(|&c| c == color).unwrap_or(0);
-            let roving = Roving { ring: bar.rings.map(|r| &r[1]), entry, name: tr("Stroke color"), hint: tr("Left and right arrows move between the swatches, Space picks one") };
+            let roving = Roving { ring: bar.rings.map(|r| &r[1]), entry, name: tr("Line color"), hint: tr("Left and right arrows move between the swatches, Space picks one") };
             Built { items: vec![group(dots, roving, &flow, dot), opener], title: inspector.then_some((tr("Color"), Some(format!("#{color:06X}")), Some(color))) }
         }
         Cell::WidthSlider => {
@@ -671,7 +671,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let mut items = Vec::new();
             if show_width(props, state.highlight_mode) {
                 let options = WIDTH_SEGMENTS.iter().map(|&(w, label, bar)| (Face::Line(bar), tr(label), Action::Width(w))).collect();
-                items.push(segments("stroke-width", tr("Stroke width"), options, WIDTH_SEGMENTS.iter().position(|s| s.0 == state.width), None, act));
+                items.push(segments("stroke-width", tr("Line thickness"), options, WIDTH_SEGMENTS.iter().position(|s| s.0 == state.width), None, act));
             }
             if props.contains(&Prop::Arrowhead) {
                 items.push(heads());
@@ -681,7 +681,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         Cell::BarStroke => {
             let mut items = Vec::new();
             if show_width(props, state.highlight_mode) {
-                items.push(captioned("stroke-width", tr("Stroke width"), tr("Stroke"), &WIDTH_LABELS, &WIDTHS, state.width, tr("%1 px"), (1, 64), Action::Width));
+                items.push(captioned("stroke-width", tr("Line thickness"), tr("Stroke"), &WIDTH_LABELS, &WIDTHS, state.width, tr("%1 px"), (1, 64), Action::Width));
             }
             if props.contains(&Prop::Arrowhead) {
                 let at = HEADS.iter().position(|&h| h == state.head).unwrap_or(0);

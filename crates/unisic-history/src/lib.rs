@@ -702,6 +702,11 @@ pub fn delete(ids: &[Id]) -> io::Result<Vec<Id>> {
     Ok(removed.iter().map(Entry::id).collect())
 }
 
+/// Moves a file that is no capture, such as a theme, to the trash.
+pub fn trash(file: &Path) -> io::Result<()> {
+    trash::delete(file).map_err(io::Error::other)
+}
+
 /// trashAfterUpload: `file` goes to the trash, never deleted (the link may die, and the
 /// trash then holds the only copy), and its entry keeps the link without it.
 pub fn trash_uploaded(file: &Path) -> io::Result<()> {

@@ -506,6 +506,12 @@ pub fn rejected() -> Vec<String> {
     scan(&themes_dir()).1
 }
 
+/// The file in `dir` of the theme `id`, as [`scan`] names it.
+pub fn file(dir: &Path, id: &str) -> Option<PathBuf> {
+    let stem = id.strip_prefix("custom:")?;
+    theme_files(dir).into_iter().find(|file| file.file_stem().is_some_and(|s| s.to_string_lossy() == stem))
+}
+
 /// What a [`Watch`] saw change.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Change {
@@ -953,6 +959,8 @@ mod tests {
         let (found, rejected) = scan(&dir);
         assert_eq!((found[0].0.as_str(), found[0].1.name.as_str(), rejected.len()), ("custom:my-theme", "My Theme", 0));
         assert_eq!(found[0].1.expand().get(Accent), 0xFFC8ACD6);
+        assert_eq!(file(&dir, "custom:my-theme"), Some(dir.join("my-theme.json")));
+        assert_eq!((file(&dir, "light"), file(&dir, "custom:../my-theme")), (None, None));
         fs::remove_file(dir.join("my-theme.json")).unwrap();
         fs::write(dir.join("mine.json"), "not json").unwrap();
         make_folder(&dir).unwrap();

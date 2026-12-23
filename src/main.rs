@@ -757,10 +757,10 @@ fn cli_output(run: unisic_shell::instance::Run, output: PathBuf, format: String)
 }
 
 fn install_desktop_file() {
-    match unisic_capture::ensure_desktop_file() {
-        Ok(Some(path)) => eprintln!("installed {} (lets KWin take screenshots silently)", path.display()),
+    match unisic_capture::ensure_desktop_file(&unisic_update::stage::launcher(), unisic_shell::replace::wanted()) {
+        Ok(Some(path)) => eprintln!("installed {}", path.display()),
         Ok(None) => {}
-        Err(e) => eprintln!("unisic-gpui: desktop file for KWin capture: {e}"),
+        Err(e) => eprintln!("unisic-gpui: desktop file: {e}"),
     }
 }
 
@@ -773,6 +773,8 @@ struct Main {
     /// The window went to the tray (Ctrl+W, or close to tray): closing the last other
     /// window then leaves the app there. A `--tray-only` start is parked too.
     parked: bool,
+    /// Where the window was last, for the next one: closing to the tray ends it.
+    place: Option<WindowBounds>,
     /// The editor windows open: a closed one can no longer be asked what it was.
     editors: Vec<gpui::WindowId>,
     /// The heap handed back a moment after a window closes; a newer close replaces it.
@@ -937,11 +939,15 @@ fn open_window(start: Page, cx: &mut App) {
         return;
     }
     let history = cx.global::<Main>().history.clone();
-    let bounds = Bounds::centered(None, size(px(1060.), px(700.)), cx);
+    let centered = Bounds::centered(None, size(px(1060.), px(700.)), cx);
+    // On a screen that is still there. A Wayland compositor takes only the size; the place
+    // comes from `keep_window_place` where it runs.
+    let place = cx.global::<Main>().place;
+    let place = place.filter(|p| cx.displays().iter().any(|d| d.bounds().contains(&p.get_bounds().center())));
     let system_decoration = unisic_kit::settings::get(cx).use_system_decoration();
     let window = cx.open_window(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(place.unwrap_or(WindowBounds::Windowed(centered))),
             window_min_size: Some(size(px(880.), px(560.))),
             window_decorations: Some(unisic_kit::chrome::decorations(system_decoration)),
             window_background: unisic_kit::chrome::background(),
@@ -961,6 +967,7 @@ fn open_window(start: Page, cx: &mut App) {
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
+                cx.observe_window_bounds(window, |_, window, cx| cx.global_mut::<Main>().place = Some(window.window_bounds())).detach();
                 let search = cx.new(|cx| kit::TextInput::new(&"search".into(), "", cx));
                 let field = search.read(cx).focus_handle().clone();
                 cx.on_blur(&field, window, Unisic::search_left).detach();
@@ -1110,15 +1117,19 @@ fn main() {
         libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
         libc::mallopt(libc::M_TRIM_THRESHOLD, 8 << 20);
     }
-    // An app opened from Finder gets PATH=/usr/bin:/bin:/usr/sbin:/sbin. The bundle's
-    // Contents/Helpers goes first, for the ffmpeg packed there, Homebrew's folders last; set
-    // before any thread starts.
-    #[cfg(target_os = "macos")]
+    // The folder of the packed ffmpeg goes first: Contents/Helpers of the macOS bundle, the
+    // exe's own on Windows. An app opened from Finder gets PATH=/usr/bin:/bin:/usr/sbin:/sbin,
+    // so Homebrew's folders go last. Set before any thread starts.
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let path = std::env::var_os("PATH").unwrap_or_default();
-        let bundle = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("Helpers")));
-        let brew = ["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from);
-        if let Ok(path) = std::env::join_paths(bundle.into_iter().chain(std::env::split_paths(&path)).chain(brew)) {
+        let packed = std::env::current_exe().ok().and_then(|exe| {
+            let dir = exe.parent()?;
+            if cfg!(windows) { Some(dir.to_owned()) } else { Some(dir.parent()?.join("Helpers")) }
+        });
+        let brew: &[&str] = if cfg!(windows) { &[] } else { &["/opt/homebrew/bin", "/usr/local/bin"] };
+        let dirs = packed.into_iter().chain(std::env::split_paths(&path)).chain(brew.iter().map(Into::into));
+        if let Ok(path) = std::env::join_paths(dirs) {
             // SAFETY: no other thread exists yet to read the environment.
             unsafe { std::env::set_var("PATH", path) };
         }
@@ -1146,6 +1157,10 @@ fn main() {
     // The whole command line is checked before the first side effect: a bad one leaves no trace.
     let recording = cli::records(&args).then(|| page_record::cli::parse(&args)).flatten().map(|request| request.unwrap_or_else(|e| bad(e)));
     let cli = recording.is_none().then(|| cli::parse(&args).unwrap_or_else(|e| bad(e)));
+    #[cfg(target_os = "linux")]
+    if matches!(cli, Some(cli::Cli::Launch(_))) {
+        unisic_shell::replace::run();
+    }
     // Before anything reads or writes this app's settings or history.
     migrate::from_original();
     if let Some(request) = recording {
@@ -1224,7 +1239,12 @@ fn main() {
     unisic_log::install();
     let _panic = unisic_log::PanicGuard;
     // A first run waits on kbuildsycoca6 for a second or two; the window need not.
-    std::thread::spawn(install_desktop_file);
+    std::thread::spawn(|| {
+        install_desktop_file();
+        if let Err(e) = unisic_capture::keep_window_place("Unisic") {
+            eprintln!("unisic-gpui: window place: {e}");
+        }
+    });
     // KeyBinding::new parses without the host OS, so `secondary-` is rejected there.
     macro_rules! cmd {
         ($key:literal) => {
@@ -1235,6 +1255,18 @@ fn main() {
     // A click on the Dock icon while no window is open.
     #[cfg(target_os = "macos")]
     app.on_reopen(|cx| unisic_shell::dispatch(Action::Show, cx));
+    // macOS hands a theme gallery link to the running app, or right after starting it, never
+    // on the command line: Info.plist's CFBundleURLTypes.
+    #[cfg(target_os = "macos")]
+    app.on_open_urls(|urls| {
+        for url in urls {
+            match cli::parse(&[url]) {
+                Ok(cli::Cli::Launch(Command::Theme(id))) => unisic_shell::send(unisic_shell::Event::Theme(id)),
+                Ok(_) => {}
+                Err(e) => eprintln!("unisic-gpui: {e}"),
+            }
+        }
+    });
     app.run(move |cx: &mut App| {
         unisic_kit::settings::init(cx);
         cx.bind_keys([
@@ -1314,6 +1346,7 @@ fn main() {
             window: None,
             opening: false,
             parked: matches!(command, Command::Tray),
+            place: None,
             editors: Vec::new(),
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             trim: None,

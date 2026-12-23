@@ -36,6 +36,7 @@ use unisic_kit::{
 };
 use unisic_ocr::background;
 use unisic_settings::{DEFS, Kind, Settings, filename, themes};
+use unisic_shell::welcome::{COUNTDOWNS, FRAME_RATES, REPLAY_AUTO, REPLAY_LENGTHS};
 use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
 use unisic_update::{Updater, stage::{Install, Kind as InstallKind}};
 
@@ -98,10 +99,9 @@ enum Ctl {
     // Bez karty: objasnienie albo podpis pola (tekst w label, kolor).
     Note(Tint),
     // Pod karta: UShortcutList z HotkeyRow; skroty akcji trzyma unisic_shell. A bound row
-    // is a clip hotkey, with the combo of its clip's length.
+    // is a clip hotkey, with the combo of its clip's length. A game controller's buttons for
+    // the same action (unisic_shell::gamepad) are a second list under the keys.
     Keys(Action),
-    // The same list for the buttons of a game controller (unisic_shell::gamepad).
-    Pad(Action),
     // Przelacznik opcji powloki (unisic_shell::Options), nie lokalny.
     Shell(ShellOpt),
     // Naglowek skrotow (opis, przycisk, uwaga) i karta skrotow pulpitu: rysuje je powloka.
@@ -163,6 +163,8 @@ enum Bind {
     Dest(&'static str),
     // Combo: "Default input" and the microphones pw-dump lists (microphoneSource).
     Mic,
+    // Combo: "Default font" and the installed families; the default is stored empty.
+    Font(&'static str),
     // Combo: "Off" clears the switch (first), any other option sets it and stores its word
     // (one of the ids, after "Off") in the second.
     Gated(&'static str, &'static str, &'static [&'static str]),
@@ -184,11 +186,19 @@ impl Bind {
             Bind::None => None,
             Bind::Theme => Some("themeName"),
             Bind::Mic => Some("microphoneSource"),
-            Bind::Dest(n) | Bind::Gated(_, n, _) => Some(n),
+            Bind::Dest(n) | Bind::Font(n) | Bind::Gated(_, n, _) => Some(n),
             Bind::Both(ns) => ns.first().copied(),
             Bind::Flag(n) | Bind::Ids(n, _) | Bind::Num(n) | Bind::Value(n) | Bind::Index(n) | Bind::Sound(n) => Some(n),
             Bind::Level(n) | Bind::Text(n) | Bind::Color(n) => Some(n),
         }
+    }
+}
+
+// The color settings with a button for any other color after their dots.
+fn more_colors(bind: Bind) -> Option<&'static str> {
+    match bind {
+        Bind::Color(n @ ("cursorHighlightColor" | "watermarkColor")) => Some(n),
+        _ => None,
     }
 }
 
@@ -492,6 +502,11 @@ const fn row(icon: &'static str, label: &'static str, help: &'static str, ctl: C
     Row { icon, label, help, more: false, dim: false, hint: "", ctl, bind: Bind::None, needs: "", live: "", shown: "", adv: false }
 }
 
+// A hotkey row, under the name the action has everywhere.
+const fn chord(icon: &'static str, action: Action, help: &'static str) -> Row {
+    row(icon, action.name(), help, Ctl::Keys(action))
+}
+
 const fn note(text: &'static str) -> Row {
     row("", text, "", Ctl::Note(TEXT_TERTIARY))
 }
@@ -593,10 +608,8 @@ pub struct SettingsPage {
     picker: Option<Picker>,
     // The theme maker, while it is open.
     maker: Option<Maker>,
-    // The community gallery under its row, once opened.
-    gallery: Option<Gallery>,
-    // The gallery theme a unisic://theme link asks to install, until Install or Cancel.
-    linked: Option<String>,
+    // The theme a unisic://theme link asks to install, until Install or Cancel.
+    link: Option<Link>,
     // helpDialog: the title and the text of the row whose "?" was pressed.
     help: Option<(SharedString, SharedString)>,
     // The open help dialog's keyboard: Escape closes it, Tab stays in it.
@@ -615,8 +628,6 @@ pub struct SettingsPage {
     tray_pick: Task<()>,
     // Per pane: its "Advanced" section is open.
     advanced: [bool; 10],
-    // The Clips pane's "More options" are open.
-    clip_slots: bool,
     // The microphones: ids ("" is the default input), and the labels as the combo wants them.
     mics: (Vec<String>, &'static [&'static str]),
     // The upload destinations: names ("" is the active one), and the labels for the combo.
@@ -725,10 +736,10 @@ fn mic_list(mut mics: Vec<(String, String)>, stored: &str, mark: &str) -> (Vec<S
     name_list("Default input", mics)
 }
 
-// " (unavailable)" in the interface's language, cut from an encoder's row: NVENC is the
+// " (unavailable)" in the interface's language, cut from an encoder's row: NVIDIA is the
 // same word in every one.
 fn unavailable_mark() -> &'static str {
-    t("NVENC (unavailable)").strip_prefix("NVENC").unwrap_or_default()
+    t("NVIDIA (unavailable)").strip_prefix("NVIDIA").unwrap_or_default()
 }
 
 // A notification cue is seconds long; a file past this is a mistake and is refused.
@@ -782,7 +793,7 @@ fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str
     let mut out = vec![];
     for (t, pane) in PANES.iter().enumerate().take(tabs()) {
         for (g, grp) in pane.iter().enumerate().filter(|(_, grp)| shown(grp, cx)) {
-            for (i, r) in group_rows(grp, keys_shown(cx)).filter(|(_, r)| holds(r.shown, s)) {
+            for (i, r) in group_rows(grp, keys_shown(cx), s).filter(|(_, r)| holds(r.shown, s)) {
                 let card = !matches!(
                     r.ctl,
                     Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark | Ctl::Labeled(..) | Ctl::Stack(..)
@@ -892,8 +903,7 @@ impl SettingsPage {
             bg_tick: Default::default(),
             picker: None,
             maker: None,
-            gallery: None,
-            linked: None,
+            link: None,
             template: cx.new(|cx| TextInput::new(&"filename-template".into(), &settings::get(cx).filename_template(), cx)),
             notif_preview: cx.new(|_| notif::NotifPreview::new(previews::CARD)),
             dev_record: true,
@@ -901,7 +911,6 @@ impl SettingsPage {
             logo: Default::default(),
             tray_pick: Task::ready(()),
             advanced: [false; 10],
-            clip_slots: false,
             // Unmarked until the microphones have been listed.
             mics: mic_list(vec![], &settings::get(cx).microphone_source(), ""),
             sounds: sound_list(),
@@ -1264,12 +1273,13 @@ impl SettingsPage {
         // Recordings stamp once, so with screenshots off the pattern is theirs.
         let pattern = if s.watermark_enabled() { s.watermark_pattern() } else { "single".to_owned() };
         let (kind, path, opacity, position, level, words) = (s.watermark_type(), s.watermark_image_path(), s.watermark_opacity(), s.watermark_position(), s.watermark_scale(), s.watermark_text());
-        let key = format!("{kind}\n{path}\n{opacity}\n{position}\n{pattern}\n{level}\n{words}\n{size:?}");
+        let (color, font) = (s.watermark_color(), s.watermark_font());
+        let key = format!("{kind}\n{path}\n{opacity}\n{position}\n{pattern}\n{level}\n{words}\n{color}\n{font}\n{size:?}");
         let mut slot = self.stamp.borrow_mut();
         if slot.as_ref().is_none_or(|(was, _)| *was != key) {
             let mut cache = self.logo.borrow_mut();
             let logo = (kind == "image").then(|| watermark::cached_logo(&mut cache, Path::new(&path))).flatten();
-            let mark = watermark::Mark { text: &words, logo, opacity, position: &position, pattern: &pattern, scale: level };
+            let mark = watermark::Mark { text: &words, logo, color: &color, font: &font, opacity, position: &position, pattern: &pattern, scale: level };
             let painted = watermark::preview(size, &mark).map(|picture| {
                 let (w, h) = (picture.width(), picture.height());
                 // The picture is opaque, so premultiplied is straight; BGRA for gpui.
@@ -1289,7 +1299,7 @@ impl SettingsPage {
             .gap(px(SPACING_XS))
             .child(
                 div()
-                    .w_full()
+                    .w(px(w))
                     .h(px(h))
                     .p(px(1.))
                     .rounded(px(RADIUS_M))
@@ -1329,11 +1339,11 @@ impl SettingsPage {
         }
         self.notice = Some(match done {
             Some(Ok(i)) if i.action_disarmed => {
-                ("Settings imported. The program to run after capture was switched off: review it, then switch it on.".into(), false)
+                (tr("Settings imported. The external action is off: check its command, then switch it on").into(), false)
             }
             Some(Ok(_)) => (tr("Settings imported").into(), false),
             Some(Err(why)) => (why, true),
-            None => ("Settings are not loaded".into(), true),
+            None => (tr("Settings are not loaded").into(), true),
         });
         // An import may bring a theme file's name; the list is read again.
         self.themes = theme_list();
@@ -1352,7 +1362,6 @@ impl SettingsPage {
         self.tab = tab;
         let grp = PANES[tab].get(key / 1000 % 1000);
         self.advanced[tab] |= grp.and_then(|g| g.rows.get(key % 1000)).is_some_and(|r| r.adv);
-        self.clip_slots |= grp.is_some_and(|g| folded(tab, g));
         self.pick = None;
         self.query.clear();
         self.searches += 1;
@@ -1495,7 +1504,6 @@ impl SettingsPage {
                     .child(title),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.clip_slots |= this.groups(this.tab, false, cx).get(ix).is_some_and(|(_, g)| folded(this.tab, g));
                 let s = &this.scroll[this.tab];
                 let (Some(item), max) = (s.bounds_for_item(ix), s.max_offset().y) else { return };
                 let y = (item.top() - s.bounds().top() - px(SPACING_S)).clamp(px(0.), max);
@@ -1559,7 +1567,8 @@ impl SettingsPage {
     // The pane's groups with a row outside (or, `adv`, inside) its "Advanced" section, with
     // their index in the pane.
     fn groups(&self, tab: usize, adv: bool, cx: &gpui::App) -> Vec<(usize, &'static Group)> {
-        PANES[tab].iter().enumerate().filter(|(_, g)| shown(g, cx) && g.rows.iter().any(|r| r.adv == adv)).collect()
+        let s = settings::get(cx);
+        PANES[tab].iter().enumerate().filter(|(_, g)| shown(g, cx) && g.rows.iter().any(|r| r.adv == adv && holds(r.shown, s))).collect()
     }
 
     // <details>: the summary line opens the rows under it, in place.
@@ -1606,15 +1615,7 @@ impl SettingsPage {
             .flex_col()
             .gap(px(SPACING_L))
             .pb(px(SPACING_XL))
-            .children(groups.into_iter().map(|(g, grp)| {
-                if !folded(tab, grp) {
-                    return self.group(tab, g, grp, false, window, cx);
-                }
-                let summary = self.details("clip-slots", tr("More options"), self.clip_slots, |this| &mut this.clip_slots, cx);
-                let rows = self.clip_slots.then(|| self.group(tab, g, grp, false, window, cx));
-                // One child of the pane, open or not: the sidebar counts them.
-                div().flex_shrink_0().flex().flex_col().gap(px(SPACING_S)).child(mark(summary, "clip-slots".into())).children(rows)
-            }))
+            .children(groups.into_iter().map(|(g, grp)| self.group(tab, g, grp, false, window, cx)))
             .when(!advanced.is_empty(), |d| {
                 let summary = self.details(("advanced", tab), tr("Advanced"), open, move |this| &mut this.advanced[tab], cx);
                 d.child(
@@ -1633,7 +1634,7 @@ impl SettingsPage {
         let s = settings::get(cx);
         let quiet = !cx.try_global::<Updater>().is_some_and(|up| !up.status.is_empty() || up.available);
         let shown = |r: &Row| r.adv == adv && holds(r.shown, s) && !(matches!(r.ctl, Ctl::Rejected) && self.rejected.is_empty()) && !(matches!(r.ctl, Ctl::Updates) && quiet);
-        let rows: Vec<_> = group_rows(grp, keys_shown(cx)).filter(|(_, r)| shown(r)).collect();
+        let rows: Vec<_> = group_rows(grp, keys_shown(cx), s).filter(|(_, r)| shown(r)).collect();
         div()
             .flex_shrink_0()
             .flex()
@@ -1668,7 +1669,7 @@ impl SettingsPage {
                 let s = settings::get(cx);
                 let look = if s.clip_indicator() { s.clip_indicator_style() } else { String::new() };
                 let corner = if s.clip_status_dot() { s.clip_status_corner() } else { String::new() };
-                return previews::clip_osd(&look, &corner, window).into_any_element();
+                return previews::clip_osd(&look, &corner, settings::int(cx, "instantReplaySeconds"), window).into_any_element();
             }
             Ctl::Banner(text, icon_name) => return banner(key, r, text, icon_name).into_any_element(),
             Ctl::Note(color) => return small_text(t(r.label), color.rgba()).into_any_element(),
@@ -1770,8 +1771,8 @@ impl SettingsPage {
             (_, Bind::Text("filenameTemplate")) => arg(tr("Preview: %1"), &[&s.next_file_name()]).into(),
             _ if r.label == low_spec::LABEL => format!("{summary} {}", low_spec::verdict()).into(),
             (_, Bind::Num(n) | Bind::Index(n)) if let Some(text) = low_spec::limited(cx, n) => text.into(),
-            _ if r.label == "Glass windows" && s.low_spec_mode() => tr("The mode for weaker computers turns glass off.").into(),
-            _ if r.label == "Glass windows" && themes::on_desktop("COSMIC") => {
+            _ if r.label == "See-through windows" && s.low_spec_mode() => tr("The mode for weaker computers turns glass off.").into(),
+            _ if r.label == "See-through windows" && themes::on_desktop("COSMIC") => {
                 tr("Makes window backgrounds see-through. Frosted glass takes the strength set in COSMIC's Appearance settings, where turning it on turns it on here too. Liquid Glass is a clear pane, Custom sets both below.").into()
             }
             _ if r.label == "Include mouse cursor" && !probe("cursor", s) => tr("The plain Screenshot portal cannot include the cursor on this desktop.").into(),
@@ -1781,7 +1782,7 @@ impl SettingsPage {
             }
             (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => t(PADDLE_MISSING).into(),
             _ if r.label == "Instant replay status" && replay_active(cx) => tr("Running: the last moments are kept, ready to save as a clip.").into(),
-            _ if r.label == "Listen to yourself" && !self.monitor_error.is_empty() => arg(tr("Could not play the microphone: %1"), &[&self.monitor_error]).into(),
+            _ if r.label == "Test the microphone" && !self.monitor_error.is_empty() => arg(tr("Could not play the microphone: %1"), &[&self.monitor_error]).into(),
             _ => summary,
         };
         let label = div()
@@ -1819,7 +1820,7 @@ impl SettingsPage {
                 d.child(
                     div()
                         .text_size(px(FONT_S))
-                        .text_color(if warn { rgb(DANGER) } else { TEXT_SECONDARY.rgba() })
+                        .text_color(if warn && r.needs.contains('?') { rgb(DANGER) } else { TEXT_SECONDARY.rgba() })
                         .child(detail),
                 )
             });
@@ -1835,6 +1836,7 @@ impl SettingsPage {
                 .when(!on, |d| d.opacity(0.5))
                 .child(icon(r.icon, 18.))
         });
+        let pad_name = pad_setting(r, s);
         let ctl = self.control(key, r.ctl, r.bind, live, window, cx).map(|c| {
             let d = mark(div().flex_none().child(c), r.bind.setting().unwrap_or(r.label).to_owned());
             if !on {
@@ -1887,8 +1889,8 @@ impl SettingsPage {
             })
             .when(matches!(r.ctl, Ctl::AppAudio), |d| d.child(self.app_audio(key, cx)))
             .when(matches!(r.ctl, Ctl::Tools), |d| d.child(self.tools(cx)))
-            .when(matches!(r.ctl, Ctl::Button("Create theme", ..)), |d| d.children(self.maker.as_ref().map(|m| self.theme_maker(m, cx))))
-            .when(matches!(r.ctl, Ctl::Button("Browse themes", ..)), |d| d.children(self.gallery.as_ref().map(|g| self.gallery(g, cx))))
+            .when(matches!(r.ctl, Ctl::Pair(Ctl::Button("Create theme", ..), _)), |d| d.children(self.maker.as_ref().map(|m| self.theme_maker(m, cx))))
+            .when(matches!(r.ctl, Ctl::Pair(_, Ctl::Button("Browse themes", ..))), |d| d.children(self.link.as_ref().map(|link| self.asked(link, cx))))
             .when_some(
                 match r.ctl {
                     Ctl::Keys(action) => Some(action),
@@ -1913,28 +1915,21 @@ impl SettingsPage {
                         },
                     )
                     .on_modifiers_changed(|e, window, cx| hotkeys::modifiers_changed(&e.modifiers, window, cx));
-                    d.child(l.when(!on, |l| disabled(l, 0.45)))
+                    d.when(keys_shown(cx), |d| d.child(l.when(!on, |l| disabled(l, 0.45))))
                         // Kto trzyma klawisz: w wierszu, nie w powiadomieniu przy starcie.
                         .when_some(conflict, |d, text| d.child(small_text(text, rgb(DANGER))))
-                },
-            )
-            .when_some(
-                match r.ctl {
-                    Ctl::Pad(action) => Some(action),
-                    _ => None,
-                },
-                |d, action| {
-                    let list = unisic_shell::gamepad::setting(action).map_or(String::new(), |name| settings::text(cx, name));
-                    let recording = cx.try_global::<Shell>().and_then(|s| s.gamepad.recording.as_ref()).filter(|r| r.action == action);
-                    let l = shortcut_list(
-                        ("pad", key),
-                        &list,
-                        t(r.label),
-                        recording.map(|r| (&r.focus, r.held.as_str())),
-                        move |window, cx| unisic_shell::gamepad::record(action, window, cx),
-                        move |&i, _, cx| unisic_shell::gamepad::remove(action, i, cx),
-                    );
-                    d.child(l.when(!on, |l| disabled(l, 0.45)))
+                        .when_some(pad_name, |d, name| {
+                            let pad = cx.try_global::<Shell>().and_then(|s| s.gamepad.recording.as_ref()).filter(|r| r.action == action);
+                            let list = shortcut_list(
+                                ("pad", key),
+                                &settings::text(cx, name),
+                                format!("{}. {}", t(r.label), tr("Game controller")),
+                                pad.map(|r| (&r.focus, r.held.as_str())),
+                                move |window, cx| unisic_shell::gamepad::record(action, window, cx),
+                                move |&i, _, cx| unisic_shell::gamepad::remove(action, i, cx),
+                            );
+                            d.child(div().flex().items_center().gap(px(SPACING_S)).child(icon("line-gamepad", 18.).text_color(TEXT_SECONDARY)).child(list.flex_1()))
+                        })
                 },
             )
             // jumpTo: the row a result led to sits a little under the pane's top edge.
@@ -1970,43 +1965,34 @@ impl SettingsPage {
         cx.notify();
     }
 
-    // A unisic://theme link: Appearance, with the gallery showing that theme alone and
-    // Install standing for the user's yes.
+    // A unisic://theme link: Appearance, with the theme it names and Install standing for
+    // the user's yes. A newer link takes the place of one still loading.
     fn open_link(&mut self, cx: &mut Context<Self>) {
         let Some(id) = cx.try_global::<ThemeLink>().and_then(|link| link.0.clone()) else { return };
         cx.set_global(ThemeLink(None));
         self.tab = TABS.iter().position(|(label, _)| *label == "Appearance").unwrap_or(self.tab);
         self.query.clear();
-        self.linked = Some(id);
-        self.open_gallery(cx);
-    }
-
-    // index.json of the gallery, read off the UI thread; a press while it loads waits for it.
-    fn open_gallery(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.gallery, Some(Gallery::Loading)) {
-            return;
-        }
-        self.gallery = Some(Gallery::Loading);
-        cx.notify();
         // A test stays off the network.
-        if cfg!(test) {
-            return;
-        }
-        cx.spawn(async move |this, cx| {
-            let read = cx.background_spawn(async { fetch_gallery() }).await;
-            _ = this.update(cx, |this, cx| {
-                this.gallery = Some(read.map_or_else(Gallery::Failed, Gallery::Ready));
-                cx.notify();
-            });
-        })
-        .detach();
+        let _task = if cfg!(test) {
+            Task::ready(())
+        } else {
+            cx.spawn(async move |this, cx| {
+                let read = cx.background_spawn(async move { fetch_theme(&id) }).await;
+                _ = this.update(cx, |this, cx| {
+                    this.link = Some(read.map_or_else(Link::Failed, Link::Asks));
+                    cx.notify();
+                });
+            })
+        };
+        self.link = Some(Link::Loading { _task });
+        cx.notify();
     }
 
     // Writes the theme to the themes folder and uses it.
     fn install(&mut self, theme: &themes::Shared, cx: &mut Context<Self>) {
         match themes::install(&themes::themes_dir(), theme) {
             Ok(id) => {
-                self.linked = None;
+                self.link = None;
                 settings::update(cx, |s| s.set_theme_name(&id));
                 settings::reload_theme(cx);
                 unisic_shell::toast(arg(t("Theme “%1” installed"), &[&theme.def.name]), cx);
@@ -2016,57 +2002,47 @@ impl SettingsPage {
         cx.notify();
     }
 
-    // The gallery under its row: one line per theme, its colors, who made it, Install.
-    fn gallery(&self, gallery: &Gallery, cx: &mut Context<Self>) -> Div {
+    // Moves the file of the list's theme `ix` to the trash. If it is in use, the default takes over.
+    fn remove_theme(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let (Some(id), Some(&name)) = (self.themes.0.get(ix).cloned(), self.themes.1.get(ix)) else { return };
+        let Some(file) = themes::file(&themes::themes_dir(), &id) else { return settings::reload_theme(cx) };
+        cx.spawn(async move |_, cx| {
+            let path = file.clone();
+            let done = cx.background_spawn(async move { unisic_history::trash(&path) }).await;
+            cx.update(|cx| {
+                if let Err(e) = done {
+                    eprintln!("unisic-gpui: {}: not moved to the trash: {e}", file.display());
+                    return unisic_shell::toast(arg(t("Could not move %1 to trash; the file is still on disk"), &[&file.display()]), cx);
+                }
+                if settings::get(cx).theme_name() == id {
+                    settings::update(cx, |s| s.set_theme_name("unisic"));
+                }
+                settings::reload_theme(cx);
+                unisic_shell::toast(arg(t("Theme “%1” moved to the trash"), &[&name]), cx);
+            });
+        })
+        .detach();
+    }
+
+    // What a link from the website asks for: the theme, Cancel and Install.
+    fn asked(&self, link: &Link, cx: &mut Context<Self>) -> Div {
         let body = div().flex().flex_col().gap(px(SPACING_S)).pt(px(SPACING_S));
-        let list = match gallery {
-            Gallery::Loading => return body.child(small_text(t("Loading the gallery…"), TEXT_SECONDARY.rgba())),
-            Gallery::Failed(e) => return body.child(small_text(arg(t("The gallery could not be loaded: %1"), &[e]), rgb(DANGER))),
-            Gallery::Ready(list) => list,
+        let (body, theme) = match link {
+            Link::Loading { .. } => return body.child(small_text(t("Loading the gallery…"), TEXT_SECONDARY.rgba())),
+            Link::Failed(why) => (body.child(small_text(why.clone(), rgb(DANGER))), None),
+            Link::Asks(theme) => {
+                let by = if theme.author.is_empty() { String::new() } else { arg(t("by %1"), &[&theme.author]) };
+                let ask = small_text(t("A link asks to install this theme. Install it?"), TEXT_SECONDARY.rgba());
+                (body.child(ask).child(mark(theme_line(&theme.def, &by), format!("link.{}", theme.id))), Some(theme.clone()))
+            }
         };
-        let shown: Vec<&themes::Shared> = list.iter().filter(|s| self.linked.as_ref().is_none_or(|id| *id == s.id)).collect();
-        let body = match (&self.linked, shown.is_empty()) {
-            (Some(id), true) => body.child(small_text(arg(t("The theme “%1” is not in the gallery."), &[id]), rgb(DANGER))),
-            (Some(_), false) => body.child(small_text(t("A link asks to install this theme. Install it?"), TEXT_SECONDARY.rgba())),
-            (None, true) => body.child(small_text(t("No themes in the gallery yet."), TEXT_SECONDARY.rgba())),
-            (None, false) => body,
-        };
-        let rows = shown.into_iter().enumerate().map(|(i, theme)| {
-            let colors = theme.def.expand();
-            let strip = div().flex().flex_none().rounded(px(RADIUS_S)).overflow_hidden().border_1().border_color(DIVIDER).children(
-                [themes::Token::Background, themes::Token::Surface, themes::Token::Primary, themes::Token::Accent]
-                    .map(|token| div().size(px(18.)).bg(rgb(colors.get(token) & 0xFF_FFFF))),
-            );
-            let by = if theme.author.is_empty() { String::new() } else { arg(t("by %1"), &[&theme.author]) };
-            let mode = if theme.def.is_dark { t("Dark") } else { t("Light") };
-            let shared = theme.clone();
-            let install = button(("gallery-install", i), t("Install"), "", Variant::Filled, true)
-                .on_click(cx.listener(move |this, _, _, cx| this.install(&shared, cx)));
-            mark(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(SPACING_M))
-                    .child(strip)
-                    .child(div().flex_1().min_w_0().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(theme.def.name.clone()))
-                    .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY.rgba()).child(format!("{by}  {mode}")))
-                    .child(install),
-                format!("gallery.{}", theme.id),
-            )
-        });
-        let body = body.children(rows);
-        match &self.linked {
-            Some(_) => body.child(
-                div().flex().justify_end().child(mark(
-                    div().child(button("gallery-cancel", t("Cancel"), "", Variant::Tonal, true).on_click(cx.listener(|this, _, _, cx| {
-                        this.linked = None;
-                        cx.notify();
-                    }))),
-                    "gallery.cancel".into(),
-                )),
-            ),
-            None => body,
-        }
+        let cancel = button("link-cancel", t("Cancel"), "", Variant::Tonal, true).on_click(cx.listener(|this, _, _, cx| {
+            this.link = None;
+            cx.notify();
+        }));
+        body.child(div().flex().justify_end().gap(px(SPACING_S)).child(mark(div().child(cancel), "link.cancel".into())).children(theme.map(|theme| {
+            button("link-install", t("Install"), "", Variant::Filled, true).on_click(cx.listener(move |this, _, _, cx| this.install(&theme, cx)))
+        })))
     }
 
     // The theme maker opens on the colors of the theme in use.
@@ -2531,7 +2507,7 @@ impl SettingsPage {
 
     // The tiles of "System tray icon": the logo, the app's own, the files in the icons
     // folder (each with a remove button on hover), a file chosen from elsewhere, and "+",
-    // with the logo's colors as dots below. 38 px pictures; the chosen one has the
+    // with the logo's colors as dots below while the logo is chosen. 38 px pictures; the chosen one has the
     // accent ground and a 2 px frame.
     fn tray_tiles(&self, key: usize, cx: &mut Context<Self>) -> Div {
         let chosen = settings::get(cx).tray_icon_path();
@@ -2638,9 +2614,11 @@ impl SettingsPage {
                     .child("+")
                     .on_click(cx.listener(|this, _, _, cx| this.add_tray_icon(cx))),
             );
-        div().flex().flex_col().gap(px(SPACING_S)).child(tiles).child(div().flex().gap(px(SPACING_S)).children(LOGO_COLORS.iter().enumerate().map(|(i, (name, color))| {
-            color_dot_sized(("logo-color", key * 16 + i), *color, logo == Some(i), 20.).on_click(choose(logo_path(name)))
-        })))
+        div().flex().flex_col().gap(px(SPACING_S)).child(tiles).when(logo.is_some(), |d| {
+            d.child(div().flex().gap(px(SPACING_S)).children(LOGO_COLORS.iter().enumerate().map(|(i, (name, color))| {
+                color_dot_sized(("logo-color", key * 16 + i), *color, logo == Some(i), 20.).on_click(choose(logo_path(name)))
+            })))
+        })
     }
 
     // A picture of the icons folder deleted; the tray goes back to the logo if it was the chosen one.
@@ -2701,6 +2679,7 @@ impl SettingsPage {
             Bind::Theme => self.themes.1,
             Bind::Mic => self.mics.1,
             Bind::Dest(_) => self.dests.1,
+            Bind::Font(_) => unisic_tools::props::fonts(cx),
             Bind::Sound(_) => self.sounds.1,
             _ => options,
         };
@@ -2711,6 +2690,10 @@ impl SettingsPage {
             Bind::Index(n) => (int(s, n).max(0) as usize).min(options.len().saturating_sub(1)),
             Bind::Theme => self.themes.0.iter().position(|id| *id == s.theme_name()).unwrap_or(0),
             Bind::Mic => self.mics.0.iter().position(|id| *id == s.microphone_source()).unwrap_or(0),
+            Bind::Font(n) => match text(s, n) {
+                font if font.is_empty() => 0,
+                font => options.iter().skip(1).position(|f| *f == font).map_or(0, |i| i + 1),
+            },
             Bind::Dest(n) => self.dests.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
             Bind::Sound(n) => self.sounds.0.iter().position(|id| *id == text(s, n)).unwrap_or(0),
             Bind::Gated(f, w, ids) => if flag(s, f) { word_at(ids, &text(s, w)) + 1 } else { 0 },
@@ -2718,7 +2701,7 @@ impl SettingsPage {
         };
         // Names a user or a device gave are not text of the interface.
         let ours = move |ix: usize| match bind {
-            Bind::Mic | Bind::Dest(_) | Bind::Ids("uiLanguage", _) => ix == 0,
+            Bind::Mic | Bind::Dest(_) | Bind::Font(_) | Bind::Ids("uiLanguage", _) => ix == 0,
             Bind::Theme => ix < 4,
             Bind::Sound(_) => ix < SOUND.len(),
             _ => true,
@@ -2729,13 +2712,17 @@ impl SettingsPage {
             _ if ours(ix) => t(option),
             _ => option,
         };
-        combo_box(("combo", key), options, at).label(label).on_select(cx.listener(move |this, &ix: &usize, _, cx| {
+        let combo = combo_box(("combo", key), options, at).label(label);
+        // A theme of the themes folder goes from the list it is picked in.
+        let combo = if matches!(bind, Bind::Theme) { combo.removable(4, cx.listener(|this, &ix, _, cx| this.remove_theme(ix, cx))) } else { combo };
+        combo.on_select(cx.listener(move |this, &ix: &usize, _, cx| {
             match bind {
                 // The original ignores a pick of a hardware encoder that cannot be used.
                 Bind::Ids("videoEncoder", _) if !this.encoders[ix] => {}
                 Bind::Ids(n, ids) => set(cx, n, ids.get(ix).copied().unwrap_or_default()),
                 Bind::Num(n) => set(cx, n, number(options[ix])),
                 Bind::Index(n) => set(cx, n, ix as i32),
+                Bind::Font(n) => set(cx, n, if ix == 0 { "" } else { options[ix] }),
                 Bind::Dest(n) => set(cx, n, this.dests.0.get(ix).cloned().unwrap_or_default()),
                 Bind::Sound(n) => set(cx, n, this.sounds.0.get(ix).cloned().unwrap_or_default()),
                 Bind::Gated(f, _, _) if ix == 0 => set(cx, f, false),
@@ -2923,10 +2910,6 @@ impl SettingsPage {
                     .on_click(|_, _, cx| unisic_shell::dispatch(Action::InstantReplay, cx));
                 mark(div().child(b), "replay-save".into()).into_any_element()
             }
-            Ctl::Button("Browse themes", ..) => {
-                let b = button(("button", key), t("Browse themes"), "", Variant::Tonal, true);
-                if matches!(self.gallery, Some(Gallery::Loading)) { disabled(b, 0.4).into_any_element() } else { b.on_click(cx.listener(|this, _, _, cx| this.open_gallery(cx))).into_any_element() }
-            }
             Ctl::Button("Create theme", ..) => {
                 let b = button(("button", key), t("Create theme"), "", Variant::Tonal, true);
                 if self.maker.is_some() { disabled(b, 0.4).into_any_element() } else { b.on_click(cx.listener(|this, _, _, cx| this.open_maker(cx))).into_any_element() }
@@ -2947,12 +2930,13 @@ impl SettingsPage {
             }
             Ctl::Button(text, icon_name, variant, w) => button(("button", key), t(text), icon_name, variant, true)
                 .min_w(px(w))
-                // The two buttons of "Custom themes"; the others wait for their subsystems.
+                // The two buttons of "Themes folder"; the others wait for their subsystems.
                 .when(text == "Refresh", |b| b.on_click(cx.listener(|this, _, _, cx| {
                     audio::forget_tools();
                     this.refresh_mics(cx)
                 })))
                 .when(text == "Reload", |b| b.on_click(|_, _, cx| settings::reload_theme(cx)))
+                .when(text == "Browse themes", |b| b.on_click(|_, _, cx| cx.open_url("https://unisic.app/themes/")))
                 .when(text == "Open folder with icons", |b| {
                     b.on_click(|_, _, cx| {
                         let dir = tray_icons_dir();
@@ -3083,7 +3067,7 @@ impl SettingsPage {
                 }
                 div().relative().w_full().child(field).children(self.var_bar(window, cx)).into_any_element()
             }
-            Ctl::Keys(_) if bind.setting().is_some() => return self.control(key, Ctl::Combo(REPLAY, 0, 130.), bind, live, window, cx),
+            Ctl::Keys(_) if bind.setting().is_some() => return self.control(key, Ctl::Combo(REPLAY_LENGTHS, 0, 130.), bind, live, window, cx),
             // The setting belongs to the first of the two; a sound row's buttons act on it.
             Ctl::Pair(a, b) => div()
                 .flex()
@@ -3123,13 +3107,13 @@ impl SettingsPage {
                             |d, n| d.on_click(move |_, _, cx| set(cx, n, hex.clone())),
                         )
                     }))
-                    // Any colour, not just the five: only the recording halo has it,
-                    // which must contrast with whatever is recorded.
-                    .when(matches!(bind, Bind::Color("cursorHighlightColor")), |d| {
+                    // Any color, not just the dots: the recording halo, which must contrast
+                    // with whatever is recorded, and the watermark, which may be a brand's.
+                    .when_some(more_colors(bind), |d, n| {
                         let more = icon_button(("more-colors", key), "color-picker", 16., false)
                             .size(px(30.))
                             .aria_label(tr("More colors"))
-                            .on_click(cx.listener(|this, _, _, cx| this.open_picker("cursorHighlightColor", cx)));
+                            .on_click(cx.listener(|this, _, _, cx| this.open_picker(n, cx)));
                         d.items_center().child(mark(div().child(more), "moreColors".to_owned()))
                     })
                     .into_any_element()
@@ -3323,11 +3307,28 @@ impl Maker {
     }
 }
 
-// The community gallery: what its index.json gave, or why it gave nothing.
-enum Gallery {
-    Loading,
+// A theme link of the website: its theme being looked up, why that failed, or the theme.
+enum Link {
+    Loading { _task: Task<()> },
     Failed(String),
-    Ready(Vec<themes::Shared>),
+    Asks(themes::Shared),
+}
+
+// The theme a link asks for: its colors, its name, who made it, dark or light.
+fn theme_line(def: &themes::Def, by: &str) -> Div {
+    let colors = def.expand();
+    let strip = div().flex().flex_none().rounded(px(RADIUS_S)).overflow_hidden().border_1().border_color(DIVIDER).children(
+        [themes::Token::Background, themes::Token::Surface, themes::Token::Primary, themes::Token::Accent]
+            .map(|token| div().size(px(18.)).bg(rgb(colors.get(token) & 0xFF_FFFF))),
+    );
+    let mode = if def.is_dark { t("Dark") } else { t("Light") };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(SPACING_M))
+        .child(strip)
+        .child(div().flex_1().min_w_0().truncate().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(def.name.clone()))
+        .child(div().flex_none().text_size(px(FONT_S)).text_color(TEXT_SECONDARY.rgba()).child(format!("{by}  {mode}")))
 }
 
 // The gallery's index, from the unisic-themes repository every Unisic app reads.
@@ -3336,6 +3337,12 @@ const GALLERY_URL: &str = "https://raw.githubusercontent.com/unisic/unisic-theme
 const GALLERY_ENV: &str = "UNISIC_GPUI_THEMES_URL";
 // Some 600 bytes a theme: room for the 500 the page reads.
 const GALLERY_LIMIT: u64 = 1 << 20;
+
+// The gallery's theme `id`, or a sentence on why there is none.
+fn fetch_theme(id: &str) -> Result<themes::Shared, String> {
+    let list = fetch_gallery().map_err(|e| arg(tr("The gallery could not be loaded: %1"), &[&e]))?;
+    list.into_iter().find(|theme| theme.id == id).ok_or_else(|| arg(tr("The theme “%1” is not in the gallery."), &[&id]))
+}
 
 fn fetch_gallery() -> Result<Vec<themes::Shared>, String> {
     let url = std::env::var(GALLERY_ENV).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| GALLERY_URL.to_owned());
@@ -3458,10 +3465,16 @@ fn keys_shown(cx: &gpui::App) -> bool {
     !binder::unavailable(cx) || binder::auto(cx)
 }
 
-/// A group's rows with its hotkey rows only while they can be bound; the rest stay, as
-/// the Clips pane's replay status beside its Save clip row.
-fn group_rows(g: &Group, keys: bool) -> impl Iterator<Item = (usize, &'static Row)> {
-    g.rows.iter().enumerate().filter(move |(_, r)| keys || !hotkey(r))
+/// The setting with the controller buttons of a hotkey row, while controllers are read.
+fn pad_setting(r: &Row, s: &Settings) -> Option<&'static str> {
+    let Ctl::Keys(action) = r.ctl else { return None };
+    unisic_shell::gamepad::setting(action).filter(|_| holds("gamepadEnabled,?gamepad", s))
+}
+
+/// A group's rows with its hotkey rows only while keys, or the controller's buttons, can be
+/// bound; the rest stay, as the Clips pane's replay status beside its Save clip row.
+fn group_rows<'a>(g: &Group, keys: bool, s: &'a Settings) -> impl Iterator<Item = (usize, &'static Row)> + use<'a> {
+    g.rows.iter().enumerate().filter(move |(_, r)| keys || !hotkey(r) || pad_setting(r, s).is_some())
 }
 
 const BG_REMOVAL: &str = "Background removal";
@@ -3543,7 +3556,7 @@ fn small_text(text: impl Into<SharedString>, color: Rgba) -> Div {
 
 const CAPTURE: &[Group] = &[
     Group {
-        title: "Capture behavior",
+        title: "Taking a screenshot",
         rows: &[
             row("line-timer", "Capture delay", "Waits this long before taking the capture.", Ctl::Combo(DELAY, 0, 130.)).more().set(Bind::Value("captureDelayMs")),
             row(
@@ -3555,40 +3568,47 @@ const CAPTURE: &[Group] = &[
             .more().set(Bind::Flag("hideWindowOnCapture")),
             row("line-cursor", "Include mouse cursor", "Draws the mouse pointer into the capture.", Ctl::Switch(false)).more().set(Bind::Flag("includeCursor")).live("?cursor|?dev"),
             row(
-                "line-moon",
-                "Do not disturb while capturing",
-                "Temporarily pauses desktop notifications during captures and recordings.",
-                Ctl::Switch(false),
+                "line-monitor",
+                "What a full screen screenshot includes",
+                "What the full-screen capture takes: every monitor, or the one under the cursor.",
+                Ctl::Combo(MONITORS, 0, 200.),
             )
-            .more().set(Bind::Flag("doNotDisturbWhileCapturing")).needs("?dnd|?dev").hint(os(DND_OFF)),
+            .more().set(Bind::Ids("fullscreenScope", &["workspace", "screen"])),
             row(
                 "line-click",
-                "Capture on release",
-                "Takes the screenshot the moment you release the selection.",
+                "Take the screenshot when the mouse button is released",
+                "Let go of the mouse button and the screenshot is taken at once, with no Enter or double-click.",
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("captureOnRelease")),
             row(
                 "line-rect",
-                "Keep region between captures",
+                "Remember the last selected area",
                 "The selection overlay opens with your last region already selected.",
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("rememberRegion")),
             row(
-                "line-monitor",
-                "Full screen captures",
-                "What the full-screen capture takes: every monitor, or the one under the cursor.",
-                Ctl::Combo(MONITORS, 0, 200.),
+                "line-moon",
+                "Do not disturb while capturing",
+                "Temporarily pauses desktop notifications during captures and recordings.",
+                Ctl::Switch(false),
             )
-            .more().set(Bind::Ids("fullscreenScope", &["workspace", "screen"])).adv(),
+            .more().set(Bind::Flag("doNotDisturbWhileCapturing")).needs("?dnd|?dev").hint(os(DND_OFF)).adv(),
         ],
     },
     Group {
         title: "Capture overlay",
         rows: &[
             row("", "", "", Ctl::OverlayPreview),
-            row("", "Preview mode", "", Ctl::Labeled(PREVIEW_MODES, 0, 200.)),
+            row("", "What the preview shows", "", Ctl::Labeled(PREVIEW_MODES, 0, 200.)),
+            row(
+                "line-magnify",
+                "Show a magnifier while selecting",
+                "A magnifier by the cursor shows the exact pixel you are on.",
+                Ctl::Switch(true),
+            )
+            .more().set(Bind::Flag("pixelLoupe")),
             row(
                 "line-layout",
                 "Toolbar position",
@@ -3596,13 +3616,6 @@ const CAPTURE: &[Group] = &[
                 Ctl::Combo(TOOLBAR_POS, 0, 200.),
             )
             .more().set(Bind::Ids("overlayToolbarPosition", TOOLBAR_POS_IDS)).adv(),
-            row(
-                "line-magnify",
-                "Show a pixel loupe while selecting",
-                "A magnifier by the cursor shows the exact pixel you are on.",
-                Ctl::Switch(true),
-            )
-            .more().set(Bind::Flag("pixelLoupe")),
         ],
     },
     Group {
@@ -3610,48 +3623,52 @@ const CAPTURE: &[Group] = &[
         rows: &[
             row(
                 "line-stamp",
-                "Stamp screenshots",
+                "Add a watermark to screenshots",
                 "Puts the stamp on every new screenshot before it is saved, copied or uploaded.",
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("watermarkEnabled")),
             row(
                 "line-stamp",
-                "Stamp recordings",
+                "Add a watermark to recordings",
                 "Puts the same stamp on every recording, GIF and instant replay clip.",
                 Ctl::Switch(false),
             )
             .more().set(Bind::Flag("replayWatermarkEnabled")),
             row("", "A sample capture, stamped by the same code your screenshots go through.", "", Ctl::Watermark).shown("watermarkEnabled|replayWatermarkEnabled"),
-            row("line-sliders", "Stamp", "", Ctl::Combo(STAMP, 0, 180.)).set(Bind::Ids("watermarkType", STAMP_IDS)).needs("watermarkEnabled|replayWatermarkEnabled"),
-            row("line-text", "Text", "The label stamped onto the capture. In recordings %game% and %date% become the game and the day.", Ctl::Field("Unisic", "", 260.)).set(Bind::Text("watermarkText")).needs("watermarkEnabled|replayWatermarkEnabled").shown("watermarkType!=image"),
-            row("line-image", "Logo image", "Choose a PNG, SVG, JPEG or WebP image.", Ctl::PickImage).set(Bind::Text("watermarkImagePath")).needs("watermarkEnabled|replayWatermarkEnabled").shown("watermarkType=image"),
+            row("line-sliders", "Watermark type", "Words of your own, or a picture such as a logo.", Ctl::Combo(STAMP, 0, 180.)).set(Bind::Ids("watermarkType", STAMP_IDS)).shown("watermarkEnabled|replayWatermarkEnabled"),
+            row("line-text", "Watermark text", "The label stamped onto the capture. In recordings %game% and %date% become the game and the day.", Ctl::Field("Unisic", "", 260.)).set(Bind::Text("watermarkText")).shown("watermarkEnabled|replayWatermarkEnabled,watermarkType!=image"),
+            row("line-palette", "Watermark text color", "Color of the watermark's letters. A thin shadow keeps them readable on any background.", Ctl::Dots(&[0xFFFFFF, 0x000000, 0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 0))
+                .set(Bind::Color("watermarkColor")).shown("watermarkEnabled|replayWatermarkEnabled,watermarkType!=image"),
+            row("line-text", "Watermark text font", "Any font installed on this computer.", Ctl::Combo(&["Default font"], 0, 220.))
+                .set(Bind::Font("watermarkFont")).shown("watermarkEnabled|replayWatermarkEnabled,watermarkType!=image"),
+            row("line-image", "Logo image", "Choose a PNG, SVG, JPEG or WebP image.", Ctl::PickImage).set(Bind::Text("watermarkImagePath")).shown("watermarkEnabled|replayWatermarkEnabled,watermarkType=image"),
             row(
                 "line-pencil",
-                "Pattern",
-                "One stamp, or a ready-made layout that covers the whole capture.",
+                "Watermark arrangement",
+                "One watermark in one place, or several spread over the whole screenshot.",
                 Ctl::Combo(PATTERN, 0, 180.),
             )
-            .more().set(Bind::Ids("watermarkPattern", &["single", "tile", "diagonal", "corners", "band"])).needs("watermarkEnabled"),
+            .more().set(Bind::Ids("watermarkPattern", &["single", "tile", "diagonal", "corners", "band"])).shown("watermarkEnabled"),
             row(
                 "line-position",
-                "Position",
+                "Watermark position",
                 "Corner, center edge, or middle of the image for the watermark.",
                 Ctl::Combo(WATERMARK_POS, 5, 180.),
-            ).set(Bind::Ids("watermarkPosition", WATERMARK_POS_IDS)).needs("watermarkEnabled|replayWatermarkEnabled,watermarkPattern=single|replayWatermarkEnabled"),
+            ).set(Bind::Ids("watermarkPosition", WATERMARK_POS_IDS)).shown("watermarkEnabled|replayWatermarkEnabled,watermarkPattern=single|replayWatermarkEnabled"),
             row(
                 "line-resize",
-                "Size",
-                "How big the stamp is, against the size the pattern picks itself.",
+                "Watermark size",
+                "How big the watermark is. 100% is the usual size for the chosen pattern.",
                 Ctl::Combo(STAMP_SIZE, 3, 120.),
             )
-            .more().set(Bind::Value("watermarkScale")).needs("watermarkEnabled|replayWatermarkEnabled"),
+            .more().set(Bind::Value("watermarkScale")).shown("watermarkEnabled|replayWatermarkEnabled"),
             row(
                 "line-opacity",
-                "Opacity: 75%",
+                "Watermark opacity: 75%",
                 "How strongly the watermark appears over the capture.",
                 Ctl::Slider((75. - 10.) / 90., 200.),
-            ).set(Bind::Level("watermarkOpacity")).needs("watermarkEnabled|replayWatermarkEnabled"),
+            ).set(Bind::Level("watermarkOpacity")).shown("watermarkEnabled|replayWatermarkEnabled"),
         ],
     },
     Group {
@@ -3667,14 +3684,14 @@ const CAPTURE: &[Group] = &[
             row(
                 "line-globe",
                 "Detect languages automatically",
-                "Detects the script and recognizes with the matching language pack.",
+                "Finds out which alphabet the text is in (Latin, Arabic, Chinese) and reads it with the language packs you have for it.",
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("ocrAutoLanguage")).needs("?ocr-tesseract").adv(),
             row(
                 "line-text",
                 "OCR languages",
-                "Tesseract language spec used when recognizing text.",
+                "Languages to look for in the picture, as Tesseract codes: “eng”, or “pol+eng” for two.",
                 Ctl::Field("eng", "eng", 150.),
             )
             .more().set(Bind::Text("ocrLanguages")).needs("?ocr-tesseract,!ocrAutoLanguage").adv(),
@@ -3686,17 +3703,25 @@ const CAPTURE: &[Group] = &[
 const GENERAL: &[Group] = &[
     Group {
         title: "",
-        rows: &[row(
+        rows: &[
+            row(
             "",
             "Support Unisic",
             "Unisic is free and open source. A donation helps fund its development.",
             Ctl::Banner("Donate on Ko-fi", "heart"),
-        )],
+        ),
+        ],
     },
     Group {
-        title: "General",
+        title: "App",
         rows: &[
             row("line-globe", "Language", "Language of the Unisic interface.", Ctl::Combo(LANGUAGE, 0, 180.)).more().set(Bind::Ids("uiLanguage", &["system", "en", "pl", "es", "it", "fr", "ru", "de", "zh_CN"])),
+            row(
+                "line-power",
+                "Start at login (minimized to tray)",
+                "Starts Unisic hidden in the tray when you log in, so hotkeys work right away.",
+                Ctl::Shell(ShellOpt::Autostart),
+            ),
             row(
                 "line-tray",
                 "Closing the window minimizes to tray",
@@ -3705,11 +3730,12 @@ const GENERAL: &[Group] = &[
             )
             .more().set(Bind::Flag("minimizeToTrayOnClose")),
             row(
-                "line-power",
-                "Start at login (minimized to tray)",
-                "Starts Unisic hidden in the tray when you log in, so hotkeys work right away.",
-                Ctl::Shell(ShellOpt::Autostart),
-            ),
+                "line-image",
+                "Clicking a capture opens",
+                "On the card, in History and among the recent captures. A recording goes to the trim window, or to the system's player in place of the floating preview.",
+                Ctl::Combo(CLICK_OPENS, 0, 180.),
+            )
+            .set(Bind::Ids("clickOpens", &["editor", "system", "preview"])),
             row("line-cpu", low_spec::LABEL, low_spec::HELP, Ctl::Switch(false)).more().set(Bind::Flag("lowSpecMode")),
         ],
     },
@@ -3730,13 +3756,6 @@ const GENERAL: &[Group] = &[
             )
             .more().set(Bind::Flag("autoCheckUpdates")).needs("?release,?own-updates").hint("Automatic checks are disabled in dev builds."),
             row(
-                "line-branch",
-                "Update channel",
-                "Which versions to offer: stable releases only, the newest including pre-releases, or test builds.",
-                Ctl::Combo(CHANNEL, if unisic_log::BUILD.is_empty() { 0 } else { 2 }, 160.),
-            )
-            .more().set(Bind::Ids("updateChannel", &["stable", "beta", "test"])).needs("?release,?own-updates"),
-            row(
                 "line-search",
                 "Check now",
                 "Look for a newer version immediately.",
@@ -3744,77 +3763,95 @@ const GENERAL: &[Group] = &[
             )
             .needs("?own-updates"),
             row("", "", "", Ctl::Updates),
+            row(
+                "line-branch",
+                "Update channel",
+                "Which versions to offer: stable releases only, the newest including pre-releases, or test builds.",
+                Ctl::Combo(CHANNEL, if unisic_log::BUILD.is_empty() { 0 } else { 2 }, 160.),
+            )
+            .more().set(Bind::Ids("updateChannel", &["stable", "beta", "test"])).needs("?release,?own-updates").adv(),
+        ],
+    },
+    Group {
+        title: "Discord",
+        rows: &[
+            row(
+                "line-globe",
+                "Show recording and clipping in Discord",
+                "While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.",
+                Ctl::Switch(true),
+            )
+            .set(Bind::Flag("discordPresence")).shown("?discord"),
+            row(
+                "line-eye-off",
+                "Anonymous mode in Discord",
+                "Your profile does not show that you are clipping, nor the game. A screen recording still shows.",
+                Ctl::Switch(false),
+            )
+            .set(Bind::Flag("discordAnonymous")).shown("discordPresence,?discord"),
         ],
     },
     Group {
         title: "Statistics",
-        // The help is the counts, see `stats_text`.
-        rows: &[row("line-chart", "Screenshots taken", "", Ctl::Icons(&["folder-open", "globe"])).more()],
+        rows: &[
+            row("line-chart", "Screenshots taken", "", Ctl::Icons(&["folder-open", "globe"])).more().adv(),
+        ],
     },
     Group {
-        title: "Diagnostics",
+        title: "Troubleshooting",
         rows: &[
             row(
                 "line-check-circle",
                 "System check",
-                "Check that every packaged runtime tool is present.",
+                "Checks that the helper programs Unisic needs are there and names the missing ones.",
                 Ctl::Button("Run system check", "", Variant::Tonal, 0.),
             )
-            .more(),
-            row(
-                "line-sparkle",
-                "Welcome screen",
-                "Reopen the short setup card shown on the first launch.",
-                Ctl::Button("Show welcome screen", "", Variant::Tonal, 0.),
-            )
-            .more(),
+            .more().adv(),
             row(
                 "line-pulse",
-                "Diagnostics",
+                "Copy a report for a bug",
                 "Copy a text summary of your setup for a bug report.",
                 Ctl::Button("Copy diagnostics", "edit-copy", Variant::Tonal, 0.),
             )
-            .more(),
+            .more().adv(),
             row(
                 "line-file-text",
                 "Activity log",
                 "See, filter or copy what Unisic has been doing this run.",
                 Ctl::Icons(&["magnify", "edit-copy", "folder-open"]),
             )
-            .more(),
+            .more().adv(),
+            row(
+                "line-sparkle",
+                "Welcome screen",
+                "Reopen the short setup card shown on the first launch.",
+                Ctl::Button("Show welcome screen", "", Variant::Tonal, 0.),
+            )
+            .more().adv(),
         ],
     },
 ];
 
 const RECORDING: &[Group] = &[
     Group {
-        title: "Recording",
-        rows: &[row(
+        title: "Video and GIF",
+        rows: &[
+            row(
             "line-timer",
             "Countdown before recording",
             "Waits this many seconds before recording starts, showing a 3-2-1 cue.",
-            Ctl::Combo(COUNTDOWN, 0, 120.),
+            Ctl::Combo(COUNTDOWNS, 0, 120.),
         )
-        .more().set(Bind::Value("recordCountdownSec"))],
-    },
-    Group {
-        title: "Video",
-        rows: &[
-            row("line-film", "Video frame rate", "Frames per second for video recordings.", Ctl::Combo(FPS, 1, 130.)).more().set(Bind::Num("videoFps")),
+        .more().set(Bind::Value("recordCountdownSec")),
+            row("line-film", "Video frame rate", "How smooth recorded video is. More frames per second look smoother and make a bigger file.", Ctl::Combo(FRAME_RATES, 1, 130.)).more().set(Bind::Num("videoFps")),
+            row("line-film", "GIF frame rate", "How smooth a GIF is. More frames per second look smoother and make a much bigger file.", Ctl::Combo(FRAME_RATES, 0, 130.)).more().set(Bind::Num("gifFps")),
             row(
-                "line-gauge",
-                "Video quality",
-                "How much detail the encoder keeps, from 0% to 100%.",
-                Ctl::Combo(VIDEO_QUALITY, 2, 120.),
+                "line-timer",
+                "GIF max duration",
+                "Auto-stops GIF recording after this many seconds.",
+                Ctl::Combo(GIF_MAX, 4, 120.),
             )
-            .more().set(Bind::Value("videoQualityPercent")).adv(),
-            row(
-                "line-cpu",
-                "MP4 encoder",
-                "Automatic picks a working hardware encoder; it is much faster than software.",
-                Ctl::Combo(ENCODER, 0, 240.),
-            )
-            .more().set(Bind::Ids("videoEncoder", ENCODER_IDS)).adv(),
+            .more().set(Bind::Value("gifMaxDurationSec")),
             row(
                 "line-info",
                 "WebM is slow to save",
@@ -3822,32 +3859,39 @@ const RECORDING: &[Group] = &[
                 Ctl::None,
             )
             .shown("videoFormat=webm"),
-        ],
-    },
-    Group {
-        title: "GIF",
-        rows: &[
-            row("line-film", "GIF frame rate", "Frames per second sampled into the GIF.", Ctl::Combo(FPS, 0, 130.)).more().set(Bind::Num("gifFps")),
             row(
-                "line-timer",
-                "GIF max duration",
-                "Auto-stops GIF recording after this many seconds. 0 = unlimited.",
-                Ctl::Combo(GIF_MAX, 4, 120.),
+                "line-gauge",
+                "Video quality",
+                "Higher keeps small text sharper and makes a bigger file. 50% suits most recordings.",
+                Ctl::Combo(VIDEO_QUALITY, 2, 120.),
             )
-            .more().set(Bind::Value("gifMaxDurationSec")),
-            row("line-gauge", "GIF quality", "Color fidelity of the generated GIF.", Ctl::Combo(GIF_QUALITY, 2, 180.)).more().set(Bind::Index("gifQuality")).adv(),
+            .more().set(Bind::Value("videoQualityPercent")).adv(),
+            row(
+                "line-cpu",
+                "MP4 encoder",
+                "What compresses the video: the graphics card (faster) or the processor. Automatic picks what works on this computer.",
+                Ctl::Combo(ENCODER, 0, 240.),
+            )
+            .more().set(Bind::Ids("videoEncoder", ENCODER_IDS)).adv(),
+            row("line-gauge", "GIF quality", "How close the colors of a GIF are to the screen. Better takes longer and makes a bigger file.", Ctl::Combo(GIF_QUALITY, 2, 180.)).more().set(Bind::Index("gifQuality")).adv(),
         ],
     },
     Group {
-        title: "Audio",
+        title: "Sound",
         rows: &[
             row(
                 "line-volume",
                 "Record system audio",
-                "Captures what you hear (system output) into video recordings.",
+                "Records the sound the computer plays, such as games, music and calls.",
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("recordSystemAudio")),
+            row(
+                "line-volume",
+                "System audio volume: 100 %",
+                "How loud the system sound is in recordings and clips.",
+                Ctl::Slider(0.5, 200.),
+            ).set(Bind::Level("clipSystemVolume")).shown("clipSystemAudio|recordSystemAudio"),
             row(
                 "line-mic",
                 "Record microphone",
@@ -3857,36 +3901,44 @@ const RECORDING: &[Group] = &[
             .more().set(Bind::Flag("recordMicrophone")),
             row(
                 "line-mic",
-                "Microphone volume: 100 %",
-                "How loud your voice is in recordings and clips, up to 400 %.",
-                Ctl::Slider(0.25, 200.),
-            )
-            .set(Bind::Level("clipMicrophoneVolume")).needs("recordMicrophone").hint("Turn on Record microphone first."),
-            row(
-                "line-mic",
                 "Microphone input",
                 "Which input device the microphone track records from.",
                 Ctl::Pair(&Ctl::Combo(MIC, 0, 170.), &Ctl::Button("Refresh", "", Variant::Tonal, 0.)),
             )
-            .more().set(Bind::Mic),
+            .more().set(Bind::Mic).shown("recordMicrophone|clipMicrophone"),
+            row(
+                "line-mic",
+                "Microphone volume: 100 %",
+                "How loud your voice is in recordings and clips, up to 400 %.",
+                Ctl::Slider(0.25, 200.),
+            )
+            .set(Bind::Level("clipMicrophoneVolume")).shown("recordMicrophone|clipMicrophone"),
+            row(
+                "line-mic",
+                "Test the microphone",
+                "Plays your microphone back at the volume above, so you hear what a clip will record. Use headphones.",
+                Ctl::Button("Listen", "play", Variant::Tonal, 0.),
+            )
+            .more().needs("?mic-monitor").hint("Not available on this system.").shown("recordMicrophone|clipMicrophone"),
             row(
                 "line-window",
-                "Application audio only",
-                "Record only the applications you tick, one or several.",
+                "Record chosen apps",
+                "Adds the sound of the apps you tick. To record only them, turn Record system audio off.",
                 Ctl::AppAudio,
             )
             .more(),
+            note("The volumes, the microphone input and the chosen apps count for clips too."),
             row(
                 "line-layers",
                 "Separate audio tracks",
-                "Writes every source as its own named track instead of mixing them together.",
+                "Keeps the microphone and the other sounds on tracks of their own, so you can change each one's volume later.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("separateAudioTracks")),
+            .more().set(Bind::Flag("separateAudioTracks")).adv(),
         ],
     },
     Group {
-        title: "Overlays in recordings",
+        title: "Shown in recordings",
         rows: &[
             row(
                 "line-cursor",
@@ -3896,9 +3948,9 @@ const RECORDING: &[Group] = &[
             )
             // (metadata and includeCursor) or a dev build, in the form the conditions join.
             .more().set(Bind::Flag("cursorHighlight")).live("?cursor-metadata|?dev,includeCursor|?dev"),
-            row("line-spotlight", "Halo", "The glow drawn under the pointer. Turn it off to keep only the pointer and clicks.", Ctl::Switch(true))
+            row("line-spotlight", "Glow around the cursor", "The glow drawn under the pointer. Turn it off to keep only the pointer and clicks.", Ctl::Switch(true))
                 .set(Bind::Flag("cursorHighlightHalo")).shown("cursorHighlight"),
-            row("line-palette", "Halo color", "Color of the glow drawn under the pointer.", Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 1))
+            row("line-palette", "Glow color", "Color of the glow drawn under the pointer.", Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 1))
                 .set(Bind::Color("cursorHighlightColor")).shown("cursorHighlight,cursorHighlightHalo"),
             row("line-click", "Show a ripple on click", "Draws an expanding ring wherever you click.", Ctl::Switch(true))
                 .set(Bind::Flag("cursorClickRipple")).shown("cursorHighlight").needs("?input").hint(CLICKS_BLOCKED),
@@ -3926,79 +3978,32 @@ const CLIPS: &[Group] = &[
             .needs("?recording"),
             row(
                 "line-bolt",
-                "Start automatically",
+                "Start instant replay automatically",
                 "Keeps recording the screen in the background, ready to save the last moments.",
-                Ctl::Combo(AUTO, 0, 220.),
+                Ctl::Combo(REPLAY_AUTO, 0, 220.),
             )
             .more().set(Bind::Ids("instantReplayAuto", &["off", "launch", "game"])),
-            row("line-timer", "Replay length", "How far back Save clip reaches.", Ctl::Combo(REPLAY, 2, 130.)).more().set(Bind::Value("instantReplaySeconds")),
+            row("line-timer", "Clip length", "How far back Save clip reaches.", Ctl::Combo(REPLAY_LENGTHS, 2, 130.)).more().set(Bind::Value("instantReplaySeconds")),
             row(
                 "line-monitor",
                 "What to record",
-                "Whole screen: the monitor under the pointer. Game window: the game, alone where the desktop allows it.",
+                "Whole screen: everything on the monitor where the mouse is. Game window: only the game, if your system allows it.",
                 Ctl::Combo(SOURCE, 0, 220.),
             )
             .more().set(Bind::Ids("clipSource", &["screen", "window"])),
-            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys(Action::ReplayToggle)),
-            row(
-                "line-save",
-                "Save clip",
-                "Hotkey: save the last moments as a clip. Starts instant replay when it is off.",
-                Ctl::Keys(Action::InstantReplay),
-            ),
-        ],
-    },
-    CLIP_SLOTS,
-    Group {
-        title: "Game controller",
-        rows: &[
-            row(
-                "line-gamepad",
-                PAD_SWITCH,
-                "Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.",
-                Ctl::Switch(true),
-            )
-            .set(Bind::Flag("gamepadEnabled")).needs("?gamepad").hint("Game controllers cannot be read on this system."),
-            row(
-                "line-save",
-                "Controller: save clip",
-                "Buttons held together: save the last moments as a clip. Starts instant replay when it is off.",
-                Ctl::Pad(Action::InstantReplay),
-            )
-            .needs("gamepadEnabled,?gamepad"),
-            row("line-power", "Controller: instant replay on/off", "Buttons held together: start instant replay, or stop it.", Ctl::Pad(Action::ReplayToggle))
-                .needs("gamepadEnabled,?gamepad"),
+            chord("line-power", Action::ReplayToggle, "Hotkey: start instant replay, or stop it."),
+            chord("line-save", Action::InstantReplay, "Hotkey: a clip of what just happened, as long as Clip length. Starts instant replay when it is off."),
         ],
     },
     Group {
         title: "What clips include",
         rows: &[
-            row("line-volume", "Record system audio", "The game's sound, and everything else you hear. Apart from the switch for recordings.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")),
-            row("line-mic", "Record microphone", "Your voice, from the microphone input chosen under Recording.", Ctl::Switch(false)).set(Bind::Flag("clipMicrophone")),
-            row(
-                "line-volume",
-                "System audio volume: 100 %",
-                "How loud the system sound is in recordings and clips.",
-                Ctl::Slider(0.5, 200.),
-            ).set(Bind::Level("clipSystemVolume")).needs("clipSystemAudio|recordSystemAudio").hint("Turn on Record system audio first."),
-            row(
-                "line-mic",
-                "Microphone volume: 100 %",
-                "How loud your voice is in recordings and clips, up to 400 %.",
-                Ctl::Slider(0.25, 200.),
-            )
-            .hint("Turn on Record microphone first.").set(Bind::Level("clipMicrophoneVolume")).needs("clipMicrophone"),
-            row(
-                "line-mic",
-                "Listen to yourself",
-                "Plays your microphone back at the volume above, so you hear what a clip will record. Use headphones.",
-                Ctl::Button("Listen", "play", Variant::Tonal, 0.),
-            )
-            .more().needs("?mic-monitor").hint("Not available on this system."),
+            row("line-volume", "System audio in clips", "The game's sound, and everything else you hear.", Ctl::Switch(true)).set(Bind::Flag("clipSystemAudio")),
+            row("line-mic", "Microphone in clips", "Your voice. The microphone and its volume are set in Recording.", Ctl::Switch(false)).set(Bind::Flag("clipMicrophone")),
             row(
                 "line-keyboard",
-                "Show pressed keys",
-                "The key badge, as in recordings. Off by default: a game clip rarely needs it.",
+                "Pressed keys in clips",
+                "Shows the keys you press at the bottom of the clip.",
                 Ctl::Switch(false),
             ).set(Bind::Flag("clipKeystrokes")).needs("?input").hint(KEYS_BLOCKED),
         ],
@@ -4013,74 +4018,7 @@ const CLIPS: &[Group] = &[
                 "Sends every saved clip to your upload server, even when uploading after capture is off.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("clipUpload")),
-            row(
-                "line-history",
-                "Keep the whole session",
-                "Stopping instant replay saves everything it recorded as one session recording, to cut clips from later on the Clips page.",
-                Ctl::Switch(false),
-            )
-            .more().set(Bind::Flag("clipKeepSession")),
-            row(
-                "line-folder",
-                "Session recordings folder",
-                "The session is written here while it runs, so pick a big drive rather than the system disk. Left empty, it goes to the clips folder.",
-                Ctl::PathRow("", "", "Open"),
-            )
-            .set(Bind::Text("clipSessionDirectory")).shown("clipKeepSession"),
-            row(
-                "line-image",
-                "SteamGridDB API key",
-                "With your own free key, games take their pictures from steamgriddb.com first, which gets each game's name. Left empty, nothing is sent and pictures come from the game launchers on this computer.",
-                Ctl::PathRow("", "API key", "Get a key"),
-            )
-            .set(Bind::Text("steamGridDbKey")),
-            row(
-                "line-image",
-                "Game pictures from Wikipedia",
-                "When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game's name to en.wikipedia.org.",
-                Ctl::Switch(false),
-            )
-            .more().set(Bind::Flag("gameArtWikipedia")),
-        ],
-    },
-    Group {
-        title: "On screen",
-        rows: &[
-            row(
-                "line-bell",
-                "On-screen indicator",
-                "A small sign at the top of the screen when instant replay starts or stops, and when a clip is saving or saved.",
-                Ctl::Combo(INDICATOR, 1, 220.),
-            )
-            .more().set(Bind::Gated("clipIndicator", "clipIndicatorStyle", &["pill", "compact", "dot", "tinted"])),
-            row(
-                "line-record",
-                "Recording dot",
-                "A small red dot stays in a corner of the screen for as long as instant replay records.",
-                Ctl::Combo(CORNER, 0, 220.),
-            )
-            .more().set(Bind::Gated("clipStatusDot", "clipStatusCorner", &["top-left", "top-right", "bottom-left", "bottom-right"])),
-            row("", "", "", Ctl::ClipOsd).shown("clipIndicator|clipStatusDot"),
-            row(
-                "line-globe",
-                "Show recording and clipping in Discord",
-                "While you record the screen or instant replay runs, your Discord profile shows it, with the game you are clipping and for how long. Anyone who can see your profile sees this. Needs the Discord app on this computer.",
-                Ctl::Switch(true),
-            )
-            .set(Bind::Flag("discordPresence")).shown("?discord"),
-            row(
-                "line-eye-off",
-                "Anonymous mode in Discord",
-                "Your profile does not show that you are clipping, nor the game. A screen recording still shows.",
-                Ctl::Switch(false),
-            )
-            .set(Bind::Flag("discordAnonymous")).needs("discordPresence").shown("?discord"),
-        ],
-    },
-    Group {
-        title: "Clip editor",
-        rows: &[
+            .more().set(Bind::Flag("clipUpload")).needs("!uploadAfterCapture").hint("Already on: Upload to the server in After capture uploads clips too."),
             row(
                 "line-cut",
                 "Open saved replays in the clip editor",
@@ -4088,17 +4026,75 @@ const CLIPS: &[Group] = &[
                 Ctl::Switch(false),
             ).set(Bind::Flag("clipOpenReplay")),
             row(
+                "line-history",
+                "Keep the whole session",
+                "Stopping instant replay saves everything it recorded as one session recording, to cut clips from later on the Clips page.",
+                Ctl::Switch(false),
+            )
+            .more().set(Bind::Flag("clipKeepSession")).adv(),
+            row(
+                "line-folder",
+                "Session recordings folder",
+                "The session is written here while it runs, so pick a big drive rather than the system disk. Left empty, it goes to the clips folder.",
+                Ctl::PathRow("", "", "Open"),
+            )
+            .set(Bind::Text("clipSessionDirectory")).shown("clipKeepSession").adv(),
+        ],
+    },
+    Group {
+        title: "On screen",
+        rows: &[
+            row(
+                "line-bell",
+                "Instant replay messages",
+                "A small sign at the top of the screen when instant replay starts or stops, and when a clip is saving or saved.",
+                Ctl::Combo(INDICATOR, 1, 220.),
+            )
+            .more().set(Bind::Gated("clipIndicator", "clipIndicatorStyle", &["pill", "compact", "dot", "tinted"])),
+            row(
+                "line-record",
+                "Dot while instant replay runs",
+                "A small red dot stays in a corner of the screen for as long as instant replay records.",
+                Ctl::Combo(CORNER, 0, 220.),
+            )
+            .more().set(Bind::Gated("clipStatusDot", "clipStatusCorner", &["top-left", "top-right", "bottom-left", "bottom-right"])),
+            row("", "", "", Ctl::ClipOsd).shown("clipIndicator|clipStatusDot"),
+        ],
+    },
+    Group {
+        title: "Clip editor",
+        rows: &[
+            row(
                 "line-crop",
-                "Default frame",
+                "Default aspect ratio",
                 "The frame the trim window starts with. Vertical fits TikTok, Shorts and Reels.",
                 Ctl::Combo(FRAME, 0, 200.),
-            ).set(Bind::Ids("clipAspect", &["original", "16:9", "9:16", "1:1"])),
+            ).set(Bind::Ids("clipAspect", &["original", "16:9", "9:16", "1:1"])).adv(),
             row(
                 "line-resize",
                 "Default clip size",
                 "Scales a saved clip so its shorter side has this many pixels. Never enlarges.",
                 Ctl::Combo(CLIP_SIZE, 0, 200.),
-            ).set(Bind::Num("clipShortSide")),
+            ).set(Bind::Num("clipShortSide")).adv(),
+        ],
+    },
+    Group {
+        title: "Game pictures",
+        rows: &[
+            row(
+                "line-image",
+                "SteamGridDB API key",
+                "With your own free key, games take their pictures from steamgriddb.com first, which gets each game's name. Left empty, nothing is sent and pictures come from the game launchers on this computer.",
+                Ctl::PathRow("", "API key", "Get a key"),
+            )
+            .set(Bind::Text("steamGridDbKey")).adv(),
+            row(
+                "line-image",
+                "Game pictures from Wikipedia",
+                "When no other source has a picture of a game, uses the one from its Wikipedia article. Sends the game's name to en.wikipedia.org.",
+                Ctl::Switch(false),
+            )
+            .more().set(Bind::Flag("gameArtWikipedia")).adv(),
         ],
     },
 ];
@@ -4110,17 +4106,17 @@ const EDITOR: &[Group] = &[
             row("line-layout", "Layout", "How the editor arranges its tools around the image.", Ctl::Combo(LAYOUT, 0, 220.)).more().set(Bind::Ids("editorLayout", &["panels", "top", "bottom", "floating"])),
             row(
                 "line-palette",
-                "Stroke color",
+                "Line color",
                 "Default color for new annotations.",
                 Ctl::Dots(&[0xFF4757, 0xFFD84D, 0x2ED573, 0x1E90FF, 0xC8ACD6], 0),
             )
             .more().set(Bind::Color("editorStrokeColor")),
-            row("line-pen", "Stroke width", "Default line thickness for annotations.", Ctl::Combo(STROKE, 3, 110.)).more().set(Bind::Value("editorStrokeWidth")),
+            row("line-pen", "Line thickness", "Default line thickness for annotations.", Ctl::Combo(STROKE, 3, 110.)).more().set(Bind::Value("editorStrokeWidth")),
             row("line-text", "Text size", "Default font size for the text tool.", Ctl::Combo(TEXT_SIZE, 7, 110.)).more().set(Bind::Value("editorFontSize")),
             row(
                 "line-repeat",
                 "Always start with the defaults",
-                "Colors, stroke width, text style and fill toggles picked while annotating last for that session only.",
+                "Colors, line width, text style and fill you change while drawing are forgotten when you finish. Next time you start from these settings.",
                 Ctl::Switch(false),
             )
             .more().set(Bind::Both(&["editorResetColors", "editorResetTools"])),
@@ -4130,7 +4126,7 @@ const EDITOR: &[Group] = &[
         title: "Editor tools",
         rows: &[
             row("line-pen", "Shown tools", "Click a tool to hide it from the editor and the capture overlay.", Ctl::Tools),
-            row("line-pencil", "Icon style", "Icons of the drawing tools in the editor and on the capture overlay.", Ctl::Combo(ICON_STYLE, 0, 220.)).more().set(Bind::Ids("editorIconStyle", &["custom", "system"])),
+            row("line-pencil", "Icon style", "Whether the drawing tools use Unisic's own icons or the ones from your system.", Ctl::Combo(ICON_STYLE, 0, 220.)).more().set(Bind::Ids("editorIconStyle", &["custom", "system"])).adv(),
         ],
     },
     Group {
@@ -4149,10 +4145,17 @@ const AFTER_CAPTURE: &[Group] = &[
             row(
                 "line-save",
                 "Save to disk automatically",
-                "Saves every capture into your save folder without asking.",
+                "Saves every capture into the folder set below.",
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("autoSave")),
+            row(
+                "line-folder",
+                "Ask where to save",
+                "Prompts for a location for each capture instead of saving straight to the folder.",
+                Ctl::Switch(false),
+            )
+            .more().set(Bind::Flag("askWhereToSave")).needs("autoSave").hint("Turn on Save to disk automatically first."),
             row(
                 "line-clipboard",
                 "Copy image to clipboard",
@@ -4168,19 +4171,6 @@ const AFTER_CAPTURE: &[Group] = &[
             )
             .more().set(Bind::Flag("uploadAfterCapture")),
             row("line-pencil", "Open the editor", "Opens every capture in the annotation editor.", Ctl::Switch(true)).more().set(Bind::Flag("openEditor")),
-        ],
-    },
-    Group {
-        title: "Run a program",
-        rows: &[
-            row(
-                "line-terminal",
-                "Command",
-                "Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.",
-                Ctl::Field("", "program $input $output", 420.),
-            )
-            .more().set(Bind::Text("externalActionCommand")).adv(),
-            row("line-bolt", "Run after capture", "Runs the command above after every capture.", Ctl::Switch(false)).set(Bind::Flag("externalActionEnabled")).live("externalActionCommand").adv(),
         ],
     },
     Group {
@@ -4213,11 +4203,11 @@ const AFTER_CAPTURE: &[Group] = &[
                 "After a capture or recording uploads on its own, its local file goes to the trash.",
                 Ctl::Switch(false),
             )
-            .more().set(Bind::Flag("afterUploadTrashFile")),
+            .more().set(Bind::Flag("afterUploadTrashFile")).adv(),
         ],
     },
     Group {
-        title: "Storage & file naming",
+        title: "Files and folders",
         rows: &[
             row("line-folder", "Screenshots folder", "Where screenshots are saved.", Ctl::PathRow("~/Pictures/Unisic", "", "Open")).set(Bind::Text("saveDirectory")),
             row("line-film", "Recordings folder", "Where videos and GIFs are saved.", Ctl::PathRow("~/Videos/Unisic", "", "Open")).set(Bind::Text("videoSaveDirectory")),
@@ -4231,32 +4221,11 @@ const AFTER_CAPTURE: &[Group] = &[
             row(
                 "line-gauge",
                 "Quality (JPEG/WebP/GIF): 90",
-                "Compression quality for lossy formats.",
+                "Lower makes smaller files with a worse picture. PNG always keeps full quality.",
                 Ctl::Slider((90. - 10.) / 90., 200.),
             )
-            .more().set(Bind::Level("imageQuality")),
+            .more().set(Bind::Level("imageQuality")).shown("imageFormat!=png|uploadFormat=jpg|uploadFormat=webp|uploadFormat=gif"),
             row("line-text", "File name", "", Ctl::Field("Unisic_%date%_%time%", "", 420.)).more().set(Bind::Text("filenameTemplate")).adv(),
-            row(
-                "line-folder",
-                "Open file after saving",
-                "Opens each capture in your image viewer after saving.",
-                Ctl::Switch(false),
-            )
-            .more().set(Bind::Flag("openAfterSave")),
-            row(
-                "line-image",
-                "Clicking a capture opens",
-                "On the card, in History and among the recent captures. A recording goes to the trim window, or to the system's player in place of the floating preview.",
-                Ctl::Combo(CLICK_OPENS, 0, 180.),
-            )
-            .set(Bind::Ids("clickOpens", &["editor", "system", "preview"])),
-            row(
-                "line-folder",
-                "Ask where to save",
-                "Prompts for a location for each capture instead of saving straight to the folder.",
-                Ctl::Switch(false),
-            )
-            .more().set(Bind::Flag("askWhereToSave")),
             row(
                 "line-calendar",
                 "Date subfolders",
@@ -4265,102 +4234,120 @@ const AFTER_CAPTURE: &[Group] = &[
             )
             .more().set(Bind::Flag("dateSubfolders")).adv(),
             row(
+                "line-folder",
+                "Open file after saving",
+                "Opens each capture in your image viewer after saving.",
+                Ctl::Switch(false),
+            )
+            .more().set(Bind::Flag("openAfterSave")).adv(),
+            row(
                 "line-shield",
-                "Strip image metadata",
-                "Removes text, DPI and description metadata from saved files.",
+                "Remove hidden data from saved images",
+                "Saves files without the hidden details a picture can carry, such as a description, comments or DPI.",
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("stripMetadata")).adv(),
         ],
     },
     Group {
-        title: "Upload from a folder",
-        rows: &[row(
-            "line-folder",
-            "Watched folder",
-            "Uploads every new file that lands in this folder. Empty is off.",
-            Ctl::Field("", "No folder", 420.),
-        )
-        .more().set(Bind::Text("watchFolder")), warning("This is not a folder, so nothing is watched.", "watchFolder,!?watch-folder")],
-    },
-    Group {
-        title: "Image conversion",
+        title: "Uploading",
         rows: &[
             row(
                 "line-upload",
                 "Upload format",
-                "Format for uploaded pictures, independent of what lands on disk.",
+                "Pictures are converted to this format when uploaded. The file on your disk stays as it is.",
                 Ctl::Combo(UPLOAD_FORMAT, 0, 180.),
             )
-            .more().set(Bind::Ids("uploadFormat", &["", "png", "jpg", "webp", "gif"])),
+            .more().set(Bind::Ids("uploadFormat", &["", "png", "jpg", "webp", "gif"])).adv(),
+            row(
+            "line-folder",
+            "Upload new files from this folder",
+            "Uploads every new file that lands in this folder. Empty is off.",
+            Ctl::Field("", "No folder", 420.),
+        )
+        .more().set(Bind::Text("watchFolder")).adv(),
+            warning("This is not a folder, so nothing is watched.", "watchFolder,!?watch-folder").adv(),
+        ],
+    },
+    Group {
+        title: "Run a program",
+        rows: &[
+            row(
+                "line-terminal",
+                "Program to run after a capture",
+                "Runs after each capture, without a shell, and is stopped after two minutes. $input is the capture file, $output an optional result file.",
+                Ctl::Field("", "program $input $output", 420.),
+            )
+            .more().set(Bind::Text("externalActionCommand")).adv(),
+            row("line-bolt", "Run this program", "Runs the program above after every capture.", Ctl::Switch(false)).set(Bind::Flag("externalActionEnabled")).live("externalActionCommand").adv(),
         ],
     },
 ];
 
 const NOTIFICATIONS: &[Group] = &[
     Group {
-        title: "Notifications",
+        title: "On screen",
         rows: &[
-            row("", "", "", Ctl::NotifPreview).shown("showCapturePopup,?custom-card"),
-            note("Click a button on the preview to hide it from the card.").shown("showCapturePopup,?custom-card"),
             row("line-bell", "Show notifications", "Master switch for all app notifications.", Ctl::Switch(true))
             .more().set(Bind::Flag("showNotifications")).needs("?notifier").hint("This desktop has no notification service and does not let Unisic draw its own card, so no notification can be shown."),
             row(
                 "line-card",
-                "Show Unisic's own card",
-                "Draws capture notifications as Unisic's own themed card.",
+                "Show a card with buttons after a capture",
+                "Off, an ordinary system notification appears instead.",
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("showCapturePopup")).needs("showNotifications,?custom-card").hint("This desktop does not let Unisic draw its own card, so the system's notifications are used instead."),
+            row("", "", "", Ctl::NotifPreview).shown("showNotifications,showCapturePopup,?custom-card"),
+            note("Click a button on the preview to hide it from the card.").shown("showNotifications,showCapturePopup,?custom-card"),
             row(
                 "line-palette",
                 "Notification style",
                 "How the capture card looks, from full card to tiny pill.",
                 Ctl::Combo(CARD, 0, 180.),
             )
-            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showCapturePopup").needs("?custom-card").hint("Only Unisic's own card has styles; the system draws its notifications itself."),
+            .more().set(Bind::Ids("capturePopupStyle", &["casual", "compact", "small", "minimal", "thumbnail"])).shown("showNotifications,showCapturePopup").needs("?custom-card").hint("Only Unisic's own card has styles; the system draws its notifications itself."),
             row(
                 "line-position",
                 "Notification position",
                 "Screen corner where the capture card appears.",
                 Ctl::Combo(POPUP_POS, 5, 180.),
             )
-            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showCapturePopup").needs("?custom-card").hint("The system places its notifications itself."),
+            .more().set(Bind::Ids("capturePopupPosition", &["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"])).shown("showNotifications,showCapturePopup").needs("?custom-card").hint("The system places its notifications itself."),
+            row(
+                "line-timer",
+                "Hide after",
+                "How long the capture card stays on screen.",
+                Ctl::Combo(HIDE_AFTER, 3, 120.),
+            )
+            .more().set(Bind::Value("capturePopupDurationSec")).shown("showNotifications,showCapturePopup"),
+            row(
+                "line-moon",
+                "Hide during fullscreen and Do Not Disturb",
+                "No card appears after a capture while an app fills the screen or Do Not Disturb is on.",
+                Ctl::Switch(false),
+            )
+            .more().set(Bind::Flag("muteOnFullscreen")).shown("showNotifications,showCapturePopup"),
             row(
                 "line-monitor",
                 "Notification screen",
                 "The screen the capture card appears on.",
                 Ctl::Combo(POPUP_SCREEN, 0, 180.),
             )
-            .set(Bind::Ids("capturePopupScreen", &["pointer", "primary"])).shown("showCapturePopup").needs("?custom-card").hint("The system places its notifications itself."),
+            .set(Bind::Ids("capturePopupScreen", &["pointer", "primary"])).shown("showNotifications,showCapturePopup").needs("?custom-card").hint("The system places its notifications itself.").adv(),
             row(
                 "line-ruler",
                 "Distance from the screen edge",
                 "Gap between the capture card and the edge of the screen.",
                 Ctl::Combo(EDGE, 1, 120.),
             )
-            .more().set(Bind::Value("capturePopupMargin")).shown("showCapturePopup"),
+            .more().set(Bind::Value("capturePopupMargin")).shown("showNotifications,showCapturePopup").adv(),
             row(
                 "line-position",
                 "Ignore the Dock",
                 "Measures the distance from the bottom of the screen instead of the top of the Dock, so the card may cover the Dock.",
                 Ctl::Switch(false),
             )
-            .set(Bind::Flag("capturePopupOverDock")).shown("showCapturePopup,?macos"),
-            row(
-                "line-timer",
-                "Hide after",
-                "How long the capture card stays on screen. 0 keeps it open.",
-                Ctl::Combo(HIDE_AFTER, 3, 120.),
-            )
-            .more().set(Bind::Value("capturePopupDurationSec")).shown("showCapturePopup"),
-            row(
-                "line-moon",
-                "Hide during fullscreen and Do Not Disturb",
-                "Mutes capture cards while a fullscreen app or DND is active.",
-                Ctl::Switch(false),
-            )
-            .more().set(Bind::Flag("muteOnFullscreen")).shown("showCapturePopup"),
+            .set(Bind::Flag("capturePopupOverDock")).shown("showNotifications,showCapturePopup,?macos").adv(),
         ],
     },
     Group {
@@ -4368,18 +4355,11 @@ const NOTIFICATIONS: &[Group] = &[
         rows: &[
             row(
                 "line-music",
-                "Capture sound",
+                "Screenshot sound",
                 "Plays a short sound when a screenshot is taken.",
                 Ctl::Pair(&Ctl::Combo(SOUND, 1, 160.), SOUND_BUTTONS),
             )
             .more().set(Bind::Sound("captureSound")),
-            row(
-                "line-music",
-                "Recording sound",
-                "Plays a short sound when a recording or GIF is finished.",
-                Ctl::Pair(&Ctl::Combo(SOUND, 4, 160.), SOUND_BUTTONS),
-            )
-            .more().set(Bind::Sound("recordingSound")),
             row(
                 "line-music",
                 "Recording start sound",
@@ -4387,6 +4367,13 @@ const NOTIFICATIONS: &[Group] = &[
                 Ctl::Pair(&Ctl::Combo(SOUND, 3, 160.), SOUND_BUTTONS),
             )
             .more().set(Bind::Sound("recordStartSound")),
+            row(
+                "line-music",
+                "Recording finished sound",
+                "Plays a short sound when a recording or GIF is finished.",
+                Ctl::Pair(&Ctl::Combo(SOUND, 4, 160.), SOUND_BUTTONS),
+            )
+            .more().set(Bind::Sound("recordingSound")),
             row(
                 "line-volume",
                 "Sound volume: 75 %",
@@ -4401,48 +4388,35 @@ const NOTIFICATIONS: &[Group] = &[
 
 const APPEARANCE: &[Group] = &[
     Group {
-        title: "Appearance",
+        title: "Theme",
         rows: &[
             row("line-palette", "Theme", "Colors of the whole app. System follows your desktop's light or dark mode and accent color.", Ctl::Combo(THEME, 0, 220.)).more().set(Bind::Theme),
             row(
+                "line-eyedropper",
+                "More themes",
+                "Make your own and watch the app change as you pick colors, or get one other people made on unisic.app.",
+                Ctl::Pair(&Ctl::Button("Create theme", "", Variant::Tonal, 0.), &Ctl::Button("Browse themes", "", Variant::Tonal, 0.)),
+            ),
+            row("", "", "", Ctl::Rejected),
+            row(
                 "line-folder",
-                "Custom themes",
-                "Put .json theme files in the themes folder. They show up in the list above and reload while you edit them.",
+                "Themes folder",
+                "Put .json theme files in it. They show up in the Theme list and reload while you edit them.",
                 Ctl::Pair(
                     &Ctl::Button("Open themes folder", "", Variant::Tonal, 0.),
                     &Ctl::Button("Reload", "", Variant::Tonal, 0.),
                 ),
             )
-            .more(),
-            row(
-                "line-eyedropper",
-                "Make a theme",
-                "Pick the colors of your own theme and see them on the whole app as you go. It is saved to the themes folder.",
-                Ctl::Button("Create theme", "", Variant::Tonal, 0.),
-            ),
-            row(
-                "line-globe",
-                "Community themes",
-                "Themes other people made and shared. Install puts one in the themes folder and uses it.",
-                Ctl::Button("Browse themes", "", Variant::Tonal, 0.),
-            ),
-            row("", "", "", Ctl::Rejected),
+            .more().adv(),
         ],
     },
     Group {
-        title: "Window decoration",
+        title: "App windows",
         rows: &[
             row(
                 "line-window",
-                "Use system window decoration",
-                "On: the desktop's own title bar and borders. Off: Unisic draws its own title bar in the app's colors.",
-                Ctl::Switch(false),
-            )
-            .more().set(Bind::Flag("useSystemDecoration")).shown("?decorations"),
-            row(
-                "line-window",
-                "Glass windows",
-                "Makes window backgrounds see-through. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.",
+                "See-through windows",
+                "What is behind a window shows through it. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.",
                 Ctl::Combo(GLASS, 0, 200.),
             )
             .more().set(Bind::Gated("windowGlass", "glassStyle", &["frosted", "liquid", "custom"])).needs("?glass,!lowSpecMode").hint("This desktop cannot blur what is behind a window."),
@@ -4455,11 +4429,19 @@ const APPEARANCE: &[Group] = &[
             .set(Bind::Level("glassOpacity")).needs("?glass,!lowSpecMode").shown("windowGlass,glassStyle=custom"),
             row("line-blur", "Blur behind", "Blurs what shows through the glass. Off, it stays sharp.", Ctl::Switch(true))
                 .set(Bind::Flag("glassBlur")).needs("?glass,!lowSpecMode").shown("windowGlass,glassStyle=custom"),
+            row(
+                "line-window",
+                "Use system window decoration",
+                "On: the desktop's own title bar and borders. Off: Unisic draws its own title bar in the app's colors.",
+                Ctl::Switch(false),
+            )
+            .more().set(Bind::Flag("useSystemDecoration")).shown("?decorations").adv(),
         ],
     },
     Group {
         title: "System tray icon",
-        rows: &[row(
+        rows: &[
+            row(
             "",
             "",
             "",
@@ -4472,14 +4454,15 @@ const APPEARANCE: &[Group] = &[
                 SPACING_M,
             ),
         ),
-        row("line-square", "Minimal Dock icon", "Shows the aperture alone in the Dock, without its tile.", Ctl::Switch(false))
-            .set(Bind::Flag("dockIconMinimal")).shown("?macos")],
+            row("line-square", "Minimal Dock icon", "The Dock shows only the round symbol of the icon, without the square behind it.", Ctl::Switch(false))
+            .set(Bind::Flag("dockIconMinimal")).shown("?macos"),
+        ],
     },
     Group {
         title: "System tray menu",
         rows: &[
-            note("Choose which entries the tray menu shows. Open Unisic and Quit always stay."),
-            row("", "", "", Ctl::TrayMenu),
+            note("Choose which entries the tray menu shows. Open Unisic and Quit always stay.").adv(),
+            row("", "", "", Ctl::TrayMenu).adv(),
         ],
     },
 ];
@@ -4603,30 +4586,24 @@ fn smoke_test(key: usize, scroll: &ScrollHandle) -> Div {
         })
 }
 
-// The clip hotkeys, each with the length of the clips it saves; the Clips and Hotkeys
-// panes both list them, Clips under "More options".
+// The clip hotkeys, each with the length of the clips it saves.
 const CLIP_SLOTS: Group = Group {
     title: "Clips of other lengths",
     rows: &[
-        slot(0, "Save clip (length 1)", "clipLength1"),
-        slot(1, "Save clip (length 2)", "clipLength2"),
-        slot(2, "Save clip (length 3)", "clipLength3"),
-        slot(3, "Save clip (length 4)", "clipLength4"),
+        slot(0, "clipLength1"),
+        slot(1, "clipLength2"),
+        slot(2, "clipLength3"),
+        slot(3, "clipLength4"),
     ],
 };
 
-// The group is behind a "More options" line in this pane.
-fn folded(tab: usize, grp: &Group) -> bool {
-    TABS[tab].0 == "Clips" && grp.title == CLIP_SLOTS.title
-}
-
-const fn slot(n: u8, label: &'static str, length: &'static str) -> Row {
-    row("line-save", label, "Hotkey: save a clip of this length. Instant replay keeps as much as the longest one in use needs.", Ctl::Keys(Action::Clip(n))).set(Bind::Value(length))
+const fn slot(n: u8, length: &'static str) -> Row {
+    chord("line-save", Action::Clip(n), "Hotkey: save a clip of the length picked here. Instant replay keeps enough footage for the longest one.").set(Bind::Value(length)).adv()
 }
 
 const HOTKEYS: &[Group] = &[
     Group {
-        title: "Global hotkeys",
+        title: "Hotkeys that work in every app",
         rows: &[
             row("", "", "", Ctl::HotkeyHead),
         ],
@@ -4634,130 +4611,72 @@ const HOTKEYS: &[Group] = &[
     Group {
         title: "Screenshots",
         rows: &[
-            row("line-monitor", "Full screen", "Hotkey: capture the full screen.", Ctl::Keys(Action::CaptureFullscreen)).more(),
-            row("line-rect", "Region", "Hotkey: capture a selected region.", Ctl::Keys(Action::CaptureRegion)).more(),
-            row(
-                "line-scroll",
-                "Scrolling region",
-                "Hotkey: capture a scrolling region (long screenshot).",
-                Ctl::Keys(Action::CaptureScroll),
-            )
+            chord("line-monitor", Action::CaptureFullscreen, "Hotkey: all monitors in one picture. “What a full screen screenshot includes” in Capture can change it to only the monitor with the mouse.").more(),
+            chord("line-rect", Action::CaptureRegion, "Hotkey: draw a rectangle on the screen, and that part becomes a picture.").more(),
+            chord("line-scroll", Action::CaptureScroll, "Hotkey: select an area and scroll. Everything you scroll past becomes one long picture.")
             .more(),
-            row("line-window", "Window", "Hotkey: capture a single window.", Ctl::Keys(Action::CaptureWindow)).more(),
-            row(
-                "line-text-scan",
-                "OCR region (copy text)",
-                "Hotkey: select a region, its text lands in the clipboard.",
-                Ctl::Keys(Action::OcrRegion),
-            )
+            chord("line-window", Action::CaptureWindow, "Hotkey: only the window you are using, without the rest of the desktop."),
+            chord("line-text-scan", Action::OcrRegion, "Hotkey: select a region, its text lands in the clipboard.")
             .more(),
-            row(
-                "line-copy",
-                "Copy last capture",
-                "Hotkey: puts the most recent screenshot back on the clipboard.",
-                Ctl::Keys(Action::CopyLast),
-            ),
-            row(
-                "line-ruler",
-                "Measure",
-                "Hotkey: select a region and measure distances and angles in it.",
-                Ctl::Keys(Action::Measure),
-            ),
+            chord("line-copy", Action::CopyLast, "Hotkey: puts the most recent screenshot back on the clipboard."),
+            chord("line-ruler", Action::Measure, "Hotkey: select a region and measure distances and angles in it."),
         ],
     },
     Group {
         title: "Recording",
         rows: &[
-            row("line-record", "Video start/stop", "Hotkey: toggle video recording.", Ctl::Keys(Action::RecordVideo)).more(),
-            row("line-film", "GIF start/stop", "Hotkey: toggle GIF recording.", Ctl::Keys(Action::RecordGif)).more(),
-            row(
-                "line-monitor",
-                "Video of the full screen",
-                "Hotkey: start or stop a video of the whole screen.",
-                Ctl::Keys(Action::RecordScreen),
-            ),
-            row(
-                "line-monitor",
-                "GIF of the full screen",
-                "Hotkey: start or stop a GIF of the whole screen.",
-                Ctl::Keys(Action::GifScreen),
-            ),
-            row(
-                "line-window",
-                "Video of a window",
-                os(WINDOW_VIDEO),
-                Ctl::Keys(Action::RecordWindow),
-            )
+            chord("line-record", Action::RecordVideo, "Hotkey: select an area and it is recorded. Press again to stop.").more(),
+            chord("line-film", Action::RecordGif, "Hotkey: select an area and it is recorded as a GIF. Press again to stop.").more(),
+            chord("line-monitor", Action::RecordScreen, "Hotkey: start or stop a video of the monitor with the mouse."),
+            chord("line-monitor", Action::GifScreen, "Hotkey: start or stop a GIF of the monitor with the mouse."),
+            chord("line-window", Action::RecordWindow, os(WINDOW_VIDEO))
             .needs("?window-source").hint("Recording one window needs the desktop's window picker, which this session does not have."),
-            row(
-                "line-pause",
-                "Pause or resume recording",
-                "Hotkey: pause the running recording, or resume it.",
-                Ctl::Keys(Action::PauseRecording),
-            ),
+            chord("line-pause", Action::PauseRecording, "Hotkey: pause the running recording, or resume it."),
         ],
     },
     Group {
         title: "Clips",
         rows: &[
-            row(
-                "line-save",
-                "Save clip",
-                "Hotkey: save the last moments as a clip. Starts instant replay when it is off.",
-                Ctl::Keys(Action::InstantReplay),
-            )
+            chord("line-save", Action::InstantReplay, "Hotkey: a clip of what just happened, as long as Clip length. Starts instant replay when it is off.")
             .more(),
-            row("line-power", "Instant replay on/off", "Hotkey: start instant replay, or stop it.", Ctl::Keys(Action::ReplayToggle)),
+            chord("line-power", Action::ReplayToggle, "Hotkey: start instant replay, or stop it."),
+            chord("line-cut", Action::TrimVideo, "Hotkey: pick a recording and cut it in the clip editor."),
             row(
-                "line-cut",
-                "Open in the clip editor",
-                "Hotkey: pick a recording and cut it in the clip editor.",
-                Ctl::Keys(Action::TrimVideo),
-            ),
+                "line-gamepad",
+                PAD_SWITCH,
+                "Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.",
+                Ctl::Switch(true),
+            )
+            .more().set(Bind::Flag("gamepadEnabled")).needs("?gamepad").hint("Game controllers cannot be read on this system."),
         ],
     },
     CLIP_SLOTS,
     Group {
         title: "Files and sharing",
         rows: &[
-            row(
-                "line-pencil",
-                "Edit an image",
-                "Hotkey: pick an image file and open it in the editor.",
-                Ctl::Keys(Action::EditImage),
-            ),
-            row("line-upload", "Upload a file", "Hotkey: pick any file and upload it.", Ctl::Keys(Action::UploadFile)),
-            row(
-                "line-clipboard",
-                "Upload clipboard",
-                "Hotkey: upload the copied file, image or text.",
-                Ctl::Keys(Action::UploadClipboard),
-            ),
-            row(
-                "line-qr",
-                "QR code of copied text",
-                "Hotkey: show the copied text as a QR code.",
-                Ctl::Keys(Action::QrClipboard),
-            ),
+            chord("line-pencil", Action::EditImage, "Hotkey: pick an image file and open it in the editor."),
+            chord("line-upload", Action::UploadFile, "Hotkey: pick any file and upload it."),
+            chord("line-clipboard", Action::UploadClipboard, "Hotkey: upload the copied file, image or text."),
+            chord("line-qr", Action::QrClipboard, "Hotkey: show the copied text as a QR code."),
         ],
     },
     Group {
-        title: "Per-hotkey task presets",
+        title: "After a screenshot taken with a hotkey",
         rows: &[
             note(
-                "Each screenshot hotkey can run its own action profile without changing the global After capture switches.",
+                "Each screenshot hotkey can do something else with its picture, for example only copy it. The switches on the After capture page stay as they are.",
             )
             .adv(),
-            row("line-monitor", "Full screen hotkey", "", Ctl::Task("fullScreenTaskDestination")).set(Bind::Ids("fullScreenTask", TASK_IDS)).adv(),
-            row("line-rect", "Region hotkey", "", Ctl::Task("regionTaskDestination")).set(Bind::Ids("regionTask", TASK_IDS)).adv(),
-            row("line-window", "Window hotkey", "", Ctl::Task("windowTaskDestination")).set(Bind::Ids("windowTask", TASK_IDS)).adv(),
+            row("line-monitor", "After a full screen screenshot", TASK_HELP, Ctl::Task("fullScreenTaskDestination")).set(Bind::Ids("fullScreenTask", TASK_IDS)).adv(),
+            row("line-rect", "After a screenshot of a selected area", TASK_HELP, Ctl::Task("regionTaskDestination")).set(Bind::Ids("regionTask", TASK_IDS)).adv(),
+            row("line-window", "After a screenshot of a window", TASK_HELP, Ctl::Task("windowTaskDestination")).set(Bind::Ids("windowTask", TASK_IDS)).adv(),
         ],
     },
     Group { title: NO_HOTKEYS, rows: &[row("", "", "", Ctl::Binder)] },
 ];
 
 // Listy combo z SettingsPage.qml (UComboBox model, UValueCombo values z suffix).
-const DELAY: &[&str] = &["0 ms", "50 ms", "100 ms", "200 ms", "300 ms", "500 ms", "1000 ms", "2000 ms", "3000 ms", "5000 ms", "10000 ms"];
+const DELAY: &[&str] = &["Off", "50 ms", "100 ms", "200 ms", "300 ms", "500 ms", "1000 ms", "2000 ms", "3000 ms", "5000 ms", "10000 ms"];
 const MONITORS: &[&str] = &["All monitors", "Screen under cursor"];
 const PREVIEW_MODES: &[&str] = &["Screenshot", "Measure", "Read text", "Record GIF", "Record video"];
 const TOOLBAR_POS: &[&str] = &["Follow selection", "Top left", "Top center", "Top right", "Middle left", "Middle center", "Middle right", "Bottom left", "Bottom center", "Bottom right"];
@@ -4768,8 +4687,6 @@ const STAMP_SIZE: &[&str] = &["25%", "50%", "75%", "100%", "125%", "150%", "200%
 const OCR: &[&str] = if cfg!(any(windows, target_os = "macos")) { &["PaddleOCR"] } else { &["PaddleOCR", "Tesseract"] };
 const LANGUAGE: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
 const CHANNEL: &[&str] = &["Stable", "Beta", "Test builds"];
-const COUNTDOWN: &[&str] = &["0 s", "1 s", "2 s", "3 s", "5 s", "10 s"];
-const FPS: &[&str] = &["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 const VIDEO_QUALITY: &[&str] = &["25%", "40%", "50%", "60%", "75%", "90%", "100%"];
 // Above every row key, so a field's id after an import is no other field's.
 const IMPORT_IDS: usize = 1_000_000_000;
@@ -4783,35 +4700,33 @@ const ENCODER_IDS: &[&str] = if cfg!(windows) {
     &["auto", "software", "vaapi", "nvenc"]
 };
 const ENCODER: &[&str] = if cfg!(windows) {
-    &["Automatic (recommended)", "Software (portable)", "NVENC", "AMD AMF", "Intel Quick Sync"]
+    &["Automatic (recommended)", "Processor (works everywhere)", "NVIDIA", "AMD", "Intel"]
 } else if cfg!(target_os = "macos") {
-    &["Automatic (recommended)", "Software (portable)"]
+    &["Automatic (recommended)", "Processor (works everywhere)"]
 } else {
-    &["Automatic (recommended)", "Software (portable)", "VAAPI", "NVENC"]
+    &["Automatic (recommended)", "Processor (works everywhere)", "AMD or Intel", "NVIDIA"]
 };
 // The same rows where the encoder does not encode.
 const ENCODER_OFF: &[&str] = if cfg!(windows) {
-    &["", "", "NVENC (unavailable)", "AMD AMF (unavailable)", "Intel Quick Sync (unavailable)"]
+    &["", "", "NVIDIA (unavailable)", "AMD (unavailable)", "Intel (unavailable)"]
 } else if cfg!(target_os = "macos") {
     &["", ""]
 } else {
-    &["", "", "VAAPI (unavailable)", "NVENC (unavailable)"]
+    &["", "", "AMD or Intel (unavailable)", "NVIDIA (unavailable)"]
 };
-const GIF_MAX: &[&str] = &["0 s", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
+const GIF_MAX: &[&str] = &["No limit", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
 const GIF_QUALITY: &[&str] = &["Fast / small", "Balanced", "Best"];
 const MIC: &[&str] = &["Default input"];
-const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
-const REPLAY: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 const SOURCE: &[&str] = &["Whole screen", "Game window"];
 const CORNER: &[&str] = &["Off", "Top left", "Top right", "Bottom left", "Bottom right"];
-const INDICATOR: &[&str] = &["Off", "Pill", "Compact", "Dot", "Tinted"];
+const INDICATOR: &[&str] = &["Off", "Pill", "Compact", "Dot", "Colored"];
 const FRAME: &[&str] = &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"];
 const CLIP_SIZE: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 const LAYOUT: &[&str] = &["Panels", "Top bar", "Bottom bar", "Floating"];
 const GLASS: &[&str] = &["Off", "Frosted glass", "Liquid Glass", "Custom"];
 const STROKE: &[&str] = &["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "10 px", "12 px", "16 px", "20 px", "24 px", "32 px", "48 px", "64 px"];
 const TEXT_SIZE: &[&str] = &["8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "22 px", "24 px", "28 px", "32 px", "40 px", "48 px", "56 px", "64 px", "72 px", "96 px", "144 px"];
-const ICON_STYLE: &[&str] = &["Custom (bundled)", "System (desktop theme)"];
+const ICON_STYLE: &[&str] = &["Unisic", "System (desktop theme)"];
 const SHORTENER: &[&str] = &["Off", "is.gd", "TinyURL"];
 // The editor's tools as the Shown tools row lists them: label, id in hiddenTools.
 const TOOLS: &[(&str, &str)] = &[
@@ -4844,12 +4759,13 @@ const CLICK_OPENS: &[&str] = &["Editor", "System app", "Floating preview"];
 const POPUP_POS: &[&str] = &["Top left", "Top center", "Top right", "Bottom left", "Bottom center", "Bottom right"];
 const POPUP_SCREEN: &[&str] = &["Screen under cursor", "Primary screen"];
 const EDGE: &[&str] = &["0 px", "8 px", "16 px", "24 px", "48 px", "64 px", "96 px"];
-const HIDE_AFTER: &[&str] = &["0 s", "3 s", "5 s", "8 s", "10 s", "15 s", "30 s", "60 s"];
+const HIDE_AFTER: &[&str] = &["Never", "3 s", "5 s", "8 s", "10 s", "15 s", "30 s", "60 s"];
 // In the order of sound::ids().
 const SOUND: &[&str] = &["Off", "Shutter", "Click", "Beep", "Ding", "Pop", "Chime", "Blip", "Snap", "Knock"];
 // The Theme combo's list comes from themes::list(); this only gives the row its control.
 const THEME: &[&str] = &[];
 const TASK: &[&str] = &["Use global actions", "Copy only", "Edit only", "Save only", "Upload only", "Copy + save", "Copy + edit", "Copy + upload", "Save + upload", "Copy + save + upload", "All actions"];
+const TASK_HELP: &str = "What happens to a screenshot taken with this hotkey, and where it is uploaded.";
 const TASK_DEST: &[&str] = &["Use active destination"];
 // What each option of a bound combo stores (the ids of the QML lists).
 const TOOLBAR_POS_IDS: &[&str] = &[
@@ -4889,14 +4805,13 @@ mod tests {
     // this checks that the catalogues have them.
     #[test]
     fn the_catalogues_have_the_texts_of_the_tables() {
-        let own = include_str!("../../../i18n/port-only.txt");
         let mut texts: Vec<&'static str> = TABS.iter().map(|t| t.0).collect();
         texts.extend(PANES.iter().flat_map(|pane| pane.iter()).map(|grp| grp.title));
         texts.extend(DND_OFF.iter().chain(&WINDOW_VIDEO));
         let mut missing = vec![];
         let mut same = |text: &str, ours: &str, theirs: &str| {
             let source = text.replace(ours, theirs);
-            if !text.is_empty() && !unisic_i18n::known("SettingsPage", "", &source) && !own.lines().any(|l| l == source.replace('\n', "\\n")) {
+            if !text.is_empty() && !unisic_i18n::known("SettingsPage", "", &source) {
                 missing.push(source);
             }
         };
@@ -4909,8 +4824,13 @@ mod tests {
             same(r.hint, INPUT_GROUP, "%1");
             match (r.bind, r.ctl) {
                 (Bind::Level(_), _) => same(&numbered(r.label).unwrap(), "", ""),
-                // Sizes and rates: the original writes them as they are, with no qsTr.
-                (Bind::Value(_) | Bind::Num(_), _) => texts.push(r.label),
+                // Sizes and rates stand as they are; the word some of them start with does not.
+                (Bind::Value(_) | Bind::Num(_), _) => {
+                    texts.push(r.label);
+                    let mut options = vec![];
+                    ctl_texts(&r.ctl, &mut options);
+                    texts.extend(options.into_iter().filter(|t| !t.contains(|c: char| c.is_ascii_digit())));
+                }
                 _ => {
                     texts.push(r.label);
                     ctl_texts(&r.ctl, &mut texts);
@@ -4918,8 +4838,8 @@ mod tests {
             }
         }
         // What the original writes with no qsTr: names, formats, a language code.
-        let names = ["AMD AMF", "Intel Quick Sync", "Deutsch", "Español", "Français", "Italiano", "Polski", "Русский", "简体中文", "JPEG", "PNG", "WebP", "PaddleOCR", "Tesseract", "TinyURL", "is.gd", "eng", "gif", "jpg", "png", "webp"];
-        missing.extend(texts.into_iter().filter(|t| !t.is_empty() && !names.contains(t) && !unisic_i18n::known("SettingsPage", "", t) && !own.lines().any(|l| l == t.replace('\n', "\\n"))).map(str::to_owned));
+        let names = ["AMD", "Intel", "NVIDIA", "Discord", "Unisic", "Deutsch", "Español", "Français", "Italiano", "Polski", "Русский", "简体中文", "JPEG", "PNG", "WebP", "PaddleOCR", "Tesseract", "TinyURL", "is.gd", "eng", "gif", "jpg", "png", "webp"];
+        missing.extend(texts.into_iter().filter(|t| !t.is_empty() && !names.contains(t) && !unisic_i18n::known("SettingsPage", "", t)).map(str::to_owned));
         missing.sort();
         missing.dedup();
         assert!(missing.is_empty(), "{}: {missing:#?}", missing.len());
@@ -4943,7 +4863,7 @@ mod tests {
             let kind = |n: &str| &DEFS.iter().find(|d| d.name == n).unwrap_or_else(|| panic!("{}: no setting {n}", r.label)).kind;
             let combo = match r.ctl {
                 Ctl::Combo(o, ..) | Ctl::Labeled(o, ..) | Ctl::Pair(&Ctl::Combo(o, ..), _) => Some(o),
-                Ctl::Keys(_) => Some(REPLAY),
+                Ctl::Keys(_) => Some(REPLAY_LENGTHS),
                 Ctl::Task(dest) => {
                     assert!(matches!(kind(dest), Kind::Str(_)));
                     Some(TASK)
@@ -4961,7 +4881,7 @@ mod tests {
                 Bind::Both(ns) => ns.iter().all(|n| matches!(kind(n), Kind::Bool(_))),
                 Bind::Sound(n) => matches!(kind(n), Kind::Str(_)) && combo == Some(SOUND),
                 Bind::Text(n) | Bind::Color(n) => matches!(kind(n), Kind::Str(_)),
-                Bind::Theme | Bind::Mic | Bind::Dest(_) => true,
+                Bind::Theme | Bind::Mic | Bind::Dest(_) | Bind::Font(_) => true,
             };
             assert!(ok, "{}", r.label);
             bound += 1;
@@ -4970,7 +4890,7 @@ mod tests {
             match (r.bind, r.ctl) {
                 (Bind::Flag(n), Ctl::Switch(shown)) => assert_eq!(flag(&s, n), shown, "{}", r.label),
                 (Bind::Num(n) | Bind::Value(n), Ctl::Combo(o, at, _)) => assert_eq!(number(o[at]), int(&s, n), "{}", r.label),
-                (Bind::Value(n), Ctl::Keys(_)) => assert!(REPLAY.iter().any(|o| number(o) == int(&s, n)), "{}", r.label),
+                (Bind::Value(n), Ctl::Keys(_)) => assert!(REPLAY_LENGTHS.iter().any(|o| number(o) == int(&s, n)), "{}", r.label),
                 (Bind::Ids(n, ids), Ctl::Combo(_, at, _)) => assert_eq!(ids[at], text(&s, n), "{}", r.label),
                 (Bind::Gated(f, w, ids), Ctl::Combo(_, at, _)) => assert_eq!(if flag(&s, f) { word_at(ids, &text(&s, w)) + 1 } else { 0 }, at, "{}", r.label),
                 (Bind::Both(ns), Ctl::Switch(shown)) => assert!(ns.iter().all(|n| flag(&s, n) == shown), "{}", r.label),
@@ -5217,13 +5137,10 @@ mod tests {
         click("includeCursor", cx);
         assert!(!saved(&file, cx).include_cursor());
 
-        // Opacity waits for "Stamp screenshots": a press on it changes nothing.
-        let b = at("watermarkOpacity", cx);
+        // The watermark's rows come with "Add a watermark to screenshots".
         let none = Modifiers::default();
-        cx.simulate_click(b.center(), none);
-        assert_eq!(cx.update(|_, cx| settings::get(cx).watermark_opacity()), 75);
+        assert!(cx.debug_bounds("watermarkOpacity").is_none());
         click("watermarkEnabled", cx);
-        // The preview opened above the slider and moved it down.
         let b = at("watermarkOpacity", cx);
         // The slider's track is 10 px in from each end; drag from 10% to 100% and past.
         cx.simulate_mouse_down(point(b.left() + px(10.), b.center().y), MouseButton::Left, none);
@@ -5268,11 +5185,9 @@ mod tests {
         let counts = Counts { today: 2, month: 14, year: 310, total: 1204, readable: true };
         assert_eq!(stats_text(&counts), "2 today, 14 this month, 310 this year, 1204 in all.");
         assert!(stats_text(&Counts { readable: false, ..counts }).starts_with("The statistics file could not be read."));
-        // SettingsPage.qml puts the group after Updates.
-        let titles: Vec<&str> = GENERAL.iter().map(|g| g.title).collect();
-        assert_eq!(titles[titles.iter().position(|t| *t == "Updates").unwrap() + 1..][..2], ["Statistics", "Diagnostics"]);
 
         let (view, cx, _) = page("stats", cx);
+        view.update(cx, |v, _| v.advanced = [true; 10]);
         show(&view, "General", cx);
         view.update(cx, |page, cx| {
             page.stats = Some((stats_text(&counts).into(), "/nowhere/unisic.stats".into()));
@@ -5290,11 +5205,16 @@ mod tests {
     #[test]
     fn without_a_hotkey_backend_only_the_hotkey_rows_go() {
         let replay = CLIPS.iter().find(|g| g.title == "Instant replay").unwrap();
-        let labels = |keys| group_rows(replay, keys).map(|(_, r)| r.label).collect::<Vec<_>>();
-        assert!(labels(true).contains(&"Save clip") && labels(true).contains(&"Instant replay on/off"));
+        let mut s = Settings::defaults();
+        s.set("gamepadEnabled", false.into());
+        let labels = |keys| group_rows(replay, keys, &s).map(|(_, r)| r.label).collect::<Vec<_>>();
+        assert!(labels(true).contains(&Action::InstantReplay.name()) && labels(true).contains(&Action::ReplayToggle.name()));
         let left = labels(false);
-        assert!(!left.contains(&"Save clip") && !left.contains(&"Instant replay on/off"));
+        assert!(!left.contains(&Action::InstantReplay.name()) && !left.contains(&Action::ReplayToggle.name()));
         assert_eq!(left.len(), replay.rows.len() - 2);
+        // Where a controller is read, its buttons are set in those same rows.
+        let pads = group_rows(replay, false, &Settings::defaults()).count();
+        assert_eq!(pads, if holds("?gamepad", &Settings::defaults()) { replay.rows.len() } else { left.len() });
         // A group of hotkeys alone still goes as a whole.
         let screenshots = HOTKEYS.iter().find(|g| g.title == "Screenshots").unwrap();
         assert!(!replay.rows.iter().all(hotkey) && screenshots.rows.iter().all(hotkey));
@@ -5367,29 +5287,26 @@ mod tests {
         assert_eq!(rgb24(ACCENT), before);
     }
 
-    // A unisic://theme link opens Appearance on that theme alone, Install standing for
-    // the yes; Cancel leaves the whole gallery. Install itself is themes::write_new's
-    // test: the page writes the real folder.
+    // A unisic://theme link opens Appearance on that theme, Install standing for the yes,
+    // and Cancel takes it away. Install itself is themes::write_new's test: the page
+    // writes the real folder.
     #[gpui::test]
-    fn a_theme_link_shows_its_theme_alone_until_canceled(cx: &mut TestAppContext) {
+    fn a_theme_link_shows_its_theme_until_canceled(cx: &mut TestAppContext) {
         let (view, cx, _) = page("gallery", cx);
         cx.update(|_, cx| cx.set_global(ThemeLink(Some("dusk".into()))));
         cx.run_until_parked();
         let appearance = TABS.iter().position(|t| t.0 == "Appearance").unwrap();
-        assert_eq!(view.read_with(cx, |v, _| (v.tab, v.linked.clone())), (appearance, Some("dusk".into())));
-        assert!(view.read_with(cx, |v, _| matches!(v.gallery, Some(Gallery::Loading))));
+        assert!(view.read_with(cx, |v, _| v.tab == appearance && matches!(v.link, Some(Link::Loading { .. }))));
         assert!(cx.update(|_, cx| cx.global::<ThemeLink>().0.is_none()));
-        let shared = |id: &str| themes::Shared { id: id.into(), author: "Ann".into(), def: themes::Def::of(id, true, [0x202020; 8]) };
         view.update(cx, |v, cx| {
-            v.gallery = Some(Gallery::Ready(vec![shared("dawn"), shared("dusk")]));
+            v.link = Some(Link::Asks(themes::Shared { id: "dusk".into(), author: "Ann".into(), def: themes::Def::of("Dusk", true, [0x202020; 8]) }));
             cx.notify();
         });
         cx.run_until_parked();
-        assert!(cx.debug_bounds("gallery.dusk").is_some());
-        assert!(cx.debug_bounds("gallery.dawn").is_none());
-        click("gallery.cancel", cx);
-        assert!(view.read_with(cx, |v, _| v.linked.is_none()));
-        assert!(cx.debug_bounds("gallery.dawn").is_some() && cx.debug_bounds("gallery.cancel").is_none());
+        assert!(cx.debug_bounds("link.dusk").is_some());
+        click("link.cancel", cx);
+        assert!(view.read_with(cx, |v, _| v.link.is_none()));
+        assert!(cx.debug_bounds("link.dusk").is_none());
     }
 
     #[gpui::test]
@@ -5421,11 +5338,11 @@ mod tests {
     fn search_lists_rows_and_a_result_opens_its_pane(cx: &mut TestAppContext) {
         let (view, cx, _) = page("search", cx);
         view.update(cx, |v, cx| {
-            v.query = "pixel loupe".into();
+            v.query = "magnifier while".into();
             cx.notify();
         });
         cx.run_until_parked();
-        click("result-Show a pixel loupe while selecting", cx);
+        click("result-Show a magnifier while selecting", cx);
         view.read_with(cx, |v, _| {
             assert_eq!(TABS[v.tab].0, "Capture");
             assert!(v.query.is_empty() && v.found.is_some() && v.searches == 1);
@@ -5440,9 +5357,10 @@ mod tests {
     #[gpui::test]
     fn a_result_below_the_fold_scrolls_its_row_into_view(cx: &mut TestAppContext) {
         let (view, cx, _) = page("reveal", cx);
+        cx.update(|_, cx| settings::update(cx, |s| s.set_watermark_enabled(true)));
         cx.simulate_resize(gpui::size(px(1060.), px(500.)));
         // A result among the advanced rows opens them.
-        let (tab, _, key, _) = cx.update(|_, cx| search("Region hotkey", cx))[0];
+        let (tab, _, key, _) = cx.update(|_, cx| search("After a screenshot of a selected area", cx))[0];
         view.update(cx, |v, cx| v.jump(tab, key, cx));
         assert!(view.read_with(cx, |v, _| v.advanced == std::array::from_fn(|i| i == tab)));
         // Open, Capture's "Advanced" section leaves room to scroll the watermark group to the top.
@@ -5451,7 +5369,7 @@ mod tests {
         let pane = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.scroll[v.tab].bounds());
         assert!(at("watermarkOpacity", cx).top() > pane(cx).bottom(), "below the fold before the jump");
         // The last row of a group taller than the pane: the group's top would leave it out of sight.
-        let (tab, _, key, _) = cx.update(|_, cx| search("Opacity: 75%", cx))[0];
+        let (tab, _, key, _) = cx.update(|_, cx| search("Watermark opacity: 75%", cx))[0];
         view.update(cx, |v, cx| v.jump(tab, key, cx));
         cx.run_until_parked();
         // The row asks for the frame that shows the new offset; the test window draws one only when told.
@@ -5464,6 +5382,7 @@ mod tests {
     #[gpui::test]
     fn the_advanced_section_opens_in_place_in_its_own_pane(cx: &mut TestAppContext) {
         let (view, cx, _) = page("details", cx);
+        cx.update(|_, cx| settings::update(cx, |s| s.set_watermark_enabled(true)));
         show(&view, "Capture", cx);
         // One OCR engine hides its group (Windows, macOS): the overlay's toolbar row stands in.
         let probe = if OCR_ENGINES.len() == 1 { "overlayToolbarPosition" } else { "ocrEngine" };
@@ -5484,27 +5403,20 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_other_clip_lengths_open_under_instant_replay(cx: &mut TestAppContext) {
+    fn the_other_clip_lengths_wait_under_advanced_in_hotkeys(cx: &mut TestAppContext) {
         let (view, cx, _) = page("clip-slots", cx);
-        show(&view, "Clips", cx);
+        show(&view, "Hotkeys", cx);
         assert!(cx.debug_bounds("clipLength1").is_none(), "closed at first");
-        let summary = at("clip-slots", cx);
-        assert!(summary.top() > at("clipSource", cx).bottom());
-        click("clip-slots", cx);
-        assert_eq!(at("clip-slots", cx), summary, "opens in place");
-        assert!(at("clipLength1", cx).top() > summary.bottom());
-        click("clip-slots", cx);
-        assert!(cx.debug_bounds("clipLength1").is_none(), "closed again");
         // A search result among the rows opens them.
-        let clips = TABS.iter().position(|t| t.0 == "Clips").unwrap();
-        // The key that starts the replay comes before the one that saves from it.
-        let replay = PANES[clips].iter().find(|g| g.title == "Instant replay").unwrap();
-        let row = |label| replay.rows.iter().position(|r| r.label == label).unwrap();
-        assert!(row("Instant replay on/off") < row("Save clip"));
-        let (tab, _, key, _) = cx.update(|_, cx| search("clip (length 3)", cx)).into_iter().find(|r| r.0 == clips).expect("found on Clips");
+        let hotkeys = TABS.iter().position(|t| t.0 == "Hotkeys").unwrap();
+        let (tab, _, key, _) = cx.update(|_, cx| search("its own length (3)", cx)).into_iter().find(|r| r.0 == hotkeys).expect("found on Hotkeys");
         view.update(cx, |v, cx| v.jump(tab, key, cx));
         cx.run_until_parked();
         at("clipLength1", cx);
+        // The key that starts the replay comes before the one that saves from it.
+        let replay = CLIPS.iter().find(|g| g.title == "Instant replay").unwrap();
+        let row = |label| replay.rows.iter().position(|r| r.label == label).unwrap();
+        assert!(row(Action::ReplayToggle.name()) < row(Action::InstantReplay.name()));
     }
 
     #[gpui::test]
@@ -5788,10 +5700,10 @@ mod tests {
         cx.update(|_, cx| cx.set_global(SettingsAt(Some(("Hotkeys", "".into())))));
         cx.run_until_parked();
         assert_eq!(state(cx), ("Hotkeys", String::new()));
-        cx.update(|_, cx| cx.set_global(SettingsAt(Some(("", "Open in the clip editor".into())))));
+        cx.update(|_, cx| cx.set_global(SettingsAt(Some(("", Action::TrimVideo.name().into())))));
         cx.run_until_parked();
-        assert_eq!(state(cx).1, "Open in the clip editor");
-        at("result-Open in the clip editor", cx);
+        assert_eq!(state(cx).1, Action::TrimVideo.name());
+        at("result-Open a recording in the clip editor", cx);
         // Taken once, and a page made while one waits opens at it.
         assert!(cx.update(|_, cx| cx.global::<SettingsAt>().0.is_none()));
         // One row of a pane, as a click on an update asks for it.
@@ -5812,14 +5724,15 @@ mod tests {
     fn typing_in_the_search_field_filters(cx: &mut TestAppContext) {
         let (view, cx, _) = page("typing", cx);
         click("settings-search", cx);
-        cx.simulate_input("loupe");
+        cx.simulate_input("magnifier");
         cx.run_until_parked();
-        assert_eq!(view.read_with(cx, |v, _| v.query.clone()), "loupe");
-        at("result-Show a pixel loupe while selecting", cx);
+        assert_eq!(view.read_with(cx, |v, _| v.query.clone()), "magnifier");
+        at("result-Show a magnifier while selecting", cx);
         cx.update(|_, cx| {
-            assert_eq!(search("PIXEL LOUPE", cx).len(), 1);
+            assert_eq!(search("SHOW A MAGNIFIER", cx).len(), 1);
             assert!(search("no such row", cx).is_empty());
             // The logo rows are drawn only with an image watermark, the screenshot's or the replay's.
+            settings::update(cx, |s| s.set_watermark_enabled(true));
             assert!(search("logo image", cx).is_empty());
             settings::update(cx, |s| s.set_watermark_type("image"));
             assert_eq!(search("logo image", cx).len(), 1);
@@ -5886,8 +5799,8 @@ mod tests {
             assert_eq!(mic_list(usb(), stored, "").0.len(), 2, "{stored}");
         }
         for code in ["de", "es", "fr", "it", "pl", "ru", "zh_CN"] {
-            let row = unisic_i18n::translation_in(code, "", "", "NVENC (unavailable)");
-            assert!(row.is_some_and(|r| r.starts_with("NVENC")), "{code}: {row:?}");
+            let row = unisic_i18n::translation_in(code, "", "", "NVIDIA (unavailable)");
+            assert!(row.is_some_and(|r| r.starts_with("NVIDIA")), "{code}: {row:?}");
         }
     }
 

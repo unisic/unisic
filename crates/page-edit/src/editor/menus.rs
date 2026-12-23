@@ -72,10 +72,11 @@ pub fn items(kind: MenuKind, floating: bool, selected: usize) -> Vec<Item> {
     items_with(kind, floating, selected, ffmpeg())
 }
 
-/// Looked for once: the menu is built on every frame it is open.
+/// Looked for until it is found: the menu is built on every frame it is open, and ffmpeg may
+/// be installed while the app runs.
 fn ffmpeg() -> bool {
-    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FOUND.get_or_init(unisic_after::save::ffmpeg_available)
+    static FOUND: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    FOUND.get().is_some() || unisic_after::save::ffmpeg_available() && FOUND.set(()).is_ok()
 }
 
 fn items_with(kind: MenuKind, floating: bool, selected: usize, ffmpeg: bool) -> Vec<Item> {

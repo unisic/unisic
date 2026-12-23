@@ -6,8 +6,6 @@ use unisic_i18n::{arg, tr};
 use gpui::{App, Global};
 use unisic_update::{Event, Updater};
 
-use crate::Action;
-
 struct Gate {
     /// AppContext::autoRestartBlockers, from the app: what a restart would interrupt.
     blockers: fn(&mut App) -> Vec<&'static str>,
@@ -24,8 +22,7 @@ pub fn init(blockers: fn(&mut App) -> Vec<&'static str>, allowed: fn(&mut App) -
     cx.set_global(Gate { blockers, allowed });
     unisic_update::init(unisic_update::stage::Install::detect(), on_event, cx);
     cx.observe_global::<Updater>(|cx| {
-        let label = entry_of(cx.global::<Updater>()).map(|e| e.1);
-        crate::set_tray_update(label, cx);
+        crate::set_tray_update(news(cx), cx);
         // The Settings pane reads the updater's state as it draws.
         cx.refresh_windows();
     })
@@ -38,8 +35,8 @@ enum Entry {
     Available,
 }
 
-/// The tray's update entry: the new version is in place and one click finishes the
-/// job, or just the news.
+/// The tray's update entry and the main window's button: the new version is in place
+/// and one click finishes the job, or just the news.
 fn entry(restart_pending: bool, available: bool, version: &str) -> Option<(Entry, String)> {
     if restart_pending {
         Some((Entry::Restart, arg(tr("Restart to update to Unisic %1"), &[&version])))
@@ -54,6 +51,11 @@ fn entry_of(up: &Updater) -> Option<(Entry, String)> {
     entry(up.restart_pending, up.available, &up.latest)
 }
 
+/// What the update entry says now, None while there is no update.
+pub fn news(cx: &App) -> Option<String> {
+    cx.try_global::<Updater>().and_then(entry_of).map(|e| e.1)
+}
+
 /// The restart the user asked for, in Settings, the tray or the notification.
 pub fn restart(cx: &mut App) {
     let allowed = cx.try_global::<Gate>().map(|gate| gate.allowed);
@@ -62,11 +64,16 @@ pub fn restart(cx: &mut App) {
     }
 }
 
-/// A click on the tray's entry, or on the question of an installed update.
-pub(crate) fn clicked(cx: &mut App) {
+/// A click on the tray's entry, on the main window's button, or on the question of an
+/// installed update. A version not installed yet starts downloading, and Settings opens
+/// at the row with its progress, or with why this copy cannot install it.
+pub fn clicked(cx: &mut App) {
     match cx.try_global::<Updater>().and_then(entry_of).map(|e| e.0) {
         Some(Entry::Restart) => restart(cx),
-        Some(Entry::Available) => crate::dispatch(Action::Show, cx),
+        Some(Entry::Available) => {
+            unisic_update::download_and_install(cx);
+            cx.set_global(unisic_kit::kit::SettingsAt(Some(("General", "Current version".into()))));
+        }
         None => {}
     }
 }
@@ -196,6 +203,13 @@ mod tests {
         );
         cx.update(clicked);
         assert!(!cx.update(|cx| cx.has_global::<Guarded>()), "nothing pending, nothing to ask");
+        // A version that is only out goes to Settings, and restarts nothing.
+        let settings = |cx: &mut App| cx.try_global::<unisic_kit::kit::SettingsAt>().and_then(|at| at.0.clone());
+        assert_eq!(cx.update(settings), None);
+        cx.update(|cx| cx.global_mut::<Updater>().available = true);
+        cx.update(clicked);
+        assert_eq!(cx.update(settings), Some(("General", "Current version".into())));
+        assert!(!cx.update(|cx| cx.has_global::<Guarded>()));
         cx.update(|cx| cx.global_mut::<Updater>().restart_pending = true);
         cx.update(clicked);
         assert!(cx.update(|cx| cx.has_global::<Guarded>()));

@@ -391,11 +391,24 @@ pub fn icon_button_tip(
     icon_size: f32,
     active: bool,
     tooltip: impl Into<SharedString>,
+    size: (f32, f32),
+) -> Animated<Stateful<Div>> {
+    icon_button_ink(id, icon_name, icon_size, active, if active { TEXT_ON_ACCENT } else { TEXT_PRIMARY }, tooltip, size)
+}
+
+/// [`icon_button_tip`] with its icon in the color `ink`.
+pub fn icon_button_ink(
+    id: impl Into<ElementId>,
+    icon_name: &'static str,
+    icon_size: f32,
+    active: bool,
+    ink: u32,
+    tooltip: impl Into<SharedString>,
     (w, h): (f32, f32),
 ) -> Animated<Stateful<Div>> {
     let (id, tip) = (id.into(), tooltip.into());
     let hover = alpha(ACCENT, 0.16);
-    icon_button_face(id.clone(), icon_name, icon_size, active)
+    icon_button_face(id.clone(), icon_name, icon_size, active, ink)
         .w(px(w))
         .h(px(h))
         .when(!tip.is_empty(), |d| d.aria_label(tip.clone()))
@@ -411,10 +424,10 @@ pub fn icon_button_tip(
 /// A disabled UIconButton as QML has it: dimmed, no hover or pointer, and a click
 /// goes on to whatever lies under it. Give it no listener.
 pub fn icon_button_inert(id: impl Into<ElementId>, icon_name: &'static str, icon_size: f32) -> Stateful<Div> {
-    icon_button_face(id, icon_name, icon_size, false).opacity(0.35)
+    icon_button_face(id, icon_name, icon_size, false, TEXT_PRIMARY).opacity(0.35)
 }
 
-fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size: f32, active: bool) -> Stateful<Div> {
+fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size: f32, active: bool, ink: u32) -> Stateful<Div> {
     div()
         .id(id)
         .role(Role::Button)
@@ -426,11 +439,7 @@ fn icon_button_face(id: impl Into<ElementId>, icon_name: &'static str, icon_size
         .rounded(px(RADIUS_M))
         .when(liquid(), |d| d.relative().border_1().border_color(rim_at(f32::from(u8::from(active)))).when(active, |d| d.child(sheen(RADIUS_M / 2.))))
         .when(active, |d| glass_fill(d, control_fill(rgb(ACCENT))))
-        .child(icon(icon_name, icon_size).text_color(rgb(if active {
-            TEXT_ON_ACCENT
-        } else {
-            TEXT_PRIMARY
-        })))
+        .child(icon(icon_name, icon_size).text_color(rgb(ink)))
 }
 
 /// UHoverTip over a 40 px anchor: centred 8 px above it, or below it when the window's
@@ -1356,7 +1365,8 @@ pub fn show_page(page: &str, window: &mut Window, cx: &mut App) {
 }
 
 /// Main.qml openSettingsAt, waiting for the Settings page to take it: the pane named
-/// `tab`, or `query` in its search when `tab` is "".
+/// `tab`, at its row labeled `query` when there is one, or `query` in its search when
+/// `tab` is "".
 pub struct SettingsAt(pub Option<(&'static str, SharedString)>);
 
 impl gpui::Global for SettingsAt {}

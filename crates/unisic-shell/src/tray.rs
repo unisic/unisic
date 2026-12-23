@@ -52,6 +52,23 @@ impl Dynamic {
     pub fn badged(&self) -> bool {
         (self.recording && !self.encoding) || self.replay
     }
+
+    /// The dot on the icon: red as `badged` has it, else green while there is an `update`.
+    fn dot(&self, update: bool) -> Option<Rgb> {
+        if self.badged() { Some(RED) } else { update.then_some(GREEN) }
+    }
+}
+
+type Rgb = [u8; 3];
+const RED: Rgb = [0xE7, 0x4C, 0x3C];
+const GREEN: Rgb = [0x2E, 0xCC, 0x71];
+
+const TITLE: &str = "Unisic (gpui)";
+
+/// The icon's tooltip where it is one text: the name, and under it the update entry's label.
+#[cfg(any(windows, target_os = "macos", test))]
+fn tip(update: Option<&str>) -> String {
+    update.map_or(TITLE.into(), |label| format!("{TITLE}\n{label}"))
 }
 
 /// Submenu rows of "Capture monitor" start here; separators count up from 1000.
@@ -178,9 +195,20 @@ impl Tray {
 
 /// macOS: the icon in the menu bar (an NSStatusItem). Its menu comes from `dock`.
 #[cfg(target_os = "macos")]
-pub struct Tray(objc2::rc::Retained<objc2::runtime::AnyObject>);
+type Object = objc2::rc::Retained<objc2::runtime::AnyObject>;
 
-// ponytail: no recording dot and no update row in the menu bar yet.
+#[cfg(target_os = "macos")]
+pub struct Tray {
+    item: Object,
+    now: std::cell::RefCell<Dynamic>,
+    /// The update entry's label, while there is one.
+    update: std::cell::RefCell<Option<String>>,
+    /// The bar's menu and the Dock's, where the update entry goes in each, and its rows
+    /// (the entry and a separator), out of the menu while there is no update.
+    news: std::cell::RefCell<Vec<(Object, usize, Vec<Object>)>>,
+    dot: std::cell::RefCell<Option<Object>>,
+}
+
 #[cfg(target_os = "macos")]
 impl Tray {
     pub(crate) fn start(_hidden: &[Action], _supported: &'static [Action]) -> Option<Self> {
@@ -189,14 +217,124 @@ impl Tray {
         unsafe {
             let bar: *mut objc2::runtime::AnyObject = objc2::msg_send![objc2::class!(NSStatusBar), systemStatusBar];
             // NSVariableStatusItemLength
-            let item: Option<objc2::rc::Retained<objc2::runtime::AnyObject>> = objc2::msg_send![bar, statusItemWithLength: -1.0f64];
-            item.map(Tray)
+            let item: Option<Object> = objc2::msg_send![bar, statusItemWithLength: -1.0f64];
+            item.map(|item| Tray { item, now: Default::default(), update: Default::default(), news: Default::default(), dot: Default::default() })
         }
     }
     pub(crate) fn set_hidden(&self, _hidden: &[Action]) {}
-    pub(crate) fn set_dynamic(&self, _now: Dynamic) {}
-    pub(crate) fn set_update(&self, _label: Option<String>) {}
     pub(crate) fn relabel(&self) {}
+
+    pub(crate) fn set_dynamic(&self, now: Dynamic) {
+        *self.now.borrow_mut() = now;
+        self.mark();
+    }
+
+    /// Nothing to do for the same label: the updater's state also moves with every step
+    /// of a download.
+    pub(crate) fn set_update(&self, label: Option<String>) {
+        if *self.update.borrow() != label {
+            *self.update.borrow_mut() = label;
+            self.place();
+            self.mark();
+        }
+    }
+
+    /// Takes the update entry's `rows` out of a menu gpui built, to put back with an update.
+    fn keep(&self, menu: *mut objc2::runtime::AnyObject, rows: std::ops::Range<usize>) {
+        // SAFETY: a live NSMenu with at least `rows.end` rows, on the main thread.
+        unsafe {
+            let Some(menu) = objc2::rc::Retained::retain(menu) else { return };
+            let at = rows.start;
+            let taken = rows.filter_map(|_| {
+                let row: Option<Object> = objc2::msg_send![&*menu, itemAtIndex: at as isize];
+                if let Some(row) = &row {
+                    let _: () = objc2::msg_send![&*menu, removeItem: &**row];
+                }
+                row
+            });
+            let taken = taken.collect();
+            self.news.borrow_mut().push((menu, at, taken));
+        }
+        self.place();
+    }
+
+    /// The update entry into both menus, or out of them. Hiding it would leave it to the
+    /// Dock, which draws its menu itself, whether it shows.
+    fn place(&self) {
+        let label = self.update.borrow();
+        for (menu, at, rows) in self.news.borrow().iter() {
+            for (n, row) in rows.iter().enumerate() {
+                // SAFETY: live menus and rows, on the main thread; a row is in one menu or none.
+                unsafe {
+                    let there: isize = objc2::msg_send![&**menu, indexOfItem: &**row];
+                    let separator: bool = objc2::msg_send![&**row, isSeparatorItem];
+                    if let Some(label) = label.as_ref().filter(|_| !separator) {
+                        let _: () = objc2::msg_send![&**row, setTitle: &*objc2_foundation::NSString::from_str(label)];
+                    }
+                    if label.is_some() && there < 0 {
+                        let _: () = objc2::msg_send![&**menu, insertItem: &**row, atIndex: (at + n) as isize];
+                    } else if label.is_none() && there >= 0 {
+                        let _: () = objc2::msg_send![&**menu, removeItem: &**row];
+                    }
+                }
+            }
+        }
+    }
+
+    /// The dot over the picture and the tooltip. A layer, as a template image has no color.
+    fn mark(&self) {
+        use objc2::{class, msg_send, runtime::AnyObject};
+        use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+        #[repr(C)]
+        struct CGColor {
+            _opaque: [u8; 0],
+        }
+        // SAFETY: the type encoding CGColorRef has.
+        unsafe impl objc2::RefEncode for CGColor {
+            const ENCODING_REF: objc2::Encoding = objc2::Encoding::Pointer(&objc2::Encoding::Struct("CGColor", &[]));
+        }
+        let dot = self.now.borrow().dot(self.update.borrow().is_some());
+        // SAFETY: on the main thread, with a live item; what may be null is checked.
+        unsafe {
+            let button: *mut AnyObject = msg_send![&*self.item, button];
+            if button.is_null() {
+                return;
+            }
+            let _: () = msg_send![button, setToolTip: &*NSString::from_str(&tip(self.update.borrow().as_deref()))];
+            if let Some(old) = self.dot.take() {
+                let _: () = msg_send![&*old, removeFromSuperlayer];
+            }
+            let Some(dot) = dot else { return };
+            let _: () = msg_send![button, setWantsLayer: true];
+            let host: *mut AnyObject = msg_send![button, layer];
+            let image: *mut AnyObject = msg_send![button, image];
+            if host.is_null() || image.is_null() {
+                return;
+            }
+            let (size, bounds): (NSSize, NSRect) = (msg_send![image, size], msg_send![button, bounds]);
+            // `badge`'s measures for the picture's height, the ring on the outside.
+            let (d, margin, ring) = ((size.height * 0.44).round(), size.height * 0.04, size.height * 2.0 / 64.0);
+            let side = d + 2.0 * ring;
+            let (right, low) = (bounds.size.width / 2.0 + size.width / 2.0 - margin + ring, size.height / 2.0 - margin + ring);
+            let down: bool = msg_send![host, contentsAreFlipped];
+            let middle = bounds.size.height / 2.0;
+            let at = NSPoint::new(right - side, if down { middle + low - side } else { middle - low });
+            let layer: Object = msg_send![class!(CALayer), layer];
+            let _: () = msg_send![&*layer, setFrame: NSRect::new(at, NSSize::new(side, side))];
+            let _: () = msg_send![&*layer, setCornerRadius: side / 2.0];
+            let _: () = msg_send![&*layer, setBorderWidth: ring];
+            let color = |[r, g, b]: Rgb| -> Object {
+                let of = |c: u8| f64::from(c) / 255.0;
+                msg_send![class!(NSColor), colorWithSRGBRed: of(r), green: of(g), blue: of(b), alpha: 1.0f64]
+            };
+            let (fill, edge) = (color(dot), color([0x17, 0x15, 0x3B]));
+            let (fill, edge): (*const CGColor, *const CGColor) = (msg_send![&*fill, CGColor], msg_send![&*edge, CGColor]);
+            let _: () = msg_send![&*layer, setBackgroundColor: fill];
+            let _: () = msg_send![&*layer, setBorderColor: edge];
+            let _: () = msg_send![host, addSublayer: &*layer];
+            *self.dot.borrow_mut() = Some(layer);
+        }
+    }
 
     /// The trayIconPath picture, 18 points high as the bar's others. The app's monochrome
     /// ones go in as a template, so the bar inks them for its light or dark look.
@@ -220,18 +358,19 @@ impl Tray {
         image.setTemplate(own.is_some_and(|own| own.1));
         // SAFETY: on the main thread (start checked it), with a live item and image.
         unsafe {
-            let button: *mut objc2::runtime::AnyObject = objc2::msg_send![&*self.0, button];
+            let button: *mut objc2::runtime::AnyObject = objc2::msg_send![&*self.item, button];
             if !button.is_null() {
                 let _: () = objc2::msg_send![button, setImage: &*image];
             }
         }
+        self.mark();
     }
 
     /// The menu `dock` built, which the item keeps from here on.
     fn set_menu(&self, menu: *mut objc2::runtime::AnyObject) {
         // SAFETY: a live NSMenu, on the main thread.
         unsafe {
-            let _: () = objc2::msg_send![&*self.0, setMenu: menu];
+            let _: () = objc2::msg_send![&*self.item, setMenu: menu];
         }
     }
 }
@@ -245,9 +384,11 @@ pub(crate) fn dock(hidden: &[Action], supported: &[Action], cx: &mut gpui::App) 
     #[action(namespace = unisic, no_json, no_register)]
     struct DockRow(usize);
     // The Dock has its own Open and Quit, the menu bar does not; Capture monitor would
-    // need the screens.
+    // need the screens. Also where the update entry is, in a group of its own above Open.
     let rows = |bar: bool| {
+        let update = || gpui::MenuItem::action("", DockRow(MENU.len()));
         let mut rows = Vec::new();
+        let mut news = 0..0;
         let mut group = None;
         for (i, &(_, action, label, g)) in MENU.iter().enumerate() {
             let visible = if g == LOCKED_GROUP { bar } else { !hidden.contains(&action) && supported.contains(&action) };
@@ -258,28 +399,49 @@ pub(crate) fn dock(hidden: &[Action], supported: &[Action], cx: &mut gpui::App) 
                 rows.push(gpui::MenuItem::separator());
             }
             group = Some(g);
+            if g == LOCKED_GROUP && news.is_empty() {
+                news = rows.len()..rows.len() + 2;
+                rows.extend([update(), gpui::MenuItem::separator()]);
+            }
             rows.push(gpui::MenuItem::action(shown(label).to_owned(), DockRow(i)));
         }
-        rows
+        if !bar {
+            let from = rows.len();
+            if from > 0 {
+                rows.push(gpui::MenuItem::separator());
+            }
+            rows.push(update());
+            news = from..rows.len();
+        }
+        (rows, news)
     };
-    // gpui builds one NSMenu, the Dock's: the menu bar item keeps the first one built.
-    if cx.global::<crate::Shell>().tray.is_some() {
-        cx.set_dock_menu(rows(true));
-        // SAFETY: on the main thread, asking gpui's own delegate for the menu it just made.
-        let menu: *mut objc2::runtime::AnyObject = unsafe {
+    // SAFETY: on the main thread, asking gpui's own delegate for the menu it just made.
+    let built = || -> *mut objc2::runtime::AnyObject {
+        unsafe {
             let app: *mut objc2::runtime::AnyObject = objc2::msg_send![objc2::class!(NSApplication), sharedApplication];
             let delegate: *mut objc2::runtime::AnyObject = objc2::msg_send![app, delegate];
             objc2::msg_send![delegate, applicationDockMenu: app]
-        };
+        }
+    };
+    // gpui builds one NSMenu, the Dock's: the menu bar item keeps the first one built.
+    if cx.global::<crate::Shell>().tray.is_some() {
+        let (rows, news) = rows(true);
+        cx.set_dock_menu(rows);
+        let menu = built();
         if let Some(tray) = cx.global::<crate::Shell>().tray.as_ref()
             && !menu.is_null()
         {
             tray.set_menu(menu);
+            tray.keep(menu, news);
         }
     }
-    cx.set_dock_menu(rows(false));
+    let (rows, news) = rows(false);
+    cx.set_dock_menu(rows);
+    if let Some(tray) = cx.global::<crate::Shell>().tray.as_ref() {
+        tray.keep(built(), news);
+    }
     cx.on_action(|row: &DockRow, cx| {
-        let action = MENU[row.0].1;
+        let Some(&(_, action, ..)) = MENU.get(row.0) else { return crate::update::clicked(cx) };
         if action == Action::Quit {
             unisic_log::set_quit_reason("tray menu Quit");
         }
@@ -372,8 +534,8 @@ mod draw {
     /// is a file that does not load. One of the app's own monochrome icons is tinted to
     /// stand out on the panel; a file of the user's is shown as it is. `gray` (a dev
     /// build) drops the logo's color, so it is told apart from the release beside it;
-    /// a picture the user chose keeps its own, and the recording dot stays red.
-    pub(super) fn icons(path: &str, dark: bool, badged: bool, gray: bool, sides: &[u32]) -> Vec<Pixmap> {
+    /// a picture the user chose keeps its own, and so does the `dot`.
+    pub(super) fn icons(path: &str, dark: bool, dot: Option<super::Rgb>, gray: bool, sides: &[u32]) -> Vec<Pixmap> {
         use resvg::{tiny_skia as sk, usvg};
         let vector = |svg: &[u8]| usvg::Tree::from_data(svg, &Default::default()).ok();
         let is_svg = path.to_lowercase().ends_with(".svg") || path.to_lowercase().ends_with(".svgz");
@@ -426,8 +588,8 @@ mod draw {
                         p[1..].fill(g);
                     }
                 }
-                if badged {
-                    badge(side, &mut argb);
+                if let Some(color) = dot {
+                    badge(side, color, &mut argb);
                 }
                 Some((side as i32, side as i32, argb))
             })
@@ -478,14 +640,14 @@ mod draw {
         rgba.chunks_exact(4).flat_map(|p| [scaled(p[2], p[3]), scaled(p[1], p[3]), scaled(p[0], p[3]), p[3]]).collect()
     }
 
-    /// trayIconBadged: a red dot in the bottom right corner, 44% of the side, in a dark ring.
-    fn badge(side: u32, argb: &mut [u8]) {
+    /// trayIconBadged: a dot in the bottom right corner, 44% of the side, in a dark ring.
+    fn badge(side: u32, color: super::Rgb, argb: &mut [u8]) {
         use resvg::tiny_skia as sk;
         let Some(mut dot) = sk::Pixmap::new(side, side) else { return };
         let s = side as f32;
         let (d, m) = ((s * 0.44).round(), (s * 0.04).round());
         let (centre, ring) = (s - m - d / 2., 2. * s / 64.);
-        for (r, [red, green, blue]) in [(d / 2. + ring, [0x17, 0x15, 0x3B]), (d / 2., [0xE7, 0x4C, 0x3C])] {
+        for (r, [red, green, blue]) in [(d / 2. + ring, [0x17, 0x15, 0x3B]), (d / 2., color)] {
             let mut paint = sk::Paint::default();
             paint.set_color_rgba8(red, green, blue, 255);
             if let Some(circle) = sk::PathBuilder::from_circle(centre, centre, r) {
@@ -509,7 +671,7 @@ mod draw {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::draw::{self, Pixmap};
-    use super::{Dynamic, Item, MENU, chosen, layout, with_update};
+    use super::{Dynamic, Item, MENU, Rgb, TITLE, chosen, layout, with_update};
     use crate::{APP_ID, Action, Event, send};
     use std::{
         collections::HashMap,
@@ -532,8 +694,8 @@ mod linux {
     /// About 70 KB in all, redrawn only when the picture or the badge changes.
     const SIDES: [u32; 11] = [16, 20, 22, 24, 28, 32, 36, 40, 48, 64, 96];
 
-    fn icons(path: &str, dark: bool, badged: bool) -> Vec<Pixmap> {
-        draw::icons(path, dark, badged, cfg!(debug_assertions), &SIDES)
+    fn icons(path: &str, dark: bool, dot: Option<Rgb>) -> Vec<Pixmap> {
+        draw::icons(path, dark, dot, cfg!(debug_assertions), &SIDES)
     }
 
     struct State {
@@ -556,11 +718,12 @@ mod linux {
         bus: Connection,
         state: Arc<Mutex<State>>,
         icons: Arc<Mutex<Vec<Pixmap>>>,
-        /// The picture's path, the scheme and the red dot, to draw it again with a change.
-        look: Mutex<(String, bool, bool)>,
+        /// The picture's path, the scheme and the dot, to draw it again with a change.
+        look: Mutex<(String, bool, Option<Rgb>)>,
     }
 
     struct Item_ {
+        state: Arc<Mutex<State>>,
         icons: Arc<Mutex<Vec<Pixmap>>>,
     }
 
@@ -596,7 +759,7 @@ mod linux {
         }
         #[zbus(property)]
         fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
-            (String::new(), Vec::new(), "Unisic (gpui)".into(), String::new())
+            (String::new(), Vec::new(), TITLE.into(), self.state.lock().unwrap().update.clone().unwrap_or_default())
         }
         #[zbus(property)]
         fn item_is_menu(&self) -> bool {
@@ -788,18 +951,18 @@ mod linux {
     }
 
     #[test]
-    fn the_recording_dot_sits_in_the_bottom_right_corner() {
-        let plain = draw::icons("", true, false, false, &[64]);
-        let dotted = draw::icons("", true, true, false, &[64]);
-        let grayed = draw::icons("", true, true, true, &[64]);
+    fn the_dot_sits_in_the_bottom_right_corner_in_its_color() {
+        let plain = draw::icons("", true, None, false, &[64]);
+        let dotted = draw::icons("", true, Some(super::RED), false, &[64]);
+        let grayed = draw::icons("", true, Some(super::GREEN), true, &[64]);
         let px = |icons: &[Pixmap], x: usize, y: usize| icons[0].2[(y * 64 + x) * 4..][..4].to_vec();
         // The dot's centre at 64 px: 64 - 3 - 14.
         assert_eq!(px(&dotted, 47, 47), [255, 0xE7, 0x4C, 0x3C]);
         assert_eq!(px(&dotted, 47, 32), [255, 0x17, 0x15, 0x3B]);
-        // A dev build's gray takes the logo's color and leaves the dot red.
+        // A dev build's gray takes the logo's color and leaves the dot's.
         let (gray, tile) = (px(&grayed, 32, 8), px(&plain, 32, 8));
         assert!(gray[1] == gray[2] && gray[2] == gray[3] && gray[0] == tile[0] && tile[1] != tile[3], "{gray:?}");
-        assert_eq!(px(&grayed, 47, 47), [255, 0xE7, 0x4C, 0x3C]);
+        assert_eq!(px(&grayed, 47, 47), [255, 0x2E, 0xCC, 0x71]);
     }
 
     /// Text in an icon needs the system's fonts, and reading them all for one label took
@@ -821,25 +984,25 @@ mod linux {
 
     #[test]
     fn the_tray_picture_follows_the_path_and_the_scheme() {
-        let logo = icons("", true, false);
+        let logo = icons("", true, None);
         assert_eq!(logo.iter().map(|p| (p.0 as u32, p.2.len())).collect::<Vec<_>>(), SIDES.map(|s| (s, (s * s * 4) as usize)));
-        let icons = |path: &str, dark: bool, badged: bool| draw::icons(path, dark, badged, false, &[64]);
+        let icons = |path: &str, dark: bool| draw::icons(path, dark, None, false, &[64]);
         // A file that is not there, or not a picture, leaves the logo.
-        assert_eq!(icons("/nowhere/at/all.png", true, false), icons("", true, false));
+        assert_eq!(icons("/nowhere/at/all.png", true), icons("", true));
         let own = ":/resources/icons/tray/logo-lens.svg";
         let inked = |icons: &[Pixmap]| icons[0].2.chunks(4).filter(|p| p[0] > 0).map(|p| p[1]).collect::<Vec<_>>();
-        let (dark, light) = (inked(&icons(own, true, false)), inked(&icons(own, false, false)));
+        let (dark, light) = (inked(&icons(own, true)), inked(&icons(own, false)));
         assert!(!dark.is_empty() && dark.iter().all(|r| *r == 0xEC) && light.iter().all(|r| *r == 0x2B));
         // The logo in another color keeps it, untinted and not grayed in a dev build.
         let blue = ":/resources/icons/logo/logo-blue.svg";
-        assert_ne!(icons(blue, true, false), icons("", true, false));
-        assert_eq!(draw::icons(blue, true, false, true, &[64]), icons(blue, false, false));
+        assert_ne!(icons(blue, true), icons("", true));
+        assert_eq!(draw::icons(blue, true, None, true, &[64]), icons(blue, false));
 
         let file = std::env::temp_dir().join(format!("unisic-tray-{}.svg", std::process::id()));
         std::fs::write(&file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#ff0000"/></svg>"##).unwrap();
-        let wide = icons(&file.to_string_lossy(), true, false);
+        let wide = icons(&file.to_string_lossy(), true);
         // A dev build grays only the logo: the user's picture keeps its color.
-        assert_eq!(draw::icons(&file.to_string_lossy(), true, false, true, &[64]), wide);
+        assert_eq!(draw::icons(&file.to_string_lossy(), true, None, true, &[64]), wide);
         let _ = std::fs::remove_file(&file);
         // Its own colour, fitted and centred: the top rows of the square stay clear.
         let px = |x: usize, y: usize| wide[0].2[(y * 64 + x) * 4..][..4].to_vec();
@@ -872,10 +1035,10 @@ mod linux {
     impl Tray {
         /// None when there is no session bus.
         pub(crate) fn start(hidden: &[Action], supported: &'static [Action]) -> Option<Self> {
-            let shown = Arc::new(Mutex::new(icons("", true, false)));
+            let shown = Arc::new(Mutex::new(icons("", true, None)));
             let state = Arc::new(Mutex::new(State { hidden: hidden.to_vec(), supported, now: Dynamic::default(), update: None, revision: 1, language: unisic_i18n::language(), pngs: None, dark: true }));
             let bus = connection::Builder::session()
-                .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { icons: shown.clone() }))
+                .and_then(|b| b.serve_at("/StatusNotifierItem", Item_ { state: state.clone(), icons: shown.clone() }))
                 .and_then(|b| b.serve_at(MENU_PATH, Menu(state.clone())))
                 .and_then(|b| b.build());
             let bus = match bus {
@@ -921,7 +1084,7 @@ mod linux {
             });
             let first = bus.clone();
             std::thread::spawn(move || register(&first));
-            Some(Self { bus, state, icons: shown, look: Mutex::new((String::new(), true, false)) })
+            Some(Self { bus, state, icons: shown, look: Mutex::new((String::new(), true, None)) })
         }
 
         pub(crate) fn set_hidden(&self, hidden: &[Action]) {
@@ -929,14 +1092,10 @@ mod linux {
         }
 
         pub(crate) fn set_dynamic(&self, now: Dynamic) {
-            let badged = now.badged();
             self.update(|state| state.now = now);
-            let (path, dark, _) = self.look.lock().unwrap().clone();
-            self.set_look(path, dark, badged);
+            self.set_dot();
         }
 
-        /// Rebuilt only when the entry changes: the updater's state also moves with
-        /// every step of a download.
         /// The interface language changed: the desktop reads the menu again.
         pub(crate) fn relabel(&self) {
             let language = unisic_i18n::language();
@@ -945,29 +1104,50 @@ mod linux {
             }
         }
 
+        /// Rebuilt only when the entry changes: the updater's state also moves with
+        /// every step of a download.
         pub(crate) fn set_update(&self, label: Option<String>) {
-            if self.state.lock().unwrap().update != label {
-                self.update(|state| state.update = label);
+            if self.state.lock().unwrap().update == label {
+                return;
             }
+            self.update(|state| state.update = label);
+            self.set_dot();
+            self.signal("NewToolTip");
+        }
+
+        // Drawn only when the dot changes: a picture is eleven sizes.
+        fn set_dot(&self) {
+            let dot = {
+                let state = self.state.lock().unwrap();
+                state.now.dot(state.update.is_some())
+            };
+            let (path, dark, last) = self.look.lock().unwrap().clone();
+            if dot != last {
+                self.set_look(path, dark, dot);
+            }
+        }
+
+        fn signal(&self, name: &str) {
+            let _ = self.bus.emit_signal(None::<&str>, "/StatusNotifierItem", "org.kde.StatusNotifierItem", name, &());
         }
 
         /// Shows the picture the trayIconPath setting names; `dark` is the system's scheme.
         pub(crate) fn set_icon(&self, path: &str, dark: bool) {
-            let badged = self.look.lock().unwrap().2;
-            self.set_look(path.into(), dark, badged);
+            let dot = self.look.lock().unwrap().2;
+            self.set_look(path.into(), dark, dot);
         }
 
-        fn set_look(&self, path: String, dark: bool, badged: bool) {
+        fn set_look(&self, path: String, dark: bool, dot: Option<Rgb>) {
             if self.state.lock().unwrap().dark != dark {
                 self.update(|state| (state.dark, state.pngs) = (dark, None));
             }
-            let now = icons(&path, dark, badged);
-            *self.look.lock().unwrap() = (path, dark, badged);
+            let now = icons(&path, dark, dot);
+            *self.look.lock().unwrap() = (path, dark, dot);
             let mut shown = self.icons.lock().unwrap();
             if *shown != now {
                 *shown = now;
                 drop(shown);
-                let _ = self.bus.emit_signal(None::<&str>, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewIcon", &());
+                self.signal("NewIcon");
             }
         }
 
@@ -1054,7 +1234,10 @@ mod tests {
         let encoding = Dynamic { encoding: true, ..recording.clone() };
         assert!(recording.badged() && stop(&recording));
         assert!(!encoding.badged() && stop(&encoding));
-        assert!(Dynamic { replay: true, ..encoding }.badged());
+        assert!(Dynamic { replay: true, ..encoding.clone() }.badged());
+        // An update's green dot gives way to the red one.
+        assert_eq!((recording.dot(true), encoding.dot(true), encoding.dot(false)), (Some(RED), Some(GREEN), None));
+        assert_eq!((tip(None).as_str(), tip(Some("news")).as_str()), ("Unisic (gpui)", "Unisic (gpui)\nnews"));
     }
 
     #[test]

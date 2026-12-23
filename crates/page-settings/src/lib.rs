@@ -956,12 +956,17 @@ impl SettingsPage {
         .detach();
     }
 
-    // Main.qml openSettingsAt, from a "set one" or a Manage link: a pane, or a search.
+    // Main.qml openSettingsAt, from a "set one" or a Manage link: a pane, one row of it, or
+    // a search.
     fn open_at(&mut self, cx: &mut Context<Self>) {
         let Some((tab, query)) = cx.try_global::<SettingsAt>().and_then(|at| at.0.clone()) else { return };
         cx.set_global(SettingsAt(None));
         self.query = query.to_string();
         if let Some(tab) = TABS[..tabs()].iter().position(|(label, _)| *label == tab) {
+            let row = |grp: &Group| grp.rows.iter().position(|r| !r.label.is_empty() && r.label == query.as_ref());
+            if let Some(key) = PANES[tab].iter().enumerate().find_map(|(g, grp)| row(grp).map(|i| key(tab, g, i))) {
+                return self.jump(tab, key, cx);
+            }
             self.tab = tab;
             self.query.clear();
         }
@@ -5789,6 +5794,13 @@ mod tests {
         at("result-Open in the clip editor", cx);
         // Taken once, and a page made while one waits opens at it.
         assert!(cx.update(|_, cx| cx.global::<SettingsAt>().0.is_none()));
+        // One row of a pane, as a click on an update asks for it.
+        cx.update(|_, cx| cx.set_global(SettingsAt(Some(("General", "Current version".into())))));
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| {
+            let key = v.found.unwrap();
+            assert_eq!((TABS[v.tab].0, PANES[v.tab][key / 1000 % 1000].title, v.query.as_str()), ("General", "Updates", ""));
+        });
         let fresh = cx.update(|_, cx| {
             cx.set_global(SettingsAt(Some(("Editor", "".into()))));
             cx.new(SettingsPage::new)

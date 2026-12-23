@@ -305,6 +305,7 @@ impl Unisic {
                 d.children(pills.recording.map(|(secs, paused, can_pause)| recording_pill(secs, paused, can_pause)))
                     .children(pills.activity.map(|(what, value)| activity_pill(what, value)))
                     .when(pills.replay, |d| d.child(replay_pill()))
+                    .children(unisic_shell::update::news(cx).map(update_button))
             })
             .when(frameless, |d| {
                 d.child(div().w(px(SPACING_S)))
@@ -426,6 +427,13 @@ fn window_button(icon: &'static str, icon_size: f32) -> kit::Animated<Stateful<D
     kit::icon_button(icon, icon, icon_size, false).occlude().h(px(30.))
 }
 
+/// The green arrow of an update, there while the tray's entry is, and the same click.
+fn update_button(label: String) -> kit::Animated<Stateful<Div>> {
+    kit::icon_button_ink("update", "line-save", 18., false, SUCCESS, label, (38., 30.))
+        .occlude()
+        .on_click(|_, _, cx| unisic_shell::update::clicked(cx))
+}
+
 /// What the header's pills show (Main.qml's headerRight).
 #[derive(Clone, PartialEq)]
 struct Pills {
@@ -528,7 +536,7 @@ fn activity_pill(what: &'static str, value: Option<f32>) -> Stateful<Div> {
         .children(value.map(|v| div().absolute().left_0().bottom_0().h(px(3.)).w(relative(v.max(0.))).bg(rgb(ACCENT))))
 }
 
-/// The instant replay pill: a steady dot, Clips, and stop. Last, so nothing moves it.
+/// The instant replay pill: a steady dot, Clips, and stop. The last pill, so none moves it.
 fn replay_pill() -> Div {
     pill(DANGER)
         .gap(px(SPACING_S))
@@ -909,6 +917,19 @@ fn may_close(cx: &mut App) -> bool {
     let verdict = leave(true, to_tray, busy(cx), editors(cx));
     cx.global_mut::<Main>().parked = to_tray;
     act(verdict, "main window closed, hide-to-tray off or no tray", cx)
+}
+
+/// The main window on Settings, opened when there is none.
+fn show_settings(cx: &mut App) {
+    match cx.global::<Main>().window {
+        Some(window) => {
+            let _ = window.update(cx, |this, window, cx| {
+                this.go(Page::Settings, cx);
+                window.activate_window();
+            });
+        }
+        None => open_window(Page::Settings, cx),
+    }
 }
 
 fn open_window(start: Page, cx: &mut App) {
@@ -1328,20 +1349,18 @@ fn main() {
             cx.set_global(page_settings::dev::Buttons(smoke::BUTTONS));
             page_settings::dev::press_from_env(cx);
         }
-        // A theme gallery link, at the start or from a second launch, goes to Settings,
-        // whose page takes it. Observed before any page is: this runs first.
-        cx.observe_global::<unisic_kit::kit::ThemeLink>(|cx| {
-            if cx.global::<unisic_kit::kit::ThemeLink>().0.is_none() {
-                return;
+        // A theme gallery link, at the start or from a second launch, and the tray's update
+        // entry go to Settings, whose page takes them. Observed before any page is: this
+        // runs first.
+        cx.observe_global::<kit::ThemeLink>(|cx| {
+            if cx.global::<kit::ThemeLink>().0.is_some() {
+                show_settings(cx);
             }
-            match cx.global::<Main>().window {
-                Some(window) => {
-                    let _ = window.update(cx, |this, window, cx| {
-                        this.go(Page::Settings, cx);
-                        window.activate_window();
-                    });
-                }
-                None => open_window(Page::Settings, cx),
+        })
+        .detach();
+        cx.observe_global::<kit::SettingsAt>(|cx| {
+            if cx.global::<kit::SettingsAt>().0.is_some() {
+                show_settings(cx);
             }
         })
         .detach();

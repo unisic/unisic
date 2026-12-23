@@ -1,7 +1,7 @@
 // The notification area icon: Shell_NotifyIconW from a thread of its own with a hidden
 // window, and a native pop-up menu built from `layout` each time it opens.
 
-use super::{Dynamic, Item, chosen, draw, layout, picked, with_update};
+use super::{Dynamic, Item, chosen, draw, layout, picked, tip, with_update};
 use crate::{Action, Event, notify::Click, send};
 use std::{cell::RefCell, collections::HashMap, ptr::null, ptr::null_mut, sync::mpsc};
 use windows_sys::Win32::{
@@ -77,10 +77,10 @@ fn small_icon() -> i32 {
     unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 256)
 }
 
-/// trayIcon or trayIconBadged at the notification area's size; null when it cannot be drawn.
+/// trayIcon or trayIconBadged, or the update's dot, at the notification area's size; null when it cannot be drawn.
 fn icon(state: &State) -> HICON {
     let side = small_icon();
-    let Some((_, _, argb)) = draw::icons(&state.path, state.dark, state.now.badged(), cfg!(debug_assertions), &[side as u32]).pop() else { return null_mut() };
+    let Some((_, _, argb)) = draw::icons(&state.path, state.dark, state.now.dot(state.update.is_some()), cfg!(debug_assertions), &[side as u32]).pop() else { return null_mut() };
     let colour = draw::bgra(&argb);
     // The alpha channel is the shape: the 1 bit mask, its rows padded to 16 bits, stays clear.
     let mask = vec![0u8; (side as usize).div_ceil(16) * 2 * side as usize];
@@ -97,10 +97,8 @@ fn data(window: HWND, state: &State) -> NOTIFYICONDATAW {
         hIcon: state.icon,
         ..Default::default()
     };
-    // setToolTip(applicationDisplayName()), the name the Linux item carries.
-    for (to, from) in data.szTip.iter_mut().zip("Unisic (gpui)".encode_utf16()) {
-        *to = from;
-    }
+    // Cut to the field, which keeps its closing NUL.
+    data.szTip[..127].iter_mut().zip(tip(state.update.as_deref()).encode_utf16()).for_each(|(to, from)| *to = from);
     data
 }
 
@@ -277,7 +275,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
         CHANGE => {
             state(|state| {
                 let state = state.as_mut()?;
-                let look = (state.path.clone(), state.dark, state.now.badged());
+                let look = (state.path.clone(), state.dark, state.now.badged(), state.update.clone());
                 // SAFETY: `Tray::change` sends a reference that outlives the call.
                 match unsafe { &*(lparam as *const Change) } {
                     Change::Hidden(hidden) => state.hidden = hidden.clone(),
@@ -298,7 +296,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, wparam: WPARAM, lpara
                         }
                     }
                 }
-                if look != (state.path.clone(), state.dark, state.now.badged()) {
+                if look != (state.path.clone(), state.dark, state.now.badged(), state.update.clone()) {
                     show(window, state);
                 }
                 Some(())

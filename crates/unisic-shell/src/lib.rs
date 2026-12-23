@@ -418,6 +418,8 @@ fn follow_settings(cx: &mut App) {
     if let Some(tray) = cx.global::<Shell>().tray.as_ref() {
         tray.relabel();
     }
+    // Its label is in the interface language too.
+    set_tray_update(update::news(cx), cx);
 }
 
 // The tray shows the picture Settings chose, tinted for the system's scheme.

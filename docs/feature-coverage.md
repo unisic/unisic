@@ -33,14 +33,14 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Recording | Recording, GIF and instant replay | 147 | 136 | 4 | 0 | 7 | 89 | 48 |
 | Trim | Trim window | 84 | 81 | 0 | 0 | 3 | 39 | 9 |
 | History | History page, store and floating preview | 112 | 110 | 0 | 0 | 2 | 55 | 13 |
-| Uploads | Uploads and Servers | 121 | 118 | 0 | 0 | 3 | 83 | 21 |
+| Uploads | Uploads and Servers | 123 | 120 | 0 | 0 | 3 | 85 | 21 |
 | Hotkeys | Global hotkeys | 84 | 77 | 2 | 0 | 5 | 47 | 30 |
 | Notify | Capture card, notifications, toasts and sounds | 80 | 77 | 1 | 0 | 2 | 35 | 24 |
 | Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 103 | 99 | 2 | 0 | 2 | 75 | 28 |
 | Developer | Developer pane and smoke tests | 203 | 198 | 3 | 0 | 2 | 139 | 114 |
-| **All parts** | | **1795** | **1709** | **22** | **0** | **64** | **1151** | **414** |
+| **All parts** | | **1797** | **1711** | **22** | **0** | **64** | **1153** | **414** |
 
-Of 1795 rows, 95% are done, 1% partial, none missing and 4% not applicable. 64% name a test and 23% need a manual run on a real desktop. Most of the partial rows are Windows code that is written and type-checked but was not run; the others are the ScreenCast portal path, the Save-as dialog, the GNOME helper and the two save folders, which differ on purpose. The not applicable rows are the port's own additions and what Qt alone had. Recounted on 2026-12-17 after sound from every output and a track per application, again after the parts of a track in the trim window, after the ring's restart on a settings change, and after the Discord presence and the game controller.
+Of 1797 rows, 95% are done, 1% partial, none missing and 4% not applicable. 64% name a test and 23% need a manual run on a real desktop. Most of the partial rows are Windows code that is written and type-checked but was not run; the others are the ScreenCast portal path, the Save-as dialog, the GNOME helper and the two save folders, which differ on purpose. The not applicable rows are the port's own additions and what Qt alone had. Recounted on 2026-12-17 after sound from every output and a track per application, again after the parts of a track in the trim window, after the ring's restart on a settings change, and after the Discord presence and the game controller.
 
 ## Prioritized gaps
 
@@ -2136,6 +2136,8 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 | Failure chain order, unready servers skipped | src/upload/UploadManager.cpp:907, src/upload/UploadManager.cpp:921-928 | crates/unisic-upload/src/lib.rs:193, crates/unisic-upload/src/lib.rs:514 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:187) |
 | Chain run, fallback named in toast | src/upload/UploadManager.cpp:978 | crates/unisic-upload/src/curl.rs:527-560, crates/unisic-upload/src/lib.rs:646-653 | done | `failure_chain_and_links` (crates/unisic-upload/src/tests.rs:519) |
 | Server picked by hand has no chain | src/notify/CaptureNotification.h:84 | crates/page-capture/src/upload.rs:106-108 | done | `an_upload_ends_in_the_history_entry_in_the_upload_format` (crates/page-capture/src/upload.rs:232) |
+| A file over a server's known limit is not sent to it, the next one gets it (port only) | none | crates/unisic-upload/src/lib.rs:130, crates/unisic-upload/src/curl.rs:444 | done | `a_file_over_the_limit_is_not_sent` (crates/unisic-upload/src/tests.rs:539) |
+| A plain-text refusal is an error, not the link (port only) | none | crates/unisic-upload/src/curl.rs:519 | done | `a_sentence_is_no_link` (crates/unisic-upload/src/tests.rs:526) |
 | Progress value per job | src/upload/UploadManager.cpp:849, src/upload/UploadManager.cpp:859 | crates/unisic-upload/src/curl.rs:102, crates/unisic-upload/src/curl.rs:393-394 | done | `progress_survives_any_split_of_the_bar` (crates/unisic-upload/src/tests.rs:645) |
 | Progress shown on capture card | qml/Main.qml:540 (bar) | crates/page-capture/src/card.rs:672, crates/page-capture/src/card.rs:888 | done | manual: needs the card window |
 | Progress bar in main window (busy) | qml/Main.qml:540-541 | src/main.rs:424, src/main.rs:431, src/main.rs:486, crates/unisic-upload/src/curl.rs:61 | done (the header's activity pill: "Uploading… N%" with its bar, behind a save) | `a_save_takes_the_activity_pill_before_an_upload` (src/main.rs:1149) |

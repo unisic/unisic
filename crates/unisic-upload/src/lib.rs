@@ -124,6 +124,18 @@ impl Destination {
             .unwrap_or_default()
     }
 
+    /// The largest file the server takes, in bytes and as its own pages put it (December
+    /// 2026). By address, so a server saved long ago has it too; None where it is not
+    /// known. Read as binary units: a file that may fit is sent.
+    pub(crate) fn size_limit(&self) -> Option<(u64, &'static str)> {
+        match self.host().as_str() {
+            "catbox.moe" => Some((200 << 20, "200 MB")),
+            "litterbox.catbox.moe" => Some((1 << 30, "1 GB")),
+            "tmpfiles.org" => Some((100 << 20, "100 MB")),
+            _ => None,
+        }
+    }
+
     /// What the server still needs before it can take an upload: the red chip's text
     /// on the Servers page. Empty when it is ready.
     pub fn needs(&self) -> &'static str {

@@ -433,9 +433,17 @@ pub(crate) fn run(
 }
 
 /// Why `dest` would certainly be refused, said before the upload is spent on it.
-fn refusal(dest: &Destination, test: bool) -> Option<String> {
+fn refusal(dest: &Destination, payload: &Payload, test: bool) -> Option<String> {
     if dest.request_url.trim().is_empty() {
         return Some(tr("Enter a request URL first.").into());
+    }
+    let size = match payload {
+        Payload::File(path) => std::fs::metadata(path).map_or(0, |m| m.len()),
+        Payload::Data { bytes, .. } => bytes.len() as u64,
+    };
+    if let Some((_, most)) = dest.size_limit().filter(|(limit, _)| size > *limit) {
+        let size = format!("{:.0} MB", size as f64 / 1e6);
+        return Some(arg(tr("The file is %1, %2 takes at most %3"), &[&size, &dest.name, &most]));
     }
     let imgur = dest.is_imgur() && dest.imgur_client_id().is_empty();
     let vgy = dest.is_vgy_me() && dest.vgy_me_user_key().is_empty();
@@ -454,7 +462,7 @@ fn refusal(dest: &Destination, test: bool) -> Option<String> {
 }
 
 fn send(dest: &Destination, payload: &Payload, job: &Job, test: bool) -> Result<Uploaded, String> {
-    if let Some(why) = refusal(dest, test) {
+    if let Some(why) = refusal(dest, payload, test) {
         return Err(why);
     }
     let curl = find_curl().ok_or(NO_CURL)?;
@@ -508,6 +516,10 @@ fn answer(dest: &Destination, request: &Request, name: &str, out: Output) -> Res
     // one to answer to; a file server may have none.
     if !dest.is_curl() || !dest.url_path.is_empty() {
         let url = extract(&dest.url_path);
+        // A plain-text server says why it refused in the place of the link.
+        if url.split("://").next().is_some_and(|start| start.contains(char::is_whitespace)) {
+            return Err(arg(tr("Server reported error: %1"), &[&head(url.as_bytes(), 300)]));
+        }
         if !url.is_empty() {
             return Ok(links(url));
         }

@@ -87,6 +87,7 @@ the toggled language. Keep the newest version at the top.
 - **Copy as Markdown or HTML image** is offered only once the capture has an upload link, instead of pointing at a local file no one else can open.
 - **History**: Shift+click extends the selection from the entry clicked, not a row that moved when a capture arrived; a fresh capture's thumbnail is no longer deleted when the list reloads.
 - **Capture card**: the countdown holds for the whole upload, not only while its progress is known.
+- **Files too large for the server**: a file over the limit of catbox.moe (200 MB), Litterbox (1 GB) or tmpfiles.org (100 MB) is no longer sent only to be refused; the next server in the list gets it at once, and the message gives the size and the limit. A plain-text refusal from a server is no longer copied as if it were the link.
 - **Recording on KWin**: the REC badge sits alone at the top center of a full-screen recording.
 - **Linked files**: a settings, history, stats or servers file that is a link (a dotfiles checkout) stays a link after saving.
 - **Running beside the original app**: saving settings waits for the original's lock instead of writing over its save; each app keeps its own logs and staged updates.
@@ -204,6 +205,7 @@ the toggled language. Keep the newest version at the top.
 - **Kopiuj jako obraz Markdown lub HTML** pojawia się dopiero, gdy zrzut ma link z uploadu, zamiast wskazywać lokalny plik, którego nikt inny nie otworzy.
 - **Historia**: Shift+klik rozszerza zaznaczenie od klikniętego wpisu, a nie od wiersza, który przesunął się po nowym zrzucie; miniatura świeżego zrzutu nie znika już przy przeładowaniu listy.
 - **Karta zrzutu**: odliczanie czeka przez cały upload, nie tylko gdy znany jest jego postęp.
+- **Pliki za duże dla serwera**: plik ponad limit catbox.moe (200 MB), Litterboxa (1 GB) lub tmpfiles.org (100 MB) nie jest już wysyłany tylko po to, by serwer go odrzucił; od razu dostaje go następny serwer z listy, a komunikat podaje rozmiar i limit. Odmowa serwera przysłana zwykłym tekstem nie trafia już do schowka jako link.
 - **Nagrywanie na KWin**: znaczek REC stoi sam na środku u góry nagrania pełnego ekranu.
 - **Pliki-dowiązania**: plik ustawień, historii, statystyk lub serwerów, który jest dowiązaniem (np. z dotfiles), zostaje dowiązaniem po zapisie.
 - **Praca obok oryginalnej aplikacji**: zapis ustawień czeka na blokadę oryginału zamiast nadpisywać jej zapis; każda aplikacja ma własne logi i pobrane aktualizacje.

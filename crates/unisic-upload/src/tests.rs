@@ -521,6 +521,45 @@ fn secrets_stay_off_argv() {
     assert!(!build(&strict, file, "in.png", "image/png", false).unwrap().args.contains(&"--insecure".to_string()));
 }
 
+// catbox.moe answers in plain text: a sentence is why it refused, not the link.
+#[test]
+fn a_sentence_is_no_link() {
+    let server = serve(|seen| {
+        Some((200, if seen.path == "/said" { "File too large, sorry" } else { "files.test/a.png" }.into()))
+    });
+    let at = |path: &str| dest(serde_json::json!({"name": path, "requestUrl": format!("{}{path}", server.url), "urlPath": "$text$"}));
+    assert_eq!(one(&at("/said"), &png("x.png")).unwrap_err(), "Server reported error: File too large, sorry");
+    let done = upload_to(&[at("/said"), at("/took")], &["/said".into(), "/took".into()], &png("x.png"), &Job::default()).unwrap();
+    assert_eq!((done.url.as_str(), done.server.as_str(), done.failed.len()), ("files.test/a.png", "/took", 1));
+}
+
+// Known limits are held against the file before a byte of it goes out: the loopback
+// guard of a test run would answer "Refused" had the upload got that far.
+#[test]
+fn a_file_over_the_limit_is_not_sent() {
+    let dir = scratch("limit");
+    let up = Uploads::open(&dir);
+    let file = dir.join("clip.mp4");
+    let sized = |bytes: u64| std::fs::File::create(&file).unwrap().set_len(bytes).unwrap();
+    let send = |names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+        upload_to(&up.destinations, &names, &Payload::File(file.clone()), &Job::default()).unwrap_err()
+    };
+    let limit = 200 << 20;
+    sized(limit);
+    assert!(send(&["catbox.moe"]).starts_with("Refused"));
+    sized(limit + 1);
+    assert_eq!(send(&["catbox.moe"]), "The file is 210 MB, catbox.moe takes at most 200 MB");
+    // The chain goes on to the server that takes it, and says why the others did not.
+    let err = send(&["catbox.moe", "tmpfiles.org (1h)", "litterbox (72h)"]);
+    assert!(err.contains("takes at most 200 MB; ") && err.contains("takes at most 100 MB; ") && err.contains("litterbox (72h): Refused"), "{err}");
+    sized((1 << 30) + 1);
+    assert!(send(&["litterbox (72h)"]).ends_with("takes at most 1 GB"));
+    // A server whose limit is not known gets the file, as does one of the user's own.
+    assert_eq!(dest(serde_json::json!({"name": "catbox.moe", "requestUrl": "https://mine.test/"})).size_limit(), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn errors_quote_the_server() {
     let server = serve(|seen| {

@@ -156,9 +156,9 @@ pub fn menu_check(screens: usize) -> String {
     let monitor = rows.iter().find(|r| r.label == "Capture monitor");
     let (entries, shown) = (monitor.map_or(0, |m| m.children.len()), monitor.is_some());
     let monitors = shown == (screens > 1) && (!shown || entries == screens);
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     let no_glyph: Vec<&str> = MENU.iter().map(|e| e.0).filter(|name| draw::menu_svg(name).is_empty()).collect();
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     let no_glyph: Vec<&str> = Vec::new();
     let hidden = !labels.contains(&"Capture region") && !labels.contains(&"Select text…");
     let kept = ["Capture full screen", "Open Unisic", "Quit"].iter().all(|l| labels.contains(l));
@@ -209,6 +209,8 @@ pub struct Tray {
     /// (the entry and a separator), out of the menu while there is no update.
     news: std::cell::RefCell<Vec<(Object, usize, Vec<Object>)>>,
     dot: std::cell::RefCell<Option<Object>>,
+    /// The system's look, for the update entry's green.
+    dark: std::cell::Cell<bool>,
 }
 
 #[cfg(target_os = "macos")]
@@ -220,7 +222,7 @@ impl Tray {
             let bar: *mut objc2::runtime::AnyObject = objc2::msg_send![objc2::class!(NSStatusBar), systemStatusBar];
             // NSVariableStatusItemLength
             let item: Option<Object> = objc2::msg_send![bar, statusItemWithLength: -1.0f64];
-            item.map(|item| Tray { item, now: Default::default(), update: Default::default(), news: Default::default(), dot: Default::default() })
+            item.map(|item| Tray { item, now: Default::default(), update: Default::default(), news: Default::default(), dot: Default::default(), dark: Default::default() })
         }
     }
     pub(crate) fn set_hidden(&self, _hidden: &[Action]) {}
@@ -272,7 +274,7 @@ impl Tray {
                     let separator: bool = objc2::msg_send![&**row, isSeparatorItem];
                     if let Some(label) = label.as_ref().filter(|_| !separator) {
                         let _: () = objc2::msg_send![&**row, setTitle: &*objc2_foundation::NSString::from_str(label)];
-                        let _: () = objc2::msg_send![&**row, setImage: update_image().as_deref()];
+                        let _: () = objc2::msg_send![&**row, setImage: menu_image(UPDATE_ICON, self.dark.get()).as_deref()];
                     }
                     if label.is_some() && there < 0 {
                         let _: () = objc2::msg_send![&**menu, insertItem: &**row, atIndex: (at + n) as isize];
@@ -341,9 +343,12 @@ impl Tray {
 
     /// The trayIconPath picture, 18 points high as the bar's others. The app's monochrome
     /// ones go in as a template, so the bar inks them for its light or dark look.
-    pub(crate) fn set_icon(&self, path: &str, _dark: bool) {
+    pub(crate) fn set_icon(&self, path: &str, dark: bool) {
         use objc2::AllocAnyThread as _;
         use objc2_app_kit::NSImage;
+        if self.dark.replace(dark) != dark {
+            self.place();
+        }
         let own = bundled(path);
         let file = (own.is_none() && !path.is_empty() && !path.starts_with(":/")).then(|| std::fs::read(path).ok()).flatten();
         let load = |bytes: &[u8]| NSImage::initWithData(NSImage::alloc(), &objc2_foundation::NSData::with_bytes(bytes));
@@ -378,29 +383,26 @@ impl Tray {
     }
 }
 
-/// The update entry's arrow, the system's own drawing of it: its green follows the menu's
-/// light or dark look.
+/// One entry's icon, 16 points at two pixels each. The menu inks a template for its look,
+/// a disabled or a picked row; the update entry's keeps its green.
 #[cfg(target_os = "macos")]
-fn update_image() -> Option<Object> {
-    use objc2::{class, msg_send};
-    let name = objc2_foundation::NSString::from_str("arrow.down.to.line");
-    // SAFETY: on the main thread; both calls are macOS 12's or older, and may give null.
-    unsafe {
-        let green: Object = msg_send![class!(NSColor), systemGreenColor];
-        let colors = objc2_foundation::NSArray::from_retained_slice(&[green]);
-        let look: Option<Object> = msg_send![class!(NSImageSymbolConfiguration), configurationWithPaletteColors: &*colors];
-        let image: Option<Object> = msg_send![class!(NSImage), imageWithSystemSymbolName: &*name, accessibilityDescription: None::<&objc2_foundation::NSString>];
-        msg_send![&*image?, imageWithSymbolConfiguration: &*look?]
-    }
+fn menu_image(name: &str, dark: bool) -> Option<objc2::rc::Retained<objc2_app_kit::NSImage>> {
+    use objc2::AllocAnyThread as _;
+    use objc2_app_kit::NSImage;
+    let png = draw::png(name, if dark { [0xFF; 3] } else { [0; 3] }, 32)?;
+    let image = NSImage::initWithData(NSImage::alloc(), &objc2_foundation::NSData::with_bytes(&png))?;
+    image.setSize(objc2_foundation::NSSize::new(16.0, 16.0));
+    image.setTemplate(name != UPDATE_ICON);
+    Some(image)
 }
 
-/// A template would take the menu text's color.
 #[cfg(all(test, target_os = "macos"))]
 #[test]
-fn the_update_entry_has_an_arrow_in_color() {
-    let image = update_image().expect("the system has the arrow");
-    // SAFETY: a live NSImage.
-    assert!(!unsafe { objc2::msg_send![&*image, isTemplate] });
+fn every_menu_entry_has_an_image_and_only_the_updates_has_a_color() {
+    for name in MENU.iter().map(|entry| entry.0).chain([UPDATE_ICON]) {
+        let image = menu_image(name, true).expect(name);
+        assert_eq!((image.size().width, image.isTemplate()), (16.0, name != UPDATE_ICON), "{name}");
+    }
 }
 
 /// macOS: the Dock icon's menu and the menu bar icon's take the tray's rows, a click on
@@ -414,48 +416,61 @@ pub(crate) fn dock(hidden: &[Action], supported: &[Action], cx: &mut gpui::App) 
     // The Dock has its own Open and Quit, the menu bar does not; Capture monitor would
     // need the screens. Also where the update entry is, in a group of its own above Open.
     let rows = |bar: bool| {
-        let update = || gpui::MenuItem::action("", DockRow(MENU.len()));
+        let update = || ("", gpui::MenuItem::action("", DockRow(MENU.len())));
+        let separator = || ("", gpui::MenuItem::separator());
         let mut rows = Vec::new();
         let mut news = 0..0;
         let mut group = None;
-        for (i, &(_, action, label, g)) in MENU.iter().enumerate() {
+        for (i, &(icon, action, label, g)) in MENU.iter().enumerate() {
             let visible = if g == LOCKED_GROUP { bar } else { !hidden.contains(&action) && supported.contains(&action) };
             if !visible || action == Action::CaptureMonitor {
                 continue;
             }
             if group.is_some_and(|last| last != g) {
-                rows.push(gpui::MenuItem::separator());
+                rows.push(separator());
             }
             group = Some(g);
             if g == LOCKED_GROUP && news.is_empty() {
                 news = rows.len()..rows.len() + 2;
-                rows.extend([update(), gpui::MenuItem::separator()]);
+                rows.extend([update(), separator()]);
             }
-            rows.push(gpui::MenuItem::action(shown(label).to_owned(), DockRow(i)));
+            rows.push((icon, gpui::MenuItem::action(shown(label).to_owned(), DockRow(i))));
         }
         if !bar {
             let from = rows.len();
             if from > 0 {
-                rows.push(gpui::MenuItem::separator());
+                rows.push(separator());
             }
             rows.push(update());
             news = from..rows.len();
         }
         (rows, news)
     };
-    // SAFETY: on the main thread, asking gpui's own delegate for the menu it just made.
-    let built = || -> *mut objc2::runtime::AnyObject {
+    // Each picture once: both menus and the entries that share one hold the same.
+    let mut images = std::collections::HashMap::new();
+    let mut build = |rows: Vec<(&'static str, gpui::MenuItem)>, cx: &mut gpui::App| -> *mut objc2::runtime::AnyObject {
+        let (icons, rows): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+        cx.set_dock_menu(rows);
+        // SAFETY: on the main thread, asking gpui's own delegate for the menu it just made,
+        // which has one item per row.
         unsafe {
             let app: *mut objc2::runtime::AnyObject = objc2::msg_send![objc2::class!(NSApplication), sharedApplication];
             let delegate: *mut objc2::runtime::AnyObject = objc2::msg_send![app, delegate];
-            objc2::msg_send![delegate, applicationDockMenu: app]
+            let menu: *mut objc2::runtime::AnyObject = objc2::msg_send![delegate, applicationDockMenu: app];
+            for (at, icon) in icons.into_iter().enumerate().filter(|(_, icon)| !menu.is_null() && !icon.is_empty()) {
+                let image = images.entry(icon).or_insert_with(|| menu_image(icon, false));
+                let row: Option<Object> = objc2::msg_send![menu, itemAtIndex: at as isize];
+                if let Some(row) = row {
+                    let _: () = objc2::msg_send![&*row, setImage: image.as_deref()];
+                }
+            }
+            menu
         }
     };
     // gpui builds one NSMenu, the Dock's: the menu bar item keeps the first one built.
     if cx.global::<crate::Shell>().tray.is_some() {
         let (rows, news) = rows(true);
-        cx.set_dock_menu(rows);
-        let menu = built();
+        let menu = build(rows, cx);
         if let Some(tray) = cx.global::<crate::Shell>().tray.as_ref()
             && !menu.is_null()
         {
@@ -464,9 +479,9 @@ pub(crate) fn dock(hidden: &[Action], supported: &[Action], cx: &mut gpui::App) 
         }
     }
     let (rows, news) = rows(false);
-    cx.set_dock_menu(rows);
+    let menu = build(rows, cx);
     if let Some(tray) = cx.global::<crate::Shell>().tray.as_ref() {
-        tray.keep(built(), news);
+        tray.keep(menu, news);
     }
     cx.on_action(|row: &DockRow, cx| {
         let Some(&(_, action, ..)) = MENU.get(row.0) else { return crate::update::clicked(cx) };
@@ -552,9 +567,10 @@ fn chosen(item: &Item, screens: &[(String, u32, u32)]) {
     }
 }
 
-// What both trays draw: the icon and the menu glyphs.
-#[cfg(any(target_os = "linux", windows))]
+// What the trays draw: the menu glyphs, and off macOS the icon.
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 mod draw {
+    #[cfg(not(target_os = "macos"))]
     pub(super) type Pixmap = (i32, i32, Vec<u8>);
 
     /// The tray picture at `path` (the trayIconPath setting) at each of `sides`, as
@@ -563,6 +579,7 @@ mod draw {
     /// stand out on the panel; a file of the user's is shown as it is. `gray` (a dev
     /// build) drops the logo's color, so it is told apart from the release beside it;
     /// a picture the user chose keeps its own, and so does the `dot`.
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn icons(path: &str, dark: bool, dot: Option<super::Rgb>, gray: bool, sides: &[u32]) -> Vec<Pixmap> {
         use resvg::{tiny_skia as sk, usvg};
         let vector = |svg: &[u8]| usvg::Tree::from_data(svg, &Default::default()).ok();
@@ -662,6 +679,14 @@ mod draw {
         Some(pixmap.pixels().iter().flat_map(|p| [ink[0], ink[1], ink[2], p.demultiply().alpha()]).collect())
     }
 
+    /// The same as a PNG file, which D-Bus and AppKit take.
+    #[cfg(not(windows))]
+    pub(super) fn png(name: &str, ink: [u8; 3], side: u32) -> Option<Vec<u8>> {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_raw(side, side, glyph(name, ink, side)?)?.write_to(&mut png, image::ImageFormat::Png).ok()?;
+        Some(png.into_inner())
+    }
+
     /// CreateIcon's colour bits from StatusNotifierItem's: blue first, alpha straight.
     #[cfg(any(windows, test))]
     pub(super) fn bgra(argb: &[u8]) -> Vec<u8> {
@@ -676,6 +701,7 @@ mod draw {
     }
 
     /// trayIconBadged: a dot in the bottom right corner, 44% of the side, in a dark ring.
+    #[cfg(not(target_os = "macos"))]
     fn badge(side: u32, color: super::Rgb, argb: &mut [u8]) {
         use resvg::tiny_skia as sk;
         let Some(mut dot) = sk::Pixmap::new(side, side) else { return };
@@ -975,11 +1001,8 @@ mod linux {
             if pngs.contains_key(name) {
                 continue;
             }
-            let Some(rgba) = draw::glyph(name, ink, 16) else { continue };
-            let mut png = std::io::Cursor::new(Vec::new());
-            let image = image::RgbaImage::from_raw(16, 16, rgba);
-            if image.is_some_and(|i| i.write_to(&mut png, image::ImageFormat::Png).is_ok()) {
-                pngs.insert(name, png.into_inner());
+            if let Some(png) = draw::png(name, ink, 16) {
+                pngs.insert(name, png);
             }
         }
         pngs

@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Minimal Unisic mark: selection corners framing a camera lens. -->
+<!-- Minimal Unisic mark: the six-blade aperture of assets/unisic.svg in one color. -->
 <svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-  <g fill="none" stroke="#1c1c1c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M4 8 V5.9 A1.9 1.9 0 0 1 5.9 4 H8"/>
-    <path d="M20 8 V5.9 A1.9 1.9 0 0 0 18.1 4 H16"/>
-    <path d="M4 16 V18.1 A1.9 1.9 0 0 0 5.9 20 H8"/>
-    <path d="M20 16 V18.1 A1.9 1.9 0 0 1 18.1 20 H16"/>
-    <circle cx="12" cy="12" r="3.7"/>
-  </g>
-  <circle cx="12" cy="12" r="1.2" fill="#1c1c1c"/>
+  <path d="M15.12 11.7L20.98 15.09A9.5 9.5 0 0 1 15.12 20.97ZM13.82 14.55L13.82 21.32A9.5 9.5 0 0 1 5.79 19.19ZM10.7 14.85L4.83 18.24A9.5 9.5 0 0 1 2.67 10.21ZM8.88 12.3L3.02 8.91A9.5 9.5 0 0 1 8.88 3.03ZM10.18 9.45L10.18 2.68A9.5 9.5 0 0 1 18.21 4.81ZM13.3 9.15L19.17 5.76A9.5 9.5 0 0 1 21.33 13.79Z" fill="#1c1c1c"/>
 </svg>

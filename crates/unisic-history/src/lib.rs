@@ -546,6 +546,29 @@ impl Store {
         Ok(removed)
     }
 
+    /// Delete, as an editor does it with the file it shows: the file goes to the trash,
+    /// then its entry leaves the history. False when the entry is starred, and nothing
+    /// went. The file moves first, so a failure leaves both.
+    pub fn delete_file(&self, file: &Path) -> io::Result<bool> {
+        let entry = self.load()?.into_iter().find(|e| e.file == file || same_file(&e.file, file));
+        if entry.as_ref().is_some_and(|e| e.favorite) {
+            return Ok(false);
+        }
+        // Windows will not move a file a preview's ffmpeg still holds; it is on its way out.
+        let mut tries = 0;
+        while let Err(e) = trash(file) {
+            if tries == 10 || !file.exists() {
+                return Err(e);
+            }
+            tries += 1;
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        if let Some(entry) = entry {
+            self.remove(&[entry.id()])?;
+        }
+        Ok(true)
+    }
+
     pub fn set_favorite(&self, ids: &[Id], favorite: bool) -> io::Result<()> {
         self.change(|entries| entries.iter_mut().filter(|e| ids.contains(&e.id())).for_each(|e| e.favorite = favorite))
     }
@@ -705,6 +728,11 @@ pub fn delete(ids: &[Id]) -> io::Result<Vec<Id>> {
         }
     }
     Ok(removed.iter().map(Entry::id).collect())
+}
+
+/// `Store::delete_file` on the default store. It may wait 2 s: not for the UI thread.
+pub fn delete_file(file: &Path) -> io::Result<bool> {
+    Store::default_location()?.delete_file(file)
 }
 
 /// Moves a file that is no capture, such as a theme, to the trash.
@@ -1239,6 +1267,8 @@ mod tests {
         };
         let (plain, starred) = (shot("plain.png"), shot("starred.png"));
         store.set_favorite(&[starred.id()], true).unwrap();
+        assert!(!store.delete_file(&starred.file).unwrap() && starred.file.exists(), "an editor deletes no starred capture");
+        assert!(store.delete_file(&dir.join("never.png")).is_err());
         // HistoryFilterTest::batchDeleteSkipsStarred.
         let removed = store.remove(&[plain.id(), starred.id()]).unwrap();
         let left = store.load().unwrap();

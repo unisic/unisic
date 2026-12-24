@@ -200,7 +200,7 @@ impl Bind {
 // The color settings with a button for any other color after their dots.
 fn more_colors(bind: Bind) -> Option<&'static str> {
     match bind {
-        Bind::Color(n @ ("cursorHighlightColor" | "watermarkColor")) => Some(n),
+        Bind::Color(n @ ("cursorHighlightColor" | "watermarkColor" | "clipStatusColor")) => Some(n),
         _ => None,
     }
 }
@@ -1684,7 +1684,7 @@ impl SettingsPage {
                 let s = settings::get(cx);
                 let look = if s.clip_indicator() { s.clip_indicator_style() } else { String::new() };
                 let corner = if s.clip_status_dot() { s.clip_status_corner() } else { String::new() };
-                return previews::clip_osd(&look, &corner, settings::int(cx, "instantReplaySeconds"), window).into_any_element();
+                return previews::clip_osd(&look, &corner, previews::dot_color(&s.clip_status_color()), settings::int(cx, "instantReplaySeconds"), window).into_any_element();
             }
             Ctl::Banner(text, icon_name) => return banner(key, r, text, icon_name).into_any_element(),
             Ctl::Note(color) => return small_text(t(r.label), color.rgba()).into_any_element(),
@@ -4044,14 +4044,16 @@ const CLIPS: &[Group] = &[
                 "A small sign at the top of the screen when instant replay starts or stops, and when a clip is saving or saved.",
                 Ctl::Combo(INDICATOR, 1, 220.),
             )
-            .more().set(Bind::Gated("clipIndicator", "clipIndicatorStyle", &["pill", "compact", "dot", "tinted"])),
+            .more().set(Bind::Gated("clipIndicator", "clipIndicatorStyle", &["pill", "compact", "dot", "tinted", "card", "edge"])),
             row(
                 "line-record",
                 "Dot while instant replay runs",
-                "A small red dot stays in a corner of the screen for as long as instant replay records.",
+                "A small dot stays in a corner of the screen for as long as instant replay records.",
                 Ctl::Combo(CORNER, 0, 220.),
             )
             .more().set(Bind::Gated("clipStatusDot", "clipStatusCorner", &["top-left", "top-right", "bottom-left", "bottom-right"])),
+            row("line-palette", "Color of messages and dot", "Colors the messages about instant replay and clips, and the dot in the corner. An error message stays red.", Ctl::Dots(&[0xFF4D4D, 0xFFB020, 0xFFD84D, 0x5AD17A, 0x4FC3F7, 0xC8ACD6, 0xFFFFFF], 0))
+                .set(Bind::Color("clipStatusColor")).shown("clipIndicator|clipStatusDot"),
             row("", "", "", Ctl::ClipOsd).shown("clipIndicator|clipStatusDot"),
         ],
     },
@@ -4413,16 +4415,23 @@ const APPEARANCE: &[Group] = &[
                 "What is behind a window shows through it. Frosted glass is a soft pane, Liquid Glass a clear one, Custom sets both below.",
                 Ctl::Combo(GLASS, 0, 200.),
             )
-            .more().set(Bind::Gated("windowGlass", "glassStyle", &["frosted", "liquid", "custom"])).needs("?glass,!lowSpecMode").hint("This desktop cannot blur what is behind a window."),
+            .more().set(Bind::Gated("windowGlass", "glassStyle", &["frosted", "liquid", "custom"])).needs("!lowSpecMode").shown("?glass"),
+            row(
+                "line-window",
+                "Glass buttons",
+                "Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.",
+                Ctl::Combo(GLASS_SOLID, 0, 200.),
+            )
+            .set(Bind::Gated("windowGlass", "glassStyle", &["liquid"])).needs("!lowSpecMode").shown("!?glass"),
             row(
                 "line-opacity",
                 "Glass opacity: 62%",
                 "How much of the window's color stays over what shows through.",
                 Ctl::Slider((62. - 20.) / 75., 200.),
             )
-            .set(Bind::Level("glassOpacity")).needs("?glass,!lowSpecMode").shown("windowGlass,glassStyle=custom"),
+            .set(Bind::Level("glassOpacity")).needs("!lowSpecMode").shown("?glass,windowGlass,glassStyle=custom"),
             row("line-blur", "Blur behind", "Blurs what shows through the glass. Off, it stays sharp.", Ctl::Switch(true))
-                .set(Bind::Flag("glassBlur")).needs("?glass,!lowSpecMode").shown("windowGlass,glassStyle=custom"),
+                .set(Bind::Flag("glassBlur")).needs("!lowSpecMode").shown("?glass,windowGlass,glassStyle=custom"),
             row(
                 "line-window",
                 "Use system window decoration",
@@ -4707,11 +4716,12 @@ const GIF_QUALITY: &[&str] = &["Fast / small", "Balanced", "Best"];
 const MIC: &[&str] = &["Default input"];
 const SOURCE: &[&str] = &["Whole screen", "Game window"];
 const CORNER: &[&str] = &["Off", "Top left", "Top right", "Bottom left", "Bottom right"];
-const INDICATOR: &[&str] = &["Off", "Pill", "Compact", "Dot", "Colored"];
+const INDICATOR: &[&str] = &["Off", "Pill", "Compact", "Dot", "Colored", "Card", "At the top edge"];
 const FRAME: &[&str] = &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"];
 const CLIP_SIZE: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 const LAYOUT: &[&str] = &["Panels", "Top bar", "Bottom bar", "Floating"];
 const GLASS: &[&str] = &["Off", "Frosted glass", "Liquid Glass", "Custom"];
+const GLASS_SOLID: &[&str] = &["Off", "Liquid Glass"];
 const STROKE: &[&str] = &["1 px", "2 px", "3 px", "4 px", "6 px", "8 px", "10 px", "12 px", "16 px", "20 px", "24 px", "32 px", "48 px", "64 px"];
 const TEXT_SIZE: &[&str] = &["8 px", "10 px", "12 px", "14 px", "16 px", "18 px", "20 px", "22 px", "24 px", "28 px", "32 px", "40 px", "48 px", "56 px", "64 px", "72 px", "96 px", "144 px"];
 const ICON_STYLE: &[&str] = &["Unisic", "System (desktop theme)"];

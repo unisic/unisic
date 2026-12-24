@@ -6792,10 +6792,6 @@ Las capturas destacadas (favoritas) de la selección se conservan: quítales la 
         <translation>Activado: la barra de título y los bordes del escritorio. Desactivado: Unisic dibuja su propia barra de título con los colores de la aplicación.</translation>
     </message>
     <message>
-        <source>This desktop cannot blur what is behind a window.</source>
-        <translation>Este escritorio no puede desenfocar lo que hay detrás de una ventana.</translation>
-    </message>
-    <message>
         <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
         <translation>Haz clic en un icono para usarlo en la bandeja. Tus propios archivos .png y .svg de la carpeta de iconos también aparecen aquí.</translation>
     </message>
@@ -9572,8 +9568,8 @@ Se aplica a la próxima captura.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
-        <source>A small red dot stays in a corner of the screen for as long as instant replay records.</source>
-        <translation>Un pequeño punto rojo permanece en una esquina de la pantalla mientras la repetición instantánea graba.</translation>
+        <source>A small dot stays in a corner of the screen for as long as instant replay records.</source>
+        <translation>Un pequeño punto permanece en una esquina de la pantalla mientras la repetición instantánea graba.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
@@ -14804,6 +14800,14 @@ Se aplica a la próxima captura.</translation>
         <translation>En color</translation>
     </message>
     <message>
+        <source>Card</source>
+        <translation>Tarjeta</translation>
+    </message>
+    <message>
+        <source>At the top edge</source>
+        <translation>En el borde superior</translation>
+    </message>
+    <message>
         <source>Taking a screenshot</source>
         <translation>Hacer una captura</translation>
     </message>
@@ -15084,6 +15088,38 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
     <message>
         <source>Upload servers: %1.</source>
         <translation>Servidores de subida: %1.</translation>
+    </message>
+    <message>
+        <source>Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.</source>
+        <translation>El inicio al iniciar sesión se desactivó en el Administrador de tareas. Vuelve a activar Unisic allí, en Aplicaciones de arranque.</translation>
+    </message>
+    <message>
+        <source>Color of messages and dot</source>
+        <translation>Color de los mensajes y del punto</translation>
+    </message>
+    <message>
+        <source>Colors the messages about instant replay and clips, and the dot in the corner. An error message stays red.</source>
+        <translation>Da color a los mensajes sobre la repetición instantánea y los clips, y al punto de la esquina. Un mensaje de error sigue en rojo.</translation>
+    </message>
+    <message>
+        <source>Move to trash…</source>
+        <translation>Mover a la papelera…</translation>
+    </message>
+    <message>
+        <source>Move to the trash?</source>
+        <translation>¿Mover a la papelera?</translation>
+    </message>
+    <message>
+        <source>%1 goes to the trash. Changes you have not saved are lost.</source>
+        <translation>%1 irá a la papelera. Los cambios sin guardar se perderán.</translation>
+    </message>
+    <message>
+        <source>Glass buttons</source>
+        <translation>Botones de cristal</translation>
+    </message>
+    <message>
+        <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
+        <translation>Liquid Glass da un aspecto brillante a botones, interruptores y menús. La ventana sigue siendo opaca, porque este sistema no puede desenfocar lo que hay detrás.</translation>
     </message>
 </context>
 </TS>

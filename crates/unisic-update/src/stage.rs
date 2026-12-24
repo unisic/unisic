@@ -92,8 +92,13 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
     (macos.ends_with("Contents/MacOS") && bundle.extension().is_some_and(|e| e == "app")).then(|| bundle.to_owned())
 }
 
-/// A Microsoft Store (MSIX) install: Windows names every package volume WindowsApps.
-fn from_store(exe: &Path) -> bool {
+/// This process is a Microsoft Store (MSIX) install's.
+pub fn from_store() -> bool {
+    std::env::current_exe().is_ok_and(|exe| store_path(&exe))
+}
+
+/// Windows names every package volume WindowsApps.
+fn store_path(exe: &Path) -> bool {
     exe.to_string_lossy().replace('\\', "/").to_ascii_lowercase().contains("/windowsapps/")
 }
 
@@ -111,7 +116,7 @@ impl Install {
     pub fn detect() -> Self {
         let exe = std::env::current_exe().unwrap_or_default();
         let appimage = appimage_of(std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"), &exe);
-        let kind = if from_store(&exe) {
+        let kind = if store_path(&exe) {
             Kind::Store
         } else if std::env::var_os("FLATPAK_ID").is_some() {
             Kind::Flatpak
@@ -830,10 +835,10 @@ pub(crate) mod tests {
     #[test]
     fn a_store_copy_is_known_by_its_package_volume() {
         for exe in [r"C:\Program Files\WindowsApps\Unisic_0.9.0.0_x64__abc\unisic-gpui.exe", r"D:\windowsapps\Unisic\unisic-gpui.exe"] {
-            assert!(from_store(Path::new(exe)), "{exe}");
+            assert!(store_path(Path::new(exe)), "{exe}");
         }
         for exe in [r"C:\Users\u\AppData\Local\Programs\Unisic\unisic-gpui.exe", r"C:\MyWindowsApps\unisic-gpui.exe", "/usr/bin/unisic-gpui"] {
-            assert!(!from_store(Path::new(exe)), "{exe}");
+            assert!(!store_path(Path::new(exe)), "{exe}");
         }
     }
 

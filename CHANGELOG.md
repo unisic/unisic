@@ -28,6 +28,10 @@ the newest version at the top.
 - Recordings copied into your folders show up in History
 - Window and program in file names
 - Color and font of the text watermark
+- Several captures selected in History with one drag
+- Deleting a capture from the editor
+- Color of the instant replay messages and dot
+- New look of the instant replay messages, with two more styles
 
 **Improved**
 - Simpler settings
@@ -37,6 +41,7 @@ the newest version at the top.
 - One area across several screens
 - The REC badge also on an area as big as the screen
 - Drawing before the area is selected
+- Ctrl moves an area while it is being drawn
 - Selecting and bending marks in the editor
 - AMD and Intel encoders for MP4
 - A separate sound for each event
@@ -71,6 +76,9 @@ the newest version at the top.
 - Nagrania wrzucone do folderów widoczne w historii
 - Okno i program w nazwach plików
 - Kolor i czcionka znaku wodnego z tekstem
+- Zaznaczanie wielu przechwyceń w Historii jednym przeciągnięciem
+- Usuwanie przechwycenia z edytora
+- Kolor komunikatów i kropki powtórki błyskawicznej
 
 **Ulepszone**
 - Prostsze ustawienia
@@ -80,6 +88,7 @@ the newest version at the top.
 - Jeden obszar przez kilka ekranów
 - Znaczek REC także na obszarze wielkości ekranu
 - Rysowanie przed zaznaczeniem obszaru
+- Ctrl przesuwa obszar w trakcie zaznaczania
 - Zaznaczanie i wyginanie elementów w edytorze
 - Enkodery AMD i Intela dla MP4
 - Osobny dźwięk dla każdego zdarzenia

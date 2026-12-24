@@ -130,19 +130,21 @@ fn retheme(cx: &mut App, system_changed: bool, files_changed: bool) {
 }
 
 // windowGlass in its style, or COSMIC's Frosted glass at its own opacity, where the
-// system can blur behind a window. The Frosted preset takes COSMIC's strength too. None in
-// the mode for weaker computers.
+// system can blur behind a window. The Frosted preset takes COSMIC's strength too. Liquid
+// Glass keeps its controls where nothing blurs (Windows 10, X11), on a solid window. None
+// in the mode for weaker computers.
 fn glass(settings: &Settings, system: &themes::System) -> Option<(f32, bool, bool)> {
     if settings.low_spec_mode() {
         return None;
     }
+    let blurs = crate::chrome::glass_supported();
     let glass = match settings.window_glass().then(|| settings.glass_style()).as_deref() {
         None => (system.frost?, true, false),
-        Some("liquid") => (theme::LIQUID_GROUND, true, true),
+        Some("liquid") => return Some((theme::LIQUID_GROUND, blurs, true)),
         Some("custom") => (settings.glass_opacity() as f32 / 100., settings.glass_blur(), false),
         Some(_) => (system.frost.unwrap_or(theme::FROSTED_GROUND), true, false),
     };
-    crate::chrome::glass_supported().then_some(glass)
+    blurs.then_some(glass)
 }
 
 /// The settings, to read. Before `init` (a test, a page shown on its own) they are

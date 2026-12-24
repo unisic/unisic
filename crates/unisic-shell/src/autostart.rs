@@ -1,7 +1,8 @@
 // Start at login, after AppContext::setAutostart: an XDG autostart entry under our own
 // name that starts us in the tray. In a Flatpak the config folder is the sandbox's, which
 // the host never reads, so there the Background portal writes the entry instead.
-// On Windows (DesktopShell_win.cpp) it is a value under the user's Run key.
+// On Windows (DesktopShell_win.cpp) it is a value under the user's Run key, in a Microsoft
+// Store install the package's startup task.
 
 use std::{io, path::PathBuf};
 use unisic_i18n::{arg, tr};
@@ -159,6 +160,9 @@ mod windows {
 
     /// A Run value Task Manager switched off does not start: the switch says so.
     pub fn enabled() -> bool {
+        if unisic_update::stage::from_store() {
+            return store::enabled();
+        }
         let has = CURRENT_USER.open(RUN).is_ok_and(|run| run.get_type(APP_ID).is_ok());
         let off = CURRENT_USER.open(APPROVED).and_then(|key| key.get_value(APP_ID)).is_ok_and(|v| v.ty() == Type::Bytes && v.len() <= 16 && switched_off(&v));
         has && !off
@@ -170,6 +174,9 @@ mod windows {
 
     /// The keys are closed when they go out of scope.
     pub fn set(on: bool) -> io::Result<()> {
+        if unisic_update::stage::from_store() {
+            return store::set(on);
+        }
         // Our own switch is the one that counts: a Task Manager "off" left over from
         // earlier would keep a fresh Run value from ever starting.
         if let Ok(approved) = CURRENT_USER.options().write().open(APPROVED) {
@@ -188,10 +195,63 @@ mod windows {
     /// refreshAutostartIfStale: a command that no longer names this program (the portable
     /// folder moved, a reinstall elsewhere) is written again.
     pub fn refresh_if_stale() -> io::Result<()> {
+        if unisic_update::stage::from_store() {
+            return Ok(()); // the task names the package, not a path
+        }
         let stored = CURRENT_USER.open(RUN).and_then(|run| run.get_string(APP_ID));
         match stored {
             Ok(stored) if stored != run_command(&launcher()) => write(),
             _ => Ok(()),
+        }
+    }
+
+    /// StoreStartup_win.cpp: a package has a private copy of HKCU, which login never reads,
+    /// so there the manifest's startup task is switched instead.
+    mod store {
+        use super::failed;
+        use std::{io, sync::mpsc, time::Duration};
+        use unisic_i18n::tr;
+        use windows::{ApplicationModel::{StartupTask, StartupTaskState}, core::{Result, h}};
+
+        /// `want` None only reads. Its own thread: the calls block, which a single-threaded
+        /// apartment such as the window's must not; one that never answers is given up.
+        fn task(want: Option<bool>) -> io::Result<StartupTaskState> {
+            let (tx, rx) = mpsc::sync_channel(1);
+            std::thread::spawn(move || {
+                let _ = tx.send(ask(want));
+            });
+            rx.recv_timeout(Duration::from_secs(3)).map_err(io::Error::other)?.map_err(io::Error::other)
+        }
+
+        fn ask(want: Option<bool>) -> Result<StartupTaskState> {
+            // TaskId in packaging/windows/AppxManifest.xml.in.
+            let task = StartupTask::GetAsync(h!("UnisicStartup"))?.join()?;
+            match want {
+                Some(true) => return task.RequestEnableAsync()?.join(),
+                Some(false) => task.Disable()?,
+                None => {}
+            }
+            task.State()
+        }
+
+        fn is_on(state: StartupTaskState) -> bool {
+            matches!(state, StartupTaskState::Enabled | StartupTaskState::EnabledByPolicy)
+        }
+
+        pub fn enabled() -> bool {
+            task(None).is_ok_and(is_on)
+        }
+
+        pub fn set(on: bool) -> io::Result<()> {
+            let place = "StartupTask UnisicStartup";
+            match task(Some(on)).map_err(|e| failed(on, &place, e))? {
+                state if is_on(state) == on => Ok(()),
+                // The user's "off" there wins over the app, by Windows' own rule.
+                StartupTaskState::DisabledByUser => {
+                    Err(io::Error::other(tr("Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.")))
+                }
+                state => Err(failed(on, &place, format!("{state:?}"))),
+            }
         }
     }
 }

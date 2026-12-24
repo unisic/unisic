@@ -6448,6 +6448,7 @@ dependencies = [
  "unisic-settings",
  "unisic-update",
  "unisic-upload",
+ "windows",
  "windows-registry",
  "windows-sys 0.61.2",
  "x11rb",

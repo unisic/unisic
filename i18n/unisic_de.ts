@@ -6792,10 +6792,6 @@ Mit Stern markierte (favorisierte) Aufnahmen in der Auswahl bleiben erhalten - e
         <translation>An: Titelleiste und Rahmen des Desktops. Aus: Unisic zeichnet eine eigene Titelleiste in den Farben der App.</translation>
     </message>
     <message>
-        <source>This desktop cannot blur what is behind a window.</source>
-        <translation>Dieser Desktop kann nicht weichzeichnen, was hinter einem Fenster liegt.</translation>
-    </message>
-    <message>
         <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
         <translation>Klicken Sie auf ein Symbol, um es im Infobereich zu verwenden. Eigene .png- und .svg-Dateien im Symbolordner erscheinen hier ebenfalls.</translation>
     </message>
@@ -9612,8 +9608,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
-        <source>A small red dot stays in a corner of the screen for as long as instant replay records.</source>
-        <translation>Ein kleiner roter Punkt bleibt in einer Bildschirmecke, solange die Sofortwiedergabe aufnimmt.</translation>
+        <source>A small dot stays in a corner of the screen for as long as instant replay records.</source>
+        <translation>Ein kleiner Punkt bleibt in einer Bildschirmecke, solange die Sofortwiedergabe aufnimmt.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
@@ -14804,6 +14800,14 @@ Gilt ab der nächsten Aufnahme.</translation>
         <translation>Farbig</translation>
     </message>
     <message>
+        <source>Card</source>
+        <translation>Karte</translation>
+    </message>
+    <message>
+        <source>At the top edge</source>
+        <translation>Am oberen Rand</translation>
+    </message>
+    <message>
         <source>Taking a screenshot</source>
         <translation>Bildschirmfoto aufnehmen</translation>
     </message>
@@ -15084,6 +15088,38 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     <message>
         <source>Upload servers: %1.</source>
         <translation>Upload-Server: %1.</translation>
+    </message>
+    <message>
+        <source>Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.</source>
+        <translation>Der Start bei der Anmeldung wurde im Task-Manager ausgeschaltet. Schalten Sie Unisic dort unter Autostart-Apps wieder ein.</translation>
+    </message>
+    <message>
+        <source>Color of messages and dot</source>
+        <translation>Farbe der Meldungen und des Punkts</translation>
+    </message>
+    <message>
+        <source>Colors the messages about instant replay and clips, and the dot in the corner. An error message stays red.</source>
+        <translation>Färbt die Meldungen zu Sofortwiedergabe und Clips und den Punkt in der Ecke. Eine Fehlermeldung bleibt rot.</translation>
+    </message>
+    <message>
+        <source>Move to trash…</source>
+        <translation>In den Papierkorb verschieben…</translation>
+    </message>
+    <message>
+        <source>Move to the trash?</source>
+        <translation>In den Papierkorb verschieben?</translation>
+    </message>
+    <message>
+        <source>%1 goes to the trash. Changes you have not saved are lost.</source>
+        <translation>%1 kommt in den Papierkorb. Nicht gespeicherte Änderungen gehen verloren.</translation>
+    </message>
+    <message>
+        <source>Glass buttons</source>
+        <translation>Glas-Schaltflächen</translation>
+    </message>
+    <message>
+        <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
+        <translation>Liquid Glass gibt Schaltflächen, Schaltern und Menüs einen glänzenden Look. Das Fenster bleibt undurchsichtig, weil dieses System den Hintergrund nicht weichzeichnen kann.</translation>
     </message>
 </context>
 </TS>

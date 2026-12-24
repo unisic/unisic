@@ -45,6 +45,8 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 # In the tree already (gpui): the Snipping Tool's hold on Print Screen, the Run key.
 windows-registry = "0.6.1"
+# In the tree already (unisic-kit): the startup task of a Microsoft Store install.
+windows = { version = "0.62.2", features = ["ApplicationModel"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # In the tree already (gpui): the Dock icon of a binary started outside an app bundle

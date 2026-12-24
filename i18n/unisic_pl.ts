@@ -6799,10 +6799,6 @@ Oznaczone (ulubione) zrzuty są zachowywane, zarówno wpis, jak i plik.</transla
         <translation>Włączone: pasek tytułu i ramki pulpitu. Wyłączone: Unisic rysuje własny pasek tytułu w kolorach aplikacji.</translation>
     </message>
     <message>
-        <source>This desktop cannot blur what is behind a window.</source>
-        <translation>Ten pulpit nie potrafi rozmyć tego, co jest za oknem.</translation>
-    </message>
-    <message>
         <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
         <translation>Kliknij ikonę, aby użyć jej w zasobniku. Twoje własne pliki .png i .svg z folderu ikon też tu się pojawią.</translation>
     </message>
@@ -11272,8 +11268,8 @@ Dotyczy następnego przechwycenia.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
-        <source>A small red dot stays in a corner of the screen for as long as instant replay records.</source>
-        <translation>Mała czerwona kropka zostaje w rogu ekranu, dopóki powtórka błyskawiczna nagrywa.</translation>
+        <source>A small dot stays in a corner of the screen for as long as instant replay records.</source>
+        <translation>Mała kropka zostaje w rogu ekranu, dopóki powtórka błyskawiczna nagrywa.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
@@ -14812,6 +14808,14 @@ Dotyczy następnego przechwycenia.</translation>
         <translation>Kolorowy</translation>
     </message>
     <message>
+        <source>Card</source>
+        <translation>Karta</translation>
+    </message>
+    <message>
+        <source>At the top edge</source>
+        <translation>Przy górnej krawędzi</translation>
+    </message>
+    <message>
         <source>Taking a screenshot</source>
         <translation>Robienie zrzutu</translation>
     </message>
@@ -15092,6 +15096,38 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <source>Upload servers: %1.</source>
         <translation>Serwery wysyłania: %1.</translation>
+    </message>
+    <message>
+        <source>Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.</source>
+        <translation>Uruchamianie przy logowaniu wyłączono w Menedżerze zadań. Włącz tam Unisic z powrotem w aplikacjach autostartu.</translation>
+    </message>
+    <message>
+        <source>Color of messages and dot</source>
+        <translation>Kolor komunikatów i kropki</translation>
+    </message>
+    <message>
+        <source>Colors the messages about instant replay and clips, and the dot in the corner. An error message stays red.</source>
+        <translation>Koloruje komunikaty o powtórce błyskawicznej i klipach oraz kropkę w rogu. Komunikat o błędzie zostaje czerwony.</translation>
+    </message>
+    <message>
+        <source>Move to trash…</source>
+        <translation>Przenieś do kosza…</translation>
+    </message>
+    <message>
+        <source>Move to the trash?</source>
+        <translation>Przenieść do kosza?</translation>
+    </message>
+    <message>
+        <source>%1 goes to the trash. Changes you have not saved are lost.</source>
+        <translation>%1 trafi do kosza. Niezapisane zmiany przepadną.</translation>
+    </message>
+    <message>
+        <source>Glass buttons</source>
+        <translation>Szklane przyciski</translation>
+    </message>
+    <message>
+        <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
+        <translation>Liquid Glass nadaje przyciskom, przełącznikom i menu połysk. Okno zostaje nieprzezroczyste, bo ten system nie potrafi rozmyć tego, co jest za nim.</translation>
     </message>
 </context>
 </TS>

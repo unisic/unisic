@@ -113,6 +113,11 @@ pub fn liquid() -> bool {
     LIQUID.load(Relaxed)
 }
 
+/// Whether Liquid Glass's rail is see-through; it is solid where nothing can blur behind it.
+pub fn glass_rail() -> bool {
+    liquid() && blur()
+}
+
 pub fn blur() -> bool {
     BLUR.load(Relaxed)
 }
@@ -127,7 +132,14 @@ pub fn glass() -> bool {
 pub const FROSTED_GROUND: f32 = 0.76;
 /// The Liquid Glass preset's, under the rail only: the content stays opaque, as in
 /// macOS's own windows.
-pub const LIQUID_GROUND: f32 = 0.72;
+/// Windows' acrylic has a tint of its own, which hid the glass at 0.72.
+pub const LIQUID_GROUND: f32 = if cfg!(windows) { 0.5 } else { 0.72 };
+
+/// The ground of the main window: under Liquid Glass see-through for the rail, which the
+/// content paints over.
+pub fn root(c: u32) -> Rgba {
+    if glass_rail() { alpha(c, LIQUID_GROUND) } else { ground(c) }
+}
 
 /// The token `c` as a window's ground (the root, its rails and bars): see-through with
 /// the glass on, opaque otherwise. Cards take `card_fill`, controls `control_fill`.
@@ -148,7 +160,13 @@ fn thinned(c: Rgba, share: f32) -> Rgba {
 
 /// A card's fill `c` on the ground: see-through a little less than the ground, so a
 /// low Custom opacity does not leave solid cards on a clear window.
+///
+/// On Windows a dark theme's card is a lighter pane, as the system's own are: over the
+/// acrylic, which evens out what is behind, a second dark layer reads as a hole.
 pub fn card_fill(c: Rgba) -> Rgba {
+    if cfg!(windows) && glass() && is_dark() {
+        return Rgba { r: c.r + (1. - c.r) * 0.14, g: c.g + (1. - c.g) * 0.14, b: c.b + (1. - c.b) * 0.14, a: c.a * 0.45 };
+    }
     thinned(c, 0.7)
 }
 
@@ -193,7 +211,7 @@ fn argb(c: u32) -> Rgba {
 }
 
 /// The WCAG contrast ratio of two opaque colours.
-fn contrast(a: Rgba, b: Rgba) -> f32 {
+pub fn contrast(a: Rgba, b: Rgba) -> f32 {
     let lum = |c: Rgba| {
         let lin = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
         0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)

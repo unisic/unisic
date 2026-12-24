@@ -9608,8 +9608,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
-        <source>A small red dot stays in a corner of the screen for as long as instant replay records.</source>
-        <translation>A small red dot stays in a corner of the screen for as long as instant replay records.</translation>
+        <source>A small dot stays in a corner of the screen for as long as instant replay records.</source>
+        <translation>A small dot stays in a corner of the screen for as long as instant replay records.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>

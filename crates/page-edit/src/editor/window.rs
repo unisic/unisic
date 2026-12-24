@@ -111,6 +111,8 @@ pub enum Command {
     Fit,
     Actual,
     ToggleZoom,
+    /// Asks, then moves the file the title names to the trash and closes.
+    Trash,
     Menu(MenuKind),
     Session(SessionCommand),
     Minimize,
@@ -172,7 +174,7 @@ pub struct Editor {
     /// useSystemDecoration as last asked of the compositor.
     pub(super) system_decoration: bool,
     /// windowGlass as last asked of the platform.
-    pub(super) glass: gpui::WindowBackgroundAppearance,
+    pub(super) glass: unisic_kit::chrome::Backdrop,
     /// Follows the settings while the window is open.
     _settings: gpui::Subscription,
     /// The file this picture was opened from: Save overwrites it.
@@ -279,7 +281,7 @@ impl Editor {
             layout_seen: defaults.layout,
             hidden: unisic_kit::settings::text(cx, "hiddenTools"),
             system_decoration: unisic_kit::settings::get(cx).use_system_decoration(),
-            glass: unisic_kit::chrome::background(),
+            glass: Default::default(),
             _settings: follow,
             path,
             saved: None,
@@ -420,6 +422,31 @@ impl Editor {
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => this.say(tr("A file with this name is already there")),
                     Err(_) => this.say(tr("Could not rename the file")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The confirmed `Command::Trash`.
+    pub(super) fn trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(file) = self.named_file().cloned() else { return };
+        let name = self.file_name();
+        let gone = cx.background_spawn(async move { unisic_history::delete_file(&file) });
+        cx.spawn_in(window, async move |this, cx| {
+            let gone = gone.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match gone {
+                    Ok(true) => {
+                        unisic_shell::sound::trash(cx);
+                        window.remove_window();
+                    }
+                    Ok(false) => this.say(tr("Starred. Unstar to allow deleting")),
+                    Err(e) => {
+                        eprintln!("unisic-gpui: {name}: not moved to the trash: {e}");
+                        this.say(arg(tr("Could not move %1 to trash; the file is still on disk"), &[&name]));
+                    }
                 }
                 cx.notify();
             });
@@ -603,6 +630,11 @@ impl Editor {
             Command::Resize => {
                 self.commit_text();
                 self.dialog = Some(Dialog::Resize(ResizeForm::new(ops::size(&self.marks))));
+            }
+            Command::Trash => {
+                if self.named_file().is_some() {
+                    self.dialog = Some(Dialog::Trash);
+                }
             }
             Command::ApplyCrop => self.apply_crop(),
             Command::Undo => self.act(Action::Undo, cx),

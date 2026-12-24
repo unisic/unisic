@@ -1,9 +1,9 @@
 // The live previews of the Settings page, after unisic/qml/components: what they draw
 // follows the settings, so a preview shows what the feature will do.
 
-use gpui::{AnimationExt, Div, FontWeight, Window, div, linear_color_stop, linear_gradient, prelude::*, px};
+use gpui::{AnimationExt, Div, FontWeight, Window, black, div, linear_color_stop, linear_gradient, prelude::*, px, white};
 use unisic_i18n::{arg, trc};
-use unisic_kit::{kit::*, theme::*};
+use unisic_kit::{anim::mix, kit::*, theme::*};
 
 // shortcut: the width of a card in the default 1060 px window; measure the slot once the window resizes.
 pub const CARD: f32 = 655.;
@@ -38,78 +38,113 @@ fn pills(replay_secs: i32) -> [Pill; 3] {
     ]
 }
 
-// What a pill adds around its texts: the padding, the 18 px icon and the gap.
-const PILL_CHROME: f32 = 3. * SPACING_M + 18.;
-
-fn pill(p: &Pill, look: &str, max: f32, window: &Window) -> Div {
-    osd_pill(p.tone, p.title.into(), &p.detail, look, max, window)
+/// A message's height, the disc its mark sits in and the mark's icon, by look. The disc is as
+/// far from the end as from the top, so the two curves run parallel.
+fn pill_sizes(look: &str) -> (f32, f32, f32) {
+    match look {
+        "compact" | "dot" => (36., 24., 16.),
+        "card" => (PILL_TALLEST, 36., 20.),
+        _ => (48., 32., 20.),
+    }
 }
 
-/// ClipOsdPill in `look` ("pill", "compact", "dot", "tinted"), at most `max` wide: the
-/// preview here and the indicator on the screen are this one drawing.
-pub fn osd_pill(kind: Tone, title: gpui::SharedString, detail: &str, look: &str, max: f32, window: &Window) -> Div {
-    struct P<'a> {
-        tone: Tone,
-        title: gpui::SharedString,
-        detail: &'a str,
+/// What a pill adds around its texts: the room beside the disc, the disc, the gap and the
+/// wider end after the text, whose corners would come close to the round end.
+fn pill_chrome(look: &str) -> f32 {
+    let (h, disc, _) = pill_sizes(look);
+    (h - disc) / 2. + disc + PILL_GAP + PILL_END
+}
+/// The height of the tallest look.
+pub const PILL_TALLEST: f32 = 52.;
+const PILL_GAP: f32 = 10.;
+const PILL_END: f32 = SPACING_L;
+
+fn pill(p: &Pill, look: &str, color: u32, max: f32, window: &Window) -> Div {
+    osd_pill(p.tone, p.title.into(), &p.detail, look, color, max, window)
+}
+
+/// A message's color: `chosen` (`clipStatusColor`) for all of them once it is not the default
+/// red, else one per tone. An error is always red.
+fn tone_color(tone: Tone, chosen: u32) -> u32 {
+    match tone {
+        Tone::Error => DANGER,
+        _ if chosen != REC_DOT => chosen,
+        Tone::Rec => REC_DOT,
+        Tone::Busy => ACCENT,
+        Tone::Ok => SUCCESS,
     }
-    let p = &P { tone: kind, title, detail };
-    let tone = match p.tone {
-        Tone::Rec => rgb(REC_DOT),
-        Tone::Busy => rgb(ACCENT),
-        Tone::Ok => rgb(SUCCESS),
-        Tone::Error => rgb(DANGER),
-    };
-    let tinted = look == "tinted";
-    let mark = match p.tone {
-        Tone::Ok => icon("checkmark", 18.).text_color(tone).into_any_element(),
-        Tone::Error => icon("close", 18.).text_color(tone).into_any_element(),
-        _ => {
-            let dot = div().size(px(10.)).rounded_full().bg(tone);
-            let dot = if p.tone == Tone::Busy {
-                // 450 ms down to a quarter and 450 ms back.
-                dot.with_animation("saving", unisic_kit::anim::pulse(900), |d, t| d.opacity(1. - 0.75 * (1. - (2. * t - 1.).abs()))).into_any_element()
-            } else {
-                dot.into_any_element()
-            };
-            div().size(px(18.)).flex().items_center().justify_center().child(dot).into_any_element()
+}
+
+/// ClipOsdPill in `look` ("pill", "compact", "dot", "tinted", "card", or "edge", which hangs
+/// from the top of the screen), at most `max` wide: the
+/// preview here and the indicator on the screen are this one drawing. Its shadow reaches
+/// `PILL_ROOM` past it.
+pub fn osd_pill(kind: Tone, title: gpui::SharedString, detail: &str, look: &str, color: u32, max: f32, window: &Window) -> Div {
+    let tone = rgb(tone_color(kind, color));
+    let (h, disc, mark) = pill_sizes(look);
+    // A result fills its disc, a state that goes on only tints it.
+    let ink = if contrast(tone, black().into()) >= contrast(tone, white().into()) { mix(tone, black(), 0.85) } else { white().into() };
+    let (fill, mark) = match kind {
+        Tone::Ok => (tone, icon("checkmark", mark).text_color(ink).into_any_element()),
+        Tone::Error => (tone, icon("close", mark).text_color(ink).into_any_element()),
+        Tone::Rec => (gpui::Rgba { a: 0.22, ..tone }, div().size(px(disc * 0.375)).rounded_full().bg(tone).into_any_element()),
+        Tone::Busy => {
+            let turn = gpui::Animation::new(std::time::Duration::from_millis(900)).repeat().with_max_fps(30.);
+            let ring = icon("spinner", mark).text_color(tone);
+            let ring = ring.with_animation("saving", turn, |d, t| d.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::TAU * t))));
+            (gpui::Rgba { a: 0.22, ..tone }, ring.into_any_element())
         }
     };
-    let text_max = max - PILL_CHROME;
-    let detail = (!p.detail.is_empty() && look != "compact").then(|| {
-        let shown = elide_middle(window, p.detail, text_max, FONT_S, FontWeight::NORMAL, None);
-        div().text_size(px(FONT_S)).text_color(alpha(REC_BADGE_TEXT, 0.75)).child(shown)
+    let disc = div().size(px(disc)).flex_none().rounded(px(if look == "card" { RADIUS_S } else { disc / 2. })).bg(fill).flex().items_center().justify_center().child(mark);
+    let text_max = max - pill_chrome(look);
+    let detail = (!detail.is_empty() && look != "compact").then(|| {
+        let shown = elide_middle(window, detail, text_max, FONT_S, FontWeight::NORMAL, None);
+        div().text_size(px(FONT_S)).line_height(px(line_height(FONT_S))).text_color(alpha(REC_BADGE_TEXT, 0.65)).child(shown)
     });
-    let texts = div()
-        .flex()
-        .flex_col()
-        .max_w(px(text_max))
-        .child(
-            div()
-                .text_size(px(FONT_M))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if tinted { tone } else { rgb(REC_BADGE_TEXT) })
-                .truncate()
-                .child(p.title.clone()),
-        )
-        .children(detail);
-    // The height is the row's (two lines of text at most) plus the padding.
-    let h = if look == "dot" { 18. } else { line_height(FONT_M) + if p.detail.is_empty() || look == "compact" { 0. } else { line_height(FONT_S) } } + 2. * SPACING_S + 4.;
+    let title = div()
+        .text_size(px(FONT_M))
+        .line_height(px(line_height(FONT_M)))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(REC_BADGE_TEXT))
+        .truncate()
+        .child(title);
+    // Dark enough for the text on a bright scene, whatever the theme's badge lets through.
+    let ground = REC_BADGE_BG.rgba();
+    let ground = gpui::Rgba { a: ground.a.max(0.9), ..mix(ground, rgb(REC_BADGE_TEXT), 0.07) };
+    let tinted = |t: f32| gpui::Rgba { a: ground.a, ..mix(ground, tone, t) };
     div()
         .h(px(h))
-        .when(look == "dot", |d| d.w(px(h)))
-        .when(look != "dot", |d| d.px(px(SPACING_M)).max_w(px(max)))
-        .rounded_full()
-        .bg(REC_BADGE_BG)
-        .border(px(if tinted { 2. } else { 1. }))
-        .border_color(if tinted { tone } else { alpha(REC_BADGE_TEXT, 0.18) })
+        .flex_none()
+        .map(|d| match look {
+            // The tile's corner and the room around it, so the two corners run parallel.
+            "card" => d.rounded(px(RADIUS_S + 8.)).border_1(),
+            "edge" => d.rounded_b(px(h / 2.)).border_b_1().border_l_1().border_r_1(),
+            _ => d.rounded_full().border_1(),
+        })
+        .map(|d| match look {
+            // The color is strongest at the mark and leaves the text its dark ground.
+            "tinted" => d.bg(linear_gradient(90., linear_color_stop(tinted(0.38), 0.), linear_color_stop(tinted(0.1), 1.))),
+            _ => d.bg(ground),
+        })
+        .border_color(if look == "tinted" { gpui::Rgba { a: 0.3, ..tone } } else { alpha(REC_BADGE_TEXT, 0.1) })
+        .shadow(drop_shadow(gpui::Rgba { a: 0.35, ..black().into() }, 4., 12.))
         .flex()
         .items_center()
-        .justify_center()
-        .gap(px(SPACING_M))
-        .child(mark)
-        .when(look != "dot", |d| d.child(texts))
+        .map(|d| match look {
+            "dot" => d.w(px(h)).justify_center().child(disc),
+            _ => d
+                // The border is inside the height, so inside the padding too.
+                .pl(px((h - pill_sizes(look).1) / 2. - 1.))
+                .pr(px(PILL_END - 1.))
+                .max_w(px(max))
+                .gap(px(PILL_GAP))
+                .child(disc)
+                .child(div().flex().flex_col().max_w(px(text_max)).child(title).children(detail)),
+        })
 }
+
+/// How far `osd_pill`'s shadow reaches: what a window around it leaves free on each side.
+pub const PILL_ROOM: f32 = 18.;
 
 // Qt's line height for the UI font: about 1.36 of the pixel size, rounded up.
 fn line_height(size: f32) -> f32 {
@@ -119,16 +154,20 @@ fn line_height(size: f32) -> f32 {
 /// How wide a pill is in `look` when it may take `max`, and the least that shows its whole title.
 fn pill_widths(p: &Pill, look: &str, max: f32, window: &Window) -> (f32, f32) {
     if look == "dot" {
-        let h = 18. + 2. * SPACING_S + 4.;
-        return (h, h);
+        return (pill_sizes(look).0, pill_sizes(look).0);
     }
     let title = text_width(window, p.title, FONT_M, FontWeight::SEMIBOLD, None);
     let detail = if look == "compact" { 0. } else { text_width(window, &p.detail, FONT_S, FontWeight::NORMAL, None) };
-    (max.min(title.max(detail).min(max - PILL_CHROME) + PILL_CHROME), title + PILL_CHROME)
+    (max.min(title.max(detail) + pill_chrome(look)), title + pill_chrome(look))
 }
 
-/// ClipStatusDotMark: a dark ring around the red, so it reads on a bright scene and a dark one.
-pub fn status_dot() -> Div {
+/// `clipStatusColor` as 0xRRGGBB; its default, and a text that is no color, is the theme's recording red.
+pub fn dot_color(hex: &str) -> u32 {
+    crate::color::parse(hex).filter(|c| *c != 0xFF4D4D).unwrap_or(REC_DOT)
+}
+
+/// ClipStatusDotMark: a dark ring around the `color` (0xRRGGBB), so it reads on a bright scene and a dark one.
+pub fn status_dot(color: u32) -> Div {
     div()
         .size(px(16.))
         .rounded_full()
@@ -138,12 +177,12 @@ pub fn status_dot() -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(div().size(px(8.)).rounded_full().bg(rgb(REC_DOT)))
+        .child(div().size(px(8.)).rounded_full().bg(rgb(color)))
 }
 
 /// ClipOsdPreview: the indicator in its three states on a mock scene, "" for no pills,
-/// and the status dot in `dot_corner` ("" while it is off).
-pub fn clip_osd(look: &str, dot_corner: &str, replay_secs: i32, window: &Window) -> Div {
+/// and the status dot in `dot_corner` ("" while it is off), both in `color`.
+pub fn clip_osd(look: &str, dot_corner: &str, color: u32, replay_secs: i32, window: &Window) -> Div {
     let each = card_width(window) - 2. * SPACING_M;
     let max = each.min(420.);
     let pills = pills(replay_secs);
@@ -153,16 +192,18 @@ pub fn clip_osd(look: &str, dot_corner: &str, replay_secs: i32, window: &Window)
     // One row when the three titles fit whole (the file name gives way), else stacked.
     let in_row = w1 + w2 + fit3 + 2. * SPACING_M <= each;
     let third = if in_row { max.min(each - w1 - w2 - 2. * SPACING_M) } else { max };
+    // From the edge they hang side by side; with no room for that the last one stands for all.
+    let edge = look == "edge";
     let row = div()
         .flex()
+        .when(edge, |d| d.absolute().top_0().left_0().right_0())
         .when(!in_row, |d| d.flex_col())
         .items_center()
         .justify_center()
         .gap(px(SPACING_M))
-        .child(pill(&pills[0], look, max, window))
-        .child(pill(&pills[1], look, max, window))
-        .child(pill(&pills[2], look, third, window));
-    let dot = status_dot()
+        .when(in_row || !edge, |d| d.child(pill(&pills[0], look, color, max, window)).child(pill(&pills[1], look, color, max, window)))
+        .child(pill(&pills[2], look, color, third, window));
+    let dot = status_dot(color)
         .absolute()
         .when(dot_corner.ends_with("left"), |d| d.left(px(10.)))
         .when(!dot_corner.ends_with("left"), |d| d.right(px(10.)))
@@ -471,6 +512,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_dot_takes_any_color_and_falls_back_to_red() {
+        assert_eq!(dot_color("#00ff7F"), 0x00FF7F);
+        assert_eq!(["no color", &unisic_settings::Settings::defaults().clip_status_color()].map(dot_color), [REC_DOT; 2]);
+    }
+
+    #[test]
+    fn a_chosen_color_takes_every_message_but_an_error() {
+        let all = |c| [Tone::Rec, Tone::Busy, Tone::Ok, Tone::Error].map(|t| tone_color(t, c));
+        assert_eq!(all(REC_DOT), [REC_DOT, ACCENT, SUCCESS, DANGER]);
+        assert_eq!(all(0x4FC3F7), [0x4FC3F7, 0x4FC3F7, 0x4FC3F7, DANGER]);
+    }
 
     fn look(toolbar: &str, badge: bool, style: &str) -> Overlay {
         Overlay { mode: 0, badge, style: style.into(), guides: true, loupe: true, toolbar: toolbar.into(), icon_size: 24, custom_icons: false }

@@ -11,7 +11,7 @@ fn temp(name: &str) -> PathBuf {
 #[test]
 fn defaults_are_the_originals() {
     let s = Settings::open(temp("defaults").join("unisic.conf"));
-    assert_eq!(DEFS.len(), 233);
+    assert_eq!(DEFS.len(), 234);
     assert!(s.auto_save() && s.copy_to_clipboard() && s.open_editor() && !s.upload_after_capture());
     assert_eq!(s.capture_delay_ms(), 0);
     assert_eq!(s.image_format(), "png");

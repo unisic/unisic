@@ -15,11 +15,16 @@ use gpui::{
 use page_capture::helper::{self, Helper};
 use page_settings::previews::{self, Tone};
 use std::time::Duration;
-use unisic_kit::settings;
+use unisic_kit::{settings, theme::{FONT_FAMILY, OUT_CUBIC}};
 
-const SIZE: (f32, f32) = (420., 76.);
-// Below the top edge, clear of a panel's shadow.
-const TOP: f32 = 32.;
+/// The widest pill, and the window around it with room for its shadow and its slide.
+const WIDEST: f32 = 420.;
+const SIZE: (f32, f32) = (WIDEST + 2. * previews::PILL_ROOM, TOP + previews::PILL_TALLEST + previews::PILL_ROOM);
+// Below the top edge, clear of a panel's shadow. The window starts at the edge itself, where
+// the "edge" look hangs.
+const TOP: f32 = 46.;
+/// How far above its place the pill starts, and leaves to.
+const SLIDE: f32 = 8.;
 #[cfg(not(windows))]
 const DOT_SIZE: f32 = 22.;
 #[cfg(not(windows))]
@@ -30,7 +35,7 @@ const DOT_EDGE: f32 = 12.;
 const DOT_SIZE: f32 = 44.;
 #[cfg(windows)]
 const DOT_EDGE: f32 = 1.;
-const FADE: Duration = Duration::from_millis(160);
+const FADE: Duration = Duration::from_millis(200);
 /// How long the pill's helper stays after its last flash faded.
 #[cfg(target_os = "linux")]
 const LINGER: Duration = Duration::from_millis(300);
@@ -47,29 +52,39 @@ struct Pill {
     detail: String,
     tone: Tone,
     look: String,
+    /// `clipStatusColor`, 0xRRGGBB.
+    color: u32,
     fade: Fade,
     /// Counts the flashes: a timer of an older one must not hide a newer text.
     seq: u64,
 }
 
 impl Render for Pill {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let pill = previews::osd_pill(self.tone, self.title.clone(), &self.detail, &self.look, SIZE.0, window);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pill = previews::osd_pill(self.tone, self.title.clone(), &self.detail, &self.look, self.color, WIDEST, window);
         let fade = self.fade;
+        let edge = self.look == "edge";
         let id = ElementId::NamedInteger(if fade == Fade::Out { "out" } else { "in" }.into(), self.seq);
         let pill = match fade {
             Fade::Shown => pill.into_any_element(),
-            _ => pill.with_animation(id, Animation::new(FADE), move |p, t| p.opacity(if fade == Fade::Out { 1. - t } else { t })).into_any_element(),
+            _ => {
+                let slide = if cx.reduce_motion() { 0. } else if edge { previews::PILL_TALLEST } else { SLIDE };
+                let walk = move |p: gpui::Div, t: f32| {
+                    let shown = if fade == Fade::Out { 1. - t } else { t };
+                    p.opacity(shown).relative().top(px(slide * (shown - 1.)))
+                };
+                pill.with_animation(id, Animation::new(FADE).with_easing(OUT_CUBIC), walk).into_any_element()
+            }
         };
-        div().size_full().flex().items_center().justify_center().child(pill)
+        div().size_full().when(!edge, |d| d.pt(px(TOP))).font_family(FONT_FAMILY).flex().items_start().justify_center().child(pill)
     }
 }
 
-struct Dot;
+struct Dot(u32);
 
 impl Render for Dot {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().items_center().justify_center().child(previews::status_dot())
+        div().size_full().flex().items_center().justify_center().child(previews::status_dot(self.0))
     }
 }
 
@@ -77,8 +92,8 @@ impl Render for Dot {
 struct Shown {
     pill: Option<WindowHandle<Pill>>,
     dot: Option<WindowHandle<Dot>>,
-    /// The corner the dot sits in or is being opened in; empty while off.
-    dot_corner: String,
+    /// The corner and color of the dot shown or being opened; None while off.
+    dot_look: Option<(String, u32)>,
     /// The helper processes that draw them instead, and the count of flashes sent to the
     /// pill's: it goes when the last one is over.
     #[cfg(target_os = "linux")]
@@ -104,19 +119,19 @@ impl Global for Monitor {}
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const TONES: [(Tone, &str); 4] = [(Tone::Rec, "rec"), (Tone::Busy, "busy"), (Tone::Ok, "ok"), (Tone::Error, "error")];
 
-/// A flash as the helper's line: title, detail, tone, milliseconds and look, tab separated.
+/// A flash as the helper's line: title, detail, tone, milliseconds, look and color, tab separated.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn line(title: &str, detail: &str, tone: Tone, ms: u64, look: &str) -> String {
+fn line(title: &str, detail: &str, tone: Tone, ms: u64, look: &str, color: u32) -> String {
     let plain = |s: &str| s.replace(['\t', '\n'], " ");
     let tone = TONES.iter().find(|(t, _)| *t == tone).map_or("ok", |(_, name)| name);
-    format!("{}\t{}\t{tone}\t{ms}\t{}", plain(title), plain(detail), plain(look))
+    format!("{}\t{}\t{tone}\t{ms}\t{}\t{color}", plain(title), plain(detail), plain(look))
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn parse(line: &str) -> Option<(&str, &str, Tone, u64, &str)> {
+fn parse(line: &str) -> Option<(&str, &str, Tone, u64, &str, u32)> {
     let mut fields = line.split('\t');
-    let (title, detail, tone, ms, look) = (fields.next()?, fields.next()?, fields.next()?, fields.next()?, fields.next()?);
-    Some((title, detail, TONES.iter().find(|(_, name)| *name == tone)?.0, ms.parse().ok()?, look))
+    let (title, detail, tone, ms, look, color) = (fields.next()?, fields.next()?, fields.next()?, fields.next()?, fields.next()?, fields.next()?);
+    Some((title, detail, TONES.iter().find(|(_, name)| *name == tone)?.0, ms.parse().ok()?, look, color.parse().ok()?))
 }
 
 /// Where a surface of `extent` goes on `screen` (x, y, width, height): `corner` is "top"
@@ -162,7 +177,7 @@ impl Default for Monitor {
     }
 }
 
-/// `--osd-helper <screen> <x> <y> <w> <h> [dot <corner>]`: the pill for every line of
+/// `--osd-helper <screen> <x> <y> <w> <h> [dot <corner> <color>]`: the pill for every line of
 /// stdin, or the dot until stdin ends.
 #[cfg(target_os = "linux")]
 pub fn run_helper(args: &[String], cx: &mut App) {
@@ -175,14 +190,15 @@ pub fn run_helper(args: &[String], cx: &mut App) {
             return cx.quit();
         }
     }
-    if let [dot, corner] = args.get(5..).unwrap_or_default()
+    if let [dot, corner, color] = args.get(5..).unwrap_or_default()
         && dot == "dot"
+        && let Ok(color) = color.parse()
     {
-        set_status_dot(true, corner, cx);
+        set_status_dot(Some((corner.clone(), color)), cx);
     }
     helper::lifeline(cx, |line, cx| {
-        if let Some((title, detail, tone, ms, look)) = parse(line) {
-            flash(title, detail, tone, ms, look, cx);
+        if let Some((title, detail, tone, ms, look, color)) = parse(line) {
+            flash(title, detail, tone, ms, look, color, cx);
         }
     });
 }
@@ -208,7 +224,8 @@ fn options(corner: &str, edge: f32, (w, h): (f32, f32), cx: &App) -> WindowOptio
     let kind = gpui::WindowKind::PopUp;
     // Where a window that places itself goes, the dot beside the panels as the card is; a layer
     // surface is placed by its anchor.
-    let screen = cx.primary_display().map(|d| if corner == "top" { d.bounds() } else { d.visible_bounds() }).unwrap_or_default();
+    // On macOS below the menu bar too: on a laptop the camera would cover the message.
+    let screen = cx.primary_display().map(|d| if corner == "top" && !cfg!(target_os = "macos") { d.bounds() } else { d.visible_bounds() }).unwrap_or_default();
     let (x, y) = at(corner, edge, (w, h), [screen.origin.x, screen.origin.y, screen.size.width, screen.size.height].map(f32::from));
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(h))))),
@@ -232,11 +249,12 @@ pub fn show(title: &str, detail: &str, tone: Tone, ms: u64, cx: &mut App) {
         return;
     }
     let look = settings::text(cx, "clipIndicatorStyle");
+    let color = previews::dot_color(&settings::text(cx, "clipStatusColor"));
     #[cfg(target_os = "linux")]
     if helper::wanted(cx.compositor_name()) {
-        return flash_in_helper(&line(title, detail, tone, ms, &look), ms, cx);
+        return flash_in_helper(&line(title, detail, tone, ms, &look, color), ms, cx);
     }
-    flash(title, detail, tone, ms, &look, cx);
+    flash(title, detail, tone, ms, &look, color, cx);
 }
 
 /// The pill in the helper process: a line to the one that runs, else to a new one, which
@@ -268,14 +286,14 @@ fn flash_in_helper(line: &str, ms: u64, cx: &mut App) {
     .detach();
 }
 
-fn flash(title: &str, detail: &str, tone: Tone, ms: u64, look: &str, cx: &mut App) {
+fn flash(title: &str, detail: &str, tone: Tone, ms: u64, look: &str, color: u32, cx: &mut App) {
     let (title, detail, look) = (SharedString::from(title.to_string()), detail.to_string(), look.to_string());
     cx.spawn(async move |cx| {
         let showing = cx.update(|cx| cx.default_global::<Shown>().pill);
         let flash = {
             let (title, detail, look) = (title.clone(), detail.clone(), look.clone());
             move |pill: &mut Pill, cx: &mut Context<Pill>| {
-                (pill.title, pill.detail, pill.tone, pill.look) = (title, detail, tone, look);
+                (pill.title, pill.detail, pill.tone, pill.look, pill.color) = (title, detail, tone, look, color);
                 // A pill fading out comes back; one that is up only changes its text.
                 pill.fade = if pill.fade == Fade::Out { Fade::In } else { Fade::Shown };
                 pill.seq += 1;
@@ -287,7 +305,7 @@ fn flash(title: &str, detail: &str, tone: Tone, ms: u64, look: &str, cx: &mut Ap
         let (handle, seq) = match flashed {
             Some(flashed) => flashed,
             None => {
-                let opened = cx.update(|cx| surface("top", TOP, SIZE, cx, move |cx| cx.new(|_| Pill { title, detail, tone, look, fade: Fade::In, seq: 0 })));
+                let opened = cx.update(|cx| surface("top", 0., SIZE, cx, move |cx| cx.new(|_| Pill { title, detail, tone, look, color, fade: Fade::In, seq: 0 })));
                 let Some(handle) = opened.await else { return };
                 cx.update(|cx| cx.default_global::<Shown>().pill = Some(handle));
                 (handle, 0)
@@ -318,15 +336,15 @@ fn flash(title: &str, detail: &str, tone: Tone, ms: u64, look: &str, cx: &mut Ap
     .detach();
 }
 
-/// ClipOsd::setStatusDot: the dot in `corner` while `on`; a change of corner moves it.
-pub fn set_status_dot(on: bool, corner: &str, cx: &mut App) {
-    let want = if on { corner } else { "" };
+/// ClipOsd::setStatusDot: the dot in a corner and a color (0xRRGGBB), or none; a change of
+/// either opens it anew.
+pub fn set_status_dot(look: Option<(String, u32)>, cx: &mut App) {
     let shown = cx.default_global::<Shown>();
-    if shown.dot_corner == want {
+    if shown.dot_look == look {
         return;
     }
-    shown.dot_corner = want.to_string();
-    // Off, or moving to another corner: the old surface goes first.
+    shown.dot_look.clone_from(&look);
+    // Off, or changed: the old surface goes first.
     #[cfg(target_os = "linux")]
     {
         shown.dot_helper = None;
@@ -334,23 +352,20 @@ pub fn set_status_dot(on: bool, corner: &str, cx: &mut App) {
     if let Some(dot) = shown.dot.take() {
         let _ = dot.update(cx, |_, window, _| window.remove_window());
     }
-    if !on {
-        return;
-    }
+    let Some((corner, color)) = look else { return };
     #[cfg(target_os = "linux")]
     if helper::wanted(cx.compositor_name()) {
-        let args = std::iter::once(HELPER.to_string()).chain(helper::screen_args(None)).chain(["dot".to_string(), corner.to_string()]);
+        let args = std::iter::once(HELPER.to_string()).chain(helper::screen_args(None)).chain(["dot".to_string(), corner, color.to_string()]);
         let helper = Helper::spawn(args).inspect_err(|e| eprintln!("unisic-gpui: the replay dot: {e}")).ok();
         cx.default_global::<Shown>().dot_helper = helper;
         return;
     }
-    let corner = corner.to_string();
-    let opened = surface(&corner, DOT_EDGE, (DOT_SIZE, DOT_SIZE), cx, |cx| cx.new(|_| Dot));
+    let opened = surface(&corner, DOT_EDGE, (DOT_SIZE, DOT_SIZE), cx, move |cx| cx.new(|_| Dot(color)));
     cx.spawn(async move |cx| {
         let Some(dot) = opened.await else { return };
         cx.update(|cx| {
-            // Turned off or moved while it opened.
-            if cx.default_global::<Shown>().dot_corner == corner {
+            // Turned off or changed while it opened.
+            if cx.default_global::<Shown>().dot_look == Some((corner, color)) {
                 cx.default_global::<Shown>().dot = Some(dot);
             } else {
                 let _ = dot.update(cx, |_, window, _| window.remove_window());
@@ -366,18 +381,18 @@ mod tests {
 
     #[test]
     fn a_flash_survives_its_line() {
-        let sent = line("Clip saved", "a\tb\nc", Tone::Ok, 1800, "pill");
-        assert_eq!(sent, "Clip saved\ta b c\tok\t1800\tpill");
-        assert!(matches!(parse(&sent), Some(("Clip saved", "a b c", Tone::Ok, 1800, "pill"))));
-        assert!(matches!(parse(&line("", "", Tone::Rec, 0, "")), Some(("", "", Tone::Rec, 0, ""))));
+        let sent = line("Clip saved", "a\tb\nc", Tone::Ok, 1800, "pill", 0x4FC3F7);
+        assert_eq!(sent, "Clip saved\ta b c\tok\t1800\tpill\t5227511");
+        assert!(matches!(parse(&sent), Some(("Clip saved", "a b c", Tone::Ok, 1800, "pill", 0x4FC3F7))));
+        assert!(matches!(parse(&line("", "", Tone::Rec, 0, "", 0)), Some(("", "", Tone::Rec, 0, "", 0))));
         assert!(parse("only\ttwo").is_none());
-        assert!(parse("t\td\tloud\t5\tpill").is_none(), "an unknown tone");
+        assert!(parse("t\td\tloud\t5\tpill\t0").is_none(), "an unknown tone");
     }
 
     #[test]
     fn the_pill_sits_top_centre_and_the_dot_in_its_corner() {
         let screen = [1920., 0., 1280., 720.];
-        assert_eq!(at("top", TOP, SIZE, screen), (1920. + 430., 32.));
+        assert_eq!(at("top", 0., SIZE, screen), (1920. + 412., 0.), "from the edge itself, for the look that hangs there");
         assert_eq!(at("top-left", 12., (22., 22.), screen), (1932., 12.));
         assert_eq!(at("bottom-right", 12., (22., 22.), screen), (1920. + 1280. - 34., 720. - 34.));
     }

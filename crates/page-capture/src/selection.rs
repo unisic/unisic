@@ -33,7 +33,9 @@ impl Rect {
 
 #[derive(Clone, Copy, Debug)]
 enum Drag {
-    New { had: bool },
+    /// `last` is where the pointer was; `held` that Ctrl has been down since the press, as
+    /// after a hotkey with it, and does not move anything until let go.
+    New { had: bool, last: (f64, f64), held: bool },
     Move { from: Rect },
     Resize { handle: usize, from: Rect },
 }
@@ -127,17 +129,36 @@ impl Selection {
             Hit::Outside => {
                 let had = self.exists();
                 self.set(p, p);
-                Drag::New { had }
+                Drag::New { had, last: p, held: ctrl }
             }
         };
         self.drag = Some((drag, p));
     }
 
-    pub fn drag_to(&mut self, p: (f64, f64)) {
+    /// `ctrl` while a new rectangle is drawn moves it, and letting go sizes it again.
+    pub fn drag_to(&mut self, p: (f64, f64), ctrl: bool) {
         let Some((drag, start)) = self.drag else { return };
         let (dx, dy) = (p.0 - start.0, p.1 - start.1);
         match drag {
-            Drag::New { .. } => self.set(start, p),
+            Drag::New { had, last, held } => {
+                let (w, h) = (f64::from(self.size.0), f64::from(self.size.1));
+                let held = held && ctrl;
+                let start = if ctrl && !held {
+                    // Whole pixels, so the size stays the same wherever it goes.
+                    let (dx, dy) = ((last.0 - start.0).round(), (last.1 - start.1).round());
+                    let start = (p.0 - dx, p.1 - dy);
+                    let left = start.0.min(p.0).clamp(0., (w - dx.abs()).max(0.));
+                    let top = start.1.min(p.1).clamp(0., (h - dy.abs()).max(0.));
+                    self.set((left, top), (left + dx.abs(), top + dy.abs()));
+                    start
+                } else {
+                    // On another screen the start may be there too; see `Session::span_to`.
+                    let start = if self.whole().contains(p) { (start.0.clamp(0., w), start.1.clamp(0., h)) } else { start };
+                    self.set(start, p);
+                    start
+                };
+                self.drag = Some((Drag::New { had, last: p, held }, start));
+            }
             Drag::Move { from } => {
                 let (w, h) = self.size;
                 let left = (from.left + dx.round() as i32).clamp(0, (w - from.width()).max(0));
@@ -165,7 +186,7 @@ impl Selection {
     /// Whether a new selection came of it, which captureOnRelease confirms.
     pub fn release(&mut self) -> bool {
         let Some((drag, start)) = self.drag.take() else { return false };
-        if let Drag::New { had } = drag
+        if let Drag::New { had, .. } = drag
             && !self.exists()
         {
             if let Some(window) = self.window_at(start) {
@@ -223,7 +244,7 @@ mod tests {
 
     fn dragged(s: &mut Selection, from: (f64, f64), to: (f64, f64)) -> bool {
         s.press(from, TOL, false);
-        s.drag_to(to);
+        s.drag_to(to, false);
         s.release()
     }
 
@@ -326,9 +347,38 @@ mod tests {
         assert_eq!(s.hit((14., 10.), TOL), Hit::Handle(1));
         assert_eq!(s.hit((11., 11.), TOL), Hit::Handle(0));
         s.press((11., 11.), TOL, true);
-        s.drag_to((31., 41.));
+        s.drag_to((31., 41.), false);
         s.release();
         assert_eq!(s.rect, rect(30, 40, 40, 50));
+    }
+
+    #[test]
+    fn ctrl_moves_the_rectangle_being_drawn_and_letting_go_sizes_it_again() {
+        let mut s = Selection::new(200, 100);
+        s.press((10., 10.), TOL, false);
+        s.drag_to((50.4, 40.4), false);
+        assert_eq!(s.rect, rect(10, 10, 50, 40));
+        for (to, left, top) in [((60.4, 45.4), 20, 15), ((61.3, 45.9), 21, 16), ((70.4, 50.4), 30, 20)] {
+            s.drag_to(to, true);
+            assert_eq!(s.rect, rect(left, top, left + 40, top + 30), "at {to:?}");
+        }
+        s.drag_to((90., 60.), false);
+        assert_eq!(s.rect, rect(30, 20, 90, 60));
+        // Against the edge it stops whole; let go there, it is sized from the edge.
+        s.drag_to((40., 60.), true);
+        assert_eq!(s.rect, rect(0, 20, 60, 60));
+        s.drag_to((45., 70.), false);
+        assert_eq!(s.rect, rect(0, 20, 45, 70));
+        assert!(s.release());
+
+        // Ctrl still down from a hotkey draws; pressed again, it moves.
+        let mut s = Selection::new(200, 100);
+        s.press((10., 10.), TOL, true);
+        s.drag_to((50., 40.), true);
+        assert_eq!(s.rect, rect(10, 10, 50, 40));
+        s.drag_to((50., 40.), false);
+        s.drag_to((60., 50.), true);
+        assert_eq!(s.rect, rect(20, 20, 60, 50));
     }
 
     #[test]

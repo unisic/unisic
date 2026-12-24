@@ -6792,10 +6792,6 @@ Le catture con stella (preferite) nella selezione vengono mantenute - rimuovi pr
         <translation>Attivo: barra del titolo e bordi del desktop. Disattivo: Unisic disegna una propria barra del titolo con i colori dell&apos;app.</translation>
     </message>
     <message>
-        <source>This desktop cannot blur what is behind a window.</source>
-        <translation>Questo desktop non può sfocare ciò che sta dietro una finestra.</translation>
-    </message>
-    <message>
         <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
         <translation>Fai clic su un&apos;icona per usarla nell&apos;area di notifica. Anche i tuoi file .png e .svg nella cartella delle icone compaiono qui.</translation>
     </message>
@@ -9572,8 +9568,8 @@ Si applica alla prossima cattura.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
-        <source>A small red dot stays in a corner of the screen for as long as instant replay records.</source>
-        <translation>Un piccolo punto rosso resta in un angolo dello schermo finché la riproduzione istantanea registra.</translation>
+        <source>A small dot stays in a corner of the screen for as long as instant replay records.</source>
+        <translation>Un piccolo punto resta in un angolo dello schermo finché la riproduzione istantanea registra.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
@@ -14804,6 +14800,14 @@ Si applica alla prossima cattura.</translation>
         <translation>A colori</translation>
     </message>
     <message>
+        <source>Card</source>
+        <translation>Scheda</translation>
+    </message>
+    <message>
+        <source>At the top edge</source>
+        <translation>Sul bordo superiore</translation>
+    </message>
+    <message>
         <source>Taking a screenshot</source>
         <translation>Fare uno screenshot</translation>
     </message>
@@ -15084,6 +15088,38 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
     <message>
         <source>Upload servers: %1.</source>
         <translation>Server di caricamento: %1.</translation>
+    </message>
+    <message>
+        <source>Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.</source>
+        <translation>L&apos;avvio all&apos;accesso è stato disattivato in Gestione attività. Riattiva Unisic lì, tra le app di avvio.</translation>
+    </message>
+    <message>
+        <source>Color of messages and dot</source>
+        <translation>Colore dei messaggi e del punto</translation>
+    </message>
+    <message>
+        <source>Colors the messages about instant replay and clips, and the dot in the corner. An error message stays red.</source>
+        <translation>Colora i messaggi sulla riproduzione istantanea e sulle clip e il punto nell’angolo. Un messaggio di errore resta rosso.</translation>
+    </message>
+    <message>
+        <source>Move to trash…</source>
+        <translation>Sposta nel cestino…</translation>
+    </message>
+    <message>
+        <source>Move to the trash?</source>
+        <translation>Spostare nel cestino?</translation>
+    </message>
+    <message>
+        <source>%1 goes to the trash. Changes you have not saved are lost.</source>
+        <translation>%1 finirà nel cestino. Le modifiche non salvate andranno perse.</translation>
+    </message>
+    <message>
+        <source>Glass buttons</source>
+        <translation>Pulsanti in vetro</translation>
+    </message>
+    <message>
+        <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
+        <translation>Liquid Glass dà un aspetto lucido a pulsanti, interruttori e menu. La finestra resta opaca, perché questo sistema non può sfocare ciò che sta dietro.</translation>
     </message>
 </context>
 </TS>

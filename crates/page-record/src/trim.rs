@@ -195,11 +195,13 @@ pub struct Trim {
     name: String,
     saving: Option<Saving>,
     confirm: bool,
+    /// The question before the clip goes to the trash is open.
+    trash: bool,
     close_confirmed: bool,
     /// useSystemDecoration as last asked of the compositor.
     system_decoration: bool,
     /// windowGlass as last asked of the platform.
-    glass: gpui::WindowBackgroundAppearance,
+    glass: unisic_kit::chrome::Backdrop,
     /// Where the header was pressed: the window moves once the pointer has gone 6 px.
     press: Option<Point<Pixels>>,
     /// A finished save closes the window at the next tick, which has the window to close.
@@ -251,9 +253,10 @@ impl Trim {
             name: String::new(),
             saving: None,
             confirm: false,
+            trash: false,
             close_confirmed: false,
             system_decoration: settings::get(cx).use_system_decoration(),
-            glass: unisic_kit::chrome::background(),
+            glass: Default::default(),
             press: None,
             closing: false,
             help: false,
@@ -558,6 +561,31 @@ impl Trim {
         }
     }
 
+    /// The confirmed trash button: the clip itself goes, not a copy saved from it.
+    fn trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.trash = false;
+        self.pause();
+        let file = self.path.clone();
+        let gone = cx.background_spawn(async move { unisic_history::delete_file(&file) });
+        cx.spawn_in(window, async move |this, cx| {
+            let gone = gone.await;
+            let _ = this.update_in(cx, |this, window, cx| match gone {
+                Ok(true) => {
+                    unisic_shell::sound::trash(cx);
+                    this.close_confirmed = true;
+                    window.remove_window();
+                }
+                Ok(false) => unisic_kit::feedback::show_toast(cx, tr("Starred. Unstar to allow deleting"), true),
+                Err(e) => {
+                    eprintln!("unisic-gpui: {}: not moved to the trash: {e}", this.path.display());
+                    unisic_kit::feedback::show_toast(cx, arg(tr("Could not move %1 to trash; the file is still on disk"), &[&this.path.display()]), true);
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn can_save(&self) -> bool {
         self.edit.kept_length() >= 0.1 && self.saving.is_none() && !matches!(self.tracks, Loaded::Busy)
     }
@@ -768,9 +796,9 @@ impl Trim {
         if self.help && help_key {
             return self.help = false;
         }
-        if self.confirm || self.help {
-            if k == "escape" {
-                (self.confirm, self.help) = (false, false);
+        if self.confirm || self.trash || self.help {
+            if k == "escape" || k == "enter" && self.trash {
+                (self.confirm, self.trash, self.help) = (false, false, false);
             }
             return;
         }
@@ -1210,6 +1238,7 @@ impl Trim {
                     .child(self.tool("line-redo", 16., (34., 30.), tr("Redo (Ctrl+Shift+Z)"), self.index + 1 < self.history.len(), false, cx, |t, _, _| t.redo()))
                     .child(self.tool("line-keyboard", 16., (34., 30.), tr("Keyboard shortcuts (?)"), true, false, cx, |t, _, _| t.help = true))
                     .child(self.tool("line-camera", 16., (34., 30.), tr("Open this frame in the editor (F)"), true, false, cx, |t, _, cx| t.grab_frame(cx)))
+                    .child(self.tool("line-trash", 16., (34., 30.), tr("Delete (moves file to trash)"), self.saving.is_none(), false, cx, |t, _, _| t.trash = true))
                     .child(if self.can_save() { save.into_any_element() } else { kit::disabled(save, 0.4).into_any_element() })
                     .when(frameless, |d| {
                         d.child(
@@ -2039,7 +2068,13 @@ impl Render for Trim {
                     .child(self.timeline(window, cx))
                     .children(self.lanes_view(window, cx)),
             );
-        let confirm = self.confirm.then(|| {
+        let ask = if self.trash {
+            let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+            Some((tr("Move to the trash?"), arg(tr("%1 goes to the trash. Changes you have not saved are lost."), &[&name]), tr("Delete")))
+        } else {
+            self.confirm.then(|| (tr("Discard your changes?"), tr("The cut, crop and audio changes are not saved. Close the trim window and discard them?").to_owned(), trc("TrimWindow", "Discard")))
+        };
+        let confirm = ask.map(|(title, text, accept)| {
             let card = div()
                 .w(px(420.))
                 .p(px(24.))
@@ -2048,18 +2083,21 @@ impl Render for Trim {
                 .flex()
                 .flex_col()
                 .gap(px(SPACING_M))
-                .child(kit::txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child(tr("Discard your changes?")))
-                .child(kit::txt(FONT_M).text_color(TEXT_SECONDARY).child(tr("The cut, crop and audio changes are not saved. Close the trim window and discard them?")))
+                .child(kit::txt(FONT_L).font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(kit::txt(FONT_M).text_color(TEXT_SECONDARY).child(text))
                 .child(
                     div()
                         .flex()
                         .justify_end()
                         .gap(px(SPACING_S))
                         .child(kit::button("keep", tr("Cancel"), "", Variant::Ghost, false).on_click(cx.listener(|this, _, _, cx| {
-                            this.confirm = false;
+                            (this.confirm, this.trash) = (false, false);
                             cx.notify();
                         })))
-                        .child(kit::button("discard", trc("TrimWindow", "Discard"), "", Variant::Danger, false).on_click(cx.listener(|this, _, window, _| {
+                        .child(kit::button("discard", accept, "", Variant::Danger, false).on_click(cx.listener(|this, _, window, cx| {
+                            if this.trash {
+                                return this.trash(window, cx);
+                            }
                             this.close_confirmed = true;
                             window.remove_window();
                         }))),

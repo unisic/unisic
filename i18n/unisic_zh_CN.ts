@@ -6525,10 +6525,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>开启：使用桌面自带的标题栏和边框。关闭：Unisic 以应用配色绘制自己的标题栏。</translation>
     </message>
     <message>
-        <source>This desktop cannot blur what is behind a window.</source>
-        <translation>此桌面无法模糊窗口后方的内容。</translation>
-    </message>
-    <message>
         <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
         <translation>点击图标即可在托盘中使用。图标文件夹中你自己的 .png 和 .svg 文件也会显示在这里。</translation>
     </message>
@@ -9626,8 +9622,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>A small red dot stays in a corner of the screen for as long as instant replay records.</source>
-        <translation>即时回放录制期间，屏幕一角会一直显示一个小红点。</translation>
+        <source>A small dot stays in a corner of the screen for as long as instant replay records.</source>
+        <translation>即时回放录制期间，屏幕一角会一直显示一个小圆点。</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -14388,6 +14384,14 @@ Applies to the next capture.</source>
         <translation>彩色</translation>
     </message>
     <message>
+        <source>Card</source>
+        <translation>卡片</translation>
+    </message>
+    <message>
+        <source>At the top edge</source>
+        <translation>贴顶部边缘</translation>
+    </message>
+    <message>
         <source>Taking a screenshot</source>
         <translation>截图</translation>
     </message>
@@ -14668,6 +14672,38 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     <message>
         <source>Upload servers: %1.</source>
         <translation>上传服务器：%1。</translation>
+    </message>
+    <message>
+        <source>Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.</source>
+        <translation>登录时启动已在任务管理器中关闭。请在那里的启动应用中重新启用 Unisic。</translation>
+    </message>
+    <message>
+        <source>Color of messages and dot</source>
+        <translation>消息和圆点的颜色</translation>
+    </message>
+    <message>
+        <source>Colors the messages about instant replay and clips, and the dot in the corner. An error message stays red.</source>
+        <translation>设置即时回放和剪辑消息以及角落圆点的颜色。错误消息保持红色。</translation>
+    </message>
+    <message>
+        <source>Move to trash…</source>
+        <translation>移到回收站…</translation>
+    </message>
+    <message>
+        <source>Move to the trash?</source>
+        <translation>移到回收站？</translation>
+    </message>
+    <message>
+        <source>%1 goes to the trash. Changes you have not saved are lost.</source>
+        <translation>%1 将移到回收站，未保存的更改会丢失。</translation>
+    </message>
+    <message>
+        <source>Glass buttons</source>
+        <translation>玻璃按钮</translation>
+    </message>
+    <message>
+        <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
+        <translation>Liquid Glass 让按钮、开关和菜单带有光泽。窗口保持不透明，因为此系统无法模糊窗口后面的内容。</translation>
     </message>
 </context>
 </TS>

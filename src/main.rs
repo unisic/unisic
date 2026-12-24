@@ -61,7 +61,7 @@ struct Unisic {
     // useSystemDecoration as last asked of the compositor.
     system_decoration: bool,
     // windowGlass as last asked of the platform.
-    glass: gpui::WindowBackgroundAppearance,
+    glass: unisic_kit::chrome::Backdrop,
     // On the whole screen for the first run's tour, until it ends.
     touring: bool,
     // What the last capture had this window do, to be undone as it was done.
@@ -682,7 +682,7 @@ impl Render for Unisic {
             .flex_col()
             // Liquid Glass: the window's glass shows only where the rail is; the header
             // and the page paint over it.
-            .bg(if unisic_kit::theme::liquid() { alpha(PRIMARY, unisic_kit::theme::LIQUID_GROUND).into() } else { ground(PRIMARY) })
+            .bg(unisic_kit::theme::root(PRIMARY))
             .font_family(FONT_FAMILY)
             .text_size(px(FONT_M))
             .line_height(relative(LINE_HEIGHT))
@@ -1070,7 +1070,7 @@ fn open_window(start: Page, cx: &mut App) {
                     results: ScrollHandle::new(),
                     press: None,
                     system_decoration,
-                    glass: unisic_kit::chrome::background(),
+                    glass: Default::default(),
                     touring,
                     aside: Aside::Stays,
                     search_width: Rc::new(Cell::new(440.)),

@@ -72,24 +72,57 @@ pub fn wayland_globals() -> Option<Vec<String>> {
     None
 }
 
+/// Whether this Windows has its own acrylic (11 22H2 on) for the blur; `Blurred` is the
+/// older accent there, which leaves bands of the wallpaper and lags behind a moved window.
+fn acrylic() -> bool {
+    windows_build().is_some_and(|b| b >= 22621)
+}
+
 /// `WindowOptions::window_background` of the app's own windows: see-through with the
 /// glass on ([`crate::theme::glass`], or Liquid Glass's rail), blurred behind unless its blur is off.
 pub fn background() -> WindowBackgroundAppearance {
-    match (crate::theme::glass() || crate::theme::liquid(), crate::theme::blur()) {
+    match (crate::theme::glass() || crate::theme::glass_rail(), crate::theme::blur()) {
         (false, _) => WindowBackgroundAppearance::Opaque,
+        // The system backdrop, which `follow_glass` turns into the acrylic one.
+        (true, true) if acrylic() => WindowBackgroundAppearance::MicaBackdrop,
         (true, true) => WindowBackgroundAppearance::Blurred,
         (true, false) => WindowBackgroundAppearance::Transparent,
     }
 }
 
-/// Keeps `window`'s background in step with the glass setting, for a render to call;
-/// `shown` is the background the window has, so the platform is asked only on a change.
-pub fn follow_glass(window: &Window, shown: &mut WindowBackgroundAppearance) {
-    let now = background();
-    if now != *shown {
-        *shown = now;
-        window.set_background_appearance(background());
+/// What a window was last told about its background.
+pub struct Backdrop {
+    shown: WindowBackgroundAppearance,
+    /// Whether the acrylic is the dark one; None before the first render.
+    dark: Option<bool>,
+}
+
+impl Default for Backdrop {
+    /// For a window opened with [`background`].
+    fn default() -> Self {
+        Backdrop { shown: background(), dark: None }
     }
+}
+
+/// Keeps `window`'s background in step with the glass setting and the theme, for a render
+/// to call; the platform is asked only on a change.
+pub fn follow_glass(window: &Window, last: &mut Backdrop) {
+    let (now, dark) = (background(), Some(crate::theme::is_dark()));
+    if now == last.shown && dark == last.dark {
+        return;
+    }
+    if now != last.shown {
+        // The system backdrop does not clear the accent a see-through window has.
+        if now == WindowBackgroundAppearance::MicaBackdrop {
+            window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+        }
+        window.set_background_appearance(now);
+    }
+    #[cfg(windows)]
+    if now == WindowBackgroundAppearance::MicaBackdrop {
+        win::acrylic(window, dark == Some(true));
+    }
+    *last = Backdrop { shown: now, dark };
 }
 
 /// `TitlebarOptions::appears_transparent`: on Windows the system title bar starts hidden
@@ -212,7 +245,7 @@ mod win {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
-        Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute},
+        Graphics::Dwm::{DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
         UI::{
             Input::KeyboardAndMouse::ReleaseCapture,
             WindowsAndMessaging::{PostMessageW, SC_MOVE, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_SYSCOMMAND},
@@ -244,6 +277,19 @@ mod win {
         // SAFETY: a stale handle makes the call fail and nothing else.
         if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) } {
             eprintln!("unisic-kit: leaving the window out of captures ({on}): {e}");
+        }
+    }
+
+    /// The system's acrylic behind the window, in the theme's shade: gpui follows the
+    /// system's, and a dark theme on a light Windows would get white glass.
+    pub fn acrylic(window: &gpui::Window, dark: bool) {
+        let Some(hwnd) = hwnd(window) else { return };
+        for (attribute, value) in [(DWMWA_USE_IMMERSIVE_DARK_MODE, i32::from(dark)), (DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0)] {
+            // SAFETY: a stale handle makes the call fail and nothing else; both attributes
+            // take 4 bytes, which live across the call.
+            if let Err(e) = unsafe { DwmSetWindowAttribute(hwnd, attribute, (&raw const value).cast(), 4) } {
+                eprintln!("unisic-kit: acrylic behind the window: {e}");
+            }
         }
     }
 

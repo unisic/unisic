@@ -6,7 +6,7 @@ pub mod actions;
 
 use gpui::{
     AnchoredPositionMode, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, 
-    FocusHandle, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div,
+    FocusHandle, FontWeight, KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative,
 };
 use page_capture::{after, files, preview};
@@ -181,6 +181,15 @@ struct MenuItem {
     act: Act,
 }
 
+/// The right button held since a press on a tile: dragged over others it selects them,
+/// released where it went down it opens that tile's menu.
+struct Sweep {
+    from: Id,
+    /// The selection before it, which the drag only adds to.
+    before: HashSet<Id>,
+    moved: bool,
+}
+
 pub struct HistoryPage {
     history: Entity<Vec<Capture>>,
     filter: Filter,
@@ -196,6 +205,7 @@ pub struct HistoryPage {
     menu: Option<(Id, Option<usize>)>,
     // Where a right click opened the menu, in window coordinates; None under the More button.
     menu_at: Option<Point<Pixels>>,
+    sweep: Option<Sweep>,
     confirm: Option<Confirm>,
     grid_scroll: ScrollHandle,
     // MiddleScroll on the grid.
@@ -237,6 +247,7 @@ impl HistoryPage {
             focus: cx.focus_handle().tab_stop(true),
             menu: None,
             menu_at: None,
+            sweep: None,
             confirm: None,
             flick: Flick::new(&grid_scroll),
             grid_scroll,
@@ -335,6 +346,27 @@ impl HistoryPage {
         } else {
             activate(e, cx);
         }
+    }
+
+    // The pointer over the tile in `row` with the right button held: every tile from the
+    // one pressed to this one is selected, and those the drag backed out of are not.
+    fn sweep_to(&mut self, row: usize, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if ev.pressed_button != Some(MouseButton::Right) {
+            self.sweep = None;
+            return;
+        }
+        let shown = self.shown(cx);
+        let Some(sweep) = &mut self.sweep else { return };
+        let Some(from) = shown.iter().position(|e| e.id() == sweep.from) else { return };
+        if (from == row && !sweep.moved) || row >= shown.len() || (sweep.moved && self.cursor == row) {
+            return;
+        }
+        sweep.moved = true;
+        self.selection = sweep.before.clone();
+        self.selection.extend(shown[rows_between(from as isize, row as isize, shown.len())].iter().map(Capture::id));
+        self.anchor = Some(shown[row].id());
+        self.cursor = row;
+        cx.notify();
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -802,19 +834,31 @@ impl HistoryPage {
                 this.click_tile(row, &entry, ev, window, cx);
                 cx.notify();
             }))
-            // A right click opens the More menu where the pointer is.
-            .when(live, |d| {
-                d.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
+            // A right click opens the More menu where the pointer is, on release: until
+            // then it may still become a drag that selects.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.sweep = Some(Sweep { from: entry_id, before: this.selection.clone(), moved: false });
+                    window.focus(&this.focus, cx);
+                }),
+            )
+            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                if this.sweep.is_some() {
+                    this.sweep_to(row, ev, cx);
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseUpEvent, _, cx| {
+                    if live && this.sweep.take().is_some_and(|s| !s.moved && s.from == entry_id) {
                         this.menu = Some((entry_id, None));
                         this.menu_at = Some(ev.position);
-                        window.focus(&this.focus, cx);
                         cx.notify();
-                    }),
-                )
-            })
+                    }
+                }),
+            )
             // The glyph shows until the thumbnail is in, and for good without one,
             // centred on the part the action strip leaves free.
             .child(
@@ -1397,6 +1441,8 @@ impl Render for HistoryPage {
                             cx.notify();
                         }
                     }))
+                    .on_mouse_up(MouseButton::Right, cx.listener(|this, _, _, _| this.sweep = None))
+                    .on_mouse_up_out(MouseButton::Right, cx.listener(|this, _, _, _| this.sweep = None))
                     // A click past the tiles deselects, like a file manager.
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.clear_selection();
@@ -1680,6 +1726,28 @@ mod tests {
         assert!((menu.origin.x - at.x).abs() < px(9.) && (menu.origin.y - at.y).abs() < px(9.), "{menu:?} at {at:?}");
         // Nothing got selected or opened on the way.
         assert_eq!(picked(&view, cx), [] as [usize; 0]);
+    }
+
+    #[gpui::test]
+    fn a_right_drag_selects_the_tiles_it_passes_and_opens_no_menu(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        let none = Modifiers::default();
+        let at = |n: &'static str, cx: &mut gpui::VisualTestContext| cx.debug_bounds(n).expect("a tile").center();
+        let (one, two, three) = (at("thumb-1", cx), at("thumb-2", cx), at("thumb-3", cx));
+        press("thumb-0", Modifiers::control(), cx);
+        cx.simulate_mouse_down(one, MouseButton::Right, none);
+        cx.simulate_mouse_move(one + point(px(4.), px(0.)), MouseButton::Right, none);
+        assert_eq!(picked(&view, cx), [0]);
+        cx.simulate_mouse_move(three, MouseButton::Right, none);
+        assert_eq!(picked(&view, cx), [0, 1, 2, 3]);
+        // Backing out lets go of a tile, and keeps what was selected before the drag.
+        cx.simulate_mouse_move(two, MouseButton::Right, none);
+        assert_eq!(picked(&view, cx), [0, 1, 2]);
+        cx.simulate_mouse_up(two, MouseButton::Right, none);
+        assert_eq!(view.update(cx, |v, _| v.menu), None);
+        // Released, the pointer selects nothing more.
+        cx.simulate_mouse_move(three, None, none);
+        assert_eq!(picked(&view, cx), [0, 1, 2]);
     }
 
     #[gpui::test]

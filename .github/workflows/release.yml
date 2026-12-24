@@ -1,0 +1,254 @@
+# A push to rust builds the packages and keeps them as artifacts of the run, nothing more.
+# On main a version in Cargo.toml that has no v<version> tag yet is released: the packages go
+# to a GitHub release and, for a stable version, the MSIX to the Microsoft Store.
+name: Packages
+
+on:
+  push:
+    branches: [main, rust]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push replaces the build of an older one; a release is never cut short.
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          [[ -n "$version" ]]
+          build=true release=false
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+              build=false
+              echo "::notice::v$version is released already, nothing to do."
+            else
+              release=true
+              # Fails here, before the builds, when CHANGELOG.md has no notes for it.
+              bash scripts/gen-changelog.sh "$version" >/dev/null
+            fi
+          fi
+          printf '%s\n' "version=$version" "build=$build" "release=$release" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: check
+    if: ${{ needs.check.outputs.build == 'true' }}
+    # The oldest system the AppImage runs on is the one it is built on: glibc 2.39.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang libclang-dev pkg-config libpipewire-0.3-dev libspa-0.2-dev libwayland-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
+      - run: cargo build --release --locked
+      - run: packaging/linux/build-appimage.sh target/release/unisic-gpui "$VERSION" dist
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unisic-linux
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+  macos:
+    needs: check
+    if: ${{ needs.check.outputs.build == 'true' }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -downloadComponent MetalToolchain
+      - run: cargo build --release --locked
+      - run: packaging/macos/build-app.sh target/release/unisic-gpui "$VERSION" dist
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unisic-macos
+          path: |
+            dist/*.zip
+            dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    needs: check
+    if: ${{ needs.check.outputs.build == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked
+      - run: packaging/windows/bundle.sh target/release/unisic-gpui.exe stage/bin
+      - name: Zip and installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory dist | Out-Null
+          # The name the updater looks for (feed.rs), with everything under bin.
+          7z a -bso0 "dist\unisic-gpui-$env:VERSION-windows-x86_64.zip" .\stage\bin
+          if ($LASTEXITCODE -ne 0) { throw "7z exited with $LASTEXITCODE" }
+          choco install nsis -y --no-progress
+          $numeric = ($env:VERSION -replace '-.*') + '.0'
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "-DVERSION=$env:VERSION" "-DVERSION_NUMERIC=$numeric" `
+              "-DBUNDLE=$PWD\stage\bin" "-DOUTDIR=$PWD\dist" packaging\windows\unisic.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis exited with $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unisic-windows
+          path: dist/*
+          if-no-files-found: error
+
+      # The identity comes from the repository variables (Partner Center, Product identity);
+      # without them, in a fork, the package gets a test one the Store refuses. The artifact
+      # stays unsigned. A copy signed with a throwaway certificate is installed, takes a
+      # screenshot through its execution alias and is removed again.
+      # In a release a broken MSIX does not hold back the zip and the installer: the Store
+      # job then finds no package and fails alone.
+      - name: MSIX
+        id: msix
+        continue-on-error: ${{ needs.check.outputs.release == 'true' }}
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME || 'Unisic.CiTest' }}
+          PUBLISHER: ${{ vars.MSSTORE_PUBLISHER || 'CN=Unisic CI' }}
+          PUBLISHER_DISPLAY_NAME: ${{ vars.MSSTORE_PUBLISHER_DISPLAY_NAME || 'Unisic' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          packaging\windows\pack-msix.ps1 -Bin stage\bin -OutDir msix -IdentityName $env:IDENTITY_NAME `
+              -Publisher $env:PUBLISHER -PublisherDisplayName $env:PUBLISHER_DISPLAY_NAME
+
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $env:PUBLISHER -KeyUsage DigitalSignature `
+              -CertStoreLocation Cert:\CurrentUser\My `
+              -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $pfx = Join-Path $env:RUNNER_TEMP 'msix-ci.pfx'
+          $pw = ConvertTo-SecureString -String 'ci' -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $pw | Out-Null
+          Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Password $pw | Out-Null
+          $signed = Join-Path $env:RUNNER_TEMP 'signed.msix'
+          Copy-Item msix\*.msix $signed
+          $signtool = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter signtool.exe |
+              Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p ci $signed
+          if ($LASTEXITCODE -ne 0) { throw "signtool exited with $LASTEXITCODE" }
+
+          Add-AppxPackage -Path $signed
+          $pkg = Get-AppxPackage -Name $env:IDENTITY_NAME
+          if (-not $pkg) { throw 'not installed after Add-AppxPackage' }
+          $shot = Join-Path $env:RUNNER_TEMP 'msix.png'
+          $p = Start-Process (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\unisic.exe') `
+              -ArgumentList '--fullscreen', '--output', $shot -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'the packaged app did not exit within 60 s' }
+          if ($p.ExitCode -ne 0) { throw "the packaged app exited with $($p.ExitCode)" }
+          "screenshot from the package: $((Get-Item $shot).Length) bytes"
+          Remove-AppxPackage -Package $pkg.PackageFullName
+      # Only a package that passed: continue-on-error leaves the outcome "failure".
+      - uses: actions/upload-artifact@v4
+        if: ${{ steps.msix.outcome == 'success' }}
+        with:
+          name: store-msix
+          path: msix/*.msix
+          if-no-files-found: error
+
+  release:
+    needs: [check, linux, macos, windows]
+    if: ${{ needs.check.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unisic-*
+          path: dist
+          merge-multiple: true
+      - run: |
+          bash scripts/gen-changelog.sh "$VERSION" > NOTES.md
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" \
+            --title "Unisic $VERSION" --notes-file NOTES.md "${prerelease[@]}"
+
+  # The Store has one channel, so it gets stable versions only. Needs the secrets
+  # MSSTORE_TENANT_ID, MSSTORE_CLIENT_ID, MSSTORE_CLIENT_SECRET (a Microsoft Entra app with the
+  # Manager role in Partner Center) and MSSTORE_SELLER_ID, and the variables MSSTORE_PRODUCT_ID,
+  # MSSTORE_IDENTITY_NAME, MSSTORE_PUBLISHER and MSSTORE_PUBLISHER_DISPLAY_NAME. Without all of
+  # them the job says which are missing and passes. Microsoft's certification decides when the
+  # update goes live. On a red run, upload the store-msix artifact in Partner Center by hand.
+  store:
+    needs: [check, release]
+    if: ${{ needs.check.outputs.release == 'true' && !contains(needs.check.outputs.version, '-') }}
+    runs-on: windows-2025
+    env:
+      PRODUCT_ID: ${{ vars.MSSTORE_PRODUCT_ID }}
+    steps:
+      # Sees whether the secrets are set, not their values.
+      - name: Decide whether to submit
+        id: gate
+        env:
+          IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME }}
+          PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
+          PUBLISHER_DISPLAY_NAME: ${{ vars.MSSTORE_PUBLISHER_DISPLAY_NAME }}
+          TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID != '' && 'set' || '' }}
+          SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID != '' && 'set' || '' }}
+          CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID != '' && 'set' || '' }}
+          CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET != '' && 'set' || '' }}
+        run: |
+          missing=()
+          for name in PRODUCT_ID IDENTITY_NAME PUBLISHER PUBLISHER_DISPLAY_NAME TENANT_ID SELLER_ID CLIENT_ID CLIENT_SECRET; do
+            [[ -n "${!name}" ]] || missing+=("MSSTORE_$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::warning::Not submitted to the Store, not configured: ${missing[*]}"
+          else
+            echo "submit=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: ${{ steps.gate.outputs.submit == 'true' }}
+        with:
+          name: store-msix
+          path: msix
+      - uses: microsoft/microsoft-store-apppublisher@v1.1
+        if: ${{ steps.gate.outputs.submit == 'true' }}
+      - name: Submit
+        if: ${{ steps.gate.outputs.submit == 'true' }}
+        shell: pwsh
+        env:
+          TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
+          CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+        run: |
+          msstore reconfigure --tenantId $env:TENANT_ID --sellerId $env:SELLER_ID `
+              --clientId $env:CLIENT_ID --clientSecret $env:CLIENT_SECRET
+          if ($LASTEXITCODE -ne 0) { throw "msstore reconfigure exited with $LASTEXITCODE" }
+          msstore publish (Get-ChildItem msix\*.msix).FullName -id $env:PRODUCT_ID
+          if ($LASTEXITCODE -ne 0) { throw "msstore publish exited with $LASTEXITCODE" }

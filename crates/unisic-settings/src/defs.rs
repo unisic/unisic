@@ -155,6 +155,7 @@ settings! {
     bool clip_keystrokes set_clip_keystrokes "clipKeystrokes" "clips/keystrokes" = false;
     bool clip_status_dot set_clip_status_dot "clipStatusDot" "clips/statusDot" = false;
     str clip_status_corner set_clip_status_corner "clipStatusCorner" "clips/statusCorner" = "top-right";
+    str clip_status_color set_clip_status_color "clipStatusColor" "clips/statusColor" = "#FF4D4D";
     // It tells everyone who sees the profile that the user records, and which game they clip;
     // anonymous leaves the clipping and the game out.
     bool discord_presence set_discord_presence "discordPresence" "clips/discordPresence" = true;

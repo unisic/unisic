@@ -6799,10 +6799,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>Вкл.: заголовок и рамки рабочего стола. Выкл.: Unisic рисует свой заголовок в цветах приложения.</translation>
     </message>
     <message>
-        <source>This desktop cannot blur what is behind a window.</source>
-        <translation>Этот рабочий стол не умеет размывать то, что за окном.</translation>
-    </message>
-    <message>
         <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
         <translation>Нажмите на значок, чтобы использовать его в трее. Ваши файлы .png и .svg из папки значков тоже появятся здесь.</translation>
     </message>
@@ -9619,8 +9615,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
-        <source>A small red dot stays in a corner of the screen for as long as instant replay records.</source>
-        <translation>Маленькая красная точка остаётся в углу экрана, пока идёт запись мгновенного повтора.</translation>
+        <source>A small dot stays in a corner of the screen for as long as instant replay records.</source>
+        <translation>Маленькая точка остаётся в углу экрана, пока идёт запись мгновенного повтора.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
@@ -14812,6 +14808,14 @@ Applies to the next capture.</source>
         <translation>Цветной</translation>
     </message>
     <message>
+        <source>Card</source>
+        <translation>Карточка</translation>
+    </message>
+    <message>
+        <source>At the top edge</source>
+        <translation>У верхнего края</translation>
+    </message>
+    <message>
         <source>Taking a screenshot</source>
         <translation>Создание снимка</translation>
     </message>
@@ -15092,6 +15096,38 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     <message>
         <source>Upload servers: %1.</source>
         <translation>Серверы загрузки: %1.</translation>
+    </message>
+    <message>
+        <source>Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.</source>
+        <translation>Запуск при входе отключён в Диспетчере задач. Снова включите Unisic там, в разделе автозагрузки.</translation>
+    </message>
+    <message>
+        <source>Color of messages and dot</source>
+        <translation>Цвет сообщений и точки</translation>
+    </message>
+    <message>
+        <source>Colors the messages about instant replay and clips, and the dot in the corner. An error message stays red.</source>
+        <translation>Задаёт цвет сообщений о мгновенном повторе и клипах и точки в углу. Сообщение об ошибке остаётся красным.</translation>
+    </message>
+    <message>
+        <source>Move to trash…</source>
+        <translation>Переместить в корзину…</translation>
+    </message>
+    <message>
+        <source>Move to the trash?</source>
+        <translation>Переместить в корзину?</translation>
+    </message>
+    <message>
+        <source>%1 goes to the trash. Changes you have not saved are lost.</source>
+        <translation>%1 отправится в корзину. Несохранённые изменения пропадут.</translation>
+    </message>
+    <message>
+        <source>Glass buttons</source>
+        <translation>Стеклянные кнопки</translation>
+    </message>
+    <message>
+        <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
+        <translation>Liquid Glass придаёт кнопкам, переключателям и меню глянцевый вид. Окно остаётся непрозрачным, потому что эта система не умеет размывать то, что за ним.</translation>
     </message>
 </context>
 </TS>

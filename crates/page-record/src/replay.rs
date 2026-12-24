@@ -8,7 +8,7 @@ use unisic_i18n::{arg, tr};
 use unisic_kit::{low_spec, settings, theme::*};
 use unisic_shell::Action;
 use page_capture::region::Place;
-use page_settings::previews::Tone;
+use page_settings::previews::{self, Tone};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use unisic_record::{
     Output, Phase, Recorder,
@@ -92,11 +92,11 @@ fn show_error(text: impl Into<String>, cx: &mut App) {
     unisic_kit::feedback::show_toast(cx, text.into(), true)
 }
 
-/// AppContext::updateReplayDot: the corner dot follows the ring and its two settings.
+/// AppContext::updateReplayDot: the corner dot follows the ring and its three settings.
 pub fn update_dot(cx: &mut App) {
     let on = settings::flag(cx, "clipStatusDot") && replay(cx).read(cx).recorder.is_some();
-    let corner = settings::text(cx, "clipStatusCorner");
-    osd::set_status_dot(on, &corner, cx);
+    let look = on.then(|| (settings::text(cx, "clipStatusCorner"), previews::dot_color(&settings::text(cx, "clipStatusColor"))));
+    osd::set_status_dot(look, cx);
 }
 
 /// Settings::instantReplaySeconds.

@@ -98,5 +98,13 @@ done
 codesign --force -s - --requirements '=designated => identifier "app.unisic.UnisicGpui"' "$APP"
 # The name the updater looks for (feed.rs): unisic-gpui-<version>-macos-arm64.zip.
 ditto -c -k --keepParent "$APP" "$OUT/unisic-gpui-$VERSION-macos-arm64.zip"
+# The download for people: drag Unisic onto Applications.
+DMG=$OUT/unisic-gpui-$VERSION-macos-arm64.dmg
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+ditto "$APP" "$STAGE/Unisic.app"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -quiet -ov -format UDZO -volname Unisic -srcfolder "$STAGE" "$DMG"
 echo "$APP"
 echo "$OUT/unisic-gpui-$VERSION-macos-arm64.zip"
+echo "$DMG"

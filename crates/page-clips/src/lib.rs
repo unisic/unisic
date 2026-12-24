@@ -14,13 +14,13 @@ use unisic_history::filter::{Filter, game_thumbnail};
 const LENGTHS: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 const SOURCES: &[&str] = &["Whole screen", "Game window"];
 const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
-const STYLES: &[&str] = &["Pill", "Compact", "Dot", "Colored"];
+const STYLES: &[&str] = &["Pill", "Compact", "Dot", "Colored", "Card", "At the top edge"];
 const FRAMES: &[&str] = &["As recorded", "16:9", "9:16", "1:1"];
 const SIZES: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 // The value each combo entry stores, in the order of the lists above.
 const SOURCE_IDS: &[&str] = &["screen", "window"];
 const AUTO_IDS: &[&str] = &["off", "launch", "game"];
-const STYLE_IDS: &[&str] = &["pill", "compact", "dot", "tinted"];
+const STYLE_IDS: &[&str] = &["pill", "compact", "dot", "tinted", "card", "edge"];
 const FRAME_IDS: &[&str] = &["original", "16:9", "9:16", "1:1"];
 const SIZE_IDS: [i32; 4] = [0, 1080, 720, 480];
 

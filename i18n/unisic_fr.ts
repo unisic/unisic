@@ -6792,10 +6792,6 @@ Les captures en favori (étoilées) de la sélection sont conservées - retirez 
         <translation>Activé : la barre de titre et les bordures du bureau. Désactivé : Unisic dessine sa propre barre de titre aux couleurs de l&apos;application.</translation>
     </message>
     <message>
-        <source>This desktop cannot blur what is behind a window.</source>
-        <translation>Ce bureau ne sait pas flouter ce qui se trouve derrière une fenêtre.</translation>
-    </message>
-    <message>
         <source>Click an icon to use it in the tray. Your own .png and .svg files in the icons folder show up here too.</source>
         <translation>Cliquez sur une icône pour l&apos;utiliser dans la zone de notification. Vos propres fichiers .png et .svg du dossier d&apos;icônes apparaissent aussi ici.</translation>
     </message>
@@ -9612,8 +9608,8 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2962"/>
-        <source>A small red dot stays in a corner of the screen for as long as instant replay records.</source>
-        <translation>Un petit point rouge reste dans un coin de l’écran tant que la relecture instantanée enregistre.</translation>
+        <source>A small dot stays in a corner of the screen for as long as instant replay records.</source>
+        <translation>Un petit point reste dans un coin de l’écran tant que la relecture instantanée enregistre.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2963"/>
@@ -14804,6 +14800,14 @@ S’applique à la prochaine capture.</translation>
         <translation>Coloré</translation>
     </message>
     <message>
+        <source>Card</source>
+        <translation>Carte</translation>
+    </message>
+    <message>
+        <source>At the top edge</source>
+        <translation>Au bord supérieur</translation>
+    </message>
+    <message>
         <source>Taking a screenshot</source>
         <translation>Prendre une capture</translation>
     </message>
@@ -15084,6 +15088,38 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
     <message>
         <source>Upload servers: %1.</source>
         <translation>Serveurs d&apos;envoi : %1.</translation>
+    </message>
+    <message>
+        <source>Start at login was turned off in Task Manager. Turn Unisic back on under Startup apps there.</source>
+        <translation>Le démarrage à l&apos;ouverture de session a été désactivé dans le Gestionnaire des tâches. Réactivez Unisic là-bas, dans les applications de démarrage.</translation>
+    </message>
+    <message>
+        <source>Color of messages and dot</source>
+        <translation>Couleur des messages et du point</translation>
+    </message>
+    <message>
+        <source>Colors the messages about instant replay and clips, and the dot in the corner. An error message stays red.</source>
+        <translation>Colore les messages sur la relecture instantanée et les clips, ainsi que le point dans le coin. Un message d’erreur reste rouge.</translation>
+    </message>
+    <message>
+        <source>Move to trash…</source>
+        <translation>Mettre à la corbeille…</translation>
+    </message>
+    <message>
+        <source>Move to the trash?</source>
+        <translation>Mettre à la corbeille ?</translation>
+    </message>
+    <message>
+        <source>%1 goes to the trash. Changes you have not saved are lost.</source>
+        <translation>%1 ira à la corbeille. Les modifications non enregistrées seront perdues.</translation>
+    </message>
+    <message>
+        <source>Glass buttons</source>
+        <translation>Boutons en verre</translation>
+    </message>
+    <message>
+        <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
+        <translation>Liquid Glass donne un aspect brillant aux boutons, interrupteurs et menus. La fenêtre reste opaque, car ce système ne peut pas flouter ce qui se trouve derrière.</translation>
     </message>
 </context>
 </TS>

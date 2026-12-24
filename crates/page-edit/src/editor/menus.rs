@@ -7,7 +7,7 @@ use super::{
 use gpui::{Anchor, AnyElement, Context, CursorStyle, Div, FontWeight, Keystroke, Role, Window, anchored, deferred, div, point, prelude::*, px};
 use std::time::Instant;
 use unisic_annotate::Arrange;
-use unisic_i18n::{tr, trc, trn};
+use unisic_i18n::{arg, tr, trc, trn};
 use unisic_kit::{kit::*, theme::*};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -94,6 +94,7 @@ fn items_with(kind: MenuKind, floating: bool, selected: usize, ffmpeg: bool) -> 
                 item(tr("Original orientation"), "edit-undo", "", false, Command::Unturn),
                 item(tr("Resize…"), "transform-scale", "", false, Command::Resize),
                 item(tr("Print…"), "document-print", "Ctrl+P", true, Command::Session(SessionCommand::Print)),
+                item(tr("Move to trash…"), "edit-delete", "", true, Command::Trash),
             ]);
             all
         }
@@ -156,6 +157,8 @@ impl ResizeForm {
 pub enum Dialog {
     Overwrite,
     Discard,
+    /// The file the title names, to the trash.
+    Trash,
     Resize(ResizeForm),
 }
 
@@ -164,6 +167,7 @@ impl Dialog {
         match self {
             Dialog::Overwrite => "overwrite",
             Dialog::Discard => "discard",
+            Dialog::Trash => "trash",
             Dialog::Resize(_) => "resize",
         }
     }
@@ -173,8 +177,12 @@ impl Editor {
     pub(super) fn menu_items(&self, kind: MenuKind) -> Vec<Item> {
         let turned = self.orientation() != ops::Orientation::default();
         let mut all = items(kind, self.layout.floating(), self.drawing.selection().len());
-        for row in all.iter_mut().filter(|r| r.command == Command::Unturn) {
-            row.enabled = turned;
+        for row in &mut all {
+            match row.command {
+                Command::Unturn => row.enabled = turned,
+                Command::Trash => row.enabled = self.named_file().is_some(),
+                _ => {}
+            }
         }
         all
     }
@@ -271,6 +279,7 @@ impl Editor {
         match self.dialog.take() {
             Some(Dialog::Overwrite) if accept => self.save(cx),
             Some(Dialog::Discard) if accept => window.remove_window(),
+            Some(Dialog::Trash) if accept => self.trash(window, cx),
             Some(Dialog::Resize(mut form)) if accept => {
                 let done = form.size().is_some_and(|(w, h)| w > 0 && h > 0 && ops::resize(&mut self.marks, w, h));
                 if done {
@@ -289,7 +298,7 @@ impl Editor {
         match (key.key.as_str(), &mut self.dialog) {
             ("escape", _) => self.dialog_done(false, window, cx),
             // A destructive dialog opens with Cancel focused.
-            ("enter", Some(Dialog::Discard)) => self.dialog_done(false, window, cx),
+            ("enter", Some(Dialog::Discard | Dialog::Trash)) => self.dialog_done(false, window, cx),
             ("enter", _) => self.dialog_done(true, window, cx),
             (k, Some(Dialog::Resize(form))) => form.key(k),
             _ => {}
@@ -307,9 +316,14 @@ impl Editor {
     // through the system's message box.
     pub(super) fn dialog_view(&self, dialog: &Dialog, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (title, text, accept, variant) = match dialog {
+            Dialog::Trash => (tr("Move to the trash?"), "", tr("Delete"), Variant::Danger),
             Dialog::Overwrite => (tr("Overwrite file?"), tr("This replaces the original saved image with your edited version. This can't be undone."), tr("Save"), Variant::Filled),
             Dialog::Discard => (tr("Discard annotations?"), tr("You have unsaved annotations. Close the editor and discard them?"), trc("EditorWindow", "Discard"), Variant::Danger),
             Dialog::Resize(_) => (tr("Resize image"), tr("Up to 16384 px a side and 64 megapixels in total."), tr("Resize"), Variant::Filled),
+        };
+        let text = match dialog {
+            Dialog::Trash => arg(tr("%1 goes to the trash. Changes you have not saved are lost."), &[&self.file_name()]),
+            _ => text.to_owned(),
         };
         let form = match dialog {
             Dialog::Resize(form) => Some(form),
@@ -425,14 +439,15 @@ mod tests {
             "Flip vertically",
             "Original orientation",
             "Resize…",
-            "Print…"
+            "Print…",
+            "Move to trash…"
         ]);
-        assert_eq!(more.iter().map(|r| r.2).collect::<Vec<_>>(), [false, true, false, false, false, false, false, true]);
+        assert_eq!(more.iter().map(|r| r.2).collect::<Vec<_>>(), [false, true, false, false, false, false, false, true, true]);
         assert_eq!(more[7].1, "Ctrl+P");
         // Floating has no split button: its rows lead the More menu, and Select text gets a divider.
         let floating = labels(MenuKind::More, true, 0);
         assert_eq!(floating[..5], labels(MenuKind::Save, false, 0)[..]);
-        assert_eq!((floating.len(), &floating[5]), (13, &("Select text…".to_string(), "", true)));
+        assert_eq!((floating.len(), &floating[5]), (14, &("Select text…".to_string(), "", true)));
         let save = labels(MenuKind::Save, false, 0);
         assert_eq!(save[0], ("Save as…".to_string(), "Ctrl+Shift+S", false));
         assert_eq!(save[1], ("Save as PNG".to_string(), "Default", true));

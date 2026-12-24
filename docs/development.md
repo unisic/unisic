@@ -140,7 +140,7 @@ original's, so its first start is a new user's. To see one again:
 ## Packages and releases
 
 `.github/workflows/release.yml` builds every package. A push to `rust` (other than docs) or a
-manual run keeps them as artifacts of the run. On `main` a `version` in `Cargo.toml` with no
+manual run keeps them as artifacts of the run, as test builds stamped with the commit's time. On `main` a `version` in `Cargo.toml` with no
 `v<version>` tag yet is released to GitHub, as a pre-release when it has a suffix such as
 `-beta`; `CHANGELOG.md` must have its notes. A stable version also goes to the Microsoft Store.
 

@@ -3,6 +3,7 @@
 // sampler copies it out when its tick comes.
 
 use crate::{
+    gpu_read::{GpuReader, Plane},
     overlay::{PointerSample, Sprite, now_ns},
     source::{Frame, FrameSource, PixelFormat},
 };
@@ -153,10 +154,10 @@ fn meta_param(kind: u32, size: pod::Value) -> Result<Vec<u8>, String> {
 }
 
 /// One format offer. Only packed 4-byte formats, so the frame goes to ffmpeg as it comes.
-/// Without a modifier property it asks for memory the loop can map; with `dmabuf` for a
-/// linear dmabuf, the one layout that reads row by row like mapped memory. One fixed
-/// modifier and no DONT_FIXATE: the producer then allocates without a second round.
-fn offer(fps: u32, dmabuf: bool) -> Result<Vec<u8>, String> {
+/// Without `modifiers` it asks for memory the loop can map; with them for a dmabuf in one of
+/// these layouts. The producer picks the one it can draw into (DONT_FIXATE), except that a
+/// single one is fixed: it then allocates without a second round.
+fn offer(fps: u32, modifiers: &[u64]) -> Result<Vec<u8>, String> {
     let mut object = pod::object!(
         SpaTypes::ObjectParamFormat,
         spa::param::ParamType::EnumFormat,
@@ -192,17 +193,22 @@ fn offer(fps: u32, dmabuf: bool) -> Result<Vec<u8>, String> {
             Fraction { num: fps, denom: 1 }
         ),
     );
-    if dmabuf {
-        object.properties.push(pod::Property {
-            key: spa::param::format::FormatProperties::VideoModifier.as_raw(),
-            flags: pod::PropertyFlags::MANDATORY,
-            value: pod::Value::Long(DRM_FORMAT_MOD_LINEAR),
-        });
+    let modifiers: Vec<i64> = modifiers.iter().map(|m| *m as i64).collect();
+    let modifier = match modifiers[..] {
+        [] => None,
+        [one] => Some((pod::PropertyFlags::MANDATORY, pod::Value::Long(one))),
+        [default, ..] => Some((
+            pod::PropertyFlags::MANDATORY | pod::PropertyFlags::DONT_FIXATE,
+            pod::Value::Choice(pod::ChoiceValue::Long(spa::utils::Choice(spa::utils::ChoiceFlags::empty(), spa::utils::ChoiceEnum::Enum { default, alternatives: modifiers }))),
+        )),
+    };
+    if let Some((flags, value)) = modifier {
+        object.properties.push(pod::Property { key: spa::param::format::FormatProperties::VideoModifier.as_raw(), flags, value });
     }
     Ok(pod::serialize::PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &pod::Value::Object(object)).map_err(|e| format!("PipeWire: format: {e:?}"))?.0.into_inner())
 }
 
-const DRM_FORMAT_MOD_LINEAR: i64 = 0;
+const DRM_FORMAT_MOD_LINEAR: u64 = 0;
 // linux/dma-buf.h: _IOW('b', 0, struct dma_buf_sync), one u64 of flags.
 // ponytail: the number of the generic ioctl layout (x86, ARM, RISC-V); PowerPC and MIPS encode the direction differently.
 const DMA_BUF_IOCTL_SYNC: u64 = 0x4008_6200;
@@ -280,6 +286,17 @@ fn run(node: u32, remote: Option<OwnedFd>, fps: u32, pointer: bool, latest: &Arc
     )
     .map_err(failed("no stream"))?;
 
+    // Mapped memory comes first and is what most compositors hand out. The dmabuf offer is for
+    // the ones that have nothing else (niri up to 26.04): any layout the GPU can read back,
+    // or without a GPU to ask only the linear one, which can be mapped. The driver takes up
+    // to a second to load, so only niri's recordings pay for it.
+    let gpu = std::env::var_os("NIRI_SOCKET").and_then(|_| GpuReader::new());
+    let mut layouts = gpu.as_ref().map(GpuReader::modifiers).unwrap_or_default();
+    if !layouts.contains(&DRM_FORMAT_MOD_LINEAR) {
+        layouts.push(DRM_FORMAT_MOD_LINEAR);
+    }
+    let (mapped, dmabuf) = (offer(fps, &[])?, offer(fps, &layouts)?);
+
     let (on_state, on_frame) = (latest.clone(), latest.clone());
     let _listener = stream
         .add_local_listener_with_user_data(VideoInfoRaw::default())
@@ -336,7 +353,25 @@ fn run(node: u32, remote: Option<OwnedFd>, fps: u32, pointer: bool, latest: &Arc
                 latest.pointer.push(PointerSample { t_ns, x, y, visible, shape: cursor.id(), bitmap: bitmap.map(|b| (b, [hot.x, hot.y])) });
             }
             let (width, height) = (info.size().width as usize, info.size().height as usize);
-            let (Some(format), Some(data)) = (format_of(info.format()), buffer.datas_mut().first_mut()) else { return };
+            let Some(format) = format_of(info.format()) else { return };
+            let datas = buffer.datas_mut();
+            if let Some(gpu) = &gpu
+                && matches!(format, PixelFormat::Bgrx | PixelFormat::Bgra)
+                && datas.first().is_some_and(|d| d.type_() == spa::buffer::DataType::DmaBuf && !d.chunk().flags().contains(spa::buffer::ChunkFlags::CORRUPTED))
+            {
+                let planes: Vec<Plane> = datas.iter().map(|d| Plane { fd: d.fd(), offset: d.chunk().offset(), stride: d.chunk().stride().max(0) as u32 }).collect();
+                let mut latest = on_frame.lock().unwrap();
+                if gpu.read(&planes, width as u32, height as u32, info.modifier(), format == PixelFormat::Bgra, &mut latest.frame.data) {
+                    (latest.frame.width, latest.frame.height, latest.frame.format) = (width as u32, height as u32, format);
+                    latest.seq += 1;
+                    return;
+                }
+            }
+            // Only linear rows can be read from a mapping.
+            let Some(data) = datas.first_mut() else { return };
+            if data.type_() == spa::buffer::DataType::DmaBuf && info.modifier() != DRM_FORMAT_MOD_LINEAR {
+                return;
+            }
             let row = width * 4;
             let (offset, size) = (data.chunk().offset() as usize, data.chunk().size() as usize);
             let stride = if data.chunk().stride() > 0 { data.chunk().stride() as usize } else { row };
@@ -370,9 +405,6 @@ fn run(node: u32, remote: Option<OwnedFd>, fps: u32, pointer: bool, latest: &Arc
         .register()
         .map_err(failed("no listener"))?;
 
-    // Memory the loop can map comes first and is what most compositors hand out; the
-    // dmabuf offer is for the ones that have nothing else (niri up to 26.04).
-    let (mapped, dmabuf) = (offer(fps, false)?, offer(fps, true)?);
     let mut params = [Pod::from_bytes(&mapped).ok_or("PipeWire: format pod")?, Pod::from_bytes(&dmabuf).ok_or("PipeWire: format pod")?];
     stream
         .connect(spa::utils::Direction::Input, Some(node), pw::stream::StreamFlags::AUTOCONNECT | pw::stream::StreamFlags::MAP_BUFFERS, &mut params)
@@ -387,22 +419,26 @@ fn run(node: u32, remote: Option<OwnedFd>, fps: u32, pointer: bool, latest: &Arc
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gpu_read::MOD_INVALID;
     use std::os::fd::{AsRawFd, FromRawFd};
 
-    /// The dmabuf offer differs from the mapped one only by a linear modifier the producer must honor.
+    /// The dmabuf offer differs from the mapped one only by the layouts, which the producer must honor.
     #[test]
-    fn the_dmabuf_offer_names_a_mandatory_linear_modifier() {
-        let props = |dmabuf| {
-            let bytes = offer(30, dmabuf).unwrap();
+    fn the_dmabuf_offer_names_mandatory_layouts() {
+        let props = |modifiers: &[u64]| {
+            let bytes = offer(30, modifiers).unwrap();
             let (_, pod::Value::Object(object)) = pod::deserialize::PodDeserializer::deserialize_any_from(&bytes).unwrap() else { panic!("not an object") };
             object.properties
         };
         let modifier = spa::param::format::FormatProperties::VideoModifier.as_raw();
-        assert!(props(false).iter().all(|p| p.key != modifier));
-        let with = props(true);
-        let found = with.iter().find(|p| p.key == modifier).expect("a modifier");
-        assert_eq!((found.flags, &found.value), (pod::PropertyFlags::MANDATORY, &pod::Value::Long(0)));
-        assert_eq!(with.len(), props(false).len() + 1);
+        let found = |modifiers: &[u64]| props(modifiers).into_iter().find(|p| p.key == modifier).map(|p| (p.flags, p.value));
+        assert_eq!(found(&[]), None);
+        assert_eq!(found(&[0]), Some((pod::PropertyFlags::MANDATORY, pod::Value::Long(0))));
+        let (flags, value) = found(&[7, MOD_INVALID, 0]).unwrap();
+        assert_eq!(flags, pod::PropertyFlags::MANDATORY | pod::PropertyFlags::DONT_FIXATE);
+        let pod::Value::Choice(pod::ChoiceValue::Long(choice)) = value else { panic!("not a choice") };
+        assert_eq!(choice.1, spa::utils::ChoiceEnum::Enum { default: 7, alternatives: vec![7, MOD_INVALID as i64, 0] });
+        assert_eq!(props(&[7, 0]).len(), props(&[]).len() + 1);
     }
 
     /// A real dmabuf (memory handed to the udmabuf driver) reads back through the mapping.

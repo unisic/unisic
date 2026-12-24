@@ -460,7 +460,7 @@ pub fn dev_record(window: &mut gpui::Window, cx: &mut App) {
 }
 
 /// A key some other program holds, when the desktop cannot say which one.
-fn taken_elsewhere(action: Action, k: &str) -> String {
+pub(crate) fn taken_elsewhere(action: Action, k: &str) -> String {
     if action == Action::StopRecording {
         arg(tr("The emergency stop %1 is taken by another application and cannot be changed here. Free it in that application."), &[&k])
     } else {
@@ -1388,7 +1388,8 @@ mod linux {
         let taken = taken.unwrap_or_default();
         for &action in bindings.keys().chain(changed) {
             let keys = bindings.get(&action).cloned().unwrap_or_default();
-            let conflict = (!keys.is_empty() && !taken.iter().any(|id| id == action.id()))
+            // A portal that refused the whole set says nothing about any one key.
+            let conflict = (!failed && !keys.is_empty() && !taken.iter().any(|id| id == action.id()))
                 .then(|| format!("{keys} was not bound by the desktop's shortcut portal."));
             send(Event::Hotkeys(Update::Bound { action, keys, conflict }));
         }

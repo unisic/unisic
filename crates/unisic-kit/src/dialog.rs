@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{App, PathPromptFilter, PathPromptOptions};
+use gpui::{App, AsyncApp, PathPromptFilter, PathPromptOptions};
+use unisic_i18n::{arg, tr};
 
 /// Qt's name filters ("Images (*.png *.jpg);;All files (*)") as the dialog's file types.
 /// The name is the text before the patterns, as Qt hands it to the portal.
@@ -38,6 +39,18 @@ pub fn open_folder(title: &str, start: impl AsRef<Path>) -> PathPromptOptions {
         title: Some(title.to_owned().into()),
         directory: start.as_ref().ancestors().find(|d| d.is_dir()).map(Into::into),
         ..Default::default()
+    }
+}
+
+/// What the user picked in a dialog of `prompt_for_paths` or `prompt_for_new_path_with`:
+/// `None` when they closed it, and also when it could not open, which a toast then says.
+pub async fn answer<T, E: std::fmt::Display, C>(asked: impl Future<Output = Result<Result<Option<T>, E>, C>>, cx: &mut AsyncApp) -> Option<T> {
+    match asked.await.ok()? {
+        Ok(picked) => picked,
+        Err(why) => {
+            cx.update(|cx| crate::feedback::show_toast(cx, arg(tr("The file dialog could not be opened: %1"), &[&why]), true));
+            None
+        }
     }
 }
 
@@ -79,5 +92,16 @@ mod tests {
         assert_eq!((options.title.as_deref(), options.directory), (Some("Clips folder"), here.ancestors().next().map(Into::into)));
         assert!(options.directories && !options.files && !options.multiple);
         assert_eq!(open_folder("t", "").directory, None);
+    }
+
+    #[gpui::test]
+    async fn a_dialog_that_cannot_open_says_so_and_a_closed_one_does_not(cx: &mut gpui::TestAppContext) {
+        let cx = &mut cx.to_async();
+        let gone = async |picked: Result<Option<u8>, &str>, cx: &mut AsyncApp| answer(std::future::ready(Ok::<_, ()>(picked)), cx).await;
+        assert_eq!(gone(Ok(Some(7)), cx).await, Some(7));
+        assert_eq!(gone(Ok(None), cx).await, None);
+        assert_eq!(cx.update(|cx| crate::feedback::toast_text(cx)), None);
+        assert_eq!(gone(Err("no portal"), cx).await, None);
+        assert_eq!(cx.update(|cx| crate::feedback::toast_text(cx)).as_deref(), Some("The file dialog could not be opened: no portal"));
     }
 }

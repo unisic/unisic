@@ -996,6 +996,10 @@ impl Render for Overlay {
             .size_full()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                // The Enter that confirmed the region may still be down.
+                if e.is_held {
+                    return;
+                }
                 this.ask = match e.keystroke.key.as_str() {
                     "enter" | "space" => Some(Ask::Finish),
                     "escape" => Some(Ask::Cancel),

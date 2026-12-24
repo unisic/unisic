@@ -14304,6 +14304,10 @@ Applies to the next capture.</source>
         <translation>Cinnamon: Параметры системы → Клавиатура → Комбинации клавиш → Свои комбинации → Добавить свою комбинацию, по одной на команду.</translation>
     </message>
     <message>
+        <source>niri does not accept %1, so nothing was changed</source>
+        <translation>niri не принимает %1, поэтому ничего не изменено</translation>
+    </message>
+    <message>
         <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
         <translation>Xfce: Настройки → Клавиатура → Комбинации клавиш приложений → Добавить, по одной на команду.</translation>
     </message>

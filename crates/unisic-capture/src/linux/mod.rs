@@ -3,6 +3,7 @@
 
 mod gnome;
 mod kwin;
+mod niri;
 mod portal;
 mod screencopy;
 mod x11;
@@ -19,6 +20,7 @@ enum Backend {
     Portal,
     Gnome,
     Cinnamon,
+    Niri,
     Screencopy,
 }
 
@@ -29,6 +31,7 @@ impl Backend {
             Backend::Portal => "xdg-desktop-portal Screenshot",
             Backend::Gnome => "org.gnome.Shell.Screenshot",
             Backend::Cinnamon => "org.cinnamon.Screenshot",
+            Backend::Niri => "niri IPC",
             Backend::Screencopy => "wlr-screencopy",
         }
     }
@@ -46,6 +49,8 @@ struct Session {
     kwin: bool,
     /// XDG_CURRENT_DESKTOP or XDG_SESSION_DESKTOP names niri.
     niri: bool,
+    /// NIRI_SOCKET is set there: the only way to its active window without a dialog.
+    niri_socket: bool,
     /// org.gnome.Shell.Screenshot is on the bus (GNOME, niri).
     gnome_shell: bool,
     /// org.cinnamon.Screenshot is on the bus: silent, and the only active window shot there.
@@ -66,6 +71,7 @@ impl Session {
                 || on_bus("org.gnome.Shell"),
             kwin: std::env::var_os("FLATPAK_ID").is_none() && kwin_on_bus,
             niri: desktops.contains("niri"),
+            niri_socket: niri::socket().is_some(),
             gnome_shell: on_bus("org.gnome.Shell.Screenshot"),
             cinnamon: on_bus("org.cinnamon.Screenshot"),
         }
@@ -85,9 +91,9 @@ fn name_has_owner(bus: &Connection, name: &str) -> bool {
 }
 
 /// The original's order: KWin first where it runs; wlr-screencopy first on the other
-/// Wayland desktops (wlroots family, niri), silent and per output; on niri the shell's own
-/// D-Bus API before the portal (niri's portal is the broken path, and its D-Bus API fails
-/// with several monitors); elsewhere the portal first, with the GNOME API and then
+/// Wayland desktops (wlroots family, niri), silent and per output; on niri its socket for
+/// the active window, else its D-Bus API before the portal (niri's portal is the broken
+/// path, and its D-Bus API fails with several monitors and knows no windows); elsewhere the portal first, with the GNOME API and then
 /// wlr-screencopy as rescues. X11 gets no wlr-screencopy.
 fn chain(s: Session, target: &Target) -> Vec<Backend> {
     let screencopy = !s.x11 && *target != Target::ActiveWindow;
@@ -101,9 +107,11 @@ fn chain(s: Session, target: &Target) -> Vec<Backend> {
     // The portal's xapp backend has no active window: it opens a dialog for that.
     add(Backend::Cinnamon, s.cinnamon);
     add(Backend::Screencopy, screencopy && !s.kde_or_gnome);
-    add(Backend::Gnome, s.niri && s.gnome_shell);
+    let window = *target == Target::ActiveWindow;
+    add(Backend::Niri, s.niri && s.niri_socket && window);
+    add(Backend::Gnome, s.niri && s.gnome_shell && !window);
     add(Backend::Portal, true);
-    add(Backend::Gnome, s.gnome_shell);
+    add(Backend::Gnome, s.gnome_shell && !(s.niri && window));
     add(Backend::Screencopy, screencopy);
     chain
 }
@@ -118,6 +126,7 @@ fn first_backend(s: Session) -> (String, bool) {
         Backend::KWin => "KWin ScreenShot2",
         Backend::Gnome => "GNOME Shell",
         Backend::Cinnamon => "Cinnamon",
+        Backend::Niri => "niri",
         Backend::Portal => "xdg-desktop-portal",
         Backend::Screencopy => "wlr-screencopy",
     };
@@ -166,6 +175,7 @@ pub fn capture(target: &Target, show: Show) -> Result<Image, CaptureError> {
     let cursor = show.cursor;
     run(target, |bus, backend| match (bus, backend) {
         (_, Backend::Screencopy) => screencopy::capture(target, cursor),
+        (_, Backend::Niri) => niri::capture_window(cursor),
         (Err(no_bus), _) => Err(no_bus.clone()),
         (Ok(bus), Backend::KWin) => kwin::capture(bus, asked, show),
         (_, Backend::Portal) => portal::capture(whole, true).and_then(|(image, dialog)| if dialog { Ok(image) } else { cut(image) }),
@@ -191,6 +201,7 @@ pub fn capture_monitors(show: Show) -> Result<Vec<Monitor>, CaptureError> {
         (_, Backend::Screencopy) => screencopy::capture_outputs(None, cursor).map(|parts| {
             parts.into_iter().map(|(name, image, geometry)| Monitor { name, geometry, image }).collect()
         }),
+        (_, Backend::Niri) => Err("niri IPC takes one window".into()),
         (Err(no_bus), _) => Err(no_bus.clone()),
         (Ok(bus), Backend::KWin) if !outputs.is_empty() => outputs
             .iter()
@@ -293,8 +304,10 @@ mod tests {
         assert_eq!(both(kde), [vec![KWin, Portal, Screencopy], vec![KWin, Portal]]);
         let gnome = Session { kde_or_gnome: true, gnome_shell: true, ..Default::default() };
         assert_eq!(both(gnome), [vec![Portal, Gnome, Screencopy], vec![Portal, Gnome]]);
-        let niri = Session { niri: true, gnome_shell: true, ..Default::default() };
-        assert_eq!(both(niri), [vec![Screencopy, Gnome, Portal], vec![Gnome, Portal]]);
+        let niri = Session { niri: true, niri_socket: true, gnome_shell: true, ..Default::default() };
+        assert_eq!(both(niri), [vec![Screencopy, Gnome, Portal], vec![Niri, Portal]]);
+        // Its GNOME API has no window shot to fall back on.
+        assert_eq!(both(Session { niri_socket: false, ..niri }), [vec![Screencopy, Gnome, Portal], vec![Portal]]);
         let cinnamon = Session { cinnamon: true, ..Default::default() };
         assert_eq!(both(cinnamon), [vec![Cinnamon, Screencopy, Portal], vec![Cinnamon, Portal]]);
         let wlroots = Session::default();
@@ -319,8 +332,8 @@ mod tests {
     fn the_status_line_names_the_first_backend_and_whether_it_draws_the_pointer() {
         assert_eq!(first_backend(Session { kwin: true, kde_or_gnome: true, ..Default::default() }), ("KWin ScreenShot2".into(), true));
         assert_eq!(first_backend(Session { kde_or_gnome: true, gnome_shell: true, ..Default::default() }), ("xdg-desktop-portal".into(), false));
-        let niri = Session { niri: true, gnome_shell: true, ..Default::default() };
-        assert_eq!(first_backend(niri), ("wlr-screencopy + GNOME Shell (window)".into(), true));
+        let niri = Session { niri: true, niri_socket: true, gnome_shell: true, ..Default::default() };
+        assert_eq!(first_backend(niri), ("wlr-screencopy + niri (window)".into(), true));
         assert_eq!(first_backend(Session::default()), ("wlr-screencopy + xdg-desktop-portal (window)".into(), true));
         assert_eq!(first_backend(Session { x11: true, ..Default::default() }), ("xdg-desktop-portal".into(), false));
     }

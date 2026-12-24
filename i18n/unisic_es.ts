@@ -14296,6 +14296,10 @@ Se aplica a la próxima captura.</translation>
         <translation>Cinnamon: Configuración del sistema → Teclado → Atajos → Atajos personalizados → Añadir atajo personalizado, uno por orden.</translation>
     </message>
     <message>
+        <source>niri does not accept %1, so nothing was changed</source>
+        <translation>niri no acepta %1, así que no se ha cambiado nada</translation>
+    </message>
+    <message>
         <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
         <translation>Xfce: Configuración → Teclado → Atajos de aplicaciones → Añadir, uno por orden.</translation>
     </message>

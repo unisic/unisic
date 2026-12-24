@@ -1,7 +1,7 @@
 // org.gnome.Shell.Screenshot, after unisic/src/capture/GnomeScreenshot.cpp, and
 // Cinnamon's org.cinnamon.Screenshot, its fork. The shell writes a PNG to a path we name,
 // which we read and remove. GNOME 41+ serves it only to its own tools, so there it comes
-// after the portal; niri and Cinnamon serve anyone.
+// after the portal; niri and Cinnamon serve anyone (niri only the whole desktop: niri.rs).
 
 use crate::{Image, Target};
 use std::{
@@ -33,11 +33,10 @@ pub fn capture_cinnamon(bus: &Connection, target: &Target, cursor: bool) -> Resu
 }
 
 fn shot(shell: &str, target: &Target, call: impl FnOnce(&str) -> zbus::Result<zbus::Message>) -> Result<Image, String> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
     if let Target::Screen(name) = target {
         return Err(format!("cannot capture one screen ({name}), only all of them"));
     }
-    let path = shot_path(std::env::var_os("XDG_RUNTIME_DIR"), NEXT.fetch_add(1, Ordering::Relaxed));
+    let path = next_shot_path();
     let file = path.to_str().ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
     let reply = call(file).and_then(|r| r.body().deserialize::<(bool, String)>()).map_err(|e| e.to_string());
     // The shell may write elsewhere and say so; that file is ours to remove too.
@@ -55,6 +54,11 @@ fn shot(shell: &str, target: &Target, call: impl FnOnce(&str) -> zbus::Result<zb
         let _ = fs::remove_file(&used);
     }
     image
+}
+
+pub(super) fn next_shot_path() -> PathBuf {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    shot_path(std::env::var_os("XDG_RUNTIME_DIR"), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 // XDG_RUNTIME_DIR is 0700, so no other user can read the shot before it is removed.

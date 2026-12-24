@@ -245,17 +245,9 @@ impl ServersPage {
             &[tr("ShareX custom uploader (*.sxcu *.json)"), tr("All files (*)")].join(";;"),
         ));
         cx.spawn(async move |this, cx| {
-            let picked = picked.await;
-            let _ = this.update(cx, |this, cx| match picked {
-                Ok(Ok(Some(paths))) => {
-                    if let Some(path) = paths.first() {
-                        this.import(path, cx);
-                    }
-                }
-                Ok(Err(e)) => show_toast(arg(tr("The file dialog could not be opened: %1"), &[&e]), cx),
-                // Closed without a file.
-                Ok(Ok(None)) | Err(_) => {}
-            });
+            let Some(paths) = unisic_kit::dialog::answer(picked, cx).await else { return };
+            let Some(path) = paths.first() else { return };
+            let _ = this.update(cx, |this, cx| this.import(path, cx));
         })
         .detach();
     }

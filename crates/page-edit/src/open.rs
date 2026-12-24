@@ -244,7 +244,7 @@ pub fn open_dialog(kind: OpenKind, cx: &mut App) {
     let (title, filters) = open_dialog_texts(kind);
     let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(title, unisic_kit::dialog::save_folder(cx), &filters));
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = chosen.await
+        if let Some(paths) = unisic_kit::dialog::answer(chosen, cx).await
             && let Some(path) = paths.into_iter().next()
         {
             cx.update(|cx| open_path(path, cx));

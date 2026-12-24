@@ -1191,7 +1191,7 @@ impl SettingsPage {
             &unisic_kit::dialog::name_filters(tr("Unisic settings (*.json)")),
         );
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(path))) = asked.await else { return };
+            let Some(path) = unisic_kit::dialog::answer(asked, cx).await else { return };
             let servers = cx.background_spawn(async { unisic_upload::Uploads::open_default().map_or(unisic_settings::Value::Null, |u| u.json()) }).await;
             this.update(cx, |this, cx| {
                 this.notice = Some(match settings::get(cx).export(&path, servers) {
@@ -1213,7 +1213,7 @@ impl SettingsPage {
             if unisic_shell::sound::takes_ogg() { tr("Sounds (*.wav *.ogg *.oga)") } else { tr("Sounds (*.wav)") },
         ));
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(paths) = unisic_kit::dialog::answer(asked, cx).await else { return };
             let Some(path) = paths.into_iter().next() else { return };
             let added = cx.background_spawn(async move { add_cue(&path) }).await;
             this.update(cx, |this, cx| {
@@ -1239,7 +1239,7 @@ impl SettingsPage {
         let start = current.parent().filter(|_| current.is_absolute()).map_or_else(unisic_kit::dialog::pictures, Into::into);
         let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr("Choose watermark image"), start, tr("Images (*.png *.svg *.svgz *.jpg *.jpeg *.webp)")));
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(paths) = unisic_kit::dialog::answer(asked, cx).await else { return };
             let Some(path) = paths.into_iter().next() else { return };
             let (loaded, path) = cx.background_spawn(async move { (watermark::load_logo(&path).is_some(), path) }).await;
             this.update(cx, |this, cx| {
@@ -1309,7 +1309,7 @@ impl SettingsPage {
     fn import(&mut self, cx: &mut Context<Self>) {
         let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr("Import Unisic settings"), std::env::home_dir().unwrap_or_default(), tr("Unisic settings (*.json)")));
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(paths) = unisic_kit::dialog::answer(asked, cx).await else { return };
             let Some(path) = paths.first() else { return };
             this.update(cx, |this, cx| this.import_from(path, cx)).ok();
         })
@@ -2638,7 +2638,7 @@ impl SettingsPage {
     fn add_tray_icon(&mut self, cx: &mut Context<Self>) {
         let asked = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr("Add a tray icon"), unisic_kit::dialog::pictures(), tr("Images (*.png *.svg *.svgz *.xpm *.ico *.jpg *.jpeg *.webp)")));
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(paths) = unisic_kit::dialog::answer(asked, cx).await else { return };
             let Some(path) = paths.into_iter().next() else { return };
             let added = cx.background_spawn(async move { added_tray_icon(&path, &tray_icons_dir()) }).await;
             this.update(cx, |this, cx| {

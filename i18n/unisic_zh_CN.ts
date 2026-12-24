@@ -13880,6 +13880,10 @@ Applies to the next capture.</source>
         <translation>Cinnamon：系统设置 → 键盘 → 快捷键 → 自定义快捷键 → 添加自定义快捷键，每条命令一个。</translation>
     </message>
     <message>
+        <source>niri does not accept %1, so nothing was changed</source>
+        <translation>niri 不接受 %1，因此未作任何更改</translation>
+    </message>
+    <message>
         <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
         <translation>Xfce：设置 → 键盘 → 应用程序快捷键 → 添加，每条命令一个。</translation>
     </message>

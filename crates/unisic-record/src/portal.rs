@@ -7,11 +7,15 @@ use std::{
     collections::HashMap,
     os::fd::OwnedFd,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU32, Ordering::Relaxed},
+    sync::{
+        atomic::{AtomicU32, Ordering::Relaxed},
+        mpsc,
+    },
+    time::Duration,
 };
 use zbus::{
     MatchRule,
-    blocking::{Connection, MessageIterator},
+    blocking::{Connection, MessageIterator, fdo::DBusProxy},
     message::Type,
     zvariant::{self, OwnedObjectPath, OwnedValue, Value},
 };
@@ -19,6 +23,10 @@ use zbus::{
 const DEST: Option<&str> = Some("org.freedesktop.portal.Desktop");
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const CAST: Option<&str> = Some("org.freedesktop.portal.ScreenCast");
+const REQUEST: &str = "org.freedesktop.portal.Request";
+const SESSION: &str = "org.freedesktop.portal.Session";
+/// The share ended before it began: the portal closed the session, or left the bus.
+const ENDED: &str = "the desktop ended the screen share before it started";
 
 /// The bus connection is the session: the portal ends the cast when it goes.
 struct Session(#[allow(dead_code)] Connection);
@@ -28,28 +36,65 @@ fn token() -> String {
     format!("unisic_rec_{}_{}", std::process::id(), NEXT.fetch_add(1, Relaxed))
 }
 
-/// One portal call and its Response: the call returns a Request handle, the answer comes as a signal on it.
+/// Asks the bus for all that can end a request's wait. niri's portal answers a cast it
+/// cannot start with the session's Closed alone, and a crashed one with nothing.
+fn listen(bus: &Connection) -> zbus::Result<()> {
+    let signal = || MatchRule::builder().msg_type(Type::Signal);
+    let dbus = DBusProxy::new(bus)?;
+    dbus.add_match_rule(signal().interface(REQUEST)?.member("Response")?.build())?;
+    dbus.add_match_rule(signal().interface(SESSION)?.member("Closed")?.build())?;
+    dbus.add_match_rule(signal().sender("org.freedesktop.DBus")?.member("NameOwnerChanged")?.arg(0, "org.freedesktop.portal.Desktop")?.build())?;
+    Ok(())
+}
+
+/// Closes `bus` once `given_up` says so, which ends a request's wait and the portal's
+/// dialog with it. One thread, gone when the returned sender is dropped.
+fn hang_up_when(bus: &Connection, given_up: impl Fn() -> bool + Send + 'static) -> mpsc::Sender<()> {
+    let (open, done) = mpsc::channel();
+    let bus = bus.clone();
+    std::thread::spawn(move || {
+        while done.recv_timeout(Duration::from_millis(100)) == Err(mpsc::RecvTimeoutError::Timeout) {
+            if given_up() {
+                let _ = bus.close();
+                return;
+            }
+        }
+    });
+    open
+}
+
+/// One portal call and its Response: the call returns a Request handle, the answer comes
+/// as a signal on it. `listen` came first.
 fn request(bus: &Connection, method: &str, call: impl FnOnce(&str) -> zbus::Result<zbus::Message>) -> Result<HashMap<String, OwnedValue>, String> {
     let token = token();
     let sender = bus.unique_name().ok_or("no unique bus name")?.trim_start_matches(':').replace('.', "_");
     let handle = format!("{PATH}/request/{sender}/{token}");
     // Listen before calling, or a quick portal answers before anyone hears it.
-    let rule = MatchRule::builder()
-        .msg_type(Type::Signal)
-        .interface("org.freedesktop.portal.Request")
-        .and_then(|b| b.member("Response"))
-        .and_then(|b| b.path(handle.as_str()))
-        .map_err(|e| e.to_string())?
-        .build();
-    let mut responses = MessageIterator::for_match_rule(rule, bus, Some(1)).map_err(|e| e.to_string())?;
+    let messages = MessageIterator::from(bus);
     call(&token).map_err(|e| format!("portal {method}: {e}"))?;
-    let response = responses.next().ok_or("bus closed before the portal answered")?.map_err(|e| e.to_string())?;
-    let (code, results): (u32, HashMap<String, OwnedValue>) = response.body().deserialize().map_err(|e| e.to_string())?;
-    match code {
-        0 => Ok(results),
-        1 => Err("cancelled".into()),
-        _ => Err(format!("portal {method} failed (code {code})")),
+    for message in messages {
+        let message = message.map_err(|e| e.to_string())?;
+        let header = message.header();
+        match (header.interface().map(|i| i.as_str()), header.member().map(|m| m.as_str())) {
+            (Some(REQUEST), Some("Response")) if header.path().is_some_and(|p| p.as_str() == handle) => {
+                let (code, results): (u32, HashMap<String, OwnedValue>) = message.body().deserialize().map_err(|e| e.to_string())?;
+                return match code {
+                    0 => Ok(results),
+                    1 => Err("cancelled".into()),
+                    _ => Err(format!("portal {method} failed (code {code})")),
+                };
+            }
+            // The connection is this share's own, so is any session closed on it.
+            (Some(SESSION), Some("Closed")) => return Err(ENDED.into()),
+            (Some("org.freedesktop.DBus"), Some("NameOwnerChanged"))
+                if message.body().deserialize::<(String, String, String)>().is_ok_and(|(name, _, new)| name == "org.freedesktop.portal.Desktop" && new.is_empty()) =>
+            {
+                return Err(ENDED.into());
+            }
+            _ => {}
+        }
     }
+    Err("bus closed before the portal answered".into())
 }
 
 /// AppContext::capCursorMetadata: the pointer comes apart from the picture, as the X11
@@ -136,6 +181,9 @@ pub fn open(window: bool, cursor: Pointer, fps: u32, key: Option<&str>, reuse: b
     let persist = property(&bus, "version") >= 4;
     let (file, sent) = (tokens_file(), key.filter(|_| persist && reuse));
     let sent = sent.and_then(|key| kept(&file, key));
+    listen(&bus).map_err(|e| e.to_string())?;
+    // A share dialog waits for as long as the user likes, but not past the recording's end.
+    let _open = crate::given_up().map(|given_up| hang_up_when(&bus, given_up));
     let session_token = token();
     let created = request(&bus, "CreateSession", |t| {
         let options = HashMap::from([("handle_token", Value::from(t)), ("session_handle_token", Value::from(session_token.as_str()))]);
@@ -236,6 +284,41 @@ mod tests {
     fn stream_places_read_from_the_portal_answer() {
         let props = HashMap::from([("position".to_string(), OwnedValue::try_from(Value::from((1920i32, -5i32))).unwrap())]);
         assert_eq!((pair(&props, "position"), pair(&props, "size")), (Some([1920, -5]), None));
+    }
+
+    /// All that ends a request's wait without a Response; it used to wait for good.
+    #[test]
+    fn a_share_that_ends_early_ends_the_wait() {
+        use std::io::BufRead;
+        // Nothing here calls a portal, so the bus has no cause to start one.
+        let daemon = std::process::Command::new("dbus-daemon").args(["--session", "--nofork", "--print-address"]).stdout(std::process::Stdio::piped()).spawn();
+        let Ok(mut daemon) = daemon else { return eprintln!("skipped: no dbus-daemon to run a private bus") };
+        let mut address = String::new();
+        std::io::BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut address).unwrap();
+        let connect = || zbus::blocking::connection::Builder::address(address.trim()).unwrap().build().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let (desktop, clients) = (connect(), [connect(), connect(), connect()]);
+        std::thread::spawn(move || {
+            for bus in &clients {
+                listen(bus).unwrap();
+            }
+            let ping = |bus: &Connection| bus.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetId", &());
+            let [closed, gone, stopped] = &clients;
+            let wait = |bus: &Connection, then: &dyn Fn()| tx.send(request(bus, "Start", |_| ping(bus).inspect(|_| then())).err()).unwrap();
+            wait(closed, &|| desktop.emit_signal(None::<&str>, "/session/1", SESSION, "Closed", &()).unwrap());
+            wait(gone, &|| {
+                desktop.request_name(DEST.unwrap()).unwrap();
+                desktop.release_name(DEST.unwrap()).unwrap();
+            });
+            let _open = hang_up_when(stopped, || true);
+            wait(stopped, &|| {});
+        });
+        let answers: Vec<_> = (0..3).map(|_| rx.recv_timeout(Duration::from_secs(10))).collect();
+        let _ = daemon.kill();
+        let _ = daemon.wait();
+        assert_eq!(answers[..2], [Ok(Some(ENDED.to_string())), Ok(Some(ENDED.to_string()))]);
+        // Hung up before the call or after it, whichever came first.
+        assert!(matches!(&answers[2], Ok(Some(_))), "{:?}", answers[2]);
     }
 
     #[test]

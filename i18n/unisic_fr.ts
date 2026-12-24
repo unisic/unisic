@@ -14296,6 +14296,10 @@ S’applique à la prochaine capture.</translation>
         <translation>Cinnamon : Paramètres système → Clavier → Raccourcis → Raccourcis personnalisés → Ajouter un raccourci personnalisé, un par commande.</translation>
     </message>
     <message>
+        <source>niri does not accept %1, so nothing was changed</source>
+        <translation>niri n&apos;accepte pas %1, rien n&apos;a donc été modifié</translation>
+    </message>
+    <message>
         <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
         <translation>Xfce : Paramètres → Clavier → Raccourcis d&apos;applications → Ajouter, un par commande.</translation>
     </message>

@@ -237,7 +237,7 @@ pub fn upload_any_file(cx: &mut App) {
     let start = unisic_kit::settings::text(cx, "saveDirectory");
     let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr("Upload a file"), start, tr("All files (*)")));
     cx.spawn(async move |cx| {
-        if let Ok(Ok(Some(paths))) = chosen.await
+        if let Some(paths) = unisic_kit::dialog::answer(chosen, cx).await
             && let Some(path) = paths.into_iter().next()
         {
             cx.update(|cx| upload_path(&path, cx));

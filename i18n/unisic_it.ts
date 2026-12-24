@@ -14296,6 +14296,10 @@ Si applica alla prossima cattura.</translation>
         <translation>Cinnamon: Impostazioni di sistema → Tastiera → Scorciatoie → Scorciatoie personalizzate → Aggiungi scorciatoia personalizzata, una per comando.</translation>
     </message>
     <message>
+        <source>niri does not accept %1, so nothing was changed</source>
+        <translation>niri non accetta %1, quindi non è stato modificato nulla</translation>
+    </message>
+    <message>
         <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
         <translation>Xfce: Impostazioni → Tastiera → Scorciatoie delle applicazioni → Aggiungi, una per comando.</translation>
     </message>

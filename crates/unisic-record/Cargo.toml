@@ -24,7 +24,10 @@ libc = "0.2"
 # Heroic names its cached art by the SHA-256 of the URL; gpui's Linux platform (oo7)
 # already builds sha2 0.11, so nothing new is compiled.
 sha2 = "0.11"
-pipewire = "0.10"
+# v0_3_33 names DONT_FIXATE: the producer picks one of several dmabuf layouts.
+pipewire = { version = "0.10", features = ["v0_3_33"] }
+# EGL and GLES, loaded when a compositor hands out only dmabufs. In the tree already (unisic-ocr).
+libloading = "0.9"
 wayland-client = "0.31.15"
 # The X11 session's frame source (MIT-SHM, the XFixes pointer, RandR monitors): the X11
 # client crate gpui's own X11 platform uses. Pure Rust, so nothing new to link.

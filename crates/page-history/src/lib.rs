@@ -530,10 +530,9 @@ impl HistoryPage {
         cx.spawn(async move |_, cx| {
             let dest = match (dest, asked) {
                 (Some(dest), _) => dest,
-                (None, Some(asked)) => match asked.await {
-                    Ok(Ok(Some(dest))) => dest,
-                    // Cancelled, or no dialog to ask with.
-                    _ => return,
+                (None, Some(asked)) => match unisic_kit::dialog::answer(asked, cx).await {
+                    Some(dest) => dest,
+                    None => return,
                 },
                 (None, None) => return,
             };

@@ -390,7 +390,7 @@ fn change(id: &'static str, label: &'static str, setting: &'static str, start: S
     button(id, tr("Change…"), "", Variant::Tonal, true).aria_label(format!("{label}: {}", tr("Change…"))).debug_selector(|| id.into()).on_click(move |_, _, cx| {
         let asked = cx.prompt_for_paths(unisic_kit::dialog::open_folder(label, &start));
         cx.spawn(async move |cx| {
-            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(paths) = unisic_kit::dialog::answer(asked, cx).await else { return };
             let Some(path) = paths.first() else { return };
             cx.update(|cx| {
                 settings::set(cx, setting, path.to_string_lossy().into_owned());

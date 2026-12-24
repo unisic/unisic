@@ -82,7 +82,8 @@ pub fn toast_layer(window: &Window, cx: &App) -> Option<gpui::Deferred> {
                 .text_color(rgb(TEXT_PRIMARY))
                 .text_center()
                 .line_clamp(3)
-                .child(text),
+                // Without a box that may shrink, a long text runs past the window's edge.
+                .child(div().min_w_0().child(text)),
         );
     Some(gpui::deferred(layer).with_priority(3))
 }

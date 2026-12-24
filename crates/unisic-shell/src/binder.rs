@@ -3,8 +3,9 @@
 // a key, each action becomes a custom shortcut in the desktop's own settings that runs
 // `unisic-gpui --hotkey <id>`; the running instance takes it over the socket.
 //
-// COSMIC and Singularity (labwc) are files we rewrite, GNOME, Cinnamon and Xfce go
-// through gsettings and xfconf-query. Everything else gets copy-paste text.
+// COSMIC and Singularity (labwc) are files we rewrite, niri includes a file of ours in
+// its config.kdl, GNOME, Cinnamon and Xfce go through gsettings and xfconf-query.
+// Everything else gets copy-paste text.
 //
 // Ours are told apart by "unisic", as in the original, whose entries this app replaces.
 // A debug build takes only "unisic-gpui": it runs beside an installed Unisic.
@@ -35,9 +36,11 @@ pub enum Backend {
     Cinnamon,
     Xfce,
     Singularity,
+    Niri,
     Manual,
 }
 
+#[cfg_attr(test, derive(Clone))]
 pub struct Binding {
     /// Also the `--hotkey` argument.
     pub action_id: String,
@@ -55,7 +58,8 @@ pub struct Outcome {
     /// Action names with no key this store can express.
     pub skipped: Vec<String>,
     /// Action names whose key the desktop already uses for a built-in shortcut. Written
-    /// anyway, but a custom shortcut loses that fight without a word.
+    /// anyway, but a custom shortcut loses that fight without a word. On niri ours would
+    /// win it, so there the user's bind stays and ours is left out.
     pub taken: Vec<String>,
     pub written: usize,
 }
@@ -572,6 +576,134 @@ fn singularity_install(bindings: &[Binding], config: &Path) -> Outcome {
     Outcome { written, skipped, ..rewritten(&path, &rebuilt) }
 }
 
+// ---------------------------------------------------------------- niri (KDL)
+
+const NIRI_FILE: &str = "unisic.kdl";
+
+/// The config niri reads; NIRI_CONFIG is niri's own variable.
+fn niri_path(config: &Path) -> PathBuf {
+    let named = std::env::var_os("NIRI_CONFIG").filter(|p| !p.is_empty() && !cfg!(test));
+    named.map_or_else(|| config.join("niri/config.kdl"), PathBuf::from)
+}
+
+/// One comparable form of a niri bind, whatever the order and the spelling of its parts.
+/// `Mod` is Super on a real session.
+fn niri_chord(bind: &str) -> String {
+    let mut mods: Vec<String> = bind
+        .to_lowercase()
+        .split('+')
+        .map(|part| match part {
+            "mod" | "win" => "super",
+            "control" => "ctrl",
+            "page_up" => "prior",
+            "page_down" => "next",
+            other => other,
+        }.to_string())
+        .collect();
+    let key = mods.pop().unwrap_or_default();
+    mods.sort();
+    format!("{}|{key}", mods.join("+"))
+}
+
+/// What each line of the user's config binds. A bind in a file it includes is not seen:
+/// ours comes later there, and niri takes the later one.
+fn niri_bound(text: &str) -> Vec<String> {
+    static BIND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^[ \t]*([A-Za-z0-9_+]+)(?:[ \t]+[a-z-]+=[^{\n]*)?[ \t]*\{").unwrap());
+    BIND.captures_iter(text).map(|m| niri_chord(&m[1])).collect()
+}
+
+/// The config without the line that includes our file.
+fn niri_strip_ours(text: &str) -> String {
+    static LINE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"\n[ \t]*include\b[^\n]*"unisic\.kdl"[^\n]*\z|(?m:^)[ \t]*include\b[^\n]*"unisic\.kdl"[^\n]*(?:\n|\z)"#).unwrap());
+    LINE.replace_all(text, "").into_owned()
+}
+
+/// Asks niri itself. The text is tried from a file beside the config, where its
+/// relative includes resolve.
+fn niri_accepts(path: &Path, text: &str, run: &mut Run) -> bool {
+    let trial = path.with_file_name(".unisic-check.kdl");
+    let ok = write(&trial, text).is_ok() && run("niri", &["validate", "-c", &trial.to_string_lossy()]).is_some();
+    let _ = std::fs::remove_file(trial);
+    ok
+}
+
+/// A dotfiles symlink stays one: its target is what gets rewritten.
+fn niri_write(path: &Path, text: &str) -> Result<(), String> {
+    write(&std::fs::canonicalize(path).unwrap_or_else(|_| path.into()), text)
+}
+
+/// Our binds go to a file of their own, included last. niri reloads by itself, and a
+/// config it cannot read would take every bind away, so each text is checked first.
+fn niri_install(bindings: &[Binding], config: &Path, run: &mut Run) -> Outcome {
+    let failed = |error| Outcome { error, ..Default::default() };
+    let path = niri_path(config);
+    // A missing one is not ours to create: niri writes its own at the first start.
+    let Ok(text) = std::fs::read_to_string(&path) else { return failed(arg(tr("Could not read %1"), &[&path.display()])) };
+    let bound = niri_bound(&text);
+    let mut r = Outcome { ok: true, ..Default::default() };
+    let mut used = Vec::new();
+    let mut ours = String::from("// Written by Unisic: Settings, Hotkeys.\nbinds {\n");
+    for b in bindings.iter().filter(|b| !b.portable.trim().is_empty()) {
+        let (before, mut taken) = (r.written, false);
+        for c in parse_all(&b.portable).iter().filter(|c| c.ok && !c.key.is_empty()) {
+            let keys = joined(c, ["Super+", "Ctrl+", "Alt+", "Shift+"]);
+            let chord = niri_chord(&keys);
+            if bound.contains(&chord) || used.contains(&chord) {
+                taken = true;
+                continue;
+            }
+            // niri writes KDL strings as COSMIC writes RON's.
+            let title = ron_string(&format!("Unisic: {}", b.name));
+            ours += &format!("    {keys} repeat=false hotkey-overlay-title={title} {{ spawn-sh {}; }}\n", ron_string(&b.command));
+            used.push(chord);
+            r.written += 1;
+        }
+        if taken {
+            r.taken.push(b.name.clone());
+        } else if r.written == before {
+            r.skipped.push(b.name.clone());
+        }
+    }
+    ours += "}\n";
+    let refused = || failed(arg(tr("niri does not accept %1, so nothing was changed"), &[&path.display()]));
+    if !niri_accepts(&path, &ours, run) {
+        return refused();
+    }
+    let file = path.with_file_name(NIRI_FILE);
+    let old = std::fs::read_to_string(&file).ok();
+    if let Err(error) = niri_write(&file, &ours) {
+        return failed(error);
+    }
+    if niri_strip_ours(&text) != text {
+        return r;
+    }
+    // `optional` is niri 26.04: with it, a deleted unisic.kdl does not cost the whole config.
+    let with = |include: &str| if text.is_empty() || text.ends_with('\n') { format!("{text}{include}\n") } else { format!("{text}\n{include}") };
+    let new = ["include optional=true \"unisic.kdl\"", "include \"unisic.kdl\""].map(with).into_iter().find(|new| niri_accepts(&path, new, run));
+    let error = match new.map(|new| niri_write(&path, &new)) {
+        Some(Ok(())) => return r,
+        Some(Err(error)) => failed(error),
+        None => refused(),
+    };
+    let _ = old.map_or_else(|| std::fs::remove_file(&file), |old| std::fs::write(&file, old));
+    error
+}
+
+fn niri_remove(config: &Path) -> Outcome {
+    let path = niri_path(config);
+    if std::fs::read_to_string(&path).is_ok_and(|text| niri_strip_ours(&text) == text) {
+        // No include: only the file may be left.
+        let _ = std::fs::remove_file(path.with_file_name(NIRI_FILE));
+        return Outcome { ok: true, ..Default::default() };
+    }
+    let r = strip_file(&std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone()), niri_strip_ours);
+    if r.ok {
+        let _ = std::fs::remove_file(path.with_file_name(NIRI_FILE));
+    }
+    r
+}
+
 fn strip_file(path: &Path, strip: fn(&str) -> String) -> Outcome {
     if !path.exists() {
         return Outcome { ok: true, ..Default::default() };
@@ -589,6 +721,8 @@ pub fn detect(desktop: &str, have_tool: impl Fn(&str) -> bool) -> Backend {
     let with = |tool: &str, backend| if have_tool(tool) { backend } else { Backend::Manual };
     if d.contains("cosmic") {
         Backend::Cosmic
+    } else if d.contains("niri") {
+        with("niri", Backend::Niri)
     } else if d.contains("cinnamon") {
         with("gsettings", Backend::Cinnamon)
     } else if d.contains("xfce") {
@@ -614,6 +748,7 @@ impl Backend {
             Backend::Cinnamon => "Cinnamon",
             Backend::Xfce => "Xfce",
             Backend::Singularity => "Singularity",
+            Backend::Niri => "niri",
             Backend::Manual => "",
         }
     }
@@ -627,6 +762,7 @@ fn install_in(b: Backend, bindings: &[Binding], config: &Path, run: &mut Run) ->
         Backend::Cinnamon => gsettings_install(&CINNAMON, bindings, run),
         Backend::Xfce => xfce_install(bindings, run),
         Backend::Singularity => singularity_install(bindings, config),
+        Backend::Niri => niri_install(bindings, config, run),
         Backend::Manual => Outcome { error: "No auto-install backend".into(), ..Default::default() },
     }
 }
@@ -638,6 +774,7 @@ fn remove_in(b: Backend, config: &Path, run: &mut Run) -> Outcome {
         Backend::Cinnamon => gsettings_remove(&CINNAMON, run),
         Backend::Xfce => xfce_remove(run),
         Backend::Singularity => strip_file(&labwc_path(config), labwc_strip_ours),
+        Backend::Niri => niri_remove(config),
         Backend::Manual => Outcome { ok: true, ..Default::default() },
     }
 }
@@ -653,12 +790,15 @@ fn present_in(b: Backend, config: &Path) -> bool {
 fn foreign_in(b: Backend, exe: &str, config: &Path, run: &mut Run) -> bool {
     let command = hotkey_command(exe, "");
     let other = |text: &str| text.lines().any(|line| is_ours(line) && !line.contains(&command));
+    // ron_string undone.
+    let unquoted = |path: &Path| read(path).replace("\\\"", "\"").replace("\\\\", "\\");
     let listed = |p: &Profile, run: &mut Run| {
         let list = run("gsettings", &["get", p.list_schema, p.list_key]).unwrap_or_default();
         parse_gsettings_array(&list).iter().any(|item| item.contains(ID_OURS) && !item.contains(ID_PREFIX))
     };
     match b {
-        Backend::Cosmic => other(&read(&cosmic_path(config)).replace("\\\"", "\"").replace("\\\\", "\\")),
+        Backend::Cosmic => other(&unquoted(&cosmic_path(config))),
+        Backend::Niri => other(&unquoted(&niri_path(config).with_file_name(NIRI_FILE))),
         Backend::Singularity => other(&read(&labwc_path(config)).replace("&quot;", "\"").replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")),
         Backend::Gnome => listed(&GNOME, run),
         Backend::Cinnamon => listed(&CINNAMON, run),
@@ -680,10 +820,9 @@ fn manual_where(b: Backend) -> String {
         Backend::Gnome => tr("GNOME: Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts, one per command."),
         Backend::Cinnamon => tr("Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts → Add custom shortcut, one per command."),
         Backend::Xfce => tr("Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command."),
+        Backend::Niri => "niri (config.kdl):\n\n```\nbinds {\n    Mod+Shift+S { spawn \"unisic-gpui\" \"--hotkey\" \"capture-region\"; }\n}\n```",
         Backend::Manual => {
-            "niri (config.kdl):\n\n\
-             ```\nbinds {\n    Mod+Shift+S { spawn \"unisic-gpui\" \"--hotkey\" \"capture-region\"; }\n}\n```\n\n\
-             Hyprland (hyprland.conf): `bind = SUPER SHIFT, S, exec, unisic-gpui --hotkey capture-region`\n\
+            "Hyprland (hyprland.conf): `bind = SUPER SHIFT, S, exec, unisic-gpui --hotkey capture-region`\n\
              sway (config): `bindsym $mod+Shift+s exec unisic-gpui --hotkey capture-region`"
         }
     };
@@ -854,7 +993,7 @@ fn install_message(desktop: &str, r: &Outcome) -> String {
         msg += &format!(" {}", arg(tr("(skipped, no mappable key: %1)"), &[&r.skipped.join(", ")]));
     }
     if !r.taken.is_empty() {
-        msg += &format!(" {}", arg(tr("%1 already uses these keys - change them in Hotkeys: %2"), &[&desktop, &r.taken.join(", ")]));
+        msg += &format!(". {}", arg(tr("%1 already uses these keys - change them in Hotkeys: %2"), &[&desktop, &r.taken.join(", ")]));
     }
     msg
 }
@@ -870,6 +1009,9 @@ fn install_now(cx: &mut App) {
     }
     let shell = cx.global_mut::<Shell>();
     shell.shortcuts_installed = true;
+    // The toast goes away; the row of a key that is taken keeps saying so.
+    let taken = ORDER.into_iter().filter(|a| r.taken.iter().any(|name| name == a.label()));
+    shell.hotkeys.conflicts = taken.map(|a| (a, crate::hotkeys::taken_elsewhere(a, shell.hotkeys.binding(a)))).collect();
     crate::save(cx);
     crate::toast(install_message(b.desktop_name(), &r), cx);
 }
@@ -882,6 +1024,7 @@ fn remove_now(cx: &mut App) {
     }
     let shell = cx.global_mut::<Shell>();
     shell.shortcuts_installed = false;
+    shell.hotkeys.conflicts.clear();
     crate::save(cx);
     crate::toast(arg(tr("Removed Unisic shortcuts from %1"), &[&b.desktop_name()]), cx);
 }
@@ -1097,8 +1240,8 @@ pub fn card(cx: &App) -> Div {
 mod tests {
     use super::*;
 
-    const DESKTOP: [(&str, Backend); 5] =
-        [("COSMIC", Backend::Cosmic), ("ubuntu:GNOME", Backend::Gnome), ("X-Cinnamon", Backend::Cinnamon), ("XFCE", Backend::Xfce), ("Singularity", Backend::Singularity)];
+    const DESKTOP: [(&str, Backend); 6] =
+        [("niri", Backend::Niri), ("COSMIC", Backend::Cosmic), ("ubuntu:GNOME", Backend::Gnome), ("X-Cinnamon", Backend::Cinnamon), ("XFCE", Backend::Xfce), ("Singularity", Backend::Singularity)];
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("unisic-gpui-binder-{name}-{}", std::process::id()));
@@ -1411,6 +1554,58 @@ mod tests {
     }
 
     #[test]
+    fn niri_includes_our_binds_and_gets_its_config_back() {
+        let config = temp("niri");
+        let path = niri_path(&config);
+        let file = path.with_file_name(NIRI_FILE);
+        let mut accept = |program: &str, args: &[&str]| {
+            assert_eq!((program, args[0], args[1]), ("niri", "validate", "-c"));
+            Some(String::new())
+        };
+        assert!(!install_in(Backend::Niri, &sample(), &config, &mut no_tools).ok && !path.exists(), "a missing config was created");
+        for user in ["input {\n}\nbinds {\n    // Mod+Shift+S { quit; }\n    Print cooldown-ms=5 { screenshot; }\n}\n", "prefer-no-csd", ""] {
+            seed(&path, user);
+            let binds = [&sample()[..], &[bind("measure", "Measure", "Meta"), bind("copy-last", "Copy", "Shift+Meta+S, Ctrl+PgUp")]].concat();
+            let r = install_in(Backend::Niri, &binds, &config, &mut accept);
+            let print = user.contains("Print");
+            assert!(r.ok && r.written == if print { 2 } else { 3 }, "{r:?}");
+            assert_eq!(r.taken, if print { vec!["Full screen", "Copy"] } else { vec!["Copy"] });
+            assert_eq!(r.skipped, ["Measure"]);
+            let ours = read(&file);
+            assert!(ours.contains("    Super+Shift+s repeat=false hotkey-overlay-title=\"Unisic: Region\" { spawn-sh \"/usr/bin/unisic-gpui --hotkey capture-region\"; }\n"));
+            assert!(ours.contains("    Ctrl+Prior ") && ours.contains("Print") != print);
+            let with = read(&path);
+            assert!(with.starts_with(user) && with.matches("include optional=true \"unisic.kdl\"").count() == 1);
+            assert!(install_in(Backend::Niri, &sample(), &config, &mut accept).ok);
+            assert_eq!(read(&path), with, "a second install changed the config");
+            assert!(remove_in(Backend::Niri, &config, &mut no_tools).ok);
+            assert_eq!((read(&path).as_str(), file.exists()), (user, false));
+        }
+    }
+
+    #[test]
+    fn a_config_niri_refuses_is_left_alone() {
+        let config = temp("niri-refused");
+        let path = niri_path(&config);
+        let names = || std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        seed(&path, "prefer-no-csd\n");
+        // Refused at once, then only with the include, which a niri before 25.11 does not know.
+        for refuse_from in [1, 2] {
+            let mut asked = 0;
+            let r = install_in(Backend::Niri, &sample(), &config, &mut |_, _| {
+                asked += 1;
+                (asked < refuse_from).then(String::new)
+            });
+            assert!(!r.ok && !r.error.is_empty());
+            assert_eq!((read(&path).as_str(), names()), ("prefer-no-csd\n", 1));
+        }
+        // 25.11 takes the plain include only.
+        let mut asked = 0;
+        assert!(install_in(Backend::Niri, &sample(), &config, &mut |_, _| { asked += 1; (asked != 2).then(String::new) }).ok);
+        assert_eq!(read(&path), "prefer-no-csd\ninclude \"unisic.kdl\"\n");
+    }
+
+    #[test]
     fn only_another_programs_entries_are_taken_over() {
         let config = temp("foreign");
         let (theirs, ours) = ("/usr/bin/unisic", "/opt/my apps/unisic_test.appimage");
@@ -1422,6 +1617,11 @@ mod tests {
             assert!(foreign_in(b, ours, &config, &mut no_tools), "{b:?}");
             assert!(install_in(b, &[own("measure")], &config, &mut no_tools).ok);
             assert!(!foreign_in(b, ours, &config, &mut no_tools), "{b:?}: taken over");
+        }
+        seed(&niri_path(&config), "");
+        for (binding, foreign) in [(old("measure"), true), (own("measure"), false)] {
+            assert!(install_in(Backend::Niri, &[binding], &config, &mut |_, _| Some(String::new())).ok);
+            assert_eq!(foreign_in(Backend::Niri, ours, &config, &mut no_tools), foreign);
         }
         let gnome = |list: &'static str| foreign_in(Backend::Gnome, ours, &config, &mut |_, _| Some(list.into()));
         assert!(gnome("['/x/custom0/', '/x/unisic-measure-0/']"));
@@ -1457,7 +1657,8 @@ mod tests {
         // Another test in this binary may set the system's language first: pin one.
         unisic_i18n::set_language("en");
         let text = manual_text(Backend::Manual, &[bind("capture-region", "Region", "Meta+Shift+S"), bind("measure", "Measure", " ")]);
-        assert!(text.starts_with("```\n/usr/bin/unisic-gpui --hotkey capture-region    # Region - Meta+Shift+S\n/usr/bin/unisic-gpui --hotkey measure    # Measure - (unset)\n```\n\nniri"));
-        assert_eq!(install_message("GNOME", &Outcome { written: 1, skipped: vec!["A".into()], taken: vec!["B".into()], ..Default::default() }), "Added 1 shortcut to GNOME (skipped, no mappable key: A) GNOME already uses these keys - change them in Hotkeys: B");
+        assert!(text.starts_with("```\n/usr/bin/unisic-gpui --hotkey capture-region    # Region - Meta+Shift+S\n/usr/bin/unisic-gpui --hotkey measure    # Measure - (unset)\n```\n\nHyprland"));
+        assert!(manual_text(Backend::Niri, &[]).contains("Mod+Shift+S { spawn"));
+        assert_eq!(install_message("GNOME", &Outcome { written: 1, skipped: vec!["A".into()], taken: vec!["B".into()], ..Default::default() }), "Added 1 shortcut to GNOME (skipped, no mappable key: A). GNOME already uses these keys - change them in Hotkeys: B");
     }
 }

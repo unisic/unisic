@@ -12,6 +12,8 @@ pub mod game;
 #[cfg(target_os = "linux")]
 pub mod input;
 #[cfg(target_os = "linux")]
+mod gpu_read;
+#[cfg(target_os = "linux")]
 pub mod kwin_cast;
 #[cfg(target_os = "linux")]
 pub mod kwin_window;
@@ -313,6 +315,18 @@ impl Shared {
     }
 }
 
+thread_local! {
+    /// The recording this thread opens a source for.
+    static OPENING: std::cell::RefCell<Option<Arc<Shared>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Whether the recording this thread opens a source for was stopped or thrown away
+/// meanwhile, to be asked from any thread. None where no recording asks for the source.
+#[cfg(target_os = "linux")]
+fn given_up() -> Option<impl Fn() -> bool + Send + 'static> {
+    OPENING.with_borrow(Clone::clone).map(|shared| move || shared.aborted() || shared.stopping())
+}
+
 /// A recording in progress. Dropping it discards the recording.
 pub struct Recorder {
     shared: Arc<Shared>,
@@ -331,6 +345,7 @@ impl Recorder {
         let shared = Arc::new(Shared::new());
         let theirs = shared.clone();
         let thread = thread::spawn(move || {
+            OPENING.set(Some(theirs.clone()));
             let mut result = run(&theirs, open, output, &path, &options);
             if let (Err(e), Some(kept)) = (&result, theirs.kept.lock().unwrap().take()) {
                 result = Err(format!("{e}. {}", arg(tr("The session recording is kept in %1"), &[&kept.display()])));
@@ -839,7 +854,10 @@ fn run(
         asked
     });
 
-    let mut source = open()?;
+    let mut source = match open() {
+        Err(_) if shared.aborted() || shared.stopping() => return Ok(None),
+        opened => opened?,
+    };
     let hides_own_windows = source.hides_own_windows();
     shared.hides_own_windows.store(1 + u8::from(hides_own_windows), Relaxed);
     let mut frame = Frame::default();

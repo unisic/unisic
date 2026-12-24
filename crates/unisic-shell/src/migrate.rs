@@ -68,7 +68,7 @@ pub fn import(name: &'static str, cx: &mut App) -> Task<Option<(String, bool)>> 
             None => {
                 let title = arg(tr("Import from %1"), &[&name]);
                 let asked = cx.update(|cx| cx.prompt_for_paths(unisic_kit::dialog::open_file(&title, std::env::home_dir().unwrap_or_default(), filter)));
-                let Ok(Ok(Some(paths))) = asked.await else { return None };
+                let Some(paths) = unisic_kit::dialog::answer(asked, cx).await else { return None };
                 paths.into_iter().next()?
             }
         };

@@ -83,6 +83,7 @@ Coming from another app? **Settings > General > Import from another app** takes 
 | **Linux, KDE Plasma** | Works best, this is where it is made. |
 | **Windows 11** | Most things work. Scrolling screenshots, recorded sound and game controllers still need testing. |
 | **Linux, X11** | Works in our tests, not yet tried much on real computers. |
+| **Linux, niri** | Works in our tests with the Noctalia shell, not yet tried on real computers. If buttons that choose a file say the dialog could not be opened, see [File dialogs on niri](docs/development.md#where-it-is-worse). |
 | **Linux, GNOME and other Wayland desktops** | Should work, but recording there has not been confirmed yet. |
 | **macOS** | Early. Tested on one virtual Mac only. |
 

@@ -1090,7 +1090,7 @@ impl Editor {
             &unisic_kit::dialog::name_filters(tr("Images (*.png *.jpg *.jpeg *.webp);;PNG image (*.png);;JPEG image (*.jpg *.jpeg);;WebP image (*.webp);;All files (*)")),
         );
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(to))) = chosen.await {
+            if let Some(to) = unisic_kit::dialog::answer(chosen, cx).await {
                 let _ = this.update(cx, |this, cx| this.save_to(to, cx));
             }
         })
@@ -1153,7 +1153,7 @@ impl Editor {
     fn insert_dialog(&mut self, cx: &mut Context<Self>) {
         let chosen = cx.prompt_for_paths(unisic_kit::dialog::open_file(tr(session::INSERT_TITLE), unisic_kit::dialog::pictures(), &session::insert_filter()));
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else { return };
+            let Some(paths) = unisic_kit::dialog::answer(chosen, cx).await else { return };
             let Some(path) = paths.into_iter().next() else { return };
             let _ = this.update(cx, |this, cx| this.insert_file(&path, cx));
         })

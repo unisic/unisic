@@ -14304,6 +14304,10 @@ Dotyczy następnego przechwycenia.</translation>
         <translation>Cinnamon: Ustawienia systemowe → Klawiatura → Skróty → Własne skróty → Dodaj własny skrót, osobno dla każdego polecenia.</translation>
     </message>
     <message>
+        <source>niri does not accept %1, so nothing was changed</source>
+        <translation>niri nie przyjmuje %1, więc nic nie zostało zmienione</translation>
+    </message>
+    <message>
         <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
         <translation>Xfce: Ustawienia → Klawiatura → Skróty programów → Dodaj, osobno dla każdego polecenia.</translation>
     </message>

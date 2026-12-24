@@ -14296,6 +14296,10 @@ Gilt ab der nächsten Aufnahme.</translation>
         <translation>Cinnamon: Systemeinstellungen → Tastatur → Tastenkürzel → Eigene Tastenkürzel → Eigenes Tastenkürzel hinzufügen, eins pro Befehl.</translation>
     </message>
     <message>
+        <source>niri does not accept %1, so nothing was changed</source>
+        <translation>niri akzeptiert %1 nicht, daher wurde nichts geändert</translation>
+    </message>
+    <message>
         <source>Xfce: Settings → Keyboard → Application Shortcuts → Add, one per command.</source>
         <translation>Xfce: Einstellungen → Tastatur → Tastenkürzel für Anwendungen → Hinzufügen, eins pro Befehl.</translation>
     </message>

@@ -22,6 +22,7 @@ the newest version at the top.
 - Recording status on Discord
 - Shortcuts on a game controller
 - Shortcuts on mouse buttons
+- One-click shortcuts on niri
 - Settings imported from Spectacle, Flameshot, ksnip, Satty, ShareX, Medal, CleanShot X and macOS Screenshot
 - An opening on the first start
 - Opacity of the line and the fill in the editor
@@ -70,6 +71,7 @@ the newest version at the top.
 - Nagrywanie widoczne na Discordzie
 - Skróty na kontrolerze do gier
 - Skróty na przyciskach myszy
+- Skróty jednym kliknięciem na niri
 - Import ustawień ze Spectacle, Flameshota, ksnip, Satty, ShareX, Medala, CleanShot X i zrzutów macOS
 - Otwarcie przy pierwszym uruchomieniu
 - Krycie linii i wypełnienia w edytorze

@@ -225,9 +225,30 @@ settings! {
     list themes_seeded_files set_themes_seeded_files "themesSeededFiles" "ui/themesSeededFiles";
     // The port's own: the original reads no game controller. Pad chords ("Home+RB"), as
     // the hotkeys keep keys: a list joined by ", ", "" is unbound.
-    bool gamepad_enabled set_gamepad_enabled "gamepadEnabled" "gamepad/enabled" = true;
     str gamepad_instant_replay set_gamepad_instant_replay "gamepadInstantReplay" "gamepad/instantReplay" = "Home+RB";
     str gamepad_replay_toggle set_gamepad_replay_toggle "gamepadReplayToggle" "gamepad/replayToggle" = "Home+LB";
+    str gamepad_full_screen set_gamepad_full_screen "gamepadFullScreen" "gamepad/fullScreen" = "";
+    str gamepad_region set_gamepad_region "gamepadRegion" "gamepad/region" = "";
+    str gamepad_scroll set_gamepad_scroll "gamepadScroll" "gamepad/scroll" = "";
+    str gamepad_window set_gamepad_window "gamepadWindow" "gamepad/window" = "";
+    str gamepad_gif set_gamepad_gif "gamepadGif" "gamepad/gif" = "";
+    str gamepad_copy_last set_gamepad_copy_last "gamepadCopyLast" "gamepad/copyLast" = "";
+    str gamepad_clip_1 set_gamepad_clip_1 "gamepadClip1" "gamepad/clip1" = "";
+    str gamepad_clip_2 set_gamepad_clip_2 "gamepadClip2" "gamepad/clip2" = "";
+    str gamepad_clip_3 set_gamepad_clip_3 "gamepadClip3" "gamepad/clip3" = "";
+    str gamepad_clip_4 set_gamepad_clip_4 "gamepadClip4" "gamepad/clip4" = "";
+    str gamepad_record set_gamepad_record "gamepadRecord" "gamepad/record" = "";
+    str gamepad_ocr set_gamepad_ocr "gamepadOcr" "gamepad/ocr" = "";
+    str gamepad_record_screen set_gamepad_record_screen "gamepadRecordScreen" "gamepad/recordScreen" = "";
+    str gamepad_gif_screen set_gamepad_gif_screen "gamepadGifScreen" "gamepad/gifScreen" = "";
+    str gamepad_record_window set_gamepad_record_window "gamepadRecordWindow" "gamepad/recordWindow" = "";
+    str gamepad_pause_recording set_gamepad_pause_recording "gamepadPauseRecording" "gamepad/pauseRecording" = "";
+    str gamepad_measure set_gamepad_measure "gamepadMeasure" "gamepad/measure" = "";
+    str gamepad_edit_image set_gamepad_edit_image "gamepadEditImage" "gamepad/editImage" = "";
+    str gamepad_trim_video set_gamepad_trim_video "gamepadTrimVideo" "gamepad/trimVideo" = "";
+    str gamepad_upload_file set_gamepad_upload_file "gamepadUploadFile" "gamepad/uploadFile" = "";
+    str gamepad_upload_clipboard set_gamepad_upload_clipboard "gamepadUploadClipboard" "gamepad/uploadClipboard" = "";
+    str gamepad_qr_clipboard set_gamepad_qr_clipboard "gamepadQrClipboard" "gamepad/qrClipboard" = "";
     // The port's own too: lighter recording, no glass, no animations (unisic_kit::low_spec).
     bool low_spec_mode set_low_spec_mode "lowSpecMode" "performance/lowSpec" = false;
 }

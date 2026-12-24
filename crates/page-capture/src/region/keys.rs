@@ -656,7 +656,8 @@ mod tests {
         // The first move activates the window, and the test platform then says 0, 0.
         cx.simulate_mouse_move(point(px(200.), px(300.)), None, Modifiers::default());
         cx.simulate_mouse_move(mic, None, Modifiers::default());
-        assert!(view.read_with(cx, |v, _| v.over_badge));
+        assert!(view.read_with(cx, |v, _| v.pointer.is_some() && v.bars.borrow().len() == 1));
+        assert!(view.read_with(cx, |v, cx| v.over_bar(cx) && !v.loupe_active(cx)));
         cx.simulate_click(mic, Modifiers::default());
         cx.run_until_parked();
         assert!(cx.update(|_, cx| settings::flag(cx, "recordMicrophone") && settings::flag(cx, "recordSystemAudio")));
@@ -675,6 +676,40 @@ mod tests {
         assert_eq!((r.left, r.bottom), (40, 60));
         assert!((r.top - (f32::from(mic.y) / 5.) as i32).abs() <= 1, "{r:?}");
         assert!(cx.update(|_, cx| settings::flag(cx, "recordMicrophone") && settings::flag(cx, "recordSystemAudio")));
+    }
+
+    #[gpui::test]
+    fn the_loupe_hides_over_the_toolbar_and_comes_back_beside_it(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, MouseButton, point, px, size};
+        let (session, _) = session(Purpose::Shot, cx);
+        session.update(cx, |s, _| s.whole_screen(0));
+        let (view, cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(session.clone(), 0, cx.focus_handle()));
+        cx.simulate_resize(size(px(1000.), px(500.)));
+        cx.run_until_parked();
+        let bar = cx.debug_bounds("capture-toolbar").expect("the bar");
+        let away = point(px(500.), px(100.));
+        assert!(!bar.contains(&away));
+        // Its middle, a chip near its edge, and the gap before the chips.
+        for on in [bar.center(), bar.origin + point(px(24.), px(20.)), bar.origin + point(px(4.), px(20.))] {
+            for (at, shows) in [(away, true), (on, false), (away, true)] {
+                cx.simulate_mouse_move(at, None, Modifiers::default());
+                cx.simulate_mouse_move(at, None, Modifiers::default());
+                assert_eq!(view.read_with(cx, |v, cx| v.loupe_active(cx)), shows, "{at:?}");
+            }
+        }
+        // A drag that passes over the bar keeps it.
+        cx.simulate_mouse_down(away, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(bar.center(), MouseButton::Left, Modifiers::default());
+        assert!(view.read_with(cx, |v, cx| v.loupe_active(cx)));
+        cx.simulate_mouse_up(away, MouseButton::Left, Modifiers::default());
+        // Escape takes the selection and its bar away: nothing is left to hide it.
+        cx.simulate_mouse_move(bar.center(), None, Modifiers::default());
+        session.update(cx, |s, cx| {
+            s.screens[0].selection.clear();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |v, cx| v.bars.borrow().is_empty() && v.loupe_active(cx)));
     }
 
     #[gpui::test]

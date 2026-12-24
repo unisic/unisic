@@ -220,8 +220,31 @@ pub fn shown_order(cx: &App) -> Option<String> {
     shown(cx, |card| card.order.clone())
 }
 
+/// What a card needs before its window opens: the screen it goes to, the thumbnail, and
+/// whether there is a server to pick.
+pub type Ready = (Option<(String, [i32; 4], f32)>, Arc<RenderImage>, bool);
+
+/// Begins that while the capture is still being saved, so the card does not wait for the one
+/// after the other. None where no card of this process will come.
+pub fn make_ready(image: &Arc<unisic_capture::Image>, options: &Options, cx: &App) -> Option<gpui::Task<Ready>> {
+    #[cfg(target_os = "linux")]
+    if crate::helper::wanted(cx.compositor_name()) {
+        return None;
+    }
+    (options.popup && unisic_kit::settings::flag(cx, "showNotifications")).then(|| ready(image.clone(), options.popup_on_primary, cx))
+}
+
+/// NotificationManager::screenUnderCursor: the card comes up where the pointer is.
+/// The thumbnail of a 4K capture alone takes 11 ms, so it is made in the same go.
+fn ready(image: Arc<unisic_capture::Image>, on_primary: bool, cx: &App) -> gpui::Task<Ready> {
+    cx.background_spawn(async move {
+        let spot = if on_primary { unisic_capture::primary_screen() } else { unisic_capture::pointer_screen() };
+        (spot, card_thumb(&image), upload::servers().len() > 1)
+    })
+}
+
 /// Shows the card for `capture`, in place of the one before it.
-pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx: &mut App) {
+pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, made: Option<gpui::Task<Ready>>, cx: &mut App) {
     dismiss(cx);
     let plain = std::env::var(DEV_CARD).is_ok_and(|v| v == "window");
     #[cfg(target_os = "linux")]
@@ -235,7 +258,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     let dev = std::env::var(DEV_CARD).ok();
     // "Upload to the server" has sent the capture already: the card follows that one.
     let sent = Some(capture.key()).filter(|key| upload::status(key, cx).is_some());
-    let image = capture.image.clone();
+    let made = made.unwrap_or_else(|| ready(capture.image.clone(), options.popup_on_primary, cx));
     let native = (capture.clone(), history.clone(), options.clone());
     let build = move |thumb: Arc<RenderImage>, can_pick: bool, window: &mut Window, cx: &mut App| {
         // Only the card takes the pointer; the gutter lets clicks through.
@@ -295,16 +318,8 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, cx
     #[cfg(not(target_os = "linux"))]
     let mut layered = options_for(WindowKind::PopUp, at);
     let position = position.to_string();
-    let on_primary = options.popup_on_primary;
     cx.spawn(async move |cx| {
-        // NotificationManager::screenUnderCursor: the card comes up where the pointer is.
-        // The thumbnail of a 4K capture alone takes 11 ms, so it is made in the same go.
-        let (spot, thumb, can_pick) = cx
-            .background_spawn(async move {
-                let spot = if on_primary { unisic_capture::primary_screen() } else { unisic_capture::pointer_screen() };
-                (spot, card_thumb(&image), upload::servers().len() > 1)
-            })
-            .await;
+        let (spot, thumb, can_pick) = made.await;
         let build = move |window: &mut Window, cx: &mut App| build(thumb, can_pick, window, cx);
         if let Some((name, geometry, _)) = spot {
             let display = cx.update(|cx| crate::region::display_for(&name, geometry, &cx.displays()));
@@ -564,7 +579,7 @@ pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
                         toast(tr("Dev: cards are currently muted (fullscreen / Do Not Disturb inhibition is active)"), true, cx);
                     }
                     match after::shown_as(true, options.popup, muted) {
-                        Some(true) => show(capture, history, &options, cx),
+                        Some(true) => show(capture, history, &options, None, cx),
                         Some(false) => notify(capture, history, &options, cx),
                         None => {}
                     }
@@ -585,7 +600,7 @@ pub fn dev(what: &str, history: Entity<Vec<Entry>>, cx: &mut App) {
                 toast(tr("Dev: card preview - withdrawing in 3 s"), false, cx);
                 3
             };
-            show(capture, history, &options, cx);
+            show(capture, history, &options, None, cx);
             // hideCapturePopupPreview: only this card, not a capture's that came since.
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(Duration::from_secs(secs)).await;

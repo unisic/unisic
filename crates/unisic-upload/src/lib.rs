@@ -546,7 +546,37 @@ impl Uploads {
             return Err(arg(tr("Cannot open %1"), &[&path.display()]));
         }
         let fallback = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut dest = sxcu::to_destination(&raw, &fallback)?;
+        let name = self.add_new(sxcu::to_destination(&raw, &fallback)?)?;
+        self.set_active(&name).map(|()| name).map_err(|e| arg(tr("Couldn't save the upload servers: %1"), &[&e]))
+    }
+
+    /// The custom uploaders of a ShareX configuration, `active` the one it uploads to. One
+    /// that is here already is not added again. Returns how many are new, the names of
+    /// those that cannot be used, and whether uploads go to the active one now.
+    pub fn import_sharex(&mut self, uploaders: &[Value], active: Option<usize>) -> Result<(usize, Vec<String>, bool), String> {
+        let (mut added, mut failed, mut switched) = (0, vec![], false);
+        for (i, item) in uploaders.iter().enumerate() {
+            let Ok(dest) = sxcu::to_destination(item.to_string().as_bytes(), "ShareX") else {
+                failed.push(item["Name"].as_str().filter(|n| !n.is_empty()).unwrap_or("ShareX").to_owned());
+                continue;
+            };
+            let known = self.destinations.iter().find(|d| Destination { name: dest.name.clone(), ..(*d).clone() } == dest).map(|d| d.name.clone());
+            let name = match known {
+                Some(name) => name,
+                None => {
+                    added += 1;
+                    self.add_new(dest)?
+                }
+            };
+            if active == Some(i) {
+                self.set_active(&name).map_err(|e| arg(tr("Couldn't save the upload servers: %1"), &[&e]))?;
+                switched = true;
+            }
+        }
+        Ok((added, failed, switched))
+    }
+
+    fn add_new(&mut self, mut dest: Destination) -> Result<String, String> {
         // Never onto another server: its config and credentials would be lost.
         let mut name = dest.name.clone();
         let mut n = 1;
@@ -555,8 +585,7 @@ impl Uploads {
             name = format!("{} {n}", dest.name);
         }
         dest.name.clone_from(&name);
-        let saved = self.save_destination(dest, "").and_then(|()| self.set_active(&name));
-        saved.map(|()| name).map_err(|e| arg(tr("Couldn't save the upload servers: %1"), &[&e]))
+        self.save_destination(dest, "").map(|()| name).map_err(|e| arg(tr("Couldn't save the upload servers: %1"), &[&e]))
     }
 
     /// What an upload tries: `primary` (a server picked for this upload; "" for the

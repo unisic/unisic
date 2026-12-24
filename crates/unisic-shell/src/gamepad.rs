@@ -1,5 +1,6 @@
-// Game controllers: buttons held together on a pad run an action, so a clip can be saved
-// without leaving the game. The port's own; the original reads no controller.
+// Game controllers: a button on a pad, or several held together, runs any action a hotkey
+// can, so a clip can be saved without leaving the game. The port's own; the original reads
+// no controller.
 //
 // Linux reads the evdev devices of the pads, opened plainly and never grabbed, like the
 // recording's input capture: the game keeps every press. One thread blocks in poll on the
@@ -7,25 +8,48 @@
 // eventfd that stops it. The kernel is asked to keep stick motion and scan codes from us,
 // so the thread wakes for buttons and the d-pad only. Windows has no event to wait on:
 // one thread asks XInput for the pads' buttons 30 times a second while a pad is there,
-// and every 2 seconds for one plugged in. Elsewhere nothing is read and the settings
-// show the rows disabled.
-#![cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+// and every 2 seconds for one plugged in. macOS reads no controller here.
+//
+// The same reader fires the mouse shortcuts (mouse.rs), and touches a mouse only while one
+// is bound. Linux then opens the mice and the keyboards, with every key masked in the
+// kernel: the thread wakes for the three buttons alone and asks which modifiers are down
+// when one is pressed. Windows is asked for the buttons 60 times a second, which delays no
+// click as a mouse hook would. macOS reports the presses itself (NSEvent monitors).
+//
+// The buttons are recorded by the hotkey recorder (hotkeys::record), which takes what
+// comes first: a key chord or a pad's buttons.
+#![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use crate::Action;
-use gpui::{App, FocusHandle};
+use gpui::{App, Modifiers};
+use std::{
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use unisic_i18n::{arg, tr};
 use unisic_kit::settings;
 
-pub const ENABLED: &str = "gamepadEnabled";
+/// Controllers are read here; mouse buttons are on every system.
+pub const SUPPORTED: bool = cfg!(any(target_os = "linux", windows));
 
-/// The actions a pad can run and the settings that hold their chords.
-const ACTIONS: [(Action, &str); 2] = [(Action::InstantReplay, "gamepadInstantReplay"), (Action::ReplayToggle, "gamepadReplayToggle")];
+// InputPermission::fixHint.
+pub const INPUT_FIX: &str = "sudo usermod -aG input $USER";
 
-/// The setting that holds `action`'s pad chords, None for an action a pad cannot run.
+/// The hotkey recorder listens: the buttons pressed are its chord and run nothing.
+pub(crate) static LISTENING: AtomicBool = AtomicBool::new(false);
+
+/// The setting that holds `action`'s pad chords, "gamepadRegion" beside its "hotkeyRegion";
+/// None for an action without a hotkey row.
 pub fn setting(action: Action) -> Option<&'static str> {
-    ACTIONS.iter().find(|(a, _)| *a == action).map(|(_, name)| *name)
+    let name = action.setting()?.strip_prefix("hotkey");
+    unisic_settings::DEFS.iter().map(|d| d.name).find(|n| name.is_some() && n.strip_prefix("gamepad") == name)
 }
 
 const EV_KEY: u16 = 1;
+const EV_REL: u16 = 2;
 const EV_ABS: u16 = 3;
 const EV_MSC: u16 = 4;
 const ABS_HAT0X: u16 = 0x10;
@@ -35,6 +59,12 @@ const BTN_DPAD_UP: u16 = 0x220;
 const BTN_DPAD_DOWN: u16 = 0x221;
 const BTN_DPAD_LEFT: u16 = 0x222;
 const BTN_DPAD_RIGHT: u16 = 0x223;
+const KEY_LEFTCTRL: u16 = 29;
+const BTN_MIDDLE: u16 = 0x112;
+const BTN_SIDE: u16 = 0x113;
+const BTN_BACK: u16 = 0x116;
+/// The bytes that hold a bit for every key code, up to KEY_MAX (0x2ff).
+const KEYS: usize = 96;
 /// struct input_event on a 64-bit kernel: a timeval, type, code, value.
 const RECORD: usize = 24;
 
@@ -66,11 +96,9 @@ fn bit(code: u16) -> Option<u32> {
     BUTTONS.iter().position(|b| b.1 == code).map(|i| 1 << i)
 }
 
-/// "Home+RB" as a set of buttons; None for an unknown name or fewer than two buttons,
-/// since one button alone would fire in the middle of a game.
+/// "Home+RB" as a set of buttons; None for an unknown name.
 fn parse_chord(text: &str) -> Option<u32> {
-    let chord: u32 = text.split('+').try_fold(0, |chord, name| Some(chord | 1 << BUTTONS.iter().position(|b| b.0 == name.trim())?))?;
-    (chord.count_ones() >= 2).then_some(chord)
+    text.split('+').try_fold(0, |chord, name| Some(chord | 1 << BUTTONS.iter().position(|b| b.0 == name.trim())?))
 }
 
 fn chord_text(chord: u32) -> String {
@@ -79,8 +107,14 @@ fn chord_text(chord: u32) -> String {
 
 /// Every action's chords in the settings, the ones that do not parse left out.
 fn chords(cx: &App) -> Vec<(Action, u32)> {
-    let list = |name| settings::text(cx, name);
-    ACTIONS.iter().flat_map(|&(action, name)| list(name).split(", ").filter_map(parse_chord).map(move |c| (action, c)).collect::<Vec<_>>()).collect()
+    let list = |action| setting(action).map(|name| settings::text(cx, name)).unwrap_or_default();
+    Action::HOTKEYS.iter().flat_map(|&action| list(action).split(", ").filter_map(parse_chord).map(move |c| (action, c)).collect::<Vec<_>>()).collect()
+}
+
+/// Another action's chord that `chord` would run too, or that would run `chord`'s: the
+/// same buttons, or one inside the other.
+fn overlap(chords: &[(Action, u32)], action: Action, chord: u32) -> Option<(Action, u32)> {
+    chords.iter().copied().find(|&(a, c)| a != action && (c & chord == c || c & chord == chord))
 }
 
 /// One input_event as the buttons it touches and which of those are now down; None for
@@ -101,53 +135,82 @@ fn decode(record: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
+/// The mouse button an input_event presses, in gpui's reading of the side buttons.
+fn mouse_button(record: &[u8]) -> Option<&'static str> {
+    let word = |at: usize| u16::from_ne_bytes([record[at], record[at + 1]]);
+    if (word(16), i32::from_ne_bytes(record[20..24].try_into().ok()?)) != (EV_KEY, 1) {
+        return None;
+    }
+    match word(18) {
+        BTN_MIDDLE => Some(crate::mouse::MIDDLE),
+        BTN_SIDE | BTN_BACK => Some(crate::mouse::BACK),
+        // BTN_EXTRA and BTN_FORWARD.
+        0x114 | 0x115 => Some(crate::mouse::FORWARD),
+        _ => None,
+    }
+}
+
+/// The modifiers in a bitmap of the keys that are down.
+fn modifiers(down: &[u8; KEYS]) -> Modifiers {
+    let held = |left: usize, right: usize| [left, right].iter().any(|key| down[key / 8] >> (key % 8) & 1 == 1);
+    Modifiers { control: held(29, 97), shift: held(42, 54), alt: held(56, 100), platform: held(125, 126), function: false }
+}
+
 /// The first chord that the button just pressed completes; more buttons may be held.
 fn fire(chords: &[(Action, u32)], held: u32, pressed: u32) -> Option<Action> {
     chords.iter().find(|(_, c)| c & pressed != 0 && c & held == *c).map(|(action, _)| *action)
 }
 
 /// While listening: the most buttons held together, taken when the first of them is let
-/// go; a single button pressed and released starts over.
+/// go. None for one that was down before the listening began.
 fn take(peak: &mut u32, before: u32, held: u32) -> Option<u32> {
     *peak |= held;
     if before & !held == 0 {
         return None;
     }
-    let chord = std::mem::take(peak);
-    (chord.count_ones() >= 2).then_some(chord)
+    Some(std::mem::take(peak)).filter(|&chord| chord != 0)
 }
 
 /// Two devices that report one pad (Steam's virtual pad over the real one) press
 /// the same chord at once: the second press is not a second clip.
-const ECHO: std::time::Duration = std::time::Duration::from_millis(300);
+const ECHO: Duration = Duration::from_millis(300);
 
 /// What the buttons of a pad going from `before` to `held` do: a chord heard by a
 /// listening row, or an action fired. Shared by the readers of both systems.
 #[derive(Default)]
 struct Chorder {
     peak: u32,
-    last: Option<(Action, std::time::Instant)>,
 }
 
 impl Chorder {
-    fn changed(&mut self, before: u32, held: u32, wish: &std::sync::Mutex<Wish>) {
-        let mut wish = wish.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if wish.listening {
-            crate::send(crate::Event::Pad(Update::Held(chord_text(held))));
-            if let Some(chord) = take(&mut self.peak, before, held) {
-                wish.listening = false;
-                crate::send(crate::Event::Pad(Update::Recorded(chord_text(chord))));
+    fn changed(&mut self, before: u32, held: u32, wish: &Mutex<Wish>) {
+        if LISTENING.load(Ordering::Relaxed) {
+            let heard = take(&mut self.peak, before, held);
+            if heard.is_some() {
+                LISTENING.store(false, Ordering::Relaxed);
             }
+            // Never both: "nothing held" ends a recorder whose window the Home button took away.
+            crate::send(crate::Event::Pad(heard.map_or_else(|| Update::Held(chord_text(held)), |chord| Update::Recorded(chord_text(chord)))));
             return;
         }
         self.peak = 0;
-        let Some(action) = fire(&wish.chords, held, held & !before) else { return };
-        let now = std::time::Instant::now();
-        if self.last.is_some_and(|(a, at)| a == action && now.duration_since(at) < ECHO) {
-            return;
+        let mut wish = lock(wish);
+        if let Some(action) = fire(&wish.chords, held, held & !before) {
+            wish.run(action);
         }
-        self.last = Some((action, now));
-        crate::send(crate::Event::Action(action));
+    }
+}
+
+/// A mouse button went down with these modifiers. Unlike a controller's, the chord has to
+/// be exactly this: Ctrl+Back is not Back. A recorder takes the press from its window.
+fn clicked(button: &str, modifiers: &Modifiers, wish: &Mutex<Wish>) {
+    if LISTENING.load(Ordering::Relaxed) {
+        return;
+    }
+    let chord = crate::mouse::chord(modifiers, button);
+    let mut wish = lock(wish);
+    if let Some(action) = wish.mouse.iter().find(|(_, c)| *c == chord).map(|(action, _)| *action) {
+        wish.run(action);
     }
 }
 
@@ -161,172 +224,218 @@ fn has_key(caps: &str, code: u16) -> bool {
 
 #[derive(Debug)]
 pub enum Update {
-    /// The pads read now and the ones this account cannot open, by name.
-    Status { connected: Vec<String>, blocked: Vec<String> },
+    /// The pads read now and the ones this account cannot open, by name; the mice only
+    /// when a shortcut needs one and none can be opened.
+    Status { connected: Vec<String>, blocked: Vec<String>, blocked_mice: Vec<String> },
     /// The listening recorder's buttons held so far, "Home+RB".
     Held(String),
     Recorded(String),
 }
 
-/// What the reader thread acts on, changed from the app thread.
+/// What the reader acts on, changed from the app thread.
 #[derive(Default)]
 struct Wish {
     chords: Vec<(Action, u32)>,
-    listening: bool,
+    mouse: Vec<(Action, String)>,
+    last: Option<(Action, Instant)>,
 }
 
-/// The add button of a pad row is listening for buttons.
-pub struct Recording {
-    pub action: Action,
-    pub focus: FocusHandle,
-    pub held: String,
-    _blur: gpui::Subscription,
+impl Wish {
+    fn run(&mut self, action: Action) {
+        let now = Instant::now();
+        if self.last.is_some_and(|(a, at)| a == action && now.duration_since(at) < ECHO) {
+            return;
+        }
+        self.last = Some((action, now));
+        crate::send(crate::Event::Run(crate::instance::Run::hotkey(action)));
+    }
+}
+
+fn lock(wish: &Mutex<Wish>) -> MutexGuard<'_, Wish> {
+    wish.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[derive(Default)]
 pub struct Gamepad {
     reader: Option<reader::Reader>,
-    pub connected: Vec<String>,
-    pub blocked: Vec<String>,
-    pub recording: Option<Recording>,
+    connected: Vec<String>,
+    blocked: Vec<String>,
+    blocked_mice: Vec<String>,
 }
 
 impl Gamepad {
-    /// Reading pads now: the setting is on and this system can.
-    pub fn active(&self) -> bool {
-        self.reader.is_some()
-    }
-
-    fn listen(&mut self, recording: Option<Recording>) {
-        self.recording = recording;
-        if let Some(reader) = &self.reader {
-            reader.wish().listening = self.recording.is_some();
-        }
+    /// The devices this account cannot open, by name: the pads while there is none it can,
+    /// and the mice while a shortcut needs one.
+    pub fn blocked(&self) -> Option<String> {
+        let pads = if self.connected.is_empty() { &self.blocked[..] } else { &[] };
+        let names: Vec<_> = pads.iter().chain(&self.blocked_mice).map(String::as_str).collect();
+        (!names.is_empty()).then(|| names.join(", "))
     }
 }
 
-/// The settings changed: the reader starts, stops or takes the new chords.
+/// `action`'s controller and mouse chords, "Home+RB, Ctrl+MouseBack"; the ones this system
+/// has a reader for.
+pub fn binding(action: Action, cx: &App) -> String {
+    let list = setting(action).map(|name| settings::text(cx, name)).unwrap_or_default();
+    readable(&list, SUPPORTED)
+}
+
+fn readable(list: &str, pads: bool) -> String {
+    list.split(", ").filter(|c| pads || crate::mouse::is_chord(c)).collect::<Vec<_>>().join(", ")
+}
+
+/// The settings changed: the reader starts or takes the new chords.
 pub(crate) fn sync(cx: &mut App) {
-    if !settings::flag(cx, ENABLED) {
-        cx.global_mut::<crate::Shell>().gamepad = Gamepad::default();
-        return;
-    }
-    let chords = chords(cx);
+    let (chords, mouse) = (chords(cx), crate::mouse::chords(cx));
     let pad = &mut cx.global_mut::<crate::Shell>().gamepad;
-    match &pad.reader {
-        Some(reader) => reader.wish().chords = chords,
-        None => pad.reader = reader::Reader::start(Wish { chords, listening: pad.recording.is_some() }),
+    if pad.reader.is_none() {
+        pad.reader = reader::Reader::start();
     }
+    let Some(reader) = &mut pad.reader else { return };
+    {
+        let mut wish = reader.wish();
+        (wish.chords, wish.mouse) = (chords, mouse);
+    }
+    reader.wake();
 }
 
 pub(crate) fn applied(update: Update, cx: &mut App) {
-    let pad = &mut cx.global_mut::<crate::Shell>().gamepad;
-    // Sent before the reader stopped.
-    if pad.reader.is_none() {
-        return;
-    }
     match update {
-        Update::Status { connected, blocked } => (pad.connected, pad.blocked) = (connected, blocked),
-        Update::Held(held) => {
-            if let Some(recording) = &mut pad.recording {
-                recording.held = held;
-            }
+        Update::Status { connected, blocked, blocked_mice } => {
+            let pad = &mut cx.global_mut::<crate::Shell>().gamepad;
+            (pad.connected, pad.blocked, pad.blocked_mice) = (connected, blocked, blocked_mice);
         }
+        Update::Held(held) => crate::hotkeys::pad_held(held, cx),
         Update::Recorded(chord) => {
-            let Some(name) = pad.recording.take().and_then(|r| setting(r.action)) else { return };
-            if let Some(list) = crate::hotkeys::with_added(&settings::text(cx, name), &chord) {
-                settings::set(cx, name, list);
-            }
-        }
-    }
-}
-
-/// Starts or stops listening on `action`'s add button; a click elsewhere ends it.
-pub fn record(action: Action, window: &mut gpui::Window, cx: &mut App) {
-    let again = cx.global::<crate::Shell>().gamepad.recording.as_ref().is_some_and(|r| r.action == action);
-    let recording = (!again).then(|| {
-        let focus = cx.focus_handle();
-        window.focus(&focus, cx);
-        // The pad is read whatever window is active, and the Home button itself often
-        // raises another one (Steam, the desktop's overlay): only a click elsewhere in
-        // this window ends it.
-        let _blur = window.on_focus_out(&focus, cx, |_, window, cx| {
-            if !window.is_window_active() {
+            let Some(action) = crate::hotkeys::recorded_elsewhere(cx) else { return };
+            let Some(buttons) = parse_chord(&chord) else { return };
+            if let Some((other, taken)) = overlap(&chords(cx), action, buttons) {
+                let text = tr("%1 overlaps with %2, the buttons of “%3”. Pick other ones.");
+                crate::toast(arg(text, &[&chord, &chord_text(taken), &other.label()]), cx);
                 return;
             }
-            cx.global_mut::<crate::Shell>().gamepad.listen(None);
-            window.refresh();
-        });
-        Recording { action, focus, held: String::new(), _blur }
-    });
-    cx.global_mut::<crate::Shell>().gamepad.listen(recording);
-    window.refresh();
-}
-
-/// UNISIC_GPUI_PAD_RECORD="instant-replay": starts that pad row's recorder, since a test
-/// cannot click its add button; the buttons come from a pad, real or uinput.
-pub fn dev_record(window: &mut gpui::Window, cx: &mut App) {
-    let Ok(id) = std::env::var("UNISIC_GPUI_PAD_RECORD") else { return };
-    match Action::from_id(&id).filter(|a| setting(*a).is_some()) {
-        Some(action) => record(action, window, cx),
-        None => eprintln!("UNISIC_GPUI_PAD_RECORD: no pad row {id:?}"),
+            add(action, &chord, cx);
+        }
     }
 }
 
-/// The chord list of `action`'s row without its `index`th chord.
-pub fn remove(action: Action, index: usize, cx: &mut App) {
-    if let Some(name) = setting(action) {
-        let list = crate::hotkeys::without(&settings::text(cx, name), index);
+/// `chord` joins `action`'s row, unless it is there already or the row is full. The press
+/// it was recorded from is not its first use: the reader may see it only after this.
+pub(crate) fn add(action: Action, chord: &str, cx: &mut App) {
+    if let Some(reader) = &cx.global::<crate::Shell>().gamepad.reader {
+        reader.wish().last = Some((action, Instant::now()));
+    }
+    if let Some(name) = setting(action)
+        && let Some(list) = crate::hotkeys::with_added(&settings::text(cx, name), chord)
+    {
         settings::set(cx, name, list);
     }
 }
 
-/// While a pad row listens, the keyboard is not its input: Escape, Backspace and Delete
-/// end the listening, other keys do nothing.
-pub(crate) fn observe_recording(cx: &mut App) {
-    cx.intercept_keystrokes(|event, window, cx| {
-        let pad = &mut cx.global_mut::<crate::Shell>().gamepad;
-        if pad.recording.is_none() {
-            return;
-        }
-        if matches!(event.keystroke.key.as_str(), "escape" | "backspace" | "delete") {
-            pad.listen(None);
-            window.refresh();
-        }
-        cx.stop_propagation();
-    })
-    .detach();
+/// Takes `chord` out of `action`'s row.
+pub(crate) fn remove(action: Action, chord: &str, cx: &mut App) {
+    if let Some(name) = setting(action) {
+        let list = settings::text(cx, name);
+        settings::set(cx, name, list.split(", ").filter(|c| *c != chord).collect::<Vec<_>>().join(", "));
+    }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
 mod reader {
-    use super::Wish;
-    use std::sync::MutexGuard;
+    use super::*;
+    use crate::mouse::{BACK, FORWARD, MIDDLE};
+    use block2::RcBlock;
+    use objc2::{rc::Retained, runtime::AnyObject};
+    use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags};
+    use std::{ptr::NonNull, sync::Arc};
 
-    pub enum Reader {}
+    #[derive(Default)]
+    pub struct Reader {
+        wish: Arc<Mutex<Wish>>,
+        /// One for the presses in other apps, one for those in our own windows: neither
+        /// sees the other's.
+        monitors: Vec<Retained<AnyObject>>,
+    }
 
     impl Reader {
-        pub fn start(_: Wish) -> Option<Self> {
-            None
+        pub fn start() -> Option<Self> {
+            Some(Self::default())
         }
 
         pub fn wish(&self) -> MutexGuard<'_, Wish> {
-            match *self {}
+            lock(&self.wish)
         }
+
+        /// Watches while a mouse button is bound. Called on the main thread, where the
+        /// monitors report too.
+        pub fn wake(&mut self) {
+            let wanted = !self.wish().mouse.is_empty();
+            if wanted != self.monitors.is_empty() {
+                return;
+            }
+            if !wanted {
+                return self.stop();
+            }
+            let mask = NSEventMask::OtherMouseDown;
+            let shared = self.wish.clone();
+            let elsewhere = RcBlock::new(move |event: NonNull<NSEvent>| pressed(event, &shared));
+            let shared = self.wish.clone();
+            let here = RcBlock::new(move |event: NonNull<NSEvent>| {
+                pressed(event, &shared);
+                event.as_ptr()
+            });
+            self.monitors.extend(NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &elsewhere));
+            // SAFETY: the block hands back the event it was given.
+            self.monitors.extend(unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &here) });
+        }
+
+        fn stop(&mut self) {
+            for monitor in self.monitors.drain(..) {
+                // SAFETY: AppKit returned it from one of the two calls above, and it goes once.
+                unsafe { NSEvent::removeMonitor(&monitor) };
+            }
+        }
+    }
+
+    impl Drop for Reader {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    fn pressed(event: NonNull<NSEvent>, wish: &Mutex<Wish>) {
+        // SAFETY: AppKit keeps the event alive for the call.
+        let event = unsafe { event.as_ref() };
+        let button = match event.buttonNumber() {
+            2 => MIDDLE,
+            3 => BACK,
+            4 => FORWARD,
+            _ => return,
+        };
+        let flags = event.modifierFlags();
+        let modifiers = Modifiers {
+            control: flags.contains(NSEventModifierFlags::Control),
+            alt: flags.contains(NSEventModifierFlags::Option),
+            shift: flags.contains(NSEventModifierFlags::Shift),
+            platform: flags.contains(NSEventModifierFlags::Command),
+            function: false,
+        };
+        clicked(button, &modifiers, wish);
     }
 }
 
 #[cfg(windows)]
 mod reader {
     use super::*;
+    use crate::mouse::{BACK, FORWARD, MIDDLE};
     use std::{
-        sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
+        sync::{Arc, mpsc},
         thread,
-        time::{Duration, Instant},
     };
     use windows_sys::Win32::{
         Foundation::{FreeLibrary, HMODULE},
         System::LibraryLoader::{GetProcAddress, LoadLibraryW},
+        UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RWIN, VK_SHIFT, VK_XBUTTON1, VK_XBUTTON2},
     };
 
     /// XINPUT_STATE, with the reserved word ordinal 100 writes after it (SDL's
@@ -367,6 +476,9 @@ mod reader {
     const TRIGGER: u8 = 30;
     /// A chord is held for a tenth of a second at least: 30 reads a second see it.
     const POLL: Duration = Duration::from_millis(33);
+    /// A click can be shorter than a chord on a pad.
+    const POLL_MOUSE: Duration = Duration::from_millis(16);
+    const MOUSE: [(u16, &str); 3] = [(VK_MBUTTON, MIDDLE), (VK_XBUTTON1, BACK), (VK_XBUTTON2, FORWARD)];
     /// An empty slot is slow to ask, so a pad plugged in is looked for this often.
     const LOOK: Duration = Duration::from_secs(2);
     const SLOTS: usize = 4;
@@ -379,13 +491,14 @@ mod reader {
 
     pub struct Reader {
         wish: Arc<Mutex<Wish>>,
-        stop: Option<mpsc::Sender<()>>,
+        /// A message wakes the thread, the closed channel ends it.
+        wake: Option<mpsc::SyncSender<()>>,
         thread: Option<thread::JoinHandle<()>>,
     }
 
     impl Reader {
         /// None without XInput 1.4 (Windows 8 and later have it).
-        pub fn start(wish: Wish) -> Option<Self> {
+        pub fn start() -> Option<Self> {
             let name: Vec<u16> = "xinput1_4.dll\0".encode_utf16().collect();
             // SAFETY: a NUL-terminated name.
             let library = unsafe { LoadLibraryW(name.as_ptr()) };
@@ -402,42 +515,73 @@ mod reader {
             };
             // SAFETY: both functions take a slot and an XINPUT_STATE and return a status.
             let get = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, GetState>(found) };
-            let wish = Arc::new(Mutex::new(wish));
+            let wish = Arc::<Mutex<Wish>>::default();
             let shared = wish.clone();
-            let (stop, stopped) = mpsc::channel();
+            let (wake, woken) = mpsc::sync_channel(1);
             let library = library as usize;
             let thread = thread::Builder::new()
                 .name("gamepad".into())
                 .spawn(move || {
-                    run(get, &stopped, &shared);
+                    run(get, &woken, &shared);
                     // SAFETY: the thread was the only user of the library's function.
                     unsafe { FreeLibrary(library as HMODULE) };
                 })
                 .ok()?;
-            Some(Self { wish, stop: Some(stop), thread: Some(thread) })
+            Some(Self { wish, wake: Some(wake), thread: Some(thread) })
         }
 
         pub fn wish(&self) -> MutexGuard<'_, Wish> {
-            self.wish.lock().unwrap_or_else(PoisonError::into_inner)
+            lock(&self.wish)
+        }
+
+        /// The wish changed. A full channel wakes the thread already.
+        pub fn wake(&mut self) {
+            if let Some(wake) = &self.wake {
+                let _ = wake.try_send(());
+            }
         }
     }
 
     impl Drop for Reader {
         fn drop(&mut self) {
             // The channel closed wakes the thread at once.
-            self.stop.take();
+            self.wake.take();
             if let Some(thread) = self.thread.take() {
                 let _ = thread.join();
             }
         }
     }
 
-    fn run(get: GetState, stopped: &mpsc::Receiver<()>, wish: &Mutex<Wish>) {
+    /// The mouse buttons down now, and the ones pressed and let go since the last call.
+    fn mouse_buttons() -> [(bool, bool); 3] {
+        // SAFETY: takes a plain number.
+        MOUSE.map(|(key, _)| unsafe { GetAsyncKeyState(key.into()) }).map(|state| (state < 0, state & 1 != 0))
+    }
+
+    fn modifiers() -> Modifiers {
+        // SAFETY: takes a plain number.
+        let down = |key: u16| unsafe { GetAsyncKeyState(key.into()) } < 0;
+        Modifiers { control: down(VK_CONTROL), alt: down(VK_MENU), shift: down(VK_SHIFT), platform: down(VK_LWIN) || down(VK_RWIN), function: false }
+    }
+
+    fn run(get: GetState, woken: &mpsc::Receiver<()>, wish: &Mutex<Wish>) {
+        // None while no mouse button is bound: the first look tells old presses from new.
+        let mut mouse: Option<[bool; 3]> = None;
         let mut held: [Option<u32>; SLOTS] = [None; SLOTS];
         let mut chorder = Chorder::default();
         let mut told: Option<[bool; SLOTS]> = None;
         let mut looked: Option<Instant> = None;
         loop {
+            let bound = !lock(wish).mouse.is_empty();
+            let now = bound.then(mouse_buttons);
+            if let (Some(before), Some(now)) = (mouse, now) {
+                for (i, (down, tapped)) in now.into_iter().enumerate() {
+                    if !before[i] && (down || tapped) {
+                        clicked(MOUSE[i].1, &modifiers(), wish);
+                    }
+                }
+            }
+            mouse = now.map(|now| now.map(|(down, _)| down));
             let look = looked.is_none_or(|at| at.elapsed() >= LOOK);
             if look {
                 looked = Some(Instant::now());
@@ -459,11 +603,11 @@ mod reader {
             let connected = held.map(|h| h.is_some());
             if told != Some(connected) {
                 let names = (0..SLOTS).filter(|&i| connected[i]).map(|i| unisic_i18n::arg(unisic_i18n::tr("Controller %1"), &[&(i + 1)])).collect();
-                crate::send(crate::Event::Pad(Update::Status { connected: names, blocked: Vec::new() }));
+                crate::send(crate::Event::Pad(Update::Status { connected: names, blocked: Vec::new(), blocked_mice: Vec::new() }));
                 told = Some(connected);
             }
-            let wait = if connected.contains(&true) { POLL } else { LOOK };
-            if !matches!(stopped.recv_timeout(wait), Err(mpsc::RecvTimeoutError::Timeout)) {
+            let wait = if bound { POLL_MOUSE } else if connected.contains(&true) { POLL } else { LOOK };
+            if woken.recv_timeout(wait) == Err(mpsc::RecvTimeoutError::Disconnected) {
                 return;
             }
         }
@@ -481,41 +625,48 @@ mod reader {
             unix::fs::OpenOptionsExt,
         },
         path::Path,
-        sync::{Arc, Mutex, MutexGuard, PoisonError},
+        sync::{Arc, atomic::AtomicBool},
         thread,
     };
 
     pub struct Reader {
         wish: Arc<Mutex<Wish>>,
-        stop: File,
+        stop: Arc<AtomicBool>,
+        /// An eventfd: the wish changed, or it is time to stop.
+        wake: File,
         thread: Option<thread::JoinHandle<()>>,
     }
 
     impl Reader {
-        pub fn start(wish: Wish) -> Option<Self> {
+        pub fn start() -> Option<Self> {
             // SAFETY: eventfd has no preconditions; the result is checked and owned by the File.
-            let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC) };
+            let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
             if fd < 0 {
                 return None;
             }
             // SAFETY: fd is a fresh descriptor nobody else owns.
-            let stop = unsafe { File::from_raw_fd(fd) };
-            let woken = stop.try_clone().ok()?;
-            let wish = Arc::new(Mutex::new(wish));
-            let shared = wish.clone();
-            let thread = thread::Builder::new().name("gamepad".into()).spawn(move || Watch::default().run(&woken, &shared)).ok()?;
-            Some(Self { wish, stop, thread: Some(thread) })
+            let wake = unsafe { File::from_raw_fd(fd) };
+            let woken = wake.try_clone().ok()?;
+            let (wish, stop) = (Arc::<Mutex<Wish>>::default(), Arc::<AtomicBool>::default());
+            let (shared, stopped) = (wish.clone(), stop.clone());
+            let thread = thread::Builder::new().name("gamepad".into()).spawn(move || Watch::default().run(woken, &stopped, &shared)).ok()?;
+            Some(Self { wish, stop, wake, thread: Some(thread) })
         }
 
         pub fn wish(&self) -> MutexGuard<'_, Wish> {
-            self.wish.lock().unwrap_or_else(PoisonError::into_inner)
+            lock(&self.wish)
+        }
+
+        pub fn wake(&mut self) {
+            // SAFETY: writes 8 bytes from a valid u64 to an eventfd.
+            unsafe { libc::write(self.wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
         }
     }
 
     impl Drop for Reader {
         fn drop(&mut self) {
-            // SAFETY: writes 8 bytes from a valid u64 to an eventfd.
-            unsafe { libc::write(self.stop.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
+            self.stop.store(true, Ordering::Relaxed);
+            self.wake();
             if let Some(thread) = self.thread.take() {
                 let _ = thread.join();
             }
@@ -529,25 +680,50 @@ mod reader {
         held: u32,
     }
 
+    /// The mice and the keyboards, open while a mouse button is bound.
+    struct Other {
+        node: String,
+        mouse: bool,
+        file: File,
+    }
+
+    /// What a poll says about the device behind it.
+    fn gone(revents: libc::c_short, file: &mut File, buf: &mut [u8], mut each: impl FnMut(&[u8; RECORD])) -> bool {
+        if revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+            return true;
+        }
+        match file.read(buf) {
+            Ok(got) => {
+                buf[..got].as_chunks::<RECORD>().0.iter().for_each(&mut each);
+                false
+            }
+            Err(e) => !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
+        }
+    }
+
     #[derive(Default)]
     struct Watch {
         pads: Vec<Pad>,
+        /// A mouse button is bound.
+        mouse: bool,
+        others: Vec<Other>,
         blocked: Vec<String>,
-        told: Option<(Vec<String>, Vec<String>)>,
+        blocked_mice: Vec<String>,
+        told: Option<[Vec<String>; 3]>,
         chorder: Chorder,
     }
 
     impl Watch {
-        fn run(mut self, stop: &File, wish: &Mutex<Wish>) {
+        fn run(mut self, mut wake: File, stop: &AtomicBool, wish: &Mutex<Wish>) {
             let notify = watch_dir();
             let mut fds: Vec<libc::pollfd> = Vec::new();
             let mut buf = [0u8; RECORD * 64];
             self.scan();
             loop {
                 self.tell();
-                let fixed = [stop.as_raw_fd(), notify.as_ref().map_or(-1, AsRawFd::as_raw_fd)];
+                let fixed = [wake.as_raw_fd(), notify.as_ref().map_or(-1, AsRawFd::as_raw_fd)];
                 fds.clear();
-                fds.extend(fixed.into_iter().chain(self.pads.iter().map(|p| p.file.as_raw_fd())).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }));
+                fds.extend(fixed.into_iter().chain(self.pads.iter().map(|p| p.file.as_raw_fd())).chain(self.others.iter().map(|o| o.file.as_raw_fd())).map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }));
                 // SAFETY: fds is a valid array of its own length.
                 let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
                 if ready < 0 {
@@ -556,25 +732,37 @@ mod reader {
                     }
                     return;
                 }
-                if fds[0].revents != 0 {
+                if stop.load(Ordering::Relaxed) {
                     return;
                 }
-                // Back to front, so removing a pad leaves the indices before it alone.
-                for i in (0..self.pads.len()).rev() {
-                    let revents = fds[i + 2].revents;
-                    if revents == 0 {
-                        continue;
+                // Back to front, so removing a device leaves the indices before it alone.
+                let pads = self.pads.len();
+                for i in (0..self.others.len()).rev() {
+                    let revents = fds[i + 2 + pads].revents;
+                    let mut pressed = Vec::new();
+                    if revents != 0 && gone(revents, &mut self.others[i].file, &mut buf, |record| pressed.extend(mouse_button(record))) {
+                        self.others.remove(i);
                     }
-                    let gone = revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0
-                        || match self.pads[i].file.read(&mut buf) {
-                            Ok(got) => {
-                                buf[..got].as_chunks::<RECORD>().0.iter().for_each(|record| self.input(i, record, wish));
-                                false
-                            }
-                            Err(e) => !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
-                        };
+                    for button in pressed {
+                        clicked(button, &self.modifiers(), wish);
+                    }
+                }
+                for i in (0..pads).rev() {
+                    let revents = fds[i + 2].revents;
+                    let mut touched = Vec::new();
+                    let gone = revents != 0 && gone(revents, &mut self.pads[i].file, &mut buf, |record| touched.extend(decode(record)));
+                    touched.into_iter().for_each(|touched| self.input(i, touched, wish));
                     if gone {
                         self.pads.remove(i);
+                    }
+                }
+                if fds[0].revents != 0 {
+                    let _ = wake.read(&mut [0u8; 8]);
+                    let mouse = !lock(wish).mouse.is_empty();
+                    if mouse != self.mouse {
+                        self.mouse = mouse;
+                        self.others.clear();
+                        self.scan();
                     }
                 }
                 // After the pads: a node unplugged and plugged back is first let go of.
@@ -587,8 +775,21 @@ mod reader {
             }
         }
 
-        fn input(&mut self, i: usize, record: &[u8], wish: &Mutex<Wish>) {
-            let Some((touched, down)) = decode(record) else { return };
+        /// The modifiers held on any keyboard.
+        fn modifiers(&self) -> Modifiers {
+            let mut down = [0u8; KEYS];
+            for other in &self.others {
+                let mut keys = [0u8; KEYS];
+                // EVIOCGKEY(KEYS) = _IOC(_IOC_READ, 'E', 0x18, KEYS).
+                // SAFETY: the ioctl fills at most the KEYS bytes its number names.
+                if unsafe { libc::ioctl(other.file.as_raw_fd(), 0x8000_4518 | (KEYS as libc::c_ulong) << 16, keys.as_mut_ptr()) } >= 0 {
+                    down.iter_mut().zip(keys).for_each(|(all, one)| *all |= one);
+                }
+            }
+            modifiers(&down)
+        }
+
+        fn input(&mut self, i: usize, (touched, down): (u32, u32), wish: &Mutex<Wish>) {
             let pad = &mut self.pads[i];
             let before = pad.held;
             pad.held = before & !touched | down;
@@ -598,64 +799,91 @@ mod reader {
             }
         }
 
-        /// Opens the pads in /dev/input not open yet; the ones it may not open are blocked.
+        /// Opens the pads in /dev/input not open yet, and the mice and keyboards while a
+        /// mouse button is bound; the ones it may not open are blocked.
         fn scan(&mut self) {
             self.blocked.clear();
+            self.blocked_mice.clear();
             let Ok(dir) = std::fs::read_dir("/dev/input") else { return };
             for entry in dir.flatten() {
                 let Some(node) = entry.file_name().to_str().filter(|n| n.starts_with("event")).map(str::to_owned) else { continue };
-                if self.pads.iter().any(|p| p.node == node) {
+                if self.pads.iter().any(|p| p.node == node) || self.others.iter().any(|o| o.node == node) {
                     continue;
                 }
                 let sys = Path::new("/sys/class/input").join(&node).join("device");
                 let Ok(caps) = std::fs::read_to_string(sys.join("capabilities/key")) else { continue };
-                if !has_key(&caps, BTN_SOUTH) {
+                let pad = has_key(&caps, BTN_SOUTH);
+                let mouse = has_key(&caps, BTN_MIDDLE) || has_key(&caps, BTN_SIDE);
+                if !pad && !(self.mouse && (mouse || has_key(&caps, KEY_LEFTCTRL))) {
                     continue;
                 }
                 let name = std::fs::read_to_string(sys.join("name")).map_or_else(|_| node.clone(), |n| n.trim().to_owned());
                 match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(entry.path()) {
-                    Ok(file) => {
+                    Ok(file) if pad => {
                         quiet(&file);
                         self.pads.push(Pad { node, name, file, held: 0 });
                     }
-                    Err(e) if e.kind() == ErrorKind::PermissionDenied => self.blocked.push(name),
+                    Ok(file) => {
+                        if only_mouse_buttons(&file) {
+                            self.others.push(Other { node, mouse, file });
+                        }
+                    }
+                    Err(e) if e.kind() == ErrorKind::PermissionDenied && pad => self.blocked.push(name),
+                    Err(e) if e.kind() == ErrorKind::PermissionDenied && mouse => self.blocked_mice.push(name),
                     Err(_) => {}
                 }
+            }
+            if self.others.iter().any(|o| o.mouse) {
+                self.blocked_mice.clear();
             }
         }
 
         /// The app hears about the pads when the list changed.
         fn tell(&mut self) {
-            let names = |list: &mut Vec<String>| {
-                list.sort();
-                list.dedup();
-                std::mem::take(list)
-            };
-            let now = (names(&mut self.pads.iter().map(|p| p.name.clone()).collect()), names(&mut self.blocked.clone()));
+            let now = [self.pads.iter().map(|p| p.name.clone()).collect(), self.blocked.clone(), self.blocked_mice.clone()].map(|mut names: Vec<String>| {
+                names.sort();
+                names.dedup();
+                names
+            });
             if self.told.as_ref() != Some(&now) {
-                crate::send(crate::Event::Pad(Update::Status { connected: now.0.clone(), blocked: now.1.clone() }));
-                self.told = Some(now);
+                self.told = Some(now.clone());
+                let [connected, blocked, blocked_mice] = now;
+                crate::send(crate::Event::Pad(Update::Status { connected, blocked, blocked_mice }));
             }
         }
     }
 
-    /// Keeps the sticks, the analog triggers and the scan codes from this reader
-    /// (EVIOCSMASK): a moved stick does not wake the thread. Only the hat d-pad stays.
-    fn quiet(file: &File) {
+    /// Lets only `codes` of the events of one kind through to this reader (EVIOCSMASK), so
+    /// that nothing else wakes the thread. False on a kernel older than 4.4.
+    fn mask(file: &File, kind: u16, codes: &[u8]) -> bool {
         #[repr(C)]
         struct InputMask {
             kind: u32,
             codes_size: u32,
             codes_ptr: u64,
         }
+        let mask = InputMask { kind: kind.into(), codes_size: codes.len() as u32, codes_ptr: codes.as_ptr() as u64 };
+        // EVIOCSMASK = _IOW('E', 0x93, struct input_mask).
+        // SAFETY: the ioctl reads one input_mask and the bytes it points to, both alive here.
+        unsafe { libc::ioctl(file.as_raw_fd(), 0x4010_4593, &mask) == 0 }
+    }
+
+    /// Keeps the sticks, the analog triggers and the scan codes away: a moved stick does
+    /// not wake the thread. Only the hat d-pad stays.
+    fn quiet(file: &File) {
         let hats: u64 = 1 << ABS_HAT0X | 1 << ABS_HAT0Y;
-        for (kind, codes) in [(EV_ABS, Some(&hats)), (EV_MSC, None)] {
-            let mask = InputMask { kind: kind.into(), codes_size: if codes.is_some() { 8 } else { 0 }, codes_ptr: codes.map_or(0, |c| c as *const u64 as u64) };
-            // EVIOCSMASK = _IOW('E', 0x93, struct input_mask). An older kernel without it
-            // only wakes the thread more often.
-            // SAFETY: the ioctl reads one input_mask and the 8 bytes it points to, both alive here.
-            unsafe { libc::ioctl(file.as_raw_fd(), 0x4010_4593, &mask) };
+        mask(file, EV_ABS, &hats.to_ne_bytes());
+        mask(file, EV_MSC, &[]);
+    }
+
+    /// Keeps motion, the wheel and every key away, and so is a must: false leaves the
+    /// device unread.
+    fn only_mouse_buttons(file: &File) -> bool {
+        let mut buttons = [0u8; KEYS];
+        for code in BTN_MIDDLE..=BTN_BACK {
+            buttons[code as usize / 8] |= 1 << (code % 8);
         }
+        mask(file, EV_KEY, &buttons) && mask(file, EV_REL, &[]) && mask(file, EV_ABS, &[]) && mask(file, EV_MSC, &[])
     }
 
     /// An inotify watch on /dev/input: a node added or removed, or its owner and access
@@ -717,13 +945,50 @@ mod tests {
     }
 
     #[test]
+    fn a_mouse_press_is_read_with_the_modifiers_that_are_down() {
+        use crate::mouse::{BACK, FORWARD, MIDDLE};
+        let press = |code| mouse_button(&record(EV_KEY, code, 1));
+        assert_eq!([0x112, 0x113, 0x114, 0x115, 0x116].map(press), [MIDDLE, BACK, FORWARD, FORWARD, BACK].map(Some));
+        assert_eq!((press(0x110), press(0x111), press(30)), (None, None, None), "left, right, a key");
+        assert_eq!(mouse_button(&record(EV_KEY, BTN_MIDDLE, 0)), None, "let go");
+        let mut down = [0u8; KEYS];
+        assert_eq!(modifiers(&down), Modifiers::default());
+        (down[97 / 8], down[42 / 8]) = (1 << (97 % 8), 1 << (42 % 8));
+        assert_eq!(modifiers(&down), Modifiers { control: true, shift: true, ..Default::default() });
+    }
+
+    #[test]
+    fn a_mouse_chord_fires_only_exactly_and_once() {
+        let wish = Mutex::new(Wish { mouse: vec![(Action::CaptureRegion, "MouseBack".into()), (Action::CaptureWindow, "Ctrl+MouseBack".into())], ..Default::default() });
+        let ran = |modifiers: Modifiers| {
+            lock(&wish).last = None;
+            clicked("MouseBack", &modifiers, &wish);
+            lock(&wish).last.map(|(action, _)| action)
+        };
+        assert_eq!(ran(Modifiers::default()), Some(Action::CaptureRegion));
+        assert_eq!(ran(Modifiers { control: true, ..Default::default() }), Some(Action::CaptureWindow));
+        assert_eq!(ran(Modifiers { alt: true, ..Default::default() }), None);
+        clicked("MouseBack", &Modifiers::default(), &wish);
+        let first = lock(&wish).last;
+        clicked("MouseBack", &Modifiers::default(), &wish);
+        assert_eq!(lock(&wish).last, first, "a bouncing button runs it once");
+    }
+
+    #[test]
+    fn a_system_without_controllers_shows_the_mouse_buttons_alone() {
+        assert_eq!(readable("Home+RB, Ctrl+MouseBack", false), "Ctrl+MouseBack");
+        assert_eq!(readable("Home+RB, Ctrl+MouseBack", true), "Home+RB, Ctrl+MouseBack");
+        assert_eq!(readable("Home+RB", false), "");
+    }
+
+    #[test]
     fn chords_read_and_write_in_one_order() {
         assert_eq!(chord_text(chord("RB+Home")), "Home+RB");
         assert_eq!(chord_text(chord("Select + Start + Up")), "Select+Start+Up");
-        assert_eq!(parse_chord("A"), None, "one button");
+        assert_eq!(chord_text(chord("Share")), "Share", "one button");
         assert_eq!(parse_chord("Home+Turbo"), None);
         assert_eq!(parse_chord(""), None);
-        assert_eq!(parse_chord("Home+Home"), None, "still one button");
+        assert_eq!(chord_text(chord("Home+Home")), "Home");
     }
 
     #[test]
@@ -740,11 +1005,62 @@ mod tests {
     }
 
     #[test]
+    fn every_hotkey_action_takes_buttons_of_its_own() {
+        let names: std::collections::HashSet<_> = Action::HOTKEYS.iter().map(|&a| setting(a).unwrap_or_else(|| panic!("{}: no pad setting", a.id()))).collect();
+        assert_eq!(names.len(), Action::HOTKEYS.len());
+        assert_eq!((setting(Action::CaptureRegion), setting(Action::Quit)), (Some("gamepadRegion"), None));
+
+        let taken = [(Action::InstantReplay, chord("Home+RB"))];
+        let other = |text| overlap(&taken, Action::CaptureRegion, chord(text)).map(|(a, _)| a);
+        assert_eq!(other("Home+RB"), Some(Action::InstantReplay));
+        assert_eq!(other("Home+RB+A"), Some(Action::InstantReplay), "it would save a clip too");
+        assert_eq!(other("Home+A"), None);
+        assert_eq!(overlap(&[(Action::InstantReplay, chord("Home+RB+A"))], Action::CaptureRegion, chord("Home+RB")).map(|o| o.0), Some(Action::InstantReplay));
+        assert_eq!(overlap(&taken, Action::InstantReplay, chord("Home+RB+A")), None, "an alternative of the same action");
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[gpui::test]
+    fn the_one_recorder_takes_buttons_too(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-pad-recorder-{}", std::process::id()));
+        cx.update(|cx| crate::Shell::install_for_test(&dir.join("unisic.conf"), cx));
+        let cx = cx.add_empty_window();
+        let action = Action::CaptureRegion;
+        let listens = |cx: &App| cx.global::<crate::Shell>().hotkeys.recording.as_ref().map(|r| r.held.clone());
+        cx.update(|window, cx| {
+            // Nobody listens: a chord changes no row.
+            applied(Update::Recorded("Home+A".into()), cx);
+            assert_eq!(binding(action, cx), "");
+            crate::hotkeys::record(action, window, cx);
+            applied(Update::Held("Home".into()), cx);
+            assert_eq!(listens(cx).as_deref(), Some("Home"));
+            applied(Update::Recorded("Home+A".into()), cx);
+            assert_eq!((listens(cx), binding(action, cx).as_str()), (None, "Home+A"));
+            // Save clip's own buttons are not taken from it.
+            crate::hotkeys::record(action, window, cx);
+            applied(Update::Recorded("Home+RB".into()), cx);
+            assert_eq!(binding(action, cx), "Home+A");
+            // One button alone is a shortcut too, unless another action's chord holds it.
+            for one in ["Share", "Home"] {
+                crate::hotkeys::record(action, window, cx);
+                applied(Update::Recorded(one.into()), cx);
+                assert_eq!(binding(action, cx), "Home+A, Share");
+            }
+            remove(action, "Home+A", cx);
+            assert_eq!(binding(action, cx), "Share");
+            remove(action, "Share", cx);
+            assert_eq!(binding(action, cx), "");
+        });
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn listening_takes_the_most_buttons_held_together() {
         let (home, rb, a) = (button(0x13c), button(0x137), button(BTN_SOUTH));
         let mut peak = 0;
         assert_eq!(take(&mut peak, 0, a), None);
-        assert_eq!(take(&mut peak, a, 0), None, "one button pressed and let go");
+        assert_eq!(take(&mut peak, a, 0), Some(a), "one button pressed and let go");
+        assert_eq!(take(&mut peak, a, 0), None, "down since before the listening");
         assert_eq!(peak, 0);
         assert_eq!(take(&mut peak, 0, home), None);
         assert_eq!(take(&mut peak, home, home | rb), None);

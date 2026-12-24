@@ -30,7 +30,7 @@ actions!(
     ]
 );
 
-// The SVGs under assets/, embedded by build.rs and sorted by path.
+// The SVGs and PNGs under assets/, embedded by build.rs and sorted by path.
 static ASSETS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
 struct Assets;
@@ -62,6 +62,8 @@ struct Unisic {
     system_decoration: bool,
     // windowGlass as last asked of the platform.
     glass: gpui::WindowBackgroundAppearance,
+    // On the whole screen for the first run's tour, until it ends.
+    touring: bool,
     // What the last capture had this window do, to be undone as it was done.
     aside: Aside,
     // HeaderSearch's width, measured from the last frame: it gives way to the pills.
@@ -74,6 +76,10 @@ impl Unisic {
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.page != page {
             self.page = page;
+            // Clips copied into the folders while Unisic was open.
+            if matches!(page, Page::Clips | Page::History) {
+                page_record::adopt::look(cx);
+            }
             self.page_view = page.view(&self.history, cx);
             cx.notify();
         }
@@ -254,9 +260,9 @@ impl Unisic {
             .child(self.rail_item(Page::Settings, window, cx))
     }
 
-    /// `bare`: only the drag strip and the window buttons, laid over the Welcome tour,
-    /// which takes the rest of the title bar.
-    fn header(&mut self, frameless: bool, bare: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// `bare`: only the drag strip and the window buttons, laid over an open
+    /// dialog, which covers the title bar.
+    fn header(&mut self, bare: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let left = div()
             .flex()
             .items_center()
@@ -307,13 +313,14 @@ impl Unisic {
                     .when(pills.replay, |d| d.child(replay_pill()))
                     .children(unisic_shell::update::news(cx).map(update_button))
             })
-            .when(frameless, |d| {
+            .when(unisic_kit::chrome::own_buttons(window), |d| {
                 d.child(div().w(px(SPACING_S)))
-                    .child(
-                        window_button("minus", 14.)
-                            .on_click(|_, window, _| window.minimize_window()),
-                    )
-                    .child(window_button("window", 13.).on_click(|_, window, _| window.zoom_window()))
+                    // macOS cannot minimize a window it has over the whole screen.
+                    .when(!window.is_simple_fullscreen(), |d| d.child(window_button("minus", 14.).on_click(|_, window, _| window.minimize_window())))
+                    .child(window_button("window", 13.).on_click(|_, window, _| match unisic_kit::chrome::full_screen(window) {
+                        true => unisic_kit::chrome::leave_full_screen(window),
+                        false => window.zoom_window(),
+                    }))
                     .child(window_button("close", 14.).on_click(|_, window, cx| {
                         if may_close(cx) {
                             window.remove_window();
@@ -333,7 +340,7 @@ impl Unisic {
             .when(!bare, |d| d.border_b_1().border_color(alpha(ACCENT, 0.10)))
             .when(!bare && unisic_kit::theme::liquid(), |d| d.bg(rgb(PRIMARY)))
             .when(bare, |d| d.absolute().top_0().left_0().right_0().justify_end().occlude())
-            .when(unisic_kit::chrome::own_title(window), |d| {
+            .when(unisic_kit::chrome::own_title(window) && !unisic_kit::chrome::full_screen(window), |d| {
                 d.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, e: &gpui::MouseDownEvent, window, _| {
@@ -361,12 +368,13 @@ impl Unisic {
                 }
                 d.on_children_prepainted({
                     let width = self.search_width.clone();
-                    move |b, window, _| {
+                    move |b, window, cx| {
                         if let [all, left, right] = b[..] {
                             let side = f32::from(left.right() - all.left()).max(f32::from(all.right() - right.left())) + 12.;
                             let w = search_width(f32::from(all.size.width), side);
                             if width.replace(w) != w {
-                                window.refresh();
+                                // A refresh while drawing is ignored.
+                                window.defer(cx, |window, _| window.refresh());
                             }
                         }
                     }
@@ -587,10 +595,25 @@ impl Render for Unisic {
         }
         unisic_kit::chrome::follow_glass(window, &mut self.glass);
         let frameless = unisic_kit::chrome::frameless(window);
-        let resizable = frameless && !window.is_maximized();
+        if self.touring && !unisic_shell::dialogs::first_tour(cx) {
+            self.touring = false;
+            unisic_kit::chrome::leave_full_screen(window);
+        }
+        let full = unisic_kit::chrome::full_screen(window);
+        let resizable = frameless && !window.is_maximized() && !full;
+        let shutter = unisic_shell::dialogs::shutter(window, cx);
         let dialog = unisic_shell::dialogs::overlay(window, cx);
-        let strip = (unisic_kit::chrome::own_title(window) && unisic_shell::dialogs::welcome_open(cx)).then(|| self.header(frameless, true, window, cx));
-        let modal = dialog.is_some() || self.page_modal(cx);
+        let strip = (dialog.is_some() && (unisic_kit::chrome::own_title(window) || full)).then(|| {
+            // An id of its own: the header under the dialog has the same buttons, and with
+            // one id they share the click state and the covered one takes the click.
+            let strip = div().id("window-strip").absolute();
+            let strip = match unisic_shell::dialogs::card(window, cx) {
+                Some(card) => strip.top(card.top()).left(card.left()).w(card.size.width),
+                None => strip.top_0().left_0().right_0(),
+            };
+            strip.child(self.header(true, window, cx))
+        });
+        let modal = dialog.is_some() || shutter.is_some() || self.page_modal(cx);
         div()
             .id("unisic")
             .track_focus(&self.focus)
@@ -619,7 +642,10 @@ impl Render for Unisic {
             .on_action(|_: &ToggleShortcuts, _, cx| unisic_shell::dialogs::toggle_shortcuts(cx))
             // F11 (#154). Leaving full screen restores the state before it: the compositor
             // keeps that, where Qt's showNormal had to be told about a maximized window.
-            .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
+            .on_action(|_: &ToggleFullScreen, window, _| match window.is_simple_fullscreen() {
+                true => window.toggle_simple_fullscreen(),
+                false => window.toggle_fullscreen(),
+            })
             // The open router: files dragged over and dropped, or Ctrl+V that no text field
             // took. Off while a dialog owns the window: the editor would open behind it.
             .when(!modal, |d| {
@@ -661,7 +687,7 @@ impl Render for Unisic {
             .text_size(px(FONT_M))
             .line_height(relative(LINE_HEIGHT))
             .text_color(rgb(TEXT_PRIMARY))
-            .child(self.header(frameless, false, window, cx))
+            .child(self.header(false, window, cx))
             .child(
                 div()
                     .flex_1()
@@ -683,6 +709,10 @@ impl Render for Unisic {
             )
             .children(page_edit::open::drop_overlay(cx).filter(|_| !modal))
             .children(unisic_kit::feedback::toast_layer(window, cx))
+            .children(dialog)
+            .children(strip)
+            .children(shutter)
+            // Over the dialogs too, which take every press under them.
             .when(resizable, |d| {
                 d.children(
                     [
@@ -698,8 +728,6 @@ impl Render for Unisic {
                     .map(resize_zone),
                 )
             })
-            .children(dialog)
-            .children(strip)
     }
 }
 
@@ -939,15 +967,22 @@ fn open_window(start: Page, cx: &mut App) {
         return;
     }
     let history = cx.global::<Main>().history.clone();
-    let centered = Bounds::centered(None, size(px(1060.), px(700.)), cx);
+    let centered = Bounds::centered(None, unisic_kit::chrome::WINDOW, cx);
     // On a screen that is still there. A Wayland compositor takes only the size; the place
     // comes from `keep_window_place` where it runs.
     let place = cx.global::<Main>().place;
     let place = place.filter(|p| cx.displays().iter().any(|d| d.bounds().contains(&p.get_bounds().center())));
     let system_decoration = unisic_kit::settings::get(cx).use_system_decoration();
+    let touring = unisic_shell::dialogs::welcome(cx);
+    let bounds = match touring {
+        // Windows opens it so at once; elsewhere it is asked for below.
+        true if cfg!(windows) => WindowBounds::Fullscreen(centered),
+        true => WindowBounds::Windowed(centered),
+        false => place.unwrap_or(WindowBounds::Windowed(centered)),
+    };
     let window = cx.open_window(
         WindowOptions {
-            window_bounds: Some(place.unwrap_or(WindowBounds::Windowed(centered))),
+            window_bounds: Some(bounds),
             window_min_size: Some(size(px(880.), px(560.))),
             window_decorations: Some(unisic_kit::chrome::decorations(system_decoration)),
             window_background: unisic_kit::chrome::background(),
@@ -964,6 +999,11 @@ fn open_window(start: Page, cx: &mut App) {
         move |window, cx| {
             unisic_kit::settings::follow_system(window);
             window.on_window_should_close(cx, |_, cx| may_close(cx));
+            if touring && !cfg!(windows) {
+                // Its second frame, so it is on the screen by then: a Linux desktop takes it back
+                // to the place and the size it had there, and to a corner if it had none.
+                window.on_next_frame(|window, _| window.on_next_frame(|window, _| unisic_kit::chrome::enter_full_screen(window)));
+            }
             cx.new(|cx| {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
@@ -1031,6 +1071,7 @@ fn open_window(start: Page, cx: &mut App) {
                     press: None,
                     system_decoration,
                     glass: unisic_kit::chrome::background(),
+                    touring,
                     aside: Aside::Stays,
                     search_width: Rc::new(Cell::new(440.)),
                     _pills: pills,
@@ -1282,6 +1323,7 @@ fn main() {
             KeyBinding::new(cmd!("w"), HideWindow, None),
             KeyBinding::new(cmd!("q"), QuitApp, None),
             KeyBinding::new(cmd!("/"), ToggleShortcuts, None),
+            KeyBinding::new("f11", ToggleFullScreen, None),
         ]);
         kit::bind_text_keys(cx);
         cx.on_window_closed(|cx, closed| {
@@ -1341,6 +1383,7 @@ fn main() {
         page_history::follow(history.clone(), cx);
         page_record::session::set_history(history.clone(), cx);
         page_record::init(cx);
+        page_record::adopt::look(cx);
         cx.set_global(Main {
             history,
             window: None,

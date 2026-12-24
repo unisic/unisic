@@ -53,7 +53,8 @@ pub struct Monitor {
 pub enum Target {
     /// Every monitor at once.
     FullScreen,
-    /// The focused window, frame included; when that is ours, the topmost other one.
+    /// The focused window, frame included; when that is ours and `Show::own` is off, the
+    /// topmost other one.
     ActiveWindow,
     /// One monitor by its connector name, e.g. "DP-1"; on Windows its GDI device
     /// name, e.g. "\\.\DISPLAY1".
@@ -99,21 +100,13 @@ pub struct Show {
     /// The portal and Windows' GDI leave it out either way.
     pub cursor: bool,
     /// Our own windows. Only KWin leaves them out by itself, and does so without this;
-    /// every other backend takes what is on the screen.
+    /// every other backend takes what is on the screen. For `Target::ActiveWindow` it says
+    /// whether ours may be the one taken.
     pub own: bool,
 }
 
 pub fn capture_with(target: Target, show: Show) -> Result<Image, CaptureError> {
     platform::capture(&target, show)
-}
-
-/// Whether an active-window shot takes the window under ours while ours is the active one:
-/// KWin's script finds it, nothing else can. Blocks for a few D-Bus calls the first time.
-pub fn takes_window_under_ours() -> bool {
-    #[cfg(target_os = "linux")]
-    return linux::on_kwin();
-    #[cfg(not(target_os = "linux"))]
-    false
 }
 
 /// Has KWin put our window titled `caption` back where it was each time it is hidden and
@@ -148,16 +141,21 @@ pub fn keep_window_above(caption: &str, on: bool) -> Result<(), String> {
 
 /// The active window's frame, x, y, width and height in the desktop pixels
 /// `capture_monitors` reports a monitor's geometry in. KWin (a KWin script, blocks for
-/// up to two seconds) and Windows can say; None anywhere else.
-pub fn active_window() -> Option<[i32; 4]> {
-    #[cfg(target_os = "linux")]
-    return linux::active_window();
+/// up to two seconds), Windows and macOS can say; None anywhere else. Without `own`,
+/// Windows and macOS give the topmost other window when that is ours.
+pub fn active_window(own: bool) -> Option<[i32; 4]> {
     #[cfg(windows)]
-    return windows::active_window();
+    return windows::active_window(own);
     #[cfg(target_os = "macos")]
-    return macos::active_window();
-    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
-    None
+    return macos::active_window(own);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = own;
+        #[cfg(target_os = "linux")]
+        return linux::active_window();
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
 }
 
 /// The window in front when a capture begins, for %window% and %process% in its file name.
@@ -168,18 +166,21 @@ pub struct Focused {
     pub process: String,
 }
 
-/// The window in front now and its program, unless it is one of ours. KWin (a KWin
+/// The window in front now and its program; one of ours counts only with `own`. KWin (a KWin
 /// script, blocks for up to two seconds), an X11 session and Windows can say; None
 /// anywhere else (GNOME and wlroots on Wayland keep it to themselves).
-pub fn focused_app() -> Option<Focused> {
+pub fn focused_app(own: bool) -> Option<Focused> {
     #[cfg(target_os = "linux")]
-    return linux::focused_app();
+    return linux::focused_app(own);
     #[cfg(windows)]
-    return windows::focused_app();
+    return windows::focused_app(own);
     #[cfg(target_os = "macos")]
-    return macos::focused_app();
+    return macos::focused_app(own);
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
-    None
+    {
+        let _ = own;
+        None
+    }
 }
 
 /// AppContext's windowCrop: the part of a window's rect on the monitor showing most of it

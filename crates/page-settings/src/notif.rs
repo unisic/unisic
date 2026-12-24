@@ -145,7 +145,7 @@ fn file_line(width: f32, window: &Window) -> Div {
 /// Welcome tour's card step each hold one.
 pub struct NotifPreview {
     drag: Option<Drag>,
-    width: f32,
+    pub(crate) width: f32,
     // The buttons a reorder moved, each drawn this far from its slot and easing to it:
     // at most one per action.
     slides: Vec<(&'static str, Tween, Tween)>,
@@ -327,7 +327,9 @@ impl NotifPreview {
     fn preview(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let s = settings::get(cx);
         let (style, position) = (s.capture_popup_style(), s.capture_popup_position());
-        let (w, h) = card_size(&style);
+        let outer = card_size(&style);
+        // Inside the card's border.
+        let (w, h) = (outer.0 - 2., outer.1 - 2.);
         let glyph = settings::click_glyph(cx);
         let row = |this: &Self, avail: f32, max: f32, spacing: f32, cx: &mut Context<Self>| {
             let size = button_size(avail, max, spacing);
@@ -378,6 +380,7 @@ impl NotifPreview {
                     .child(row(self, w - 20. - 132., 28., 2., cx)),
             ),
         };
+        let (w, h) = outer;
         let x = if position.contains("left") {
             INSET
         } else if position.contains("right") {

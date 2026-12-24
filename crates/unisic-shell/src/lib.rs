@@ -20,8 +20,11 @@ pub mod hotkeys;
 pub mod instance;
 pub mod keys;
 pub mod logview;
+pub mod migrate;
+mod mouse;
 pub mod notes;
 pub mod notify;
+mod opening;
 pub mod sound;
 pub mod replace;
 mod store;
@@ -317,6 +320,14 @@ pub struct Shell {
     /// The ScreenCast portal answers, asked when the Welcome tour opens.
     recording_available: bool,
     step: usize,
+    /// The tour's opening, while it plays.
+    opening: Option<opening::Opening>,
+    /// What the tour's import from another app came to, and whether it went wrong.
+    imported: Option<welcome::Imported>,
+    /// One of the tour's imports is under way.
+    importing: bool,
+    /// The other apps whose settings are on this computer, for the tour's first step.
+    importable: Vec<&'static str>,
     dialog_focus: gpui::FocusHandle,
     /// The screen the last `Action::CaptureMonitor` is for; the handler takes it.
     pub picked_monitor: Option<String>,
@@ -368,6 +379,10 @@ impl Shell {
             system_check_seen,
             recording_available: true,
             step,
+            opening: None,
+            imported: None,
+            importing: false,
+            importable: if dialog == Some(dialogs::Dialog::Welcome) { migrate::found() } else { Vec::new() },
             dialog_focus: cx.focus_handle(),
             picked_monitor: None,
             next_delay_ms: None,
@@ -523,7 +538,6 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
         None => {}
     }
     hotkeys::observe_recording(cx);
-    gamepad::observe_recording(cx);
     gamepad::sync(cx);
     cx.spawn(async move |cx| {
         while let Ok(event) = events().1.recv().await {

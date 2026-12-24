@@ -190,7 +190,7 @@ impl Render for EditPage {
         // `search`: the Settings row "set one" looks for.
         let open = |id: &'static str, art: fn(f32) -> Div, title, sub: &'static str, hotkey: &str, search| {
             let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, hotkey_search: search, sub_lines: 1, enabled: true };
-            source_tile(id, t, art, card_w, compact)
+            source_tile(id, t, art, card_w, compact, window)
         };
 
         let now = label::Zoned::now();

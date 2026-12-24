@@ -44,8 +44,10 @@ pub struct Recording {
     pub action: Action,
     /// Keyboard focus sits here while it listens; losing it ends the recording.
     pub focus: FocusHandle,
-    /// The modifiers held so far, "Meta+Shift".
+    /// The modifiers or controller buttons held so far, "Meta+Shift".
     pub held: String,
+    /// `held` are a controller's.
+    pad: bool,
     _blur: gpui::Subscription,
 }
 
@@ -79,6 +81,10 @@ pub struct Hotkeys {
 enum Cmd {
     /// Bind exactly these chords (the user's edit), "" unbinds.
     Set(Action, String),
+    /// Several sets follow: KGlobalAccel, which takes them one by one, first lets go of
+    /// the chords these actions lose, so one can move between two of ours.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Free(Vec<(Action, String)>),
     /// The portal lost our session: Some is that session's Closed signal, None a new
     /// portal process on the bus.
     Rebind(Option<String>),
@@ -200,6 +206,7 @@ impl Hotkeys {
         win32::relay_print(recording.is_some());
         #[cfg(target_os = "macos")]
         carbon::listening(recording.is_some());
+        crate::gamepad::LISTENING.store(recording.is_some(), std::sync::atomic::Ordering::Relaxed);
         self.recording = recording;
     }
 }
@@ -232,16 +239,25 @@ pub(crate) fn sync(cx: &mut App) {
     let hotkeys = &mut cx.global_mut::<crate::Shell>().hotkeys;
     // Against what was asked, not the desktop's answer: a refused stop is not pushed again
     // on every settings change.
+    let mut changed = Vec::new();
     if hotkeys.stop != stop {
-        hotkeys.set(Action::StopRecording, stop.clone());
+        changed.push((Action::StopRecording, stop.clone()));
         hotkeys.stop = stop;
     }
     let hotkeys = &cx.global::<crate::Shell>().hotkeys;
     for action in Action::HOTKEYS {
         let wished = action.setting().map(|name| settings::text(cx, name)).unwrap_or_default();
         if hotkeys.binding(action) != wished && hotkeys.refused.get(&action) != Some(&wished) {
-            hotkeys.set(action, wished);
+            changed.push((action, wished));
         }
+    }
+    if changed.len() > 1
+        && let Some(tx) = &hotkeys.tx
+    {
+        let _ = tx.send(Cmd::Free(changed.clone()));
+    }
+    for (action, wished) in changed {
+        hotkeys.set(action, wished);
     }
 }
 
@@ -308,6 +324,7 @@ pub fn without(list: &str, index: usize) -> String {
 /// it was.
 pub(crate) fn observe_recording(cx: &mut App) {
     cx.intercept_keystrokes(|event, window, cx| {
+        let keys_shown = crate::binder::keys_shown(cx);
         let hotkeys = &mut cx.global_mut::<crate::Shell>().hotkeys;
         if hotkeys.recording.is_none() {
             return;
@@ -315,7 +332,7 @@ pub(crate) fn observe_recording(cx: &mut App) {
         let key = event.keystroke.key.as_str();
         let plain = !event.keystroke.modifiers.modified();
         if !(plain && matches!(key, "escape" | "backspace" | "delete")) {
-            let Some(chord) = keys::from_keystroke(&event.keystroke, event.scan_code) else {
+            let Some(chord) = keys::from_keystroke(&event.keystroke, event.scan_code).filter(|_| keys_shown) else {
                 // A key that cannot be bound: keep listening, like the original.
                 return cx.stop_propagation();
             };
@@ -337,10 +354,15 @@ pub fn record(action: Action, window: &mut gpui::Window, cx: &mut App) {
         window.focus(&focus, cx);
         // UShortcutRecorder's onActiveFocusChanged: a click elsewhere ends it.
         let _blur = window.on_focus_out(&focus, cx, |_, window, cx| {
+            // A controller's Home button often raises another window (Steam, the desktop's
+            // overlay) in the middle of its chord.
+            if !window.is_window_active() && cx.global::<crate::Shell>().hotkeys.recording.as_ref().is_some_and(|r| r.pad) {
+                return;
+            }
             cx.global_mut::<crate::Shell>().hotkeys.listen(None);
             window.refresh();
         });
-        Recording { action, focus, held: String::new(), _blur }
+        Recording { action, focus, held: String::new(), pad: false, _blur }
     });
     cx.global_mut::<crate::Shell>().hotkeys.listen(recording);
     window.refresh();
@@ -349,9 +371,75 @@ pub fn record(action: Action, window: &mut gpui::Window, cx: &mut App) {
 /// The listening recorder's label follows the modifiers as they go down and up.
 pub fn modifiers_changed(modifiers: &gpui::Modifiers, window: &mut gpui::Window, cx: &mut App) {
     if let Some(recording) = &mut cx.global_mut::<crate::Shell>().hotkeys.recording {
-        recording.held = keys::held(modifiers);
+        (recording.held, recording.pad) = (keys::held(modifiers), false);
         window.refresh();
     }
+}
+
+/// The buttons held on a controller while a recorder listens. All let go in another
+/// window, without a chord, end it like a click elsewhere.
+pub(crate) fn pad_held(held: String, cx: &mut App) {
+    let away = held.is_empty() && cx.active_window().is_none();
+    let hotkeys = &mut cx.global_mut::<crate::Shell>().hotkeys;
+    let Some(recording) = &mut hotkeys.recording else { return };
+    (recording.pad, recording.held) = (!held.is_empty(), held);
+    if away {
+        hotkeys.listen(None);
+    }
+}
+
+/// A controller or mouse chord was heard: the recorder ends, and its row is the one to
+/// take it.
+pub(crate) fn recorded_elsewhere(cx: &mut App) -> Option<Action> {
+    let hotkeys = &mut cx.global_mut::<crate::Shell>().hotkeys;
+    let action = hotkeys.recording.as_ref()?.action;
+    hotkeys.listen(None);
+    Some(action)
+}
+
+/// `action`'s shortcuts and their recorder: the keys, then the controller and mouse buttons.
+/// `name` describes the chips and the recorder to a screen reader.
+pub fn shortcuts(id: impl Into<gpui::ElementId>, action: Action, name: String, cx: &App) -> gpui::Stateful<gpui::Div> {
+    use gpui::{InteractiveElement, ParentElement, Styled, prelude::FluentBuilder};
+    let hotkeys = cx.try_global::<crate::Shell>().map(|s| &s.hotkeys);
+    let keys = hotkeys.filter(|_| crate::binder::keys_shown(cx)).map_or("", |h| h.binding(action));
+    let recording = hotkeys.and_then(|h| h.recording.as_ref()).filter(|r| r.action == action);
+    let split = |list: &str| list.split(", ").filter(|k| !k.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let (keys, buttons) = (split(keys), split(&crate::gamepad::binding(action, cx)));
+    let chips = keys.iter().map(|k| (false, k.clone().into())).chain(buttons.iter().map(|b| (!crate::mouse::is_chord(b), crate::mouse::label(b).into()))).collect();
+    let count = keys.len();
+    unisic_kit::kit::shortcut_list(
+        id,
+        chips,
+        name,
+        recording.map(|r| (&r.focus, r.held.as_str())),
+        move |window, cx| record(action, window, cx),
+        move |&i, _, cx| {
+            if i >= count {
+                return crate::gamepad::remove(action, &buttons[i - count], cx);
+            }
+            let hotkeys = &cx.global::<crate::Shell>().hotkeys;
+            hotkeys.set(action, without(hotkeys.binding(action), i));
+        },
+    )
+    .on_modifiers_changed(|e, window, cx| modifiers_changed(&e.modifiers, window, cx))
+    // Wherever the pointer is, and before a scroll view takes the wheel click.
+    .when(recording.is_some(), |d| {
+        d.child(
+            gpui::canvas(
+                |_, _, _| {},
+                |_, _, window, _| {
+                    window.on_mouse_event(|e: &gpui::MouseDownEvent, phase, window, cx| {
+                        if phase == gpui::DispatchPhase::Capture {
+                            crate::mouse::record(e, window, cx);
+                        }
+                    })
+                },
+            )
+            .absolute()
+            .size_0(),
+        )
+    })
 }
 
 /// UNISIC_GPUI_HOTKEY_RECORD="capture-region=super-shift-f9": starts that row's recorder and
@@ -665,7 +753,7 @@ mod win32 {
                                 needed |= on != listening;
                                 listening = on;
                             }
-                            Cmd::Pressed(..) | Cmd::Rebind(_) => {}
+                            Cmd::Pressed(..) | Cmd::Rebind(_) | Cmd::Free(_) => {}
                         },
                         WM_QUIT => break 'serve,
                         _ => {}
@@ -971,6 +1059,19 @@ mod linux {
         send(Event::Hotkeys(Update::Bound { action, keys: keys::format(&active), conflict }));
     }
 
+    /// Takes from an action the chords `list` leaves out. Says nothing to the shell: the
+    /// set that follows reports what the action ends with.
+    fn kga_free(bus: &Connection, action: Action, list: &str) {
+        let wished = keys::expand_shift_digits(&keys::parse(list));
+        let held: Vec<i32> = kga_keys(bus, "shortcut", &(id(action),)).unwrap_or_default().into_iter().filter(|&k| k != 0).collect();
+        let kept: Vec<i32> = held.iter().copied().filter(|k| wished.contains(k)).collect();
+        if kept.len() < held.len()
+            && let Err(e) = kga_keys(bus, "setShortcut", &(id(action), &kept, SET_PRESENT_NO_AUTOLOADING))
+        {
+            eprintln!("unisic-gpui: hotkeys: free {}: {e}", action.id());
+        }
+    }
+
     fn kglobalaccel(bus: &Connection, stored: HashMap<Action, String>, commands: Receiver<Cmd>) {
         // Listen first: a press between registering and listening would be lost.
         let signals = MatchRule::builder().msg_type(Type::Signal).sender("org.kde.kglobalaccel").map(|b| b.build());
@@ -1030,6 +1131,7 @@ mod linux {
         for command in commands {
             match command {
                 Cmd::Set(action, list) => kga_set(bus, action, &list),
+                Cmd::Free(changed) => changed.iter().for_each(|(action, list)| kga_free(bus, *action, list)),
                 Cmd::Listening(on) => kga_listening(bus, on),
                 Cmd::Rebind(_) | Cmd::Pressed(..) => {}
             }
@@ -1377,7 +1479,7 @@ mod linux {
                             send(Event::Hotkeys(Update::Bound { action, keys: list, conflict: None }));
                         }
                     }
-                    Cmd::Listening(_) | Cmd::Pressed(..) => {}
+                    Cmd::Listening(_) | Cmd::Pressed(..) | Cmd::Free(_) => {}
                     Cmd::Rebind(closed) => {
                         let ours = session.as_ref().map(|s| s.as_str().to_owned());
                         if closed.is_none() {
@@ -1587,7 +1689,7 @@ mod linux {
                                 send(Event::Run(crate::instance::Run::hotkey(action)));
                             }
                         }
-                        Cmd::Rebind(_) => {}
+                        Cmd::Rebind(_) | Cmd::Free(_) => {}
                     }
                 }
             }

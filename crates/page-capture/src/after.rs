@@ -333,6 +333,13 @@ pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
     }
 }
 
+fn copy_done(copied: Result<Option<Vec<u8>>, String>, cx: &mut gpui::App) {
+    match copied {
+        Ok(png) => copy_fallback(png, cx),
+        Err(e) => show_toast(cx, e, true),
+    }
+}
+
 /// finishCapture: runs the steps that are switched on, each saying what went wrong in a
 /// toast. `task` is the capture action a hotkey started, whose task preset applies. The
 /// capture joins `history` whether it was saved or not. `inhibited`: the desktop held
@@ -362,10 +369,11 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         let (image, shared) = (image.clone(), shared.clone());
         cx.background_spawn(async move { encode_once(&image, &shared).ok() })
     };
+    let made = history.update(cx, |_, cx| crate::card::make_ready(&image, &options, cx));
     // One name per capture: the save and the upload must agree.
     let stem = template::expand(&options.template, options.counter, &Zoned::now());
     let name = format!("{stem}.{}", template::extension_for(&options.format));
-    let copy = options.copy.then(|| {
+    let mut copy = options.copy.then(|| {
         let (image, shared) = (image.clone(), shared.clone());
         cx.background_spawn(async move { copy_shared(&image, &shared) })
     });
@@ -387,28 +395,29 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         let image = image.clone();
         cx.background_spawn(async move { save_step(&image, &saving, &stem, chosen.flatten().as_deref(), &shared) }).await
     };
-    let png = match copy {
-        Some(copy) => copy.await.map_err(|e| (e, true)),
-        None => Ok(None),
+    // An upload may put its link on the clipboard, which has to land after the picture.
+    let first = match copy.take_if(|_| options.upload) {
+        Some(copy) => Some(copy.await),
+        None => None,
     };
     history.update(cx, |list, cx| {
         let file = Some(entry.file.clone()).filter(|f| !f.as_os_str().is_empty());
         let capture = Capture { image, file, entry: Some(entry.clone()), name };
-        for (text, important) in said.into_iter().chain(png.as_ref().err().cloned()) {
+        for (text, important) in said {
             show_toast(cx, text, important);
         }
         if let Some(path) = capture.file.as_ref().filter(|_| options.open_after_save) {
             cx.open_with_system(path);
         }
+        if let Some(copied) = first {
+            copy_done(copied, cx);
+        }
         list.insert(0, entry);
         unisic_history::cap(list);
         cx.notify();
         page_settings::stats_changed(cx);
-        if let Ok(png) = png {
-            copy_fallback(png, cx);
-        }
         crate::action::run(capture.file.as_deref(), Some(capture.image.clone()), cx);
-        present(capture.clone(), cx.entity(), &options, inhibited, cx);
+        present(capture.clone(), cx.entity(), &options, inhibited, made, cx);
         if options.upload {
             let trash = capture.file.is_some();
             crate::upload::start(crate::upload::Send { server: options.server.clone(), trash, ..capture.send() }, cx);
@@ -420,6 +429,11 @@ pub async fn finish(image: Image, history: &Entity<Vec<Entry>>, task: Option<Act
         }
         unisic_shell::forceblur::warn(cx);
     });
+    // After the card, which has no need to wait for the clipboard.
+    if let Some(copy) = copy {
+        let copied = copy.await;
+        history.update(cx, |_, cx| copy_done(copied, cx));
+    }
     if let Some(png) = last.await {
         history.update(cx, |_, cx| cx.set_global(LastCapture(png)));
     }
@@ -465,10 +479,11 @@ pub(crate) fn shown_as(notifications: bool, card: bool, muted: bool) -> Option<b
 }
 
 /// Shows `capture` as `shown_as` decides, for a capture and a finished recording alike.
-pub fn present(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, inhibited: bool, cx: &mut App) {
+/// `made`: what `card::make_ready` has begun for it.
+pub fn present(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, inhibited: bool, made: Option<gpui::Task<crate::card::Ready>>, cx: &mut App) {
     let flag = |name| unisic_kit::settings::flag(cx, name);
     match shown_as(flag("showNotifications"), options.popup, inhibited && flag("muteOnFullscreen")) {
-        Some(true) => crate::card::show(capture, history, options, cx),
+        Some(true) => crate::card::show(capture, history, options, made, cx),
         Some(false) => crate::card::notify(capture, history, options, cx),
         None => {}
     }

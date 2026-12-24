@@ -22,8 +22,9 @@ pub const CLIENT_ID: &str = match option_env!("UNISIC_DISCORD_CLIENT_ID") {
 
 /// The button under the presence.
 const SITE: &str = "https://unisic.app";
-/// Discord shows a picture from a URL as well as an uploaded asset.
-const LOGO: &str = "https://unisic.app/apple-icon.png";
+/// Discord shows a picture from a URL as well as an uploaded asset, but never a local file.
+/// It keeps its first copy of a URL, so each version asks under its own.
+const LOGO: &str = concat!("https://unisic.app/apple-icon.png?v=", env!("CARGO_PKG_VERSION"));
 /// A wanted presence is sent again this often: it comes back after Discord restarts, and
 /// shows once Discord starts.
 const AGAIN: Duration = Duration::from_secs(60);

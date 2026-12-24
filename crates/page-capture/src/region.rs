@@ -80,9 +80,9 @@ struct Session {
 /// the active one (OverlayController::begin).
 static ACTIVE_WINDOW: std::sync::Mutex<Option<std::sync::mpsc::Receiver<Option<[i32; 4]>>>> = std::sync::Mutex::new(None);
 
-fn ask_active_window() {
+fn ask_active_window(own: bool) {
     let (answer, asked) = std::sync::mpsc::channel();
-    std::thread::spawn(move || answer.send(unisic_capture::active_window()));
+    std::thread::spawn(move || answer.send(unisic_capture::active_window(own)));
     if let Ok(mut slot) = ACTIVE_WINDOW.lock() {
         *slot = Some(asked);
     }
@@ -704,13 +704,13 @@ struct Overlay {
     pointer: Option<(f32, f32)>,
     /// Scrolled out past the loupe's smallest zoom; a scroll up brings it back.
     loupe_hidden: bool,
-    /// The pointer is on the badge's sound switches: no loupe and no window to pick there.
-    over_badge: bool,
+    /// Where the bars that take the pointer are, from the last paint.
+    bars: toolbar::Bars,
 }
 
 impl Overlay {
     fn new(session: Entity<Session>, index: usize, focus: FocusHandle) -> Self {
-        Overlay { session, index, focus, hover: Hit::Outside, over: None, scale: (1., 1.), layer: Default::default(), live_layer: Default::default(), pointer: None, loupe_hidden: false, over_badge: false }
+        Overlay { session, index, focus, hover: Hit::Outside, over: None, scale: (1., 1.), layer: Default::default(), live_layer: Default::default(), pointer: None, loupe_hidden: false, bars: Default::default() }
     }
 
     fn at(&self, p: Point<gpui::Pixels>) -> (f64, f64) {
@@ -721,10 +721,17 @@ impl Overlay {
         REACH * self.scale.0
     }
 
+    /// The pointer is on the toolbar, its color popup or the badge's sound switches: no loupe
+    /// and no window to pick there. A drag goes on over them.
+    fn over_bar(&self, cx: &App) -> bool {
+        let dragging = || self.session.read(cx).screens[self.index].selection.dragging();
+        self.pointer.is_some_and(|(x, y)| self.bars.borrow().iter().any(|b| b.contains(&point(px(x), px(y))))) && !dragging()
+    }
+
     /// loupeActive: switched on, no drawing tool armed and the pointer on this screen.
     /// Hidden by the wheel it is still active, so the wheel can bring it back.
     fn loupe_active(&self, cx: &App) -> bool {
-        self.pointer.is_some() && !self.over_badge && settings::flag(cx, "pixelLoupe") && !self.session.read(cx).drawing_tool()
+        self.pointer.is_some() && !self.over_bar(cx) && settings::flag(cx, "pixelLoupe") && !self.session.read(cx).drawing_tool()
     }
 
     /// The colour C copies: the pixel in the middle of the loupe, while it shows.
@@ -736,12 +743,13 @@ impl Overlay {
 
     fn track(&mut self, p: Point<gpui::Pixels>, cx: &mut Context<Self>) {
         self.session.update(cx, |s, cx| s.draw_here(self.index, cx));
+        let over_bar = self.over_bar(cx);
         let was = self.pointer.replace((f32::from(p.x), f32::from(p.y)));
         // The window a click would pick is drawn: a redraw when the pointer reaches another.
         let selection = &self.session.read(cx).screens[self.index].selection;
         let window_at = |at: Option<(f32, f32)>| at.and_then(|(x, y)| selection.window_at(self.at(point(px(x), px(y)))));
         let other_window = !selection.exists() && window_at(was) != window_at(self.pointer);
-        if was.is_none() || other_window || (!self.loupe_hidden && self.loupe_active(cx)) {
+        if was.is_none() || other_window || over_bar != self.over_bar(cx) || (!self.loupe_hidden && self.loupe_active(cx)) {
             cx.notify();
         }
     }
@@ -889,7 +897,7 @@ impl Render for Overlay {
             .then(|| [r.left as f32 / sx, r.top as f32 / sy, r.right as f32 / sx, r.bottom as f32 / sy]);
         let outline = session.outline(self.index).map(|[l, t, r, b]| [l as f32 / sx, t as f32 / sy, r as f32 / sx, b as f32 / sy]);
         // With nothing selected, the window a click would pick shows as if it were.
-        let picks = self.pointer.filter(|_| !self.over_badge && !selection.exists() && !selection.dragging()).and_then(|(x, y)| selection.window_at((f64::from(x * sx), f64::from(y * sy))));
+        let picks = self.pointer.filter(|_| !self.over_bar(cx) && !selection.exists() && !selection.dragging()).and_then(|(x, y)| selection.window_at((f64::from(x * sx), f64::from(y * sy))));
         let painted = outline.or(shown).or(picks.map(|w| [w.left as f32 / sx, w.top as f32 / sy, w.right as f32 / sx, w.bottom as f32 / sy]));
         let r = picks.unwrap_or(r);
         // A span has its size and its bar on one screen, and no handles.
@@ -938,15 +946,10 @@ impl Render for Overlay {
         let sound = toolbar::sound(purpose, cx);
         let badge = {
             let session = self.session.clone();
-            toolbar::badge(purpose, sound, move |a, _, cx| session.update(cx, |s, cx| s.act(a, cx)))
+            toolbar::badge(purpose, sound, &self.bars, move |a, _, cx| session.update(cx, |s, cx| s.act(a, cx)))
         };
         let sound = sound.is_some();
-        let badge = badge.when(sound, |d| {
-            d.on_hover(cx.listener(|this, over: &bool, _, cx| {
-                this.over_badge = *over;
-                cx.notify();
-            }))
-        });
+        let bars = self.bars.clone();
         let this = cx.entity();
         div()
             .id("region-overlay")
@@ -965,6 +968,8 @@ impl Render for Overlay {
                 canvas(
                     |_, _, _| {},
                     move |bounds, _, window, cx| {
+                        // Painted before the bars, which each put themselves back.
+                        bars.borrow_mut().clear();
                         let _ = window.paint_image(bounds, bounds, Default::default(), image.clone(), 0, false);
                         if let Some((area, layer, live)) = layer {
                             for ([l, t, r, b], layer) in [(area, layer)].into_iter().chain(live) {

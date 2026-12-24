@@ -104,7 +104,6 @@ pub const DETAILS: &[(&str, &str, &str)] = &[
     ("ScreenCast portal", "Probed at startup by reading the version property of org.freedesktop.portal.ScreenCast. The backend is what asks for permission and opens the PipeWire stream; a running pipewire daemon does not imply one. KDE, GNOME, wlroots and COSMIC have it - the -xapp backend (Cinnamon, MATE, XFCE) and -lxqt do not.", ""),
     ("Direct screen capture", "On an X11 session (xcb platform) the frames come from XShm, on Windows from DXGI Desktop Duplication, so recording works without any ScreenCast portal backend - which is also how Cinnamon, MATE and XFCE on Xorg record. Recording a single window still needs the portal's window picker, so it stays unavailable on X11; on Windows it records the area of the window in front.", ""),
     ("Video preview", "Needs FFmpeg on the PATH.", ""),
-    ("Use a game controller", "Buttons carry their Xbox names: Home is the Xbox, PS or Home button, Select and Start the two small buttons in the middle, LB and RB the shoulder buttons, LT and RT the triggers where the controller reports them as buttons. Unisic only listens, so the game still gets every press. Steam may use Home for its own menu while it runs; pick another chord then, such as Select+RB.", ""),
 ];
 
 /// The explanation of the row labelled `label`, empty when it has none.

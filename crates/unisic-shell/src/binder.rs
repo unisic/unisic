@@ -843,6 +843,11 @@ pub fn unavailable(cx: &App) -> bool {
     cx.has_global::<Shell>() && !available(cx)
 }
 
+/// HotkeyRow's visible: App.hotkeysAvailable || App.desktopShortcutsAuto.
+pub fn keys_shown(cx: &App) -> bool {
+    !unavailable(cx) || auto(cx)
+}
+
 fn install_message(desktop: &str, r: &Outcome) -> String {
     let mut msg = arg(&trn("Added %n shortcut(s) to %1", r.written as i64), &[&desktop]);
     if !r.skipped.is_empty() {
@@ -1005,7 +1010,10 @@ pub fn head(cx: &App) -> Div {
     // One card like the action rows under it: what binds the keys and what an edit does
     // on the left, the button beside them rather than floating between the two.
     let tile = div().size(px(32.)).flex_none().flex().items_center().justify_center().rounded(px(RADIUS_S)).bg(ACCENT_14).child(icon("line-keyboard", 18.));
-    let text = div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(small(how, TEXT_SECONDARY)).child(small(after, TEXT_TERTIARY));
+    let text = div().flex_1().min_w_0().flex().flex_col().gap(px(4.)).child(small(how, TEXT_SECONDARY)).child(small(after, TEXT_TERTIARY)).when(crate::gamepad::SUPPORTED, |d| {
+        d.child(small(tr("A game controller works too: add a shortcut and press one of its buttons, or hold several together."), TEXT_TERTIARY))
+    })
+    .child(small(tr("The wheel click and the side buttons of a mouse work too, alone or with Ctrl, Alt, Shift or Meta. The app under the pointer still gets the click."), TEXT_TERTIARY));
     div()
         .w_full()
         .p(px(SPACING_M))

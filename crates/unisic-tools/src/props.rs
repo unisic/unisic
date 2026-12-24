@@ -42,6 +42,10 @@ pub enum Action {
     /// The popup's Done, and a press outside it or Escape.
     PickerDone,
     PickerClose,
+    /// How opaque lines are, in percent.
+    Opacity(f32),
+    /// How opaque the fill is, in percent; asking for one turns the fill on.
+    FillOpacity(f32),
     Width(f32),
     SpotRound(bool),
     SpotBlur(bool),
@@ -93,6 +97,8 @@ const WIDTH_LABELS: [&str; 14] =
 /// UValueCombo's step marker sizes.
 const DIMS: [f32; 6] = [0., 25., 40., 59., 75., 90.];
 const DIM_LABELS: [&str; 6] = ["0%", "25%", "40%", "59%", "75%", "90%"];
+const OPACITIES: [f32; 5] = [10., 25., 50., 75., 100.];
+const OPACITY_LABELS: [&str; 5] = ["10%", "25%", "50%", "75%", "100%"];
 /// Light first: at 2 and 3 small text still reads, from 4 it does not. 12 is the original's.
 const SOFTS: [f32; 6] = [2., 3., 4., 6., 8., 12.];
 const SOFT_LABELS: [&str; 6] = ["2", "3", "4", "6", "8", "12"];
@@ -207,6 +213,7 @@ pub enum Cell {
     StickerMore,
     HighlightMode,
     Color,
+    Opacity,
     WidthSlider,
     ArrowSegments,
     PillStroke,
@@ -234,6 +241,8 @@ pub fn cell_list(props: &[Prop], variant: Variant, mode: HighlightMode) -> Vec<C
         (Cell::StickerMore, has(Prop::Sticker)),
         (Cell::HighlightMode, has(Prop::HighlightMode)),
         (Cell::Color, has(Prop::Stroke)),
+        // The highlighter's ink blends with the picture instead.
+        (Cell::Opacity, has(Prop::Stroke) && !has(Prop::HighlightMode)),
         (Cell::WidthSlider, inspector && width),
         (Cell::ArrowSegments, inspector && has(Prop::Arrowhead)),
         (Cell::PillStroke, pill && (width || has(Prop::Arrowhead))),
@@ -261,7 +270,9 @@ pub fn dividers(cell: Cell, props: &[Prop], variant: Variant, mode: HighlightMod
         // The inspector's titled sections stand apart without one.
         Cell::SpotlightShape => (false, !inspector),
         Cell::MeasureMode | Cell::Stickers | Cell::StickerMore | Cell::HighlightMode | Cell::FontStyle => (false, true),
-        Cell::Color => (false, !inspector && (show_width(props, mode) || has(Prop::Fill))),
+        Cell::Color if has(Prop::HighlightMode) => (false, !inspector && show_width(props, mode)),
+        Cell::Color => (false, false),
+        Cell::Opacity => (false, !inspector && (show_width(props, mode) || has(Prop::Fill))),
         Cell::PillStroke | Cell::BarStroke => (false, has(Prop::Width) && has(Prop::Fill)),
         Cell::StepSize | Cell::Zoom | Cell::Font => (has(Prop::Stroke), false),
         Cell::Presets => (!inspector, false),
@@ -310,6 +321,10 @@ pub fn balanced(widths: &[f32], gap: f32, limit: f32) -> Flow {
 /// A DotGroup's limit: the group limit (no less than 160) less what shares its cell.
 fn group_room(group_limit: f32, reserve: f32) -> f32 {
     if group_limit <= 0. { f32::INFINITY } else { group_limit.max(FLOOR) - reserve }
+}
+
+fn percent(opacity: u8) -> f32 {
+    (f32::from(opacity) / 2.55).round()
 }
 
 fn rgb_of([r, g, b, _]: Color) -> u32 {
@@ -528,7 +543,16 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         let cell = div().flex().flex_col().flex_none().items_center().gap(px(2.)).child(caption).child(combo);
         (cell.into_any_element(), 86., (10. * LINE_HEIGHT).ceil() + 2. + 28.)
     };
+    let opacity = |id: &'static str, name: &'static str, value: u8, action: fn(f32) -> Action| captioned(id, name, tr("Opacity"), &OPACITY_LABELS, &OPACITIES, percent(value), tr("%1%"), (0, 100), action);
     let untitled = |items: Vec<Item>| Built { items, title: None };
+    // The inspector's opacity: a slider across what `lead` leaves of the line, 8 px between them.
+    let fader = |id: &'static str, name: &'static str, value: u8, lead: Vec<Item>, action: fn(f32) -> Action| {
+        let (percent, act, mut items) = (percent(value), act.clone(), lead);
+        let w = bar.max_width.max(FLOOR) - items.iter().map(|item| item.1 + 8.).sum::<f32>();
+        let slider = slider(id, percent / 100.).w(px(w)).on_change(move |ratio, window, cx| act(action((ratio * 100.).round()), window, cx));
+        items.push((slider.into_any_element(), w, 30.));
+        Built { items, title: Some((name, Some(arg(tr("%1%"), &[&percent])), None)) }
+    };
     match cell {
         Cell::MeasureMode => untitled(vec![modes(vec![
             chip(Tool::Measure.spec().icon, tr("Distance"), !state.measure_box, Action::MeasureBox(false)),
@@ -651,6 +675,8 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let roving = Roving { ring: bar.rings.map(|r| &r[1]), entry, name: tr("Line color"), hint: tr("Left and right arrows move between the swatches, Space picks one") };
             Built { items: vec![group(dots, roving, &flow, dot), opener], title: inspector.then_some((tr("Color"), Some(format!("#{color:06X}")), Some(color))) }
         }
+        Cell::Opacity if inspector => fader("stroke-opacity", tr("Line opacity"), state.opacity, Vec::new(), Action::Opacity),
+        Cell::Opacity => untitled(vec![opacity("stroke-opacity", tr("Line opacity"), state.opacity, Action::Opacity)]),
         Cell::WidthSlider => {
             // The range grows to hold a width set elsewhere (a preset, the digit keys).
             let top = state.width.max(24.);
@@ -697,10 +723,17 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
         }
         Cell::Zoom => untitled(vec![captioned("magnify-zoom", tr("Zoom"), tr("Zoom"), &ZOOM_LABELS, &ZOOMS, state.zoom, "%1x", (2, 10), Action::Zoom)]),
         Cell::Blur => untitled(vec![captioned("blur-strength", tr("Blur"), tr("Blur"), &BLUR_LABELS, &BLURS, state.blur, tr("%1 px"), (BLUR as i32, 100), Action::Blur)]),
-        Cell::Fill => untitled(vec![
-            chip("fill-color", tr("Fill shapes"), state.fill, Action::Fill(!state.fill)),
-            opener("fill-dot", tr("Shape fill color %1"), state.fill_color, state.fill, Target::Fill),
-        ]),
+        Cell::Fill => {
+            let mut items = vec![
+                chip("fill-color", tr("Fill shapes"), state.fill, Action::Fill(!state.fill)),
+                opener("fill-dot", tr("Shape fill color %1"), state.fill_color, state.fill, Target::Fill),
+            ];
+            if inspector {
+                return fader("fill-opacity", tr("Fill opacity"), state.fill_color[3], items, Action::FillOpacity);
+            }
+            items.push(opacity("fill-opacity", tr("Fill opacity"), state.fill_color[3], Action::FillOpacity));
+            untitled(items)
+        }
         Cell::Font => {
             // A family this system lacks shows as the default.
             let at = bar.fonts.iter().skip(1).position(|f| *f == text.family).map_or(0, |i| i + 1);
@@ -913,7 +946,7 @@ const SV_H: f32 = 150.;
 const BAR_H: f32 = 18.;
 const SQUARE: f32 = 22.;
 const ROW_H: f32 = 34.;
-const DONE_W: f32 = 66.;
+const DONE_W: f32 = 80.;
 /// UColorPopup's own checkerboard under the opacity, not themed there either.
 const CHECKER: (u32, u32) = (0xCCCCCC, 0x888888);
 
@@ -1171,18 +1204,18 @@ mod tests {
         use Variant::*;
         // tools.md 2.4, as (tool, bar, pill, inspector).
         let table: [(Tool, &[Cell], &[Cell], &[Cell]); 12] = [
-            (Tool::Pen, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, Presets]),
-            (Tool::Line, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, Presets]),
-            (Tool::Magnify, &[Color, BarStroke, Zoom, Presets], &[Color, PillStroke, Zoom, Presets], &[Color, WidthSlider, Zoom, Presets]),
-            (Tool::Arrow, &[Color, BarStroke, Presets], &[Color, PillStroke, Presets], &[Color, WidthSlider, ArrowSegments, Presets]),
-            (Tool::Measure, &[MeasureMode, Color, BarStroke, Presets], &[MeasureMode, Color, PillStroke, Presets], &[MeasureMode, Color, WidthSlider, Presets]),
-            (Tool::Rect, &[Color, BarStroke, Fill, Presets], &[Color, PillStroke, Fill, Presets], &[Color, WidthSlider, Fill, Presets]),
-            (Tool::Ellipse, &[Color, BarStroke, Fill, Presets], &[Color, PillStroke, Fill, Presets], &[Color, WidthSlider, Fill, Presets]),
-            (Tool::Text, &[Color, Font, FontStyle, TextDress, Presets], &[Color, Font, FontStyle, TextDress, Presets], &[Color, Font, FontStyle, TextDress, Presets]),
+            (Tool::Pen, &[Color, Opacity, BarStroke, Presets], &[Color, Opacity, PillStroke, Presets], &[Color, Opacity, WidthSlider, Presets]),
+            (Tool::Line, &[Color, Opacity, BarStroke, Presets], &[Color, Opacity, PillStroke, Presets], &[Color, Opacity, WidthSlider, Presets]),
+            (Tool::Magnify, &[Color, Opacity, BarStroke, Zoom, Presets], &[Color, Opacity, PillStroke, Zoom, Presets], &[Color, Opacity, WidthSlider, Zoom, Presets]),
+            (Tool::Arrow, &[Color, Opacity, BarStroke, Presets], &[Color, Opacity, PillStroke, Presets], &[Color, Opacity, WidthSlider, ArrowSegments, Presets]),
+            (Tool::Measure, &[MeasureMode, Color, Opacity, BarStroke, Presets], &[MeasureMode, Color, Opacity, PillStroke, Presets], &[MeasureMode, Color, Opacity, WidthSlider, Presets]),
+            (Tool::Rect, &[Color, Opacity, BarStroke, Fill, Presets], &[Color, Opacity, PillStroke, Fill, Presets], &[Color, Opacity, WidthSlider, Fill, Presets]),
+            (Tool::Ellipse, &[Color, Opacity, BarStroke, Fill, Presets], &[Color, Opacity, PillStroke, Fill, Presets], &[Color, Opacity, WidthSlider, Fill, Presets]),
+            (Tool::Text, &[Color, Opacity, Font, FontStyle, TextDress, Presets], &[Color, Opacity, Font, FontStyle, TextDress, Presets], &[Color, Opacity, Font, FontStyle, TextDress, Presets]),
             (Tool::Highlight, &[Modes, Color, Presets], &[Modes, Color, Presets], &[Modes, Color, Presets]),
             (Tool::Pixelate, &[BarStroke, Presets], &[PillStroke, Presets], &[WidthSlider, Presets]),
-            (Tool::Eyedropper, &[Color, Presets], &[Color, Presets], &[Color, Presets]),
-            (Tool::Step, &[Color, StepSize, Presets], &[Color, StepSize, Presets], &[Color, StepSize, Presets]),
+            (Tool::Eyedropper, &[Color, Opacity, Presets], &[Color, Opacity, Presets], &[Color, Opacity, Presets]),
+            (Tool::Step, &[Color, Opacity, StepSize, Presets], &[Color, Opacity, StepSize, Presets], &[Color, Opacity, StepSize, Presets]),
         ];
         for (tool, bar, pill, inspector) in table {
             assert_eq!((cells(tool, Bar), cells(tool, Pill), cells(tool, Inspector)), (bar.to_vec(), pill.to_vec(), inspector.to_vec()), "{tool:?}");
@@ -1200,16 +1233,16 @@ mod tests {
         assert_eq!(cell_list(hl, Bar, Mode::Freehand), [Modes, Color, BarStroke, Presets]);
         assert_eq!(cell_list(hl, Inspector, Mode::Rect), [Modes, Color, Presets]);
         // A selected mark shows its own tool's cells under the Edit tool.
-        assert_eq!(cell_list(context_props(Tool::Edit, Some(Tool::Arrow)), Pill, TEXT), [Color, PillStroke, Presets]);
+        assert_eq!(cell_list(context_props(Tool::Edit, Some(Tool::Arrow)), Pill, TEXT), [Color, Opacity, PillStroke, Presets]);
     }
 
     #[test]
     fn dividers_follow_the_cells_beside_them() {
         use Variant::*;
         let of = |tool: Tool, cell, v| dividers(cell, context_props(tool, None), v, TEXT);
-        assert_eq!(of(Tool::Pen, Color, Bar), (false, true));
-        assert_eq!(of(Tool::Pen, Color, Inspector), (false, false), "the inspector's Color has none");
-        assert_eq!(of(Tool::Eyedropper, Color, Bar), (false, false), "nothing follows but the presets, which bring their own");
+        assert_eq!((of(Tool::Pen, Color, Bar), of(Tool::Pen, Opacity, Bar)), ((false, false), (false, true)));
+        assert_eq!(of(Tool::Pen, Opacity, Inspector), (false, false), "the inspector has none");
+        assert_eq!(of(Tool::Eyedropper, Opacity, Bar), (false, false), "nothing follows but the presets, which bring their own");
         assert_eq!(of(Tool::Highlight, Color, Pill), (false, false), "no width in Text mode");
         assert_eq!(dividers(Color, context_props(Tool::Highlight, None), Pill, Mode::Freehand), (false, true));
         assert_eq!((of(Tool::Pen, BarStroke, Bar), of(Tool::Rect, BarStroke, Bar), of(Tool::Rect, PillStroke, Pill)), ((false, false), (false, true), (false, true)));

@@ -145,7 +145,10 @@ impl Drawing {
             let n = || v.as_f64().map(|n| n as f32);
             let index = || v.as_u64().map(|i| i as usize);
             let set = match key.as_str() {
-                "stroke" => color().map(Set::Color),
+                "stroke" => color().map(|c| {
+                    self.set(marks, Set::Opacity(c[3]));
+                    Set::Color(c)
+                }),
                 "width" => n().map(Set::Width),
                 "fill" => color().map(Set::FillColor),
                 "fillOn" => v.as_bool().map(Set::Fill),
@@ -207,6 +210,7 @@ mod tests {
         let mut marks = <Annotations>::default();
         let mut d = Drawing::default();
         d.set(&mut marks, Set::Color([1, 2, 3, 255]));
+        d.set(&mut marks, Set::Opacity(128));
         d.set(&mut marks, Set::Width(12.));
         d.set(&mut marks, Set::Bold(false));
         d.highlight_mode = HighlightMode::Rect;
@@ -215,7 +219,7 @@ mod tests {
         assert!(!other.matches_preset(&p));
         other.apply_preset(&mut marks, &p);
         assert!(other.matches_preset(&p));
-        assert_eq!((other.color(), other.width, other.text_style.bold, other.highlight_mode), ([1, 2, 3, 255], 12., false, HighlightMode::Rect));
+        assert_eq!((other.color(), other.width, other.text_style.bold, other.highlight_mode), ([1, 2, 3, 128], 12., false, HighlightMode::Rect));
         // Only the keys present count: a hand-written preset with two of them.
         let partial = parse(r##"[{"stroke":"#FF4757","width":4.0,"later":true}]"##).remove(0);
         let mut d = Drawing::default();

@@ -41,6 +41,7 @@ use unisic_i18n::{arg, tr};
 
 mod defs;
 pub mod filename;
+pub mod foreign;
 pub mod ini;
 pub mod icons;
 pub mod themes;

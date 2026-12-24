@@ -2485,13 +2485,13 @@
     </message>
     <message>
         <location line="+1"/>
-        <source>The active window, frame included</source>
+        <source>Active window with frame</source>
         <translation>当前活动窗口，含边框</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>A long page, stitched as it scrolls</source>
-        <translation>滚动时自动拼接的长页面</translation>
+        <source>A long page in one picture</source>
+        <translation>长页面拼成一张图</translation>
     </message>
     <message>
         <source>Needs XWayland (Flatpak: --socket=x11)</source>
@@ -6214,24 +6214,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>%1 px</translation>
     </message>
     <message>
-        <source>Buttons carry their Xbox names: Home is the Xbox, PS or Home button, Select and Start the two small buttons in the middle, LB and RB the shoulder buttons, LT and RT the triggers where the controller reports them as buttons. Unisic only listens, so the game still gets every press. Steam may use Home for its own menu while it runs; pick another chord then, such as Select+RB.</source>
-        <translation>按键使用 Xbox 的名称：Home 是 Xbox 键、PS 键或 Home 键，Select 和 Start 是中间的两个小按键，LB 和 RB 是肩键，LT 和 RT 是扳机（手柄将其作为按键报告时）。Unisic 只是监听，游戏仍会收到每次按键。Steam 运行时可能会把 Home 用于自己的菜单；此时请换一个组合，例如 Select+RB。</translation>
-    </message>
-    <message>
-        <source>Connected: %1</source>
-        <translation>已连接：%1</translation>
-    </message>
-    <message>
         <source>Cannot read %1: this account has no access to input devices. Run “%2”, then log out and back in.</source>
         <translation>无法读取 %1：此账户无权访问输入设备。运行 “%2”，然后注销并重新登录。</translation>
-    </message>
-    <message>
-        <source>No controller connected.</source>
-        <translation>未连接手柄。</translation>
-    </message>
-    <message>
-        <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
-        <translation>在游戏中也能用手柄保存剪辑：按住 Home（Xbox 键或 PS 键）再按一个肩键。</translation>
     </message>
     <message>
         <source>Mode for weaker computers</source>
@@ -6272,10 +6256,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
         <translation>开启后，录制、剪辑和 GIF 最高为每秒 30 帧，GIF 最高以“均衡”质量生成，MP4 在录制时直接压缩，而不是在结束后再压缩一次（暂停过的录制除外）。完成得更快，但如果不是由显卡编码，文件可能会大几倍。窗口玻璃效果和动画会关闭。你自己的设置会保留，关闭此模式后恢复。</translation>
-    </message>
-    <message>
-        <source>Use a game controller</source>
-        <translation>使用游戏手柄</translation>
     </message>
     <message>
         <source>Game controller</source>
@@ -6451,10 +6431,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <source>Puts the stamp on every new screenshot before it is saved, copied or uploaded.</source>
         <translation>在每张新截图保存、复制或上传之前为其加上水印。</translation>
-    </message>
-    <message>
-        <source>Game controllers cannot be read on this system.</source>
-        <translation>此系统无法读取游戏手柄。</translation>
     </message>
     <message>
         <source>The game&apos;s sound, and everything else you hear. Apart from the switch for recordings.</source>
@@ -14592,6 +14568,106 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     <message>
         <source>Watermark opacity: %1%</source>
         <translation>水印不透明度：%1%</translation>
+    </message>
+    <message>
+        <source>%1 overlaps with %2, the buttons of “%3”. Pick other ones.</source>
+        <translation>%1 与“%3”的按钮 %2 重叠。请选择其他按钮。</translation>
+    </message>
+    <message>
+        <source>A game controller works too: add a shortcut and press one of its buttons, or hold several together.</source>
+        <translation>游戏手柄也可以：添加快捷键，然后按下手柄上的一个按键，或同时按住几个。</translation>
+    </message>
+    <message>
+        <source>Import from another app</source>
+        <translation>从其他应用导入</translation>
+    </message>
+    <message>
+        <source>Brings over shortcuts, folders and options, from ShareX the upload servers too. The shortcuts in Unisic change; the other app stays as it is.</source>
+        <translation>导入快捷键、文件夹和选项，从 ShareX 还会导入上传服务器。Unisic 的快捷键会改变，另一个应用保持不变。</translation>
+    </message>
+    <message>
+        <source>Import from %1</source>
+        <translation>从 %1 导入</translation>
+    </message>
+    <message>
+        <source>No settings of %1 found there.</source>
+        <translation>该位置没有找到 %1 的设置。</translation>
+    </message>
+    <message>
+        <source>Imported from %1. Settings: %2.</source>
+        <translation>已从 %1 导入。设置：%2。</translation>
+    </message>
+    <message>
+        <source>Not imported: %1</source>
+        <translation>未导入：%1</translation>
+    </message>
+    <message>
+        <source>Recordings found in your folders and added to History: %1</source>
+        <translation>在文件夹中找到并已添加到历史记录的录像：%1</translation>
+    </message>
+    <message>
+        <source>History is full. Recordings added from your folders: %1 of %2</source>
+        <translation>历史记录已满。已从文件夹添加的录像：%1 / %2</translation>
+    </message>
+    <message>
+        <source>Wheel click</source>
+        <translation>滚轮点击</translation>
+    </message>
+    <message>
+        <source>Mouse Back</source>
+        <translation>鼠标后退</translation>
+    </message>
+    <message>
+        <source>Mouse Forward</source>
+        <translation>鼠标前进</translation>
+    </message>
+    <message>
+        <source>%1 already runs “%2”. Pick another one.</source>
+        <translation>%1 已用于“%2”。请选择其他按键。</translation>
+    </message>
+    <message>
+        <source>Input devices</source>
+        <translation>输入设备</translation>
+    </message>
+    <message>
+        <source>The wheel click and the side buttons of a mouse work too, alone or with Ctrl, Alt, Shift or Meta. The app under the pointer still gets the click.</source>
+        <translation>滚轮点击和鼠标侧键也可以使用，可单独按下，也可配合 Ctrl、Alt、Shift 或 Meta。指针下的应用仍会收到点击。</translation>
+    </message>
+    <message>
+        <source>January February March April May June July August September October November December</source>
+        <translation>1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月</translation>
+    </message>
+    <message>
+        <source>Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec</source>
+        <translation>1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月</translation>
+    </message>
+    <message>
+        <source>%1 %2 %3</source>
+        <translation>%3 %2%1日</translation>
+    </message>
+    <message>
+        <source>Switching from another app?</source>
+        <translation>从其他应用转来？</translation>
+    </message>
+    <message>
+        <source>Bring your shortcuts, folders and options over.</source>
+        <translation>导入你的快捷键、文件夹和选项。</translation>
+    </message>
+    <message>
+        <source>Line opacity</source>
+        <translation>线条不透明度</translation>
+    </message>
+    <message>
+        <source>Fill opacity</source>
+        <translation>填充不透明度</translation>
+    </message>
+    <message>
+        <source>KDE still gives the shortcuts to Spectacle. Clear them on the Shortcuts page of System Settings; until then the ones you had here keep working.</source>
+        <translation>KDE 仍把这些快捷键分配给 Spectacle。请在系统设置的快捷键页面中清除它们；在此之前，你原来的快捷键继续有效。</translation>
+    </message>
+    <message>
+        <source>Upload servers: %1.</source>
+        <translation>上传服务器：%1。</translation>
     </message>
 </context>
 </TS>

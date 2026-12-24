@@ -1324,7 +1324,7 @@ impl Render for HistoryPage {
         // The date heading follows whichever row is topmost, as GridView.indexAt does.
         let top_row = ((-f32::from(self.grid_scroll.offset().y) + 4.) / cell_h).floor().max(0.) as usize;
         let heading = shown.get(top_row * cols).map_or(String::new(), |e| label::date_group(e.time, &now));
-        // Only the rows in view and two either side are built, as GridView does: all 500
+        // Only the rows in view and two either side are built, as GridView does: 500
         // tiles took 80 ms a frame in a debug build, so a wheel glide drew three frames.
         // The rest of the list is the box's height.
         let rows = shown.len().div_ceil(cols);

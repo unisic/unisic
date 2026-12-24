@@ -20,6 +20,12 @@ the newest version at the top.
 - Mode for weaker computers
 - Cropping, rotating, coloring and fading clips
 - Recording status on Discord
+- Shortcuts on a game controller
+- Shortcuts on mouse buttons
+- Settings imported from Spectacle, Flameshot, ksnip, Satty, ShareX, Medal, CleanShot X and macOS Screenshot
+- An opening on the first start
+- Opacity of the line and the fill in the editor
+- Recordings copied into your folders show up in History
 - Window and program in file names
 - Color and font of the text watermark
 
@@ -29,6 +35,7 @@ the newest version at the top.
 - Updates without a password
 - Clips of several lengths
 - One area across several screens
+- The REC badge also on an area as big as the screen
 - Drawing before the area is selected
 - Selecting and bending marks in the editor
 - AMD and Intel encoders for MP4
@@ -56,6 +63,12 @@ the newest version at the top.
 - Tryb dla słabszych komputerów
 - Kadrowanie, obracanie, kolory i płynne przejścia klipów
 - Nagrywanie widoczne na Discordzie
+- Skróty na kontrolerze do gier
+- Skróty na przyciskach myszy
+- Import ustawień ze Spectacle, Flameshota, ksnip, Satty, ShareX, Medala, CleanShot X i zrzutów macOS
+- Otwarcie przy pierwszym uruchomieniu
+- Krycie linii i wypełnienia w edytorze
+- Nagrania wrzucone do folderów widoczne w historii
 - Okno i program w nazwach plików
 - Kolor i czcionka znaku wodnego z tekstem
 
@@ -65,6 +78,7 @@ the newest version at the top.
 - Aktualizacje bez hasła
 - Klipy o kilku długościach
 - Jeden obszar przez kilka ekranów
+- Znaczek REC także na obszarze wielkości ekranu
 - Rysowanie przed zaznaczeniem obszaru
 - Zaznaczanie i wyginanie elementów w edytorze
 - Enkodery AMD i Intela dla MP4

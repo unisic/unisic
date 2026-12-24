@@ -61,22 +61,22 @@ pub fn next_backend() -> (String, bool) {
     ("GDI".into(), true)
 }
 
-pub fn capture(target: &Target, Show { cursor, .. }: Show) -> Result<Image, CaptureError> {
+pub fn capture(target: &Target, Show { cursor, own }: Show) -> Result<Image, CaptureError> {
     let _dpi = DpiAware::enter();
     let area = match target {
         Target::FullScreen => Ok(virtual_screen()),
         Target::Screen(name) => monitor_rect(name),
         Target::ActiveScreen => Ok(pointer_monitor()),
-        Target::ActiveWindow => active_window_rect(),
+        Target::ActiveWindow => active_window_rect(own),
     };
     area.and_then(|area| grab(area, cursor)).map_err(|why| CaptureError { tried: vec![("GDI", why)] })
 }
 
 /// The foreground window's visible frame in the pixels `capture_monitors` gives its
 /// geometry in, so the region overlay can lay one over the other.
-pub fn active_window() -> Option<[i32; 4]> {
+pub fn active_window(own: bool) -> Option<[i32; 4]> {
     let _dpi = DpiAware::enter();
-    let r = active_window_rect().ok()?;
+    let r = active_window_rect(own).ok()?;
     Some([r.left, r.top, r.right - r.left, r.bottom - r.top])
 }
 
@@ -189,8 +189,8 @@ fn monitors() -> Vec<(String, RECT)> {
     monitors
 }
 
-fn active_window_rect() -> Result<RECT, String> {
-    let window = capture_target().ok_or("no active window")?;
+fn active_window_rect(own: bool) -> Result<RECT, String> {
+    let window = capture_target(own).ok_or("no active window")?;
     let mut frame = RECT::default();
     unsafe {
         // The extended frame bounds leave out the invisible resize border that
@@ -210,24 +210,30 @@ fn active_window_rect() -> Result<RECT, String> {
     }
 }
 
+/// What `pick_top` looks for and finds.
+struct Top {
+    own: bool,
+    found: HWND,
+}
+
 /// The foreground window, unless that is the desktop, the taskbar (where a tray-menu
-/// pick leaves the focus) or ours; then the topmost real window. EnumWindows walks top
+/// pick leaves the focus) or, without `own`, ours; then the topmost real window. EnumWindows walks top
 /// to bottom and, unlike a GetWindow loop, survives the z-order changing.
-fn capture_target() -> Option<HWND> {
+fn capture_target(own: bool) -> Option<HWND> {
     unsafe {
         let foreground = GetForegroundWindow();
-        if !foreground.is_null() && !is_shell_or_own(foreground) {
+        if !foreground.is_null() && !is_shell(foreground) && (own || !is_own(foreground)) {
             return Some(foreground);
         }
-        let mut top: HWND = null_mut();
-        EnumWindows(Some(pick_top), &raw mut top as LPARAM);
-        (!top.is_null()).then_some(top)
+        let mut search = Top { own, found: null_mut() };
+        EnumWindows(Some(pick_top), &raw mut search as LPARAM);
+        (!search.found.is_null()).then_some(search.found)
     }
 }
 
 /// The window `capture_target` picks, with its title and its executable's name.
-pub fn focused_app() -> Option<crate::Focused> {
-    let window = capture_target()?;
+pub fn focused_app(own: bool) -> Option<crate::Focused> {
+    let window = capture_target(own)?;
     unsafe {
         let mut title = [0u16; 512];
         let len = GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32).max(0) as usize;
@@ -246,11 +252,17 @@ pub fn focused_app() -> Option<crate::Focused> {
     }
 }
 
-fn is_shell_or_own(window: HWND) -> bool {
+fn is_own(window: HWND) -> bool {
     unsafe {
         let mut pid = 0;
         GetWindowThreadProcessId(window, &mut pid);
-        if pid == GetCurrentProcessId() || window == GetShellWindow() {
+        pid == GetCurrentProcessId()
+    }
+}
+
+fn is_shell(window: HWND) -> bool {
+    unsafe {
+        if window == GetShellWindow() {
             return true;
         }
         let mut class = [0u16; 32];
@@ -265,10 +277,12 @@ fn is_shell_or_own(window: HWND) -> bool {
 /// stays "visible" to Win32), and on a screen (not a helper parked at -32000).
 unsafe extern "system" fn pick_top(window: HWND, out: LPARAM) -> BOOL {
     unsafe {
+        let search = &mut *(out as *mut Top);
         if IsWindowVisible(window) == 0
             || IsIconic(window) != 0
             || !GetWindow(window, GW_OWNER).is_null()
-            || is_shell_or_own(window)
+            || is_shell(window)
+            || (!search.own && is_own(window))
             || GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0
         {
             return 1;
@@ -287,7 +301,7 @@ unsafe extern "system" fn pick_top(window: HWND, out: LPARAM) -> BOOL {
         {
             return 1;
         }
-        *(out as *mut HWND) = window;
+        search.found = window;
         0
     }
 }
@@ -404,7 +418,7 @@ pub fn window_area(of: &[u32]) -> Result<(HWND, String, [i32; 4], [i32; 4]), Str
     }
     let _dpi = DpiAware::enter();
     let window = if of.is_empty() {
-        capture_target().ok_or("no active window")?
+        capture_target(false).ok_or("no active window")?
     } else {
         let mut search = Search { of, best: null_mut(), area: 0 };
         unsafe { EnumWindows(Some(consider), &raw mut search as LPARAM) };

@@ -4,10 +4,10 @@
 //! when neither fits) or keeps the place overlayToolbarPosition names.
 
 use gpui::{
-    AnyElement, App, CursorStyle, DispatchPhase, Div, FontWeight, MouseDownEvent, Rgba, Role, Stateful, Toggled, Window, canvas, div,
+    AnyElement, App, Bounds, CursorStyle, DispatchPhase, Div, FontWeight, MouseDownEvent, Pixels, Rgba, Role, Stateful, Toggled, Window, canvas, div,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 use unisic_i18n::{arg, tr, trc};
 use unisic_kit::{kit::*, settings, theme::*};
 use unisic_tools::{
@@ -45,7 +45,7 @@ pub fn sound(purpose: super::Purpose, cx: &App) -> Option<[bool; 2]> {
 
 /// The mode badge at the top of the screen, a video's with the sound switches in it: seen
 /// before anything is selected, where the toolbar only comes with a selection.
-pub fn badge(purpose: super::Purpose, sound: Option<[bool; 2]>, act: impl Fn(Action, &mut Window, &mut App) + 'static) -> Stateful<Div> {
+pub fn badge(purpose: super::Purpose, sound: Option<[bool; 2]>, bars: &Bars, act: impl Fn(Action, &mut Window, &mut App) + 'static) -> Stateful<Div> {
     let tint = rgb(purpose.colour());
     let act = Rc::new(act);
     let height = BADGE[usize::from(sound.is_some())];
@@ -88,18 +88,23 @@ pub fn badge(purpose: super::Purpose, sound: Option<[bool; 2]>, act: impl Fn(Act
         .child(icon(purpose.icon(), 13.).text_color(tint))
         .child(txt(12.).font_weight(FontWeight::BOLD).text_color(rgb(REC_BADGE_TEXT)).child(purpose.label()))
         .when_some(sound, |d, on| {
-            d.cursor(CursorStyle::Arrow).child(press_stop()).child(div().ml(px(2.)).w(px(1.)).h(px(20.)).bg(alpha(REC_BADGE_TEXT, 0.25))).children(SOUND.into_iter().zip(on).map(switch))
+            d.cursor(CursorStyle::Arrow).child(press_stop(bars)).child(div().ml(px(2.)).w(px(1.)).h(px(20.)).bg(alpha(REC_BADGE_TEXT, 0.25))).children(SOUND.into_iter().zip(on).map(switch))
         })
 }
+
+/// Where the overlay's bars were last painted.
+pub type Bars = Rc<RefCell<Vec<Bounds<Pixels>>>>;
 
 /// The overlay listens on the whole window; a press on what this is a child of must not
 /// start a selection. By bounds, not by hover: a disabled chip occludes the bar under it,
 /// and gpui calls nothing hovered after a key press until the pointer moves. Before the
-/// chips, so they still get the press.
-fn press_stop() -> impl IntoElement {
+/// chips, so they still get the press. Its place goes into `bars`.
+fn press_stop(bars: &Bars) -> impl IntoElement {
+    let bars = bars.clone();
     canvas(
         |_, _, _| {},
-        |bounds, _, window, _| {
+        move |bounds, _, window, _| {
+            bars.borrow_mut().push(bounds);
             window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
                 if phase == DispatchPhase::Bubble && bounds.contains(&e.position) {
                     cx.stop_propagation();
@@ -149,6 +154,7 @@ pub struct State<'a> {
     pub hidden: &'a str,
     /// overlayToolbarPosition.
     pub position: &'a str,
+    pub bars: &'a Bars,
 }
 
 /// Where the pill of size `bar` goes for the selection `sel` (left, top, right, bottom)
@@ -266,7 +272,8 @@ pub fn toolbar(
     if selected && !state.scroll {
         sub.push((chip("edit-delete", tr("Delete shape").into(), false, true, Action::Delete), CHIP));
     }
-    if (tools.shapes_active() || (tools.active == unisic_tools::Tool::Edit && selected)) && !state.scroll {
+    let split = (tools.shapes_active() || (tools.active == unisic_tools::Tool::Edit && selected)) && !state.scroll;
+    if split {
         sub.push((divider().into_any_element(), 1.));
     }
     // The tool's options wrap inside the main row's width, so the bar keeps its width from
@@ -282,6 +289,10 @@ pub fn toolbar(
             &draw,
         )
     {
+        // Options on a line of their own leave the divider nothing to divide.
+        if split && natural(&sub.iter().map(|s| s.1).chain([w]).collect::<Vec<_>>()) > room {
+            sub.pop();
+        }
         sub.push((strip, w));
         line_h = line_h.max(h);
     }
@@ -297,10 +308,11 @@ pub fn toolbar(
     // The colour popup hangs under the pill, or sits over it where the screen ends.
     let popup = (!state.scroll).then(|| props::color_popup(state.drawing, &draw)).flatten().map(|(p, (w, h))| {
         let top = if y + bar.1 + 6. + h <= screen.1 - EDGE { y + bar.1 + 6. } else { (y - h - 6.).max(EDGE) };
-        div().absolute().left(px((x + (bar.0 - w) / 2.).clamp(EDGE, (screen.0 - w - EDGE).max(EDGE)))).top(px(top)).cursor(CursorStyle::Arrow).child(p)
+        div().absolute().left(px((x + (bar.0 - w) / 2.).clamp(EDGE, (screen.0 - w - EDGE).max(EDGE)))).top(px(top)).cursor(CursorStyle::Arrow).child(press_stop(state.bars)).child(p)
     });
     let pill = div()
         .id("capture-toolbar")
+        .debug_selector(|| "capture-toolbar".into())
         .aria_label(tr("Capture tools"))
         .absolute()
         .left(px(x))
@@ -319,7 +331,7 @@ pub fn toolbar(
         .shadow(drop_shadow(shadow, 5., 28.))
         .opacity(0.97)
         .cursor(CursorStyle::Arrow)
-        .child(press_stop())
+        .child(press_stop(state.bars))
         .child(
             div()
                 .flex()

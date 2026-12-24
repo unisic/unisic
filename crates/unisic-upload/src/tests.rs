@@ -323,6 +323,24 @@ fn an_sxcu_import_never_replaces_a_server_and_reads_no_large_file() {
 }
 
 #[test]
+fn a_sharex_list_is_added_once_and_keeps_its_active_server() {
+    let dir = scratch("sharex-list");
+    let mut up = Uploads::open(&dir);
+    let list = [
+        serde_json::json!({ "Name": "A", "RequestURL": "https://a.example" }),
+        serde_json::json!({ "Name": "B", "RequestURL": "https://b.example" }),
+        serde_json::json!({ "Name": "broken" }),
+    ];
+    assert_eq!(up.import_sharex(&list, Some(1)), Ok((2, vec!["broken".to_owned()], true)));
+    assert_eq!(up.active().unwrap().name, "B");
+    assert_eq!(up.import_sharex(&list, None).unwrap().0, 0, "the same servers again");
+    let other = [serde_json::json!({ "Name": "A", "RequestURL": "https://c.example" })];
+    assert_eq!(up.import_sharex(&other, None).unwrap().0, 1);
+    assert_eq!(up.find("A 2").unwrap().request_url, "https://c.example");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn sxcu_import() {
     let dir = scratch("sxcu");
     let file = dir.join("My Host.sxcu");

@@ -37,7 +37,8 @@ use unisic_kit::{
 use unisic_ocr::background;
 use unisic_settings::{DEFS, Kind, Settings, filename, themes};
 use unisic_shell::welcome::{COUNTDOWNS, FRAME_RATES, REPLAY_AUTO, REPLAY_LENGTHS};
-use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, tray};
+use unisic_shell::binder::keys_shown;
+use unisic_shell::{Action, Shell, autostart, binder, dialogs, hotkeys, migrate, tray};
 use unisic_update::{Updater, stage::{Install, Kind as InstallKind}};
 
 /// The panes' names and glyphs. The last one, Developer, only exists in a dev build: see `tabs`.
@@ -100,8 +101,10 @@ enum Ctl {
     Note(Tint),
     // Pod karta: UShortcutList z HotkeyRow; skroty akcji trzyma unisic_shell. A bound row
     // is a clip hotkey, with the combo of its clip's length. A game controller's buttons for
-    // the same action (unisic_shell::gamepad) are a second list under the keys.
+    // the same action (unisic_shell::gamepad) are in the same list.
     Keys(Action),
+    // A game controller is plugged in and this account cannot read it: not there otherwise.
+    Pad,
     // Przelacznik opcji powloki (unisic_shell::Options), nie lokalny.
     Shell(ShellOpt),
     // Naglowek skrotow (opis, przycisk, uwaga) i karta skrotow pulpitu: rysuje je powloka.
@@ -352,7 +355,6 @@ fn probe(what: &str, s: &Settings) -> bool {
         "dnd" => unisic_shell::notify::can_hold(),
         // A build whose UNISIC_DISCORD_CLIENT_ID was not "".
         "discord" => unisic_shell::discord::available(),
-        "gamepad" => cfg!(any(target_os = "linux", windows)),
         // A Linux compositor and Windows draw a title bar on request; macOS windows have
         // the app's header under the system's window buttons whatever the setting says.
         "decorations" => cfg!(any(target_os = "linux", windows)),
@@ -438,9 +440,7 @@ const PADDLE_MISSING: &str = "PaddleOCR cannot run: ONNX Runtime or its model is
 const INPUT_GROUP: &str = "sudo usermod -aG input $USER";
 const CLICKS_BLOCKED: &str = "Reading mouse clicks needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
 pub const KEYS_BLOCKED: &str = "Reading key presses needs access to input devices. Run “sudo usermod -aG input $USER”, then log out and back in.";
-// InputPermission::fixHint.
-pub const INPUT_FIX: &str = "sudo usermod -aG input $USER";
-const PAD_SWITCH: &str = "Use a game controller";
+pub use unisic_shell::gamepad::INPUT_FIX;
 const OCR_GROUP: &str = "Text recognition (OCR)";
 // Texts that differ by system, [elsewhere, Windows]; the test reads both.
 const DND_OFF: [&str; 2] = ["This desktop does not let apps pause its notifications.", "Unavailable: this Windows does not expose the Focus Assist setting it needs."];
@@ -450,17 +450,10 @@ const fn os(texts: [&'static str; 2]) -> &'static str {
     if cfg!(windows) { texts[1] } else { texts[0] }
 }
 
-// The game controller switch's line while pads are read: which are connected, or why none is.
-fn pad_status(label: &str, cx: &gpui::App) -> Option<String> {
-    let pad = &cx.try_global::<Shell>()?.gamepad;
-    if label != PAD_SWITCH || !pad.active() {
-        return None;
-    }
-    Some(match (&pad.connected[..], &pad.blocked[..]) {
-        ([], []) => trc("SettingsPage", "No controller connected.").into(),
-        ([], blocked) => arg(trc("SettingsPage", "Cannot read %1: this account has no access to input devices. Run “%2”, then log out and back in."), &[&blocked.join(", "), &INPUT_FIX]),
-        (connected, _) => arg(trc("SettingsPage", "Connected: %1"), &[&connected.join(", ")]),
-    })
+// The input devices row's line: which cannot be read, and what opens them.
+fn pad_blocked(cx: &gpui::App) -> Option<String> {
+    let names = cx.try_global::<Shell>()?.gamepad.blocked()?;
+    Some(arg(trc("SettingsPage", "Cannot read %1: this account has no access to input devices. Run “%2”, then log out and back in."), &[&names, &INPUT_FIX]))
 }
 
 #[derive(Clone, Copy)]
@@ -618,7 +611,7 @@ pub struct SettingsPage {
     bg_delete: bool,
     // A redraw is due while the background removal download runs.
     bg_tick: std::cell::Cell<bool>,
-    // UNISIC_GPUI_HOTKEY_RECORD and UNISIC_GPUI_PAD_RECORD wait for the first frame.
+    // UNISIC_GPUI_HOTKEY_RECORD waits for the first frame.
     dev_record: bool,
     // The watermark preview as last painted, with the settings it was painted from.
     stamp: RefCell<Option<(String, Arc<RenderImage>)>>,
@@ -793,7 +786,7 @@ fn search(query: &str, cx: &gpui::App) -> Vec<(usize, usize, usize, &'static str
     let mut out = vec![];
     for (t, pane) in PANES.iter().enumerate().take(tabs()) {
         for (g, grp) in pane.iter().enumerate().filter(|(_, grp)| shown(grp, cx)) {
-            for (i, r) in group_rows(grp, keys_shown(cx), s).filter(|(_, r)| holds(r.shown, s)) {
+            for (i, r) in group_rows(grp, keys_shown(cx), pad_blocked(cx).is_some()).filter(|(_, r)| holds(r.shown, s)) {
                 let card = !matches!(
                     r.ctl,
                     Ctl::Note(_) | Ctl::Banner(..) | Ctl::NotifPreview | Ctl::ClipOsd | Ctl::Watermark | Ctl::Labeled(..) | Ctl::Stack(..)
@@ -1268,7 +1261,8 @@ impl SettingsPage {
     fn watermark_preview(&self, caption: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let s = settings::get(cx);
         let scale = window.scale_factor();
-        let (w, h) = (previews::CARD, (previews::CARD * 0.56).round());
+        let w = previews::card_width(window);
+        let h = (w * 0.56).round();
         let size = ((((w - 2.) * scale).round() as u32).max(1), (((h - 2.) * scale).round() as u32).max(1));
         // Recordings stamp once, so with screenshots off the pattern is theirs.
         let pattern = if s.watermark_enabled() { s.watermark_pattern() } else { "single".to_owned() };
@@ -1301,7 +1295,6 @@ impl SettingsPage {
                 div()
                     .w(px(w))
                     .h(px(h))
-                    .p(px(1.))
                     .rounded(px(RADIUS_M))
                     .overflow_hidden()
                     .bg(card_fill(rgb(SURFACE)))
@@ -1319,6 +1312,21 @@ impl SettingsPage {
             let Ok(Ok(Some(paths))) = asked.await else { return };
             let Some(path) = paths.first() else { return };
             this.update(cx, |this, cx| this.import_from(path, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// The settings of another app, one of `migrate::APPS`: from where it keeps them, or from the file
+    /// the user picks when it is not on this machine.
+    fn import_foreign(&mut self, app: &'static str, cx: &mut Context<Self>) {
+        let done = migrate::import(app, cx);
+        cx.spawn(async move |this, cx| {
+            let Some(done) = done.await else { return };
+            this.update(cx, |this, cx| {
+                this.notice = Some(done);
+                this.imported(cx);
+            })
+            .ok();
         })
         .detach();
     }
@@ -1345,7 +1353,11 @@ impl SettingsPage {
             Some(Err(why)) => (why, true),
             None => (tr("Settings are not loaded").into(), true),
         });
-        // An import may bring a theme file's name; the list is read again.
+        self.imported(cx);
+    }
+
+    // After an import every list and field is made again from the new settings.
+    fn imported(&mut self, cx: &mut Context<Self>) {
         self.themes = theme_list();
         self.dests = dest_list();
         self.mics = mic_list(vec![], &settings::get(cx).microphone_source(), "");
@@ -1634,7 +1646,7 @@ impl SettingsPage {
         let s = settings::get(cx);
         let quiet = !cx.try_global::<Updater>().is_some_and(|up| !up.status.is_empty() || up.available);
         let shown = |r: &Row| r.adv == adv && holds(r.shown, s) && !(matches!(r.ctl, Ctl::Rejected) && self.rejected.is_empty()) && !(matches!(r.ctl, Ctl::Updates) && quiet);
-        let rows: Vec<_> = group_rows(grp, keys_shown(cx), s).filter(|(_, r)| shown(r)).collect();
+        let rows: Vec<_> = group_rows(grp, keys_shown(cx), pad_blocked(cx).is_some()).filter(|(_, r)| shown(r)).collect();
         div()
             .flex_shrink_0()
             .flex()
@@ -1664,7 +1676,10 @@ impl SettingsPage {
                 };
                 return previews::overlay(&look, window).into_any_element();
             }
-            Ctl::NotifPreview => return self.notif_preview.clone().into_any_element(),
+            Ctl::NotifPreview => {
+                self.notif_preview.update(cx, |p, _| p.width = previews::card_width(window));
+                return self.notif_preview.clone().into_any_element();
+            }
             Ctl::ClipOsd => {
                 let s = settings::get(cx);
                 let look = if s.clip_indicator() { s.clip_indicator_style() } else { String::new() };
@@ -1759,12 +1774,10 @@ impl SettingsPage {
             .join("\n\n")
             .into();
         let help_title = name.clone();
-        let pad_line = pad_status(r.label, cx);
-        let pad_blocked = pad_line.is_some() && cx.try_global::<Shell>().is_some_and(|s| s.gamepad.connected.is_empty() && !s.gamepad.blocked.is_empty());
-        let summary = pad_line.map_or(summary, SharedString::from);
         let detail: SharedString = match (r.ctl, r.bind) {
             // The chosen file, once there is one.
             (Ctl::PickImage, Bind::Text(n)) if !warn && !text(s, n).is_empty() => text(s, n).into(),
+            (Ctl::Pad, _) => pad_blocked(cx).unwrap_or_default().into(),
             (_, Bind::Mic) if !audio::input_list_available() => tr("Requires the pw-dump helper to list input devices.").into(),
             (Ctl::AppAudio, _) if !audio::application_list_available() => audio::application_list_missing().into(),
             _ if warn => hint_text.clone().into(),
@@ -1836,7 +1849,6 @@ impl SettingsPage {
                 .when(!on, |d| d.opacity(0.5))
                 .child(icon(r.icon, 18.))
         });
-        let pad_name = pad_setting(r, s);
         let ctl = self.control(key, r.ctl, r.bind, live, window, cx).map(|c| {
             let d = mark(div().flex_none().child(c), r.bind.setting().unwrap_or(r.label).to_owned());
             if !on {
@@ -1881,7 +1893,7 @@ impl SettingsPage {
             .border_1()
             .child(head)
             // InputFixFooter: the command that lets the account read input devices.
-            .when(warn && (r.hint == CLICKS_BLOCKED || r.hint == KEYS_BLOCKED) || pad_blocked, |d| {
+            .when(warn && (r.hint == CLICKS_BLOCKED || r.hint == KEYS_BLOCKED) || matches!(r.ctl, Ctl::Pad), |d| {
                 d.child(div().flex().child(button(("fix", key), tr("Copy the command"), "edit-copy", Variant::Tonal, true).on_click(|_, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(INPUT_FIX.into()));
                     unisic_shell::toast(arg(tr("Copied “%1”. Run it in a terminal, then log out and back in."), &[&INPUT_FIX]), cx);
@@ -1898,38 +1910,13 @@ impl SettingsPage {
                 },
                 |d, action| {
                     let keys = cx.try_global::<Shell>().map(|s| &s.hotkeys);
-                    let list = keys.map_or("", |k| k.binding(action));
-                    let recording = keys.and_then(|k| k.recording.as_ref()).filter(|r| r.action == action);
                     let conflict = keys.and_then(|k| k.conflicts.get(&action)).cloned();
                     // The list's chips and recorder carry the conflict line as their description.
                     let name = conflict.as_ref().map_or(t(r.label).into(), |text| format!("{}. {text}", t(r.label)));
-                    let l = shortcut_list(
-                        ("keys", key),
-                        list,
-                        name,
-                        recording.map(|r| (&r.focus, r.held.as_str())),
-                        move |window, cx| hotkeys::record(action, window, cx),
-                        move |&i, _, cx| {
-                            let keys = &cx.global::<Shell>().hotkeys;
-                            keys.set(action, hotkeys::without(keys.binding(action), i));
-                        },
-                    )
-                    .on_modifiers_changed(|e, window, cx| hotkeys::modifiers_changed(&e.modifiers, window, cx));
-                    d.when(keys_shown(cx), |d| d.child(l.when(!on, |l| disabled(l, 0.45))))
+                    let list = hotkeys::shortcuts(("keys", key), action, name, cx);
+                    d.child(div().child(list).when(!on, |d| disabled(d, 0.45)))
                         // Kto trzyma klawisz: w wierszu, nie w powiadomieniu przy starcie.
                         .when_some(conflict, |d, text| d.child(small_text(text, rgb(DANGER))))
-                        .when_some(pad_name, |d, name| {
-                            let pad = cx.try_global::<Shell>().and_then(|s| s.gamepad.recording.as_ref()).filter(|r| r.action == action);
-                            let list = shortcut_list(
-                                ("pad", key),
-                                &settings::text(cx, name),
-                                format!("{}. {}", t(r.label), tr("Game controller")),
-                                pad.map(|r| (&r.focus, r.held.as_str())),
-                                move |window, cx| unisic_shell::gamepad::record(action, window, cx),
-                                move |&i, _, cx| unisic_shell::gamepad::remove(action, i, cx),
-                            );
-                            d.child(div().flex().items_center().gap(px(SPACING_S)).child(icon("line-gamepad", 18.).text_color(TEXT_SECONDARY)).child(list.flex_1()))
-                        })
                 },
             )
             // jumpTo: the row a result led to sits a little under the pane's top edge.
@@ -2615,7 +2602,8 @@ impl SettingsPage {
                     .on_click(cx.listener(|this, _, _, cx| this.add_tray_icon(cx))),
             );
         div().flex().flex_col().gap(px(SPACING_S)).child(tiles).when(logo.is_some(), |d| {
-            d.child(div().flex().gap(px(SPACING_S)).children(LOGO_COLORS.iter().enumerate().map(|(i, (name, color))| {
+            // The chosen dot swells past its box: room for it before the pane's clipped edge.
+            d.child(div().px(px(2.)).flex().gap(px(SPACING_S)).children(LOGO_COLORS.iter().enumerate().map(|(i, (name, color))| {
                 color_dot_sized(("logo-color", key * 16 + i), *color, logo == Some(i), 20.).on_click(choose(logo_path(name)))
             })))
         })
@@ -2713,6 +2701,7 @@ impl SettingsPage {
             _ => option,
         };
         let combo = combo_box(("combo", key), options, at).label(label);
+        let combo = if options == migrate::APPS { combo.picture(migrate::logo) } else { combo };
         // A theme of the themes folder goes from the list it is picked in.
         let combo = if matches!(bind, Bind::Theme) { combo.removable(4, cx.listener(|this, &ix, _, cx| this.remove_theme(ix, cx))) } else { combo };
         combo.on_select(cx.listener(move |this, &ix: &usize, _, cx| {
@@ -2837,7 +2826,7 @@ impl SettingsPage {
     fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = settings::get(cx);
         Some(match ctl {
-            Ctl::None | Ctl::Watermark | Ctl::AppAudio | Ctl::Tools => return None,
+            Ctl::None | Ctl::Watermark | Ctl::AppAudio | Ctl::Tools | Ctl::Pad => return None,
             Ctl::PickImage => {
                 let Bind::Text(name) = bind else { return None };
                 let label = if text(s, name).is_empty() { tr("Choose image…") } else { tr("Change image…") };
@@ -2936,6 +2925,11 @@ impl SettingsPage {
                     this.refresh_mics(cx)
                 })))
                 .when(text == "Reload", |b| b.on_click(|_, _, cx| settings::reload_theme(cx)))
+                // The app is the one picked in the combo of the same pair.
+                .when(text == "Import", |b| {
+                    let app = migrate::APPS[key.checked_sub(PAIR_SECOND).and_then(|combo| self.picked.get(&combo)).copied().unwrap_or(0)];
+                    b.aria_label(arg(tr("Import from %1"), &[&app])).on_click(cx.listener(move |this, _, _, cx| this.import_foreign(app, cx)))
+                })
                 .when(text == "Browse themes", |b| b.on_click(|_, _, cx| cx.open_url("https://unisic.app/themes/")))
                 .when(text == "Open folder with icons", |b| {
                     b.on_click(|_, _, cx| {
@@ -3210,7 +3204,6 @@ impl Render for SettingsPage {
         }
         if std::mem::take(&mut self.dev_record) {
             window.defer(cx, hotkeys::dev_record);
-            window.defer(cx, unisic_shell::gamepad::dev_record);
         }
         let compact = page_size(window).1 < 760.;
         div()
@@ -3450,31 +3443,25 @@ fn shown(g: &Group, cx: &gpui::App) -> bool {
     } else if has(|c| matches!(c, Ctl::Task(_))) {
         !binder::unavailable(cx)
     } else if g.rows.iter().all(hotkey) {
-        keys_shown(cx)
+        group_rows(g, keys_shown(cx), pad_blocked(cx).is_some()).next().is_some()
     } else {
         true
     }
 }
 
 fn hotkey(r: &Row) -> bool {
-    matches!(r.ctl, Ctl::Keys(_) | Ctl::HotkeyHead)
+    matches!(r.ctl, Ctl::Keys(_) | Ctl::HotkeyHead | Ctl::Pad)
 }
 
-// HotkeyRow's visible: App.hotkeysAvailable || App.desktopShortcutsAuto.
-fn keys_shown(cx: &gpui::App) -> bool {
-    !binder::unavailable(cx) || binder::auto(cx)
-}
-
-/// The setting with the controller buttons of a hotkey row, while controllers are read.
-fn pad_setting(r: &Row, s: &Settings) -> Option<&'static str> {
-    let Ctl::Keys(action) = r.ctl else { return None };
-    unisic_shell::gamepad::setting(action).filter(|_| holds("gamepadEnabled,?gamepad", s))
-}
-
-/// A group's rows with its hotkey rows only while keys, or the controller's buttons, can be
-/// bound; the rest stay, as the Clips pane's replay status beside its Save clip row.
-fn group_rows<'a>(g: &Group, keys: bool, s: &'a Settings) -> impl Iterator<Item = (usize, &'static Row)> + use<'a> {
-    g.rows.iter().enumerate().filter(move |(_, r)| keys || !hotkey(r) || pad_setting(r, s).is_some())
+/// A group's rows without the head of the key bindings where no keys can be bound, and
+/// with the devices' warning only while there is one. The hotkey rows always stay: mouse
+/// buttons are bound in them on every system.
+fn group_rows(g: &Group, keys: bool, pad_blocked: bool) -> impl Iterator<Item = (usize, &'static Row)> + use<> {
+    g.rows.iter().enumerate().filter(move |(_, r)| match r.ctl {
+        Ctl::Pad => pad_blocked,
+        Ctl::HotkeyHead => keys,
+        _ => true,
+    })
 }
 
 const BG_REMOVAL: &str = "Background removal";
@@ -3700,6 +3687,7 @@ const CAPTURE: &[Group] = &[
         ],
     },
 ];
+
 const GENERAL: &[Group] = &[
     Group {
         title: "",
@@ -3737,6 +3725,12 @@ const GENERAL: &[Group] = &[
             )
             .set(Bind::Ids("clickOpens", &["editor", "system", "preview"])),
             row("line-cpu", low_spec::LABEL, low_spec::HELP, Ctl::Switch(false)).more().set(Bind::Flag("lowSpecMode")),
+            row(
+                "line-copy",
+                "Import from another app",
+                "Brings over shortcuts, folders and options, from ShareX the upload servers too. The shortcuts in Unisic change; the other app stays as it is.",
+                Ctl::Pair(&Ctl::Combo(migrate::APPS, 0, 170.), &Ctl::Button("Import", "", Variant::Tonal, 0.)),
+            ),
         ],
     },
     Group {
@@ -4606,6 +4600,7 @@ const HOTKEYS: &[Group] = &[
         title: "Hotkeys that work in every app",
         rows: &[
             row("", "", "", Ctl::HotkeyHead),
+            row("line-gamepad", "Input devices", "", Ctl::Pad),
         ],
     },
     Group {
@@ -4641,13 +4636,6 @@ const HOTKEYS: &[Group] = &[
             .more(),
             chord("line-power", Action::ReplayToggle, "Hotkey: start instant replay, or stop it."),
             chord("line-cut", Action::TrimVideo, "Hotkey: pick a recording and cut it in the clip editor."),
-            row(
-                "line-gamepad",
-                PAD_SWITCH,
-                "Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.",
-                Ctl::Switch(true),
-            )
-            .more().set(Bind::Flag("gamepadEnabled")).needs("?gamepad").hint("Game controllers cannot be read on this system."),
         ],
     },
     CLIP_SLOTS,
@@ -4838,7 +4826,7 @@ mod tests {
             }
         }
         // What the original writes with no qsTr: names, formats, a language code.
-        let names = ["AMD", "Intel", "NVIDIA", "Discord", "Unisic", "Deutsch", "Español", "Français", "Italiano", "Polski", "Русский", "简体中文", "JPEG", "PNG", "WebP", "PaddleOCR", "Tesseract", "TinyURL", "is.gd", "eng", "gif", "jpg", "png", "webp"];
+        let names = ["ShareX", "Medal", "Spectacle", "Flameshot", "ksnip", "Satty", "CleanShot X", "macOS Screenshot", "AMD", "Intel", "NVIDIA", "Discord", "Unisic", "Deutsch", "Español", "Français", "Italiano", "Polski", "Русский", "简体中文", "JPEG", "PNG", "WebP", "PaddleOCR", "Tesseract", "TinyURL", "is.gd", "eng", "gif", "jpg", "png", "webp"];
         missing.extend(texts.into_iter().filter(|t| !t.is_empty() && !names.contains(t) && !unisic_i18n::known("SettingsPage", "", t)).map(str::to_owned));
         missing.sort();
         missing.dedup();
@@ -5203,21 +5191,13 @@ mod tests {
 
     // HotkeyRow's visible hides the Save clip row, not the replay status above it.
     #[test]
-    fn without_a_hotkey_backend_only_the_hotkey_rows_go() {
+    fn without_a_hotkey_backend_the_rows_stay_for_the_mouse() {
         let replay = CLIPS.iter().find(|g| g.title == "Instant replay").unwrap();
-        let mut s = Settings::defaults();
-        s.set("gamepadEnabled", false.into());
-        let labels = |keys| group_rows(replay, keys, &s).map(|(_, r)| r.label).collect::<Vec<_>>();
+        let labels = |keys| group_rows(replay, keys, false).map(|(_, r)| r.label).collect::<Vec<_>>();
         assert!(labels(true).contains(&Action::InstantReplay.name()) && labels(true).contains(&Action::ReplayToggle.name()));
-        let left = labels(false);
-        assert!(!left.contains(&Action::InstantReplay.name()) && !left.contains(&Action::ReplayToggle.name()));
-        assert_eq!(left.len(), replay.rows.len() - 2);
-        // Where a controller is read, its buttons are set in those same rows.
-        let pads = group_rows(replay, false, &Settings::defaults()).count();
-        assert_eq!(pads, if holds("?gamepad", &Settings::defaults()) { replay.rows.len() } else { left.len() });
-        // A group of hotkeys alone still goes as a whole.
-        let screenshots = HOTKEYS.iter().find(|g| g.title == "Screenshots").unwrap();
-        assert!(!replay.rows.iter().all(hotkey) && screenshots.rows.iter().all(hotkey));
+        assert_eq!(labels(false).len(), replay.rows.len());
+        let head = |blocked| group_rows(&HOTKEYS[0], false, blocked).count();
+        assert_eq!((head(false), head(true)), (0, 1), "only a device that cannot be read has a row of its own");
     }
 
     #[gpui::test]

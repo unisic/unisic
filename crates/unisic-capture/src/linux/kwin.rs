@@ -22,9 +22,9 @@ const ORIGINAL_ENTRY: &str = "app.unisic.Unisic.desktop";
 type Options<'a> = HashMap<&'static str, Value<'a>>;
 
 pub fn capture(bus: &Connection, target: &Target, show: Show) -> Result<Image, String> {
-    // The window asked for from our own window is the one under it, not ours.
+    // Asked for from our own window, it is the one under it unless ours may be in the shot.
     let other = match target {
-        Target::ActiveWindow => window_to_capture().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten(),
+        Target::ActiveWindow if !show.own => window_to_capture().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten(),
         _ => None,
     };
     shoot(show, |options, fd| match (target, &other) {
@@ -93,18 +93,19 @@ try {{
 }
 
 /// The caption, program pid and window class of the active window, or where that is
-/// KWin's own or ours, of the topmost normal window under it; None when there is none.
-pub fn focused_window() -> Result<Option<(String, Option<u32>, String)>, String> {
-    let own = std::process::id();
+/// KWin's own, or ours without `own`, of the topmost normal window under it; None when there is none.
+pub fn focused_window(own: bool) -> Result<Option<(String, Option<u32>, String)>, String> {
+    // No window has pid 0.
+    let skip = if own { 0 } else { std::process::id() };
     let text = ask_script("focused", |answer| {
         format!(
             r#"var t = "";
 try {{
-    var theirs = function (w) {{ return w && w.normalWindow && !w.minimized && w.pid != {own} && w.resourceClass != "kwin_wayland"; }};
+    var fits = function (w) {{ return w && w.normalWindow && !w.minimized && w.pid != {skip} && w.resourceClass != "kwin_wayland"; }};
     var w = workspace.activeWindow || workspace.activeClient;
     var s = workspace.stackingOrder;
-    for (var i = s.length - 1; !theirs(w) && i >= 0; i--) w = s[i];
-    if (theirs(w)) t = [w.pid, w.resourceClass, w.caption].join("\n");
+    for (var i = s.length - 1; !fits(w) && i >= 0; i--) w = s[i];
+    if (fits(w)) t = [w.pid, w.resourceClass, w.caption].join("\n");
 }} catch (e) {{}}
 {answer}(t);
 "#
@@ -292,13 +293,12 @@ fn raw_to_image(raw: Vec<u8>, width: u32, height: u32, stride: usize, format: u3
 
 /// KWin serves ScreenShot2 only to a process whose /proc/<pid>/exe is the Exec of an
 /// installed .desktop file that lists the interface in X-KDE-DBUS-Restricted-Interfaces,
-/// looked up in KDE's service cache. So this writes our own entry (app.unisic.UnisicGpui,
+/// looked up in KDE's service cache, and its screencast by X-KDE-Wayland-Interfaces. So this writes our own entry (app.unisic.UnisicGpui,
 /// never the C++ app's, UnisicGpuiDev for a debug build) and rebuilds the cache. The
 /// entry's icon is installed beside it, else the taskbar shows a generic one for windows
 /// of our app id. Every other desktop gets it too, for that icon and the theme gallery's
 /// links. `launcher` is the program that outlives this process: an AppImage, not its mount.
-/// With `replace` the C++ app's own menu entry, where it is installed, starts this app from
-/// the user's folder, which goes before the system's. Returns the path when it wrote the entry.
+/// Returns the path when it wrote the entry.
 pub fn ensure_desktop_file(launcher: &Path, replace: bool) -> io::Result<Option<PathBuf>> {
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_uppercase().contains("KDE"));
     let data = dirs::data_dir().ok_or_else(|| io::Error::other("no XDG data directory"))?;
@@ -311,17 +311,12 @@ pub fn ensure_desktop_file(launcher: &Path, replace: bool) -> io::Result<Option<
     }
     let dir = data.join("applications");
     let path = dir.join(format!("{DESKTOP_ID}.desktop"));
-    // Only KWin asks for the running binary, which for an AppImage sits in a mount that goes
-    // with the process: a menu needs the launcher, so it gets an entry of its own.
-    let exe = if kde { std::env::current_exe()? } else { launcher.to_owned() };
-    let split = replace && exe != launcher;
-    let theirs = dir.join(ORIGINAL_ENTRY);
-    let installed = || theirs.exists() || system_data_dirs().iter().any(|data| data.join("applications").join(ORIGINAL_ENTRY).exists());
-    let icon = icon.to_string_lossy();
-    let mut entries = vec![(path.clone(), desktop_file_text(&exe.to_string_lossy(), &icon, !split))];
-    if replace && (split || installed()) {
-        entries.push((theirs, desktop_file_text(&launcher.to_string_lossy(), &icon, split)));
-    }
+    let installed = || dir.join(ORIGINAL_ENTRY).exists() || system_data_dirs().iter().any(|data| data.join("applications").join(ORIGINAL_ENTRY).exists());
+    let running = std::env::current_exe()?;
+    let mut entries: Vec<_> = menu_entries(launcher, kde.then_some(&*running), replace && installed())
+        .into_iter()
+        .map(|(name, exe, shown)| (dir.join(name), desktop_file_text(&exe.to_string_lossy(), &icon.to_string_lossy(), shown)))
+        .collect();
     entries.retain(|(path, text)| !fs::read_to_string(path).is_ok_and(|old| old == *text));
     if entries.is_empty() {
         return Ok(None);
@@ -341,6 +336,22 @@ pub fn ensure_desktop_file(launcher: &Path, replace: bool) -> io::Result<Option<
         return Err(io::Error::other(format!("{} {status}", rebuild.get_program().display())));
     }
     Ok(Some(path))
+}
+
+/// The entries to write: file name, the program it starts, whether menus show it. Ours
+/// starts `launcher`. KWin asks for the `running` binary, which for an AppImage sits in a
+/// mount that goes with the process: nothing that menus and pins start may name it, so it
+/// gets a hidden entry. With `replace` the C++ app's own entry starts this app too, for the
+/// pins it left, and hides the system's behind the user's folder.
+fn menu_entries<'a>(launcher: &'a Path, running: Option<&'a Path>, replace: bool) -> Vec<(String, &'a Path, bool)> {
+    let mut entries = vec![(format!("{DESKTOP_ID}.desktop"), launcher, true)];
+    if replace {
+        entries.push((ORIGINAL_ENTRY.into(), launcher, false));
+    }
+    if let Some(running) = running.filter(|running| *running != launcher) {
+        entries.push((format!("{DESKTOP_ID}.KWin.desktop"), running, false));
+    }
+    entries
 }
 
 /// $XDG_DATA_DIRS, or the default the specification gives.
@@ -394,7 +405,8 @@ fn desktop_file_text(exe: &str, icon: &str, shown: bool) -> String {
         "[Desktop Entry]\nType=Application\nName={DISPLAY_NAME}\n\
          Comment=Screenshots, annotations, uploads and GIF recording\nExec=\"{exe}\"{links}\n\
          Icon={icon}\nTerminal=false\nCategories=Utility;Graphics;\n\
-         X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n"
+         X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n\
+         X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1\n"
     )
 }
 
@@ -447,9 +459,19 @@ mod tests {
         // A release build takes the theme gallery's links, a dev build none.
         let links = if cfg!(debug_assertions) { "" } else { " %u\nMimeType=x-scheme-handler/unisic;" };
         assert!(text.contains(&format!("\nExec=\"/home/a b/un\\\"isic\"{links}\n")), "{text}");
-        assert!(text.contains("\nX-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n"));
+        assert!(text.contains("\nX-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\nX-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1\n"));
         assert!(text.starts_with("[Desktop Entry]\n"));
         assert!(text.contains("\nIcon=/i/u.svg\n"));
+    }
+
+    #[test]
+    fn only_the_hidden_kwin_entry_names_the_mount() {
+        let (image, mount) = (Path::new("/a/u.AppImage"), Path::new("/tmp/.mount_u/usr/bin/u"));
+        let kwin = (format!("{DESKTOP_ID}.KWin.desktop"), mount, false);
+        let ours = (format!("{DESKTOP_ID}.desktop"), image, true);
+        assert_eq!(menu_entries(image, Some(mount), true), [ours.clone(), (ORIGINAL_ENTRY.into(), image, false), kwin]);
+        assert_eq!(menu_entries(image, Some(image), false), [ours.clone()]);
+        assert_eq!(menu_entries(image, None, false), [ours]);
     }
 
     #[test]

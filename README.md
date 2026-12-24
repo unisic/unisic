@@ -72,7 +72,9 @@ Already using Unisic? The beta takes its place: when it starts, it closes the ol
 | Copy text from the screen | `Super` `Shift` `T` | `Win` `Shift` `O` |
 | Stop recording | `Ctrl` `Esc` | `Ctrl` `Alt` `Esc` |
 
-`Super` is the key with the Windows logo; the app calls it `Meta`. On a Mac use the Linux shortcuts with `⌘` instead of `Super`. If one of them is already taken by macOS, pick another. You can change all of them except the last one in **Settings > Hotkeys**.
+`Super` is the key with the Windows logo; the app calls it `Meta`. On a Mac use the Linux shortcuts with `⌘` instead of `Super`. If one of them is already taken by macOS, pick another. You can change all of them except the last one in **Settings > Hotkeys**, also to the wheel click and side buttons of a mouse or, on Linux and Windows, to controller buttons.
+
+Coming from another app? **Settings > General > Import from another app** takes over shortcuts, folders and options from Spectacle, Flameshot, ksnip, Satty, ShareX, Medal, CleanShot X and the screenshot tool of macOS, each on the systems it runs on, and your custom upload servers from ShareX. The first start offers the ones it finds and takes the settings of one of them. Clips you copy into Unisic's clip folder show up in History by themselves.
 
 ## What works, and what may not
 
@@ -102,4 +104,4 @@ Unisic is written in Rust on [GPUI](https://www.gpui.rs). How to build it, how t
 
 ## License and credits
 
-[GPLv3](https://www.gnu.org/licenses/gpl-3.0.html). Made by [@DeBondor](https://github.com/DeBondor) and [@D3anDark](https://github.com/D3anDark), inspired by [ShareX](https://getsharex.com/) and [Spectacle](https://apps.kde.org/spectacle/). Stickers are [Twemoji](https://github.com/jdecked/twemoji) (CC BY 4.0), text recognition uses [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models (Apache 2.0). The paintings in the pictures above are in the public domain.
+[GPLv3](https://www.gnu.org/licenses/gpl-3.0.html). Made by [@DeBondor](https://github.com/DeBondor) and [@D3anDark](https://github.com/D3anDark), inspired by [ShareX](https://getsharex.com/) and [Spectacle](https://apps.kde.org/spectacle/). Stickers are [Twemoji](https://github.com/jdecked/twemoji) (CC BY 4.0), text recognition uses [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models (Apache 2.0). The logos next to the apps you can import from belong to their owners. The paintings in the pictures above are in the public domain.

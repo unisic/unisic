@@ -8,6 +8,12 @@ use unisic_kit::{kit::*, theme::*};
 // shortcut: the width of a card in the default 1060 px window; measure the slot once the window resizes.
 pub const CARD: f32 = 655.;
 
+/// The width a preview has in the window: CARD, less where the pane is narrower.
+pub fn card_width(window: &Window) -> f32 {
+    // What the sidebar, the category list and the gaps around the pane take.
+    CARD.min(f32::from(window.viewport_size().width) - 380.)
+}
+
 /// ClipOsdPill's four tones.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tone {
@@ -138,7 +144,7 @@ pub fn status_dot() -> Div {
 /// ClipOsdPreview: the indicator in its three states on a mock scene, "" for no pills,
 /// and the status dot in `dot_corner` ("" while it is off).
 pub fn clip_osd(look: &str, dot_corner: &str, replay_secs: i32, window: &Window) -> Div {
-    let each = CARD - 2. * SPACING_M;
+    let each = card_width(window) - 2. * SPACING_M;
     let max = each.min(420.);
     let pills = pills(replay_secs);
     let (w1, _) = pill_widths(&pills[0], look, max, window);
@@ -331,7 +337,8 @@ pub fn overlay_check() -> String {
 
 /// UOverlayPreview: a mock screen with the capture overlay as the settings have it.
 pub fn overlay(o: &Overlay, window: &Window) -> Div {
-    let (w, h) = (CARD, (CARD * 0.5).round());
+    // Inside the border.
+    let (w, h) = (card_width(window) - 2., (card_width(window) * 0.5).round() - 2.);
     let sel @ (sx, sy, sw, sh) = selection(o, w, h);
     let (tint, glyph, name) = MODES[o.mode.min(MODES.len() - 1)];
     let name = trc("UOverlayPreview", name);
@@ -406,8 +413,8 @@ pub fn overlay(o: &Overlay, window: &Window) -> Div {
     });
     div()
         .relative()
-        .w(px(w))
-        .h(px(h))
+        .w(px(w + 2.))
+        .h(px(h + 2.))
         .rounded(px(RADIUS_M))
         .overflow_hidden()
         .bg(rgb(MEDIA_BASE))

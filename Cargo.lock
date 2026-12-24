@@ -6418,6 +6418,7 @@ dependencies = [
  "serde_json",
  "unisic-i18n",
  "unisic-log",
+ "windows-registry",
  "windows-sys 0.61.2",
 ]
 
@@ -6426,6 +6427,7 @@ name = "unisic-shell"
 version = "0.9.0-beta"
 dependencies = [
  "async-channel",
+ "block2 0.6.2",
  "dirs",
  "gpui",
  "image",
@@ -6445,6 +6447,7 @@ dependencies = [
  "unisic-record",
  "unisic-settings",
  "unisic-update",
+ "unisic-upload",
  "windows-registry",
  "windows-sys 0.61.2",
  "x11rb",

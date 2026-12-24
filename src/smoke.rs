@@ -1250,7 +1250,7 @@ fn active_window() -> String {
     if !unisic_shell::dialogs::on_session_bus("org.kde.KWin") {
         return "SKIP (no KWin scripting)".into();
     }
-    match unisic_capture::active_window() {
+    match unisic_capture::active_window(true) {
         None => "FAIL (no answer)".into(),
         Some([_, _, w, h]) if w <= 0 || h <= 0 => "FAIL (empty rect)".into(),
         Some(window @ [x, y, w, h]) => format!("PASS ({w}x{h} at {x},{y})\nactive window mapping: {}", window_mapping(window, &screens())),

@@ -46,7 +46,7 @@ pub fn next_backend() -> (String, bool) {
     (BACKEND.into(), true)
 }
 
-pub fn capture(target: &Target, Show { cursor, .. }: Show) -> Result<Image, CaptureError> {
+pub fn capture(target: &Target, Show { cursor, own }: Show) -> Result<Image, CaptureError> {
     let fail = |why| CaptureError { tried: vec![(BACKEND, why)] };
     let displays = displays();
     match target {
@@ -63,7 +63,7 @@ pub fn capture(target: &Target, Show { cursor, .. }: Show) -> Result<Image, Capt
             shoot(&[display_arg(at)], cursor).and_then(one).map_err(fail)
         }
         Target::ActiveWindow => {
-            let (rect, _) = front_window().ok_or_else(|| fail("no active window".into()))?;
+            let (rect, _) = front_window(own).ok_or_else(|| fail("no active window".into()))?;
             shoot(&[region(rect)], cursor).and_then(one).map_err(fail)
         }
     }
@@ -73,20 +73,20 @@ pub fn capture_monitors(Show { cursor, .. }: Show) -> Result<Vec<Monitor>, Captu
     grab_displays(&displays(), cursor).map_err(|why| CaptureError { tried: vec![(BACKEND, why)] })
 }
 
-/// The front window's frame, unless it is ours.
-pub fn active_window() -> Option<[i32; 4]> {
-    front_window().map(|(rect, _)| rect)
+/// The front window's frame; ours counts only with `own`.
+pub fn active_window(own: bool) -> Option<[i32; 4]> {
+    front_window(own).map(|(rect, _)| rect)
 }
 
 /// The frames of the other apps' windows on the screen, the front one first.
 pub fn windows() -> Vec<[i32; 4]> {
-    listed().into_iter().map(|(rect, _)| rect).collect()
+    listed(false).into_iter().map(|(rect, _)| rect).collect()
 }
 
 /// The front window's title (empty without Screen Recording permission) and its
 /// application's name.
-pub fn focused_app() -> Option<crate::Focused> {
-    front_window().map(|(_, focused)| focused)
+pub fn focused_app(own: bool) -> Option<crate::Focused> {
+    front_window(own).map(|(_, focused)| focused)
 }
 
 pub fn screen_layout() -> Vec<(String, [i32; 4], f32)> {
@@ -219,14 +219,14 @@ fn shoot_files(files: usize, args: &[String], cursor: bool) -> Result<Vec<Image>
     }
 }
 
-/// The frontmost normal window (layer 0) of another process, as its frame and names.
+/// The frontmost normal window (layer 0), ours only with `own`, as its frame and names.
 /// Core Graphics lists on-screen windows front to back.
-fn front_window() -> Option<([i32; 4], crate::Focused)> {
-    listed().into_iter().next()
+fn front_window(own: bool) -> Option<([i32; 4], crate::Focused)> {
+    listed(own).into_iter().next()
 }
 
-/// The windows of other apps on the screen, the front one first, with their titles.
-fn listed() -> Vec<([i32; 4], crate::Focused)> {
+/// The windows on the screen, the front one first, with their titles; ours only with `own`.
+fn listed(own: bool) -> Vec<([i32; 4], crate::Focused)> {
     let mut found = Vec::new();
     let Some(list) = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements, kCGNullWindowID) else {
         return found;
@@ -243,7 +243,7 @@ fn listed() -> Vec<([i32; 4], crate::Focused)> {
     for window in list.iter() {
         // SAFETY: the keys are Core Graphics' own constants.
         let (layer, pid, bounds, name, owner) = unsafe { (kCGWindowLayer, kCGWindowOwnerPID, kCGWindowBounds, kCGWindowName, kCGWindowOwnerName) };
-        if number(&window, layer) != Some(0) || number(&window, pid) == Some(ours) {
+        if number(&window, layer) != Some(0) || (!own && number(&window, pid) == Some(ours)) {
             continue;
         }
         let Some(frame) = window.get(bounds).and_then(|v| v.downcast::<CFDictionary>().ok()) else { continue };

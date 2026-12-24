@@ -213,6 +213,7 @@ impl Overlay {
             icons: unisic_tools::tools::Icons::read(cx),
             hidden: &hidden,
             position: &position,
+            bars: &self.bars,
         };
         let session = self.session.clone();
         toolbar::toolbar(sel, (f32::from(view.width), f32::from(view.height)), state, window, move |a, _, cx| {

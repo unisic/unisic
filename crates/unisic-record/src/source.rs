@@ -361,4 +361,9 @@ impl FrameSource for KwinArea {
     fn name(&self) -> &'static str {
         "KWin ScreenShot2 area"
     }
+
+    /// AreaGrabber asks KWin to hide the caller's windows.
+    fn hides_own_windows(&self) -> bool {
+        true
+    }
 }

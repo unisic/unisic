@@ -34,7 +34,7 @@ pub(super) fn fake() -> Option<((u32, u32), u64)> {
 /// The monitors to select on: every screen frozen, or the fake one.
 pub fn freeze(show: Show) -> Result<Vec<Monitor>, CaptureError> {
     let Some(((w, h), _)) = fake() else {
-        super::ask_active_window();
+        super::ask_active_window(show.own);
         return unisic_capture::capture_monitors(show);
     };
     // Colour ramps under a 64 px grid: easy to tell apart from any real screen.

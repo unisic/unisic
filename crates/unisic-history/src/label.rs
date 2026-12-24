@@ -18,6 +18,18 @@ fn local(time: Timestamp, now: &Zoned) -> Zoned {
     time.to_zoned(now.time_zone().clone())
 }
 
+/// The month's name out of a list of twelve.
+fn month<'a>(names: &'a str, t: &Zoned) -> &'a str {
+    names.split(' ').nth(t.month() as usize - 1).unwrap_or_default()
+}
+
+/// "11 Jun 2025" in the app's language; an empty `year` is left out.
+fn day(t: &Zoned, year: &str) -> String {
+    let short = month(tr("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"), t);
+    // Translators: day, short month, year. The year is first or last: it can be empty.
+    arg(tr("%1 %2 %3"), &[&t.day(), &short, &year]).trim().to_owned()
+}
+
 /// Recent's age of a capture: "Just now", "5 min ago", "3 h ago", "Yesterday", a date.
 pub fn ago(time: Timestamp, now: &Zoned) -> String {
     let mins = (now.timestamp().as_millisecond() - time.as_millisecond()).div_euclid(60_000);
@@ -31,7 +43,8 @@ pub fn ago(time: Timestamp, now: &Zoned) -> String {
         tr("Yesterday").into()
     } else {
         // QML's locale short date; one fixed form here, as History's.
-        local(time, now).strftime("%-d %b %Y").to_string()
+        let t = local(time, now);
+        day(&t, &t.year().to_string())
     }
 }
 
@@ -45,24 +58,24 @@ pub fn date_group(time: Timestamp, now: &Zoned) -> String {
         return tr("Earlier this week").into();
     }
     let t = local(time, now);
+    let name = month(tr("January February March April May June July August September October November December"), &t);
     // A year is spelled out only when it is not this one.
-    let format = if t.year() == now.year() { "%B" } else { "%B %Y" };
-    t.strftime(format).to_string()
+    if t.year() == now.year() { name.into() } else { format!("{name} {}", t.year()) }
 }
 
 /// A History tile's time, shorter the more recent: the heading has the date already.
 pub fn tile_time(time: Timestamp, now: &Zoned) -> String {
     let t = local(time, now);
-    let format = if time >= day_start(now, 0) {
-        "%H:%M"
+    let clock = t.strftime("%H:%M");
+    if time >= day_start(now, 0) {
+        clock.to_string()
     } else if time >= day_start(now, 1) {
-        return format!("{} {}", tr("Yesterday"), t.strftime("%H:%M"));
+        format!("{} {clock}", tr("Yesterday"))
     } else if t.year() == now.year() {
-        "%-d %b %H:%M"
+        format!("{} {clock}", day(&t, ""))
     } else {
-        "%-d %b %Y"
-    };
-    t.strftime(format).to_string()
+        day(&t, &t.year().to_string())
+    }
 }
 
 /// QLocale::formattedDataSize in IEC units, one decimal below 10 of a unit, none above.
@@ -116,6 +129,8 @@ mod tests {
         assert_eq!(tile("2025-06-13T22:47[UTC]"), "Yesterday 22:47");
         assert_eq!(tile("2025-06-11T16:20[UTC]"), "11 Jun 16:20");
         assert_eq!(tile("2024-06-11T16:20[UTC]"), "11 Jun 2024");
+        assert_eq!(tile("2025-01-01T16:20[UTC]"), "1 Jan 16:20");
+        assert_eq!(tile("2024-12-31T16:20[UTC]"), "31 Dec 2024");
         let ago = |s: &str| ago(at(s).timestamp(), &now);
         assert_eq!(ago("2025-06-14T14:59:01[UTC]"), "Just now");
         assert_eq!(ago("2025-06-14T15:01[UTC]"), "Just now");

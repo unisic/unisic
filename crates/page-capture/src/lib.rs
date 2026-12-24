@@ -477,7 +477,7 @@ impl CapturePage {
             let left = if quiet { delay.max(settle) } else { settle };
             cx.background_executor().timer(Duration::from_millis(left.into())).await;
             // After our own window stepped aside, or it would be the one in front.
-            note_front(cx).await;
+            note_front(of_active && !options.hide_window, cx).await;
             // Through the app: the page or the window may be gone by now, the flag must clear.
             let unhide = |cx: &mut AsyncWindowContext| AsyncApp::update(cx, |cx| hide_owner(None, false, cx));
             let show = shows(&options);
@@ -578,14 +578,15 @@ pub async fn wait(delay_ms: u32, cx: &gpui::AsyncApp) {
             cx.background_executor().timer(Duration::from_secs(1)).await;
         }
     }
-    note_front(cx).await;
+    note_front(false, cx).await;
 }
 
-/// Keeps the window in front when the shot is taken, asked only for a template that names it.
-async fn note_front(cx: &gpui::AsyncApp) {
+/// Keeps the window in front when the shot is taken, ours only with `own`, asked only for
+/// a template that names it.
+async fn note_front(own: bool, cx: &gpui::AsyncApp) {
     let template = cx.update(|cx| settings::text(cx, "filenameTemplate"));
     let front = match template.contains("%window%") || template.contains("%process%") {
-        true => cx.background_spawn(async { unisic_capture::focused_app() }).await,
+        true => cx.background_spawn(async move { unisic_capture::focused_app(own) }).await,
         false => None,
     };
     cx.update(|cx| cx.set_global(Front(front)));
@@ -635,32 +636,16 @@ fn fronted(visible: bool, active: bool, ours_active: bool, tray: bool) -> bool {
 /// can do that. `now` is what a recording under way has it do already: nothing is added to
 /// that, but a window only left out may have come to the front since, and then goes down.
 /// Window (`of_active`) takes whatever is `active`, which is ours after a click on its
-/// tile: `under` is then what the picture of the window under ours needs, see `for_window`.
-/// It goes for the setting too: off, the shot would still be of the wrong window.
-fn aside(now: Aside, hide_window: bool, of_active: bool, in_front: bool, active: bool, can_leave_out: bool, under: Aside) -> Aside {
-    if now == Aside::Down || (of_active && !active) || (!of_active && !hide_window) {
+/// tile: ours goes down for the one under it, or with the setting off is the one taken.
+fn aside(now: Aside, hide_window: bool, of_active: bool, in_front: bool, active: bool, can_leave_out: bool) -> Aside {
+    if now == Aside::Down || !hide_window || (of_active && !active) {
         Aside::Stays
-    } else if of_active && !hide_window {
-        if now == under { Aside::Stays } else { under }
     } else if of_active || in_front {
         Aside::Down
     } else if can_leave_out && now == Aside::Stays {
         Aside::LeftOut
     } else {
         Aside::Stays
-    }
-}
-
-/// The least that gets the window under ours into a Window shot. KWin takes that window by
-/// itself. Windows finds it but copies the screen, so ours only has to be left out of the
-/// copy. Anywhere else ours goes down and hands the focus back.
-fn for_window() -> Aside {
-    if unisic_capture::takes_window_under_ours() {
-        Aside::Stays
-    } else if cfg!(windows) && unisic_kit::chrome::can_leave_out() {
-        Aside::LeftOut
-    } else {
-        Aside::Down
     }
 }
 
@@ -674,7 +659,7 @@ fn shows(options: &unisic_after::Options) -> Show {
 pub fn step_aside(window: &Window, hide_window: bool, of_active: bool, tray: bool, cx: &mut App) -> bool {
     let active = window.is_window_active();
     let in_front = fronted(window.is_visible(), active, cx.active_window().is_some(), tray);
-    let how = aside(asked_aside(cx), hide_window, of_active, in_front, active, unisic_kit::chrome::can_leave_out(), if of_active { for_window() } else { Aside::Down });
+    let how = aside(asked_aside(cx), hide_window, of_active, in_front, active, unisic_kit::chrome::can_leave_out());
     cx.set_global(Answer { how, in_front });
     how != Aside::Stays
 }
@@ -686,12 +671,12 @@ pub fn hide_check(owner: AnyWindowHandle, cx: &mut App) -> gpui::Task<String> {
     if !hide_window {
         return gpui::Task::ready("SKIP (hide while capturing is off)".into());
     }
-    if aside(Aside::Stays, hide_window, false, false, false, unisic_kit::chrome::can_leave_out(), Aside::Down) == Aside::Down {
+    if aside(Aside::Stays, hide_window, false, false, false, unisic_kit::chrome::can_leave_out()) == Aside::Down {
         return gpui::Task::ready("FAIL (window hidden while another Unisic window had focus)".into());
     }
     let down = |cx: &App| asked_aside(cx) == Aside::Down;
     cx.set_global(Answer { how: Aside::Down, in_front: true });
-    hide_owner(Some(owner), aside(Aside::Stays, hide_window, false, true, false, false, Aside::Down) == Aside::Down, cx);
+    hide_owner(Some(owner), aside(Aside::Stays, hide_window, false, true, false, false) == Aside::Down, cx);
     let went_down = down(cx);
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_millis(180)).await;
@@ -766,6 +751,9 @@ fn alone(
         }
         if hide || (card && !options.hide_window) {
             cx.background_executor().timer(Duration::from_millis(180)).await;
+        }
+        if of_active {
+            note_front(!options.hide_window, cx).await;
         }
         let show = shows(&options);
         let shot = match (shot, options.last_region) {
@@ -979,12 +967,14 @@ impl Render for CapturePage {
         let card_w = ((w - (per_row - 1.) * spacing) / per_row).floor();
         let header = div()
             .flex()
+            // A narrow window puts the buttons under the title.
+            .flex_wrap()
             .items_end()
             .gap(px(24.))
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(200.))
                     .flex()
                     .flex_col()
                     .gap(px(6.))
@@ -1014,12 +1004,12 @@ impl Render for CapturePage {
         };
         let scroll_sub = match self.scroll_no_x {
             true => tr("Needs XWayland (Flatpak: --socket=x11)"),
-            false => tr("A long page, stitched as it scrolls"),
+            false => tr("A long page in one picture"),
         };
         let shots: [(&str, Art, &str, &str, &str); 4] = [
             ("fullScreen", Art::FullScreen, trc("CapturePage", "Full screen"), full_sub, "hotkeyFullScreen"),
             ("region", Art::Region, tr("Region"), tr("Select, then annotate live"), "hotkeyRegion"),
-            ("window", Art::Window, tr("Window"), tr("The active window, frame included"), "hotkeyWindow"),
+            ("window", Art::Window, tr("Window"), tr("Active window with frame"), "hotkeyWindow"),
             ("scroll", Art::Scroll, tr("Scrolling"), scroll_sub, "hotkeyScroll"),
         ];
         let scroll_ok = self.scroll_ok;
@@ -1027,7 +1017,7 @@ impl Render for CapturePage {
             let enabled = id != "scroll" || scroll_ok;
             let t = SourceTile { title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), bindable: true, hotkey_search: "", sub_lines: if compact { 2 } else { 1 }, enabled };
             let tile =
-                source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, compact);
+                source_tile(id, t, move |_k| div().size_full().child(tile_art(art, false).size_full()), card_w, compact, window);
             let action = match id {
                 "fullScreen" => Action::CaptureFullscreen,
                 "window" => Action::CaptureWindow,
@@ -1657,15 +1647,16 @@ mod tests {
         assert!(!fronted(false, true, true, false));
         assert!(!fronted(false, false, false, true));
         for can_leave_out in [false, true] {
-            let during = |now, hide_window, of_active, in_front, active| aside(now, hide_window, of_active, in_front, active, can_leave_out, Aside::Down);
+            let during = |now, hide_window, of_active, in_front, active| aside(now, hide_window, of_active, in_front, active, can_leave_out);
             let how = |hide_window, of_active, in_front, active| during(Aside::Stays, hide_window, of_active, in_front, active);
             assert_eq!(how(true, false, true, true), Aside::Down);
             assert_eq!(how(false, false, true, true), Aside::Stays);
             // Behind another window: never down, it would come back on top.
             assert_eq!(how(true, false, false, false), if can_leave_out { Aside::LeftOut } else { Aside::Stays });
             assert_eq!(how(false, false, false, false), Aside::Stays);
-            // Window: down only when ours is the active one, whatever the setting says.
-            assert_eq!(how(false, true, false, true), Aside::Down);
+            // Window: down only when ours is the active one; with the setting off it is taken itself.
+            assert_eq!(how(false, true, true, true), Aside::Stays);
+            assert_eq!(how(true, true, false, true), Aside::Down);
             assert_eq!(how(true, true, true, false), Aside::Stays);
             // A screenshot during a recording that has the window down must not end that.
             assert_eq!(during(Aside::Down, true, false, true, true), Aside::Stays);
@@ -1673,13 +1664,7 @@ mod tests {
             // One that only left it out: still so behind, down once it came to the front.
             assert_eq!(during(Aside::LeftOut, true, false, false, false), Aside::Stays);
             assert_eq!(during(Aside::LeftOut, true, false, true, true), Aside::Down);
-            assert_eq!(during(Aside::LeftOut, false, true, false, true), Aside::Down);
-            // The setting off, where the window under ours is had without hiding ours.
-            for under in [Aside::Stays, Aside::LeftOut] {
-                assert_eq!(aside(Aside::Stays, false, true, true, true, can_leave_out, under), under);
-                assert_eq!(aside(under, false, true, true, true, can_leave_out, under), Aside::Stays);
-                assert_eq!(aside(Aside::Stays, true, true, true, true, can_leave_out, under), Aside::Down);
-            }
+            assert_eq!(during(Aside::LeftOut, true, true, false, true), Aside::Down);
         }
     }
 

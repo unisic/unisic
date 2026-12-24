@@ -40,14 +40,39 @@ fn paint_all(rgba: &mut [u8], width: u32, height: u32, origin: Point, base: Opti
         effects::spotlights(&mut pixmap, &items, at, base);
         // A redaction switched off in the review stays out of what is exported.
         for item in items.into_iter().filter(|i| !i.redact.as_ref().is_some_and(|r| r.off)) {
-            draw(&mut pixmap, item, at);
+            if overlaps(item) { draw_layered(&mut pixmap, item, at) } else { draw(&mut pixmap, item, at, BlendMode::SourceOver) }
             effects::draw(&mut pixmap, item, at, base, origin);
         }
     }
     demultiply(rgba);
 }
 
-fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
+/// A see-through mark whose parts lie on each other: an arrow's head on its shaft, a border
+/// on its fill. Painted straight on the picture they would show darker where they meet.
+/// A redaction's bar stays solid up to its edge and so is never one.
+fn overlaps(item: &Item) -> bool {
+    item.color[3] < 255
+        && item.redact.is_none()
+        && match item.shape {
+            Shape::Arrow(..) | Shape::Measure { .. } | Shape::Step { .. } => true,
+            Shape::Rect(..) | Shape::Ellipse(..) | Shape::Callout { .. } => item.fill,
+            _ => false,
+        }
+}
+
+/// Draws the mark on a clear layer, each part of its ink replacing what lies under it, and
+/// the layer on the picture. Costs four bytes a pixel of the mark's box while it draws; a
+/// measure has no such box and takes the whole picture's.
+fn draw_layered(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
+    let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
+    let [l, t, r, b] = item.ink_bounds().map_or([0., 0., w, h], |[l, t, r, b]| [l + at.tx, t + at.ty, r + at.tx, b + at.ty]);
+    let (l, t, r, b) = (l.floor().max(0.), t.floor().max(0.), r.ceil().min(w), b.ceil().min(h));
+    let Some(mut layer) = (r > l && b > t).then(|| sk::Pixmap::new((r - l) as u32, (b - t) as u32)).flatten() else { return };
+    draw(&mut layer.as_mut(), item, at.post_translate(-l, -t), BlendMode::Source);
+    pixmap.draw_pixmap(l as i32, t as i32, layer.as_ref(), &sk::PixmapPaint::default(), Transform::identity(), None);
+}
+
+fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform, ink: BlendMode) {
     let w = item.width;
     let at = match item.angle {
         a if a != 0. && item.can_rotate() => {
@@ -57,7 +82,7 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform) {
         _ => at,
     };
     let round = Stroke { width: w, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
-    let paint = paint(item.color);
+    let paint = Paint { blend_mode: ink, ..paint(item.color) };
     match &item.shape {
         Shape::Pen(points) => stroke_points(pixmap, points, &paint, w, at),
         Shape::Highlight(points) => stroke_points(pixmap, points, &marker(item.color), w.max(1.), at),
@@ -423,6 +448,28 @@ mod tests {
         assert_eq!(px(&img, 50, 60), DEFAULT_COLOR);
         // Flat cap: nothing before the tail.
         assert_eq!(px(&img, 8, 60), [255; 4]);
+    }
+
+    #[test]
+    fn a_see_through_mark_is_one_shade() {
+        let mut arrow = item(Shape::Arrow([10., 60.], [110., 60.]), 4.);
+        arrow.color[3] = 128;
+        // The mark reaches past the picture's right edge once shifted.
+        for shift in [0., -30.] {
+            let img = drawn(&[arrow.clone()], [shift, 0.]);
+            let at = |x: f32| px(&img, (x - shift) as u32, 60);
+            assert!(at(50.)[1] > 0x47 && at(50.)[1] < 255);
+            // The shaft runs into the head at 95.
+            assert_eq!((at(80.), at(86.)), (at(50.), at(50.)), "shift {shift}");
+        }
+        let img = drawn(&[arrow], [0., 0.]);
+        assert_eq!(px(&img, 95, 60), px(&img, 50, 60));
+        // The fill does not show under the inner half of the border.
+        let mut rect = item(Shape::Rect([20., 20.], [100., 100.]), 10.);
+        (rect.fill, rect.fill_color) = (true, [0, 0, 255, 255]);
+        rect.color[3] = 128;
+        let img = drawn(&[rect], [0., 0.]);
+        assert_eq!((px(&img, 17, 60), px(&img, 60, 60)), (px(&img, 23, 60), [0, 0, 255, 255]));
     }
 
     #[test]

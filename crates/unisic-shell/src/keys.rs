@@ -399,6 +399,13 @@ pub fn mac(list: &str) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// The chord of one of `mac`'s key codes and Carbon modifiers, None for a key it has not.
+pub fn from_mac(code: u32, mods: u32) -> Option<String> {
+    let held = [(0x100, "Meta+"), (0x1000, "Ctrl+"), (0x800, "Alt+"), (0x200, "Shift+")].iter().filter(|(bit, _)| mods & bit != 0).map(|(_, name)| *name).collect::<String>();
+    let keys = NAMED.iter().map(|(name, _)| name.to_string()).chain((1..=20).map(|n| format!("F{n}"))).chain(('!'..='~').map(String::from));
+    keys.into_iter().map(|key| held.clone() + &key).find(|chord| mac(chord).first().is_some_and(|(c, _)| *c == code))
+}
+
 /// Print Screen with the modifiers held at its release, as the recorder stores a chord.
 pub fn print_chord(shift: bool, ctrl: bool, alt: bool, meta: bool) -> String {
     let mods = [(shift, SHIFT), (ctrl, CTRL), (alt, ALT), (meta, META)].iter().filter(|(held, _)| *held).fold(0, |m, (_, bit)| m | bit);
@@ -412,6 +419,11 @@ mod tests {
     #[test]
     fn mac_codes_follow_the_ansi_keyboard() {
         assert_eq!(mac("Meta+Shift+4"), vec![(0x15, 0x300)]);
+        for chord in ["Meta+Shift+4", "Meta+Ctrl+Alt+A", "Alt+F7", "Shift+Space", "Ctrl+,"] {
+            let (code, mods) = mac(chord)[0];
+            assert_eq!(from_mac(code, mods).as_deref(), Some(chord));
+        }
+        assert_eq!(from_mac(0xFF, 0), None);
         assert_eq!(mac("Ctrl+Alt+A, Print, F12"), vec![(0x00, 0x1800), (0x69, 0), (0x6F, 0)]);
         assert_eq!(mac("Meta+/"), vec![(0x2C, 0x100)]);
         assert!(mac("Menu").is_empty());

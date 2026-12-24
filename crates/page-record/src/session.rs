@@ -170,7 +170,7 @@ fn after(entry: Entry, poster: Option<Image>, origin: &str, inhibited: bool, cx:
         // The poster stands for the recording; without one the card shows a blank thumbnail.
         let image = Arc::new(poster.unwrap_or_else(|| Image::new(1, 1)));
         let capture = Capture { image, file: Some(file), entry: Some(entry), name: String::new() };
-        page_capture::after::present(capture, history, &options, inhibited, cx);
+        page_capture::after::present(capture, history, &options, inhibited, None, cx);
     }
 }
 
@@ -202,6 +202,12 @@ pub fn status(cx: &mut App) -> Option<Status> {
         (None, Some(output)) if s.preparing => Some(Status { phase: Phase::Starting, elapsed: Duration::ZERO, output }),
         _ => None,
     }
+}
+
+/// Whether the recording leaves the app's own windows out. Windows leaves the frame's out
+/// of every capture (border::open).
+pub(crate) fn hides_own_windows(cx: &mut App) -> bool {
+    cfg!(windows) || session(cx).read(cx).recorder.as_ref().and_then(Recorder::hides_own_windows) == Some(true)
 }
 
 /// The seconds left before the recording begins; 0 when no countdown runs.
@@ -572,9 +578,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
             break;
         }
         if badge.is_some() && now.is_some_and(|s| matches!(s.phase, Phase::Recording | Phase::Paused)) {
-            // Windows leaves the frame's windows out of every capture (border::open).
-            let hides = cfg!(windows) || session.update(cx, |s, _| s.recorder.as_ref().and_then(Recorder::hides_own_windows)) == Some(true);
-            if let (Some(whole), true) = (badge.take(), hides) {
+            if let (Some(whole), true) = (badge.take(), cx.update(hides_own_windows)) {
                 frame.extend(open(whole, Mode::Badge, None, cx).await);
             }
         }

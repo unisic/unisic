@@ -2664,13 +2664,13 @@
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="215"/>
-        <source>The active window, frame included</source>
+        <source>Active window with frame</source>
         <translation>Активное окно вместе с рамкой</translation>
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="216"/>
-        <source>A long page, stitched as it scrolls</source>
-        <translation>Длинная страница, склеенная при прокрутке</translation>
+        <source>A long page in one picture</source>
+        <translation>Вся страница одним снимком</translation>
     </message>
     <message>
         <source>Needs XWayland (Flatpak: --socket=x11)</source>
@@ -6488,24 +6488,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
         <translation>%1 px</translation>
     </message>
     <message>
-        <source>Buttons carry their Xbox names: Home is the Xbox, PS or Home button, Select and Start the two small buttons in the middle, LB and RB the shoulder buttons, LT and RT the triggers where the controller reports them as buttons. Unisic only listens, so the game still gets every press. Steam may use Home for its own menu while it runs; pick another chord then, such as Select+RB.</source>
-        <translation>Кнопки названы как на Xbox: Home означает кнопку Xbox, PS или Home, Select и Start означают две маленькие кнопки посередине, LB и RB означают плечевые кнопки, LT и RT означают курки, если геймпад сообщает о них как о кнопках. Unisic только слушает, поэтому игра по-прежнему получает каждое нажатие. Пока работает Steam, он может занимать Home под своё меню; тогда выберите другое сочетание, например Select+RB.</translation>
-    </message>
-    <message>
-        <source>Connected: %1</source>
-        <translation>Подключено: %1</translation>
-    </message>
-    <message>
         <source>Cannot read %1: this account has no access to input devices. Run “%2”, then log out and back in.</source>
         <translation>Не удаётся прочитать %1: у этой учётной записи нет доступа к устройствам ввода. Выполните «%2», затем выйдите из системы и войдите снова.</translation>
-    </message>
-    <message>
-        <source>No controller connected.</source>
-        <translation>Геймпад не подключён.</translation>
-    </message>
-    <message>
-        <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
-        <translation>Сохраняйте клипы с геймпада, даже в игре: удерживайте Home (кнопку Xbox или PS) и нажмите плечевую кнопку.</translation>
     </message>
     <message>
         <source>Mode for weaker computers</source>
@@ -6546,10 +6530,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
         <translation>Пока он включён, записи, клипы и GIF имеют не более 30 кадров в секунду, GIF создаются в качестве не выше «Сбалансированно», а MP4 сжимается прямо во время записи, а не ещё раз в конце, если запись не приостанавливали. Он готов быстрее, но файл может быть в несколько раз больше, если его кодирует не видеокарта. Стекло окон и анимации отключены. Ваши собственные настройки сохраняются и возвращаются, когда вы выключаете режим.</translation>
-    </message>
-    <message>
-        <source>Use a game controller</source>
-        <translation>Использовать геймпад</translation>
     </message>
     <message>
         <source>Game controller</source>
@@ -6725,10 +6705,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</sou
     <message>
         <source>Puts the stamp on every new screenshot before it is saved, copied or uploaded.</source>
         <translation>Ставит штамп на каждый новый снимок до того, как он будет сохранён, скопирован или загружен.</translation>
-    </message>
-    <message>
-        <source>Game controllers cannot be read on this system.</source>
-        <translation>В этой системе геймпады не читаются.</translation>
     </message>
     <message>
         <source>The game&apos;s sound, and everything else you hear. Apart from the switch for recordings.</source>
@@ -15016,6 +14992,106 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     <message>
         <source>Watermark opacity: %1%</source>
         <translation>Непрозрачность водяного знака: %1%</translation>
+    </message>
+    <message>
+        <source>%1 overlaps with %2, the buttons of “%3”. Pick other ones.</source>
+        <translation>%1 пересекается с %2, кнопками действия «%3». Выберите другие.</translation>
+    </message>
+    <message>
+        <source>A game controller works too: add a shortcut and press one of its buttons, or hold several together.</source>
+        <translation>Геймпад тоже работает: добавьте сочетание и нажмите одну его кнопку или удерживайте несколько вместе.</translation>
+    </message>
+    <message>
+        <source>Import from another app</source>
+        <translation>Импорт из другого приложения</translation>
+    </message>
+    <message>
+        <source>Brings over shortcuts, folders and options, from ShareX the upload servers too. The shortcuts in Unisic change; the other app stays as it is.</source>
+        <translation>Переносит сочетания клавиш, папки и параметры, а из ShareX ещё и серверы загрузки. Сочетания в Unisic изменятся, другое приложение останется как есть.</translation>
+    </message>
+    <message>
+        <source>Import from %1</source>
+        <translation>Импорт из %1</translation>
+    </message>
+    <message>
+        <source>No settings of %1 found there.</source>
+        <translation>Настройки %1 там не найдены.</translation>
+    </message>
+    <message>
+        <source>Imported from %1. Settings: %2.</source>
+        <translation>Импортировано из %1. Настройки: %2.</translation>
+    </message>
+    <message>
+        <source>Not imported: %1</source>
+        <translation>Не импортировано: %1</translation>
+    </message>
+    <message>
+        <source>Recordings found in your folders and added to History: %1</source>
+        <translation>Записи, найденные в папках и добавленные в историю: %1</translation>
+    </message>
+    <message>
+        <source>History is full. Recordings added from your folders: %1 of %2</source>
+        <translation>История заполнена. Записей добавлено из папок: %1 из %2</translation>
+    </message>
+    <message>
+        <source>Wheel click</source>
+        <translation>Щелчок колесом</translation>
+    </message>
+    <message>
+        <source>Mouse Back</source>
+        <translation>Мышь Назад</translation>
+    </message>
+    <message>
+        <source>Mouse Forward</source>
+        <translation>Мышь Вперёд</translation>
+    </message>
+    <message>
+        <source>%1 already runs “%2”. Pick another one.</source>
+        <translation>%1 уже запускает «%2». Выберите другое.</translation>
+    </message>
+    <message>
+        <source>Input devices</source>
+        <translation>Устройства ввода</translation>
+    </message>
+    <message>
+        <source>The wheel click and the side buttons of a mouse work too, alone or with Ctrl, Alt, Shift or Meta. The app under the pointer still gets the click.</source>
+        <translation>Работают также щелчок колесом и боковые кнопки мыши, отдельно или с Ctrl, Alt, Shift или Meta. Приложение под указателем всё равно получает щелчок.</translation>
+    </message>
+    <message>
+        <source>January February March April May June July August September October November December</source>
+        <translation>Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь</translation>
+    </message>
+    <message>
+        <source>Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec</source>
+        <translation>янв фев мар апр мая июн июл авг сен окт ноя дек</translation>
+    </message>
+    <message>
+        <source>%1 %2 %3</source>
+        <translation>%1 %2 %3</translation>
+    </message>
+    <message>
+        <source>Switching from another app?</source>
+        <translation>Переходите с другого приложения?</translation>
+    </message>
+    <message>
+        <source>Bring your shortcuts, folders and options over.</source>
+        <translation>Перенесите свои сочетания клавиш, папки и параметры.</translation>
+    </message>
+    <message>
+        <source>Line opacity</source>
+        <translation>Непрозрачность линии</translation>
+    </message>
+    <message>
+        <source>Fill opacity</source>
+        <translation>Непрозрачность заливки</translation>
+    </message>
+    <message>
+        <source>KDE still gives the shortcuts to Spectacle. Clear them on the Shortcuts page of System Settings; until then the ones you had here keep working.</source>
+        <translation>KDE по-прежнему отдаёт эти сочетания Spectacle. Уберите их в Параметрах системы на странице «Комбинации клавиш»; до этого работают прежние.</translation>
+    </message>
+    <message>
+        <source>Upload servers: %1.</source>
+        <translation>Серверы загрузки: %1.</translation>
     </message>
 </context>
 </TS>

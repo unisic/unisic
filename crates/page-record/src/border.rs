@@ -324,8 +324,13 @@ fn disc(w: f32, h: f32, only: bool, reference: Option<[f32; 2]>) -> f32 {
     }
 }
 
-/// The badge's top edge: above the region, else below it; with room in neither it stays
-/// away, as in the original. A badge alone sits 32 px down, below a top panel's shadow.
+/// The badge goes to the top center, over a region with no room above or below it (a whole
+/// screen), only where the frames leave it out (`hides`): it must never be recorded.
+fn badge_mode(mode: Mode, y: f32, h: f32, screen_h: f32, hides: bool) -> Mode {
+    if hides && mode == Mode::Frame && badge_top(mode, y, h, screen_h).is_none() { Mode::Badge } else { mode }
+}
+
+/// The badge's top edge: above the region, else below it; with room in neither none. A badge alone sits 32 px down, below a top panel's shadow.
 fn badge_top(mode: Mode, y: f32, h: f32, screen_h: f32) -> Option<f32> {
     match mode {
         Mode::Countdown | Mode::Part => None,
@@ -448,9 +453,10 @@ impl Render for Border {
                 .inset_0(),
             );
         let mode = self.mode;
-        let badge_row = badge_top(mode, y, h, gh as f32).map(|top| {
+        let badge_mode = badge_mode(mode, y, h, gh as f32, session::hides_own_windows(cx));
+        let badge_row = badge_top(badge_mode, y, h, gh as f32).map(|top| {
             let row = div().absolute().top(px(top)).left_0().right_0().flex();
-            match mode {
+            match badge_mode {
                 Mode::Badge => row.justify_center().child(badge),
                 // x = clamp(region x): the spacer gives way at the right edge.
                 _ => row.child(div().min_w_0().w(px(x.max(0.)))).child(badge),
@@ -558,13 +564,17 @@ mod tests {
 
     #[test]
     fn the_badge_sits_beside_the_region_or_alone_at_the_top() {
-        use super::{Mode, badge_top};
+        use super::{Mode, badge_mode, badge_top};
         assert_eq!(badge_top(Mode::Frame, 100., 200., 1440.), Some(66.));
         assert_eq!(badge_top(Mode::Frame, 10., 200., 1440.), Some(216.), "no room above: below");
         assert_eq!(badge_top(Mode::Frame, 10., 1420., 1440.), None, "room in neither");
         assert_eq!(badge_top(Mode::Badge, 0., 1440., 1440.), Some(32.), "a whole screen: top center");
         assert_eq!(badge_top(Mode::Countdown, 0., 1440., 1440.), None);
         assert_eq!(badge_top(Mode::Part, 100., 200., 1440.), None, "one badge for all screens");
+        assert_eq!(badge_mode(Mode::Frame, 0., 1440., 1440., true), Mode::Badge, "a region over the whole screen");
+        assert_eq!(badge_mode(Mode::Frame, 0., 1440., 1440., false), Mode::Frame, "never where it would be recorded");
+        assert_eq!(badge_mode(Mode::Frame, 100., 200., 1440., true), Mode::Frame, "room beside the region");
+        assert_eq!(badge_mode(Mode::Part, 0., 1440., 1440., true), Mode::Part);
     }
 
     #[test]

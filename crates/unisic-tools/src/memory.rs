@@ -14,8 +14,8 @@ const MODES: [HighlightMode; 4] = HighlightMode::ALL;
 /// Whether a key is a colour (pinned by editorResetColors) or a tool option (editorResetTools).
 const COLORS: [&str; 4] = ["editorStrokeColor", "editorFillColor", "editorTextOutlineColor", "editorTextBgColor"];
 
-/// The options as the settings hold them. The stroke colour is left out while it is the
-/// automatic one (strokeColorIsAuto): the highlighter's yellow is never a user pick.
+/// The options as the settings hold them. An automatic stroke color goes as the original's
+/// red: the highlighter's yellow is never a user pick.
 fn options(d: &Drawing) -> Vec<(&'static str, Value)> {
     let t = &d.text_style;
     let mut list = vec![
@@ -36,9 +36,9 @@ fn options(d: &Drawing) -> Vec<(&'static str, Value)> {
         ("editorTextBackground", Value::from(t.background)),
         ("editorTextBgColor", Value::from(to_hex(t.background_color))),
     ];
-    if let Some(c) = d.color {
-        list.push(("editorStrokeColor", Value::from(to_hex(c))));
-    }
+    // The opacity is a pick of its own: it is kept with the automatic color too.
+    let [r, g, b, _] = d.color.unwrap_or(DEFAULT_COLOR);
+    list.push(("editorStrokeColor", Value::from(to_hex([r, g, b, d.opacity]))));
     list
 }
 
@@ -64,7 +64,8 @@ impl Memory {
         let flag = |name: &str| s.get(name).and_then(|v| v.as_bool()).unwrap_or(false);
         let color = |name: &str, or| parse_hex(&text(name)).unwrap_or(or);
         // The original's red stays unset, so the highlighter brings its yellow.
-        d.color = parse_hex(&text("editorStrokeColor")).filter(|c| *c != DEFAULT_COLOR);
+        let [r, g, b, opacity] = color("editorStrokeColor", DEFAULT_COLOR);
+        (d.color, d.opacity) = (Some([r, g, b, 255]).filter(|c| *c != DEFAULT_COLOR), opacity);
         d.width = int("editorStrokeWidth").clamp(1, 64) as f32;
         d.highlight_mode = MODES[int("editorHighlightMode").clamp(0, 3) as usize];
         d.font_size = int("editorFontSize").clamp(8, 144) as f32;
@@ -143,6 +144,14 @@ mod tests {
             d.set(&mut marks, Set::Color([1, 2, 3, 255]));
             memory.follow(&d, cx);
             assert_eq!((settings::int(cx, "editorStrokeWidth"), settings::text(cx, "editorStrokeColor").as_str()), (12, "#010203"));
+            d.set(&mut marks, Set::Opacity(128));
+            memory.follow(&d, cx);
+            assert_eq!(settings::text(cx, "editorStrokeColor"), "#80010203");
+            let mut again = Drawing::default();
+            Memory::open(&mut again, cx);
+            assert_eq!((again.color, again.opacity), (Some([1, 2, 3, 255]), 128));
+            d.set(&mut marks, Set::Opacity(255));
+            memory.follow(&d, cx);
             // Pinned colours stay put while the tools still follow.
             settings::set(cx, "editorResetColors", true);
             d.set(&mut marks, Set::Color([4, 5, 6, 255]));

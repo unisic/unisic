@@ -47,7 +47,6 @@ pub(crate) fn read(s: &Settings) -> Stored {
             popup_corner: at(POPUP_CORNERS, s.capture_popup_position(), d.popup_corner),
             replay_auto: at(REPLAY_AUTO, s.instant_replay_auto(), d.replay_auto),
             clip_microphone: s.clip_microphone(),
-            gamepad: s.gamepad_enabled(),
             discord_presence: s.discord_presence(),
         },
         show_welcome: s.show_welcome(),
@@ -62,7 +61,7 @@ pub(crate) fn write(now: &Stored, s: &mut Settings) -> bool {
     let was = read(s);
     let (o, p, wo, wp) = (&now.options, &now.prefs, &was.options, &was.prefs);
     let hidden = o.tray_hidden.iter().map(|a| a.id()).collect::<Vec<_>>().join(",");
-    let changes: [(bool, &str, Value); 19] = [
+    let changes: [(bool, &str, Value); 18] = [
         (o.close_to_tray != wo.close_to_tray, "minimizeToTrayOnClose", o.close_to_tray.into()),
         (o.tray_hidden != wo.tray_hidden, "hiddenTrayItems", hidden.into()),
         (p.theme != wp.theme, "themeName", p.theme.as_str().into()),
@@ -77,7 +76,6 @@ pub(crate) fn write(now: &Stored, s: &mut Settings) -> bool {
         (p.popup_corner != wp.popup_corner, "capturePopupPosition", POPUP_CORNERS[p.popup_corner].into()),
         (p.replay_auto != wp.replay_auto, "instantReplayAuto", REPLAY_AUTO[p.replay_auto].into()),
         (p.clip_microphone != wp.clip_microphone, "clipMicrophone", p.clip_microphone.into()),
-        (p.gamepad != wp.gamepad, "gamepadEnabled", p.gamepad.into()),
         (p.discord_presence != wp.discord_presence, "discordPresence", p.discord_presence.into()),
         (now.show_welcome != was.show_welcome, "showWelcome", now.show_welcome.into()),
         (now.system_check_seen != was.system_check_seen, "systemCheckSeen", now.system_check_seen.into()),

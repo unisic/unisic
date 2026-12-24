@@ -3,11 +3,11 @@
 // shortcut: a new step fades in without the old one fading out.
 
 use unisic_i18n::{arg, tr, trc};
-use gpui::{AnyElement, AnyView, App, Div, FontWeight, Global, Role, SharedString, div, img, prelude::*, px};
-use std::time::Duration;
-use unisic_kit::anim::{AnimateExt, state_bg};
+use gpui::{AnimationExt as _, AnyElement, AnyView, App, Div, FontWeight, Global, Role, SharedString, div, img, prelude::*, px};
+use std::time::{Duration, Instant};
+use unisic_kit::anim::{AnimateExt, mix, state_bg};
 use unisic_kit::combo::combo_box;
-use unisic_kit::kit::{Variant, button, disabled, field_label, icon, shortcut_list, switch};
+use unisic_kit::kit::{Variant, button, disabled, field_label, icon, switch};
 use unisic_kit::{low_spec, settings};
 use unisic_kit::theme::*;
 
@@ -51,7 +51,6 @@ pub struct Prefs {
     /// Settings::instantReplayAuto, an index in `REPLAY_AUTO`.
     pub replay_auto: usize,
     pub clip_microphone: bool,
-    pub gamepad: bool,
     pub discord_presence: bool,
 }
 
@@ -71,7 +70,6 @@ impl Default for Prefs {
             popup_corner: 5,
             replay_auto: 0,
             clip_microphone: false,
-            gamepad: true,
             discord_presence: true,
         }
     }
@@ -149,6 +147,140 @@ fn note(text: impl Into<SharedString>) -> Div {
     div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(text.into())
 }
 
+/// What an import on the first step came to.
+pub(crate) struct Imported {
+    app: &'static str,
+    text: String,
+    bad: bool,
+    at: Instant,
+}
+
+/// The settings on their way from the other app to Unisic, then what came of it. It plays
+/// once; reduced motion and a later look at the step show the end of it.
+fn moved(done: &Imported, cx: &App) -> AnyElement {
+    const LENGTH: f32 = 1600.;
+    const W: f32 = 208.;
+    const H: f32 = 60.;
+    const LOGO: f32 = 44.;
+    // What travels, and when each leaves: closer together as they go. The last one lands
+    // at DONE, and the check, the ring and the text come with it.
+    const LOAD: [(&str, f32); 3] = [("line-keyboard", 240.), ("line-folder", 400.), ("line-sliders", 520.)];
+    const TRIP: f32 = 560.;
+    const DONE: f32 = 1040.;
+    let (app, text) = (done.app, SharedString::from(done.text.clone()));
+    let draw = move |card: Div, t: f32| {
+        let part = |from: f32, length: f32| ((t * LENGTH - from) / length).clamp(0., 1.);
+        let hill = |t: f32| (t * std::f32::consts::PI).sin();
+        let at = |x: f32, y: f32, size: f32| div().absolute().left(px(x - size / 2.)).top(px(y - size / 2.)).size(px(size)).flex().items_center().justify_center();
+        let (left, right, middle) = (LOGO / 2., W - LOGO / 2., H / 2.);
+        // The logos come apart from the middle to make room for the way between them.
+        let (from, to) = (OUT_CUBIC(part(0., 360.)), OUT_CUBIC(part(60., 360.)));
+        let way = |start: f32| {
+            let t = part(start, TRIP);
+            (t, left + (right - left) * t * t * (3. - 2. * t))
+        };
+        let first = way(LOAD[0].1).1;
+        let dots = (0..5).map(|i| {
+            let x = W / 2. + (i as f32 - 2.) * 14.;
+            at(x, middle, 4.).rounded_full().bg(mix(DIVIDER.rgba(), rgb(ACCENT), ((first - x) / 14.).clamp(0., 1.))).opacity(to)
+        });
+        let load = LOAD.iter().filter_map(|&(name, start)| {
+            let (t, x) = way(start);
+            let size = 14. + 10. * hill(t);
+            (t > 0. && t < 1.).then(|| at(x, middle - 20. * hill(t), size).rounded_full().bg(rgb(ACCENT)).opacity((hill(t) * 3.).min(1.)).child(icon(name, size * 0.58).text_color(rgb(TEXT_ON_ACCENT))))
+        });
+        // Unisic gives a little under each one that lands.
+        let hit: f32 = LOAD.iter().map(|&(_, start)| hill(part(start + TRIP - 40., 220.))).sum();
+        let (ring, check, end) = (OUT_CUBIC(part(DONE, 520.)), OUT_BACK(part(DONE, 360.)), OUT_CUBIC(part(DONE, 360.)));
+        let stage = div()
+            .relative()
+            .flex_none()
+            .w(px(W))
+            .h(px(H))
+            .children(dots)
+            .when(ring > 0. && ring < 1., |d| d.child(at(right, middle, LOGO + 32. * ring).rounded_full().border_2().border_color(rgb(ACCENT)).opacity(0.6 * (1. - ring))))
+            .child(at(left + 28. * (1. - from), middle, LOGO).opacity(from).child(crate::migrate::logo(app, 38. * (0.8 + 0.2 * from))))
+            .child(at(right - 28. * (1. - to), middle, LOGO).opacity(to).child(img("unisic.svg").size(px(40. * (0.8 + 0.2 * to) + 3. * hit))))
+            .children(load)
+            .when(check > 0., |d| d.child(at(right + 16., middle + 16., 18. * check).rounded_full().bg(rgb(SURFACE)).child(icon("line-check-circle", 18. * check).text_color(rgb(SUCCESS)))));
+        let result = note(text.clone()).id("welcome-imported").role(Role::Alert).aria_label(text.clone()).text_center().relative().top(px(6. * (1. - end))).opacity(end);
+        card.w_full().flex().flex_col().items_center().gap(px(SPACING_S)).child(stage).child(result)
+    };
+    if cx.reduce_motion() || done.at.elapsed().as_secs_f32() * 1000. >= LENGTH {
+        return draw(div(), 1.).into_any_element();
+    }
+    // The time in the id: another import, in a tour opened again, plays again.
+    div().with_animation(SharedString::from(format!("{:?}", done.at)), gpui::Animation::new(Duration::from_millis(LENGTH as u64)), draw).into_any_element()
+}
+
+/// The first step's offer to take the settings of another app along. One goes through: its
+/// result takes the place of the apps; a failed import leaves them for another try.
+fn switching(shell: &Shell, cx: &App) -> Div {
+    const TILE: f32 = 44.;
+    let apps = &shell.importable;
+    let columns = match apps.len() {
+        1 => 1,
+        2 | 4 => 2,
+        _ => 3,
+    };
+    if let Some(done) = shell.imported.as_ref().filter(|done| !done.bad) {
+        // As high as the question and the tiles were, so nothing under the card moves.
+        let rows = apps.len().div_ceil(columns) as f32;
+        return group(vec![]).min_h(px(56. + rows * (TILE + SPACING_S) + SPACING_M - SPACING_S + 2.)).p(px(SPACING_M)).justify_center().child(moved(done, cx));
+    }
+    let tile = |(i, app): (usize, &&'static str)| {
+        let app = *app;
+        div()
+            .id(("welcome-import", i))
+            .role(Role::Button)
+            .aria_label(arg(tr("Import from %1"), &[&app]))
+            .flex_1()
+            .min_w_0()
+            .h(px(TILE))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .rounded(px(RADIUS_S))
+            .border_1()
+            .border_color(DIVIDER)
+            .cursor_pointer()
+            .on_click(move |_, _, cx| {
+                // One at a time: the file dialog of the last one may still be open.
+                if std::mem::replace(&mut cx.global_mut::<Shell>().importing, true) {
+                    return;
+                }
+                let done = crate::migrate::import(app, cx);
+                cx.spawn(async move |cx| {
+                    let done = done.await;
+                    cx.update(|cx| {
+                        let shell = cx.global_mut::<Shell>();
+                        shell.importing = false;
+                        if let Some((text, bad)) = done {
+                            shell.imported = Some(Imported { app, text, bad, at: Instant::now() });
+                            cx.refresh_windows();
+                        }
+                    });
+                })
+                .detach();
+            })
+            .child(crate::migrate::logo(app, 24.))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(app))
+            .fade(("welcome-import", i), 0., ANIM_FAST, |d, t, h| d.bg(state_bg(t, h, control_fill(rgb(SECONDARY)), control_fill(rgb(SURFACE_TOP)))))
+            .tab_stop(1., RADIUS_S)
+            .into_any_element()
+    };
+    let mut tiles: Vec<_> = apps.iter().enumerate().map(tile).collect();
+    // The last row keeps the columns of the one above.
+    tiles.resize_with(apps.len().next_multiple_of(columns), || div().flex_1().into_any_element());
+    let mut tiles = tiles.into_iter();
+    let rows = (0..apps.len().div_ceil(columns)).map(|_| div().flex().gap(px(SPACING_S)).children(tiles.by_ref().take(columns).collect::<Vec<_>>())).collect::<Vec<_>>();
+    group(vec![row("line-copy", tr("Switching from another app?"), tr("Bring your shortcuts, folders and options over."))])
+        .child(div().px(px(SPACING_M)).pb(px(SPACING_M)).flex().flex_col().gap(px(SPACING_S)).children(rows).children(shell.imported.as_ref().map(|failed| {
+            note(failed.text.clone()).id("welcome-imported").role(Role::Alert).aria_label(failed.text.clone()).text_color(rgb(DANGER))
+        })))
+}
+
 /// A card that only tells something: what this desktop cannot do.
 fn info(icon: &'static str, text: impl Into<SharedString>) -> Div {
     div()
@@ -213,9 +345,10 @@ fn setting(id: &'static str, icon: &'static str, label: &'static str, detail: im
     })
 }
 
-/// A picker under its name, sharing a line with its neighbors.
+/// A picker under its name, sharing a line with its neighbors. The name sits at the top and
+/// the picker at the bottom, so the pickers line up when one name takes two lines.
 fn field(label: &'static str, control: impl IntoElement) -> Div {
-    div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(field_label(label)).child(control)
+    div().flex_1().min_w_0().flex().flex_col().justify_between().gap(px(8.)).child(field_label(label)).child(control)
 }
 
 fn picker(id: &'static str, label: &'static str, options: &'static [&'static str], at: usize, set: fn(&mut Prefs) -> &mut usize) -> Div {
@@ -227,24 +360,12 @@ fn picker(id: &'static str, label: &'static str, options: &'static [&'static str
 
 /// A global shortcut as a row of a `group`, like Settings › Hotkeys: the icon and label,
 /// what it does, the recorder under them and, when another app holds the key, the conflict.
-fn keys(shell: &Shell, action: Action, icon: &'static str, detail: &'static str) -> Div {
+fn keys(action: Action, icon: &'static str, detail: &'static str, cx: &App) -> Div {
     let label = action.label();
-    let recording = shell.hotkeys.recording.as_ref().filter(|r| r.action == action);
-    let conflict = shell.hotkeys.conflicts.get(&action).cloned();
+    let conflict = cx.global::<Shell>().hotkeys.conflicts.get(&action).cloned();
     // The chips and the recorder carry the conflict line as their description.
     let name = conflict.as_ref().map_or(label.into(), |text| format!("{label}. {text}"));
-    let list = shortcut_list(
-        format!("welcome-keys-{}", action.id()),
-        shell.hotkeys.binding(action),
-        name,
-        recording.map(|r| (&r.focus, r.held.as_str())),
-        move |window, cx| hotkeys::record(action, window, cx),
-        move |&i, _, cx| {
-            let keys = &cx.global::<Shell>().hotkeys;
-            keys.set(action, hotkeys::without(keys.binding(action), i));
-        },
-    )
-    .on_modifiers_changed(|e, window, cx| hotkeys::modifiers_changed(&e.modifiers, window, cx));
+    let list = hotkeys::shortcuts(format!("welcome-keys-{}", action.id()), action, name, cx);
     let text = div()
         .flex_1()
         .min_w_0()
@@ -307,6 +428,9 @@ fn step(shell: &Shell, preview: Option<AnyView>, cx: &App) -> Vec<AnyElement> {
                 .gap(px(SPACING_M))
                 .child(picker("welcome-language", tr("Language"), LANGUAGES, p.language, |p| &mut p.language))
                 .child(field(tr("Theme"), combo.w_full())));
+            if !shell.importable.is_empty() {
+                add(switching(shell, cx));
+            }
         }
         1 => {
             add(heading(1, tr("Each of these runs on its own, so you can have several at once.")));
@@ -383,10 +507,10 @@ fn step(shell: &Shell, preview: Option<AnyView>, cx: &App) -> Vec<AnyElement> {
             if keys_on {
                 let all = settings::text(cx, "fullscreenScope") != "screen";
                 add(group(vec![
-                    keys(shell, Action::CaptureRegion, "line-crop", tr("Draw a rectangle, and only that part becomes the picture.")),
-                    keys(shell, Action::CaptureFullscreen, "line-monitor", if all { tr("All monitors in one picture.") } else { tr("Only the monitor with the mouse, as chosen in Settings.") }),
-                    keys(shell, Action::CaptureWindow, "line-window", tr("Only the window you are using, without the rest of the desktop.")),
-                    keys(shell, Action::OcrRegion, "line-text-scan", tr("Select an area, and the text in it is copied, ready to paste.")),
+                    keys(Action::CaptureRegion, "line-crop", tr("Draw a rectangle, and only that part becomes the picture."), cx),
+                    keys(Action::CaptureFullscreen, "line-monitor", if all { tr("All monitors in one picture.") } else { tr("Only the monitor with the mouse, as chosen in Settings.") }, cx),
+                    keys(Action::CaptureWindow, "line-window", tr("Only the window you are using, without the rest of the desktop."), cx),
+                    keys(Action::OcrRegion, "line-text-scan", tr("Select an area, and the text in it is copied, ready to paste."), cx),
                 ]));
                 add(note(tr("Add alternatives with “+ Add alternative”, or remove one with its ×. Everything else lives in Settings › Hotkeys.")));
             } else {
@@ -401,7 +525,7 @@ fn step(shell: &Shell, preview: Option<AnyView>, cx: &App) -> Vec<AnyElement> {
             let videos = settings::text(cx, "videoSaveDirectory");
             let mut rows = Vec::new();
             if keys_on {
-                rows.push(keys(shell, Action::RecordVideo, "line-record", tr("Select an area and it is recorded. Press the same keys again to stop.")));
+                rows.push(keys(Action::RecordVideo, "line-record", tr("Select an area and it is recorded. Press the same keys again to stop."), cx));
             }
             rows.extend([
                 row("line-folder", tr("Recordings folder"), videos.clone()).child(change("welcome-videos", tr("Recordings folder"), "videoSaveDirectory", videos)),
@@ -434,24 +558,11 @@ fn step(shell: &Shell, preview: Option<AnyView>, cx: &App) -> Vec<AnyElement> {
             let auto = combo_box("welcome-replay", REPLAY_AUTO, p.replay_auto)
                 .label(|_, option| trc("ClipsPage", option))
                 .on_select(|&ix: &usize, _, cx| edit(cx, |s| s.welcome.replay_auto = ix));
-            let mut rows = Vec::new();
-            if keys_on {
-                rows.push(keys(shell, Action::InstantReplay, "line-film", tr("Press it right after something worth keeping. The clip is as long as chosen above.")));
-            }
+            let mut rows = vec![keys(Action::InstantReplay, "line-film", tr("Press it right after something worth keeping. The clip is as long as chosen above."), cx)];
             let (videos, clips) = (settings::text(cx, "videoSaveDirectory"), settings::text(cx, "clipSaveDirectory"));
             let (clips, shown) = if clips.trim().is_empty() { (videos.clone(), arg(tr("Same as recordings: %1"), &[&videos])) } else { (clips.clone(), clips) };
             rows.push(row("line-folder", tr("Clips folder"), shown).child(change("welcome-clips", tr("Clips folder"), "clipSaveDirectory", clips)));
             rows.push(pref("welcome-clip-mic", "line-mic", tr("Record microphone"), tr("Adds your voice to clips."), p.clip_microphone, |p| &mut p.clip_microphone));
-            if cfg!(any(target_os = "linux", windows)) {
-                rows.push(pref(
-                    "welcome-pad",
-                    "line-gamepad",
-                    tr("Use a game controller"),
-                    tr("Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button."),
-                    p.gamepad,
-                    |p| &mut p.gamepad,
-                ));
-            }
             let all = div()
                 .flex()
                 .flex_col()
@@ -487,7 +598,7 @@ fn step(shell: &Shell, preview: Option<AnyView>, cx: &App) -> Vec<AnyElement> {
                 setting("welcome-link", "line-link", trc("SettingsPage", "Copy link to clipboard"), tr("The link is ready to paste as soon as the upload ends."), "afterUploadCopyLink", cx),
             ];
             if keys_on {
-                rows.push(keys(shell, Action::UploadClipboard, "line-clipboard", tr("Sends the file, picture or text you copied, and gives you its link.")));
+                rows.push(keys(Action::UploadClipboard, "line-clipboard", tr("Sends the file, picture or text you copied, and gives you its link."), cx));
             }
             add(group(rows));
             add(note(tr("Another server, or your own, can be set up on the Servers page.")));
@@ -636,7 +747,7 @@ fn rail(at: usize) -> Div {
 }
 
 /// `wide`: the window has room for the rail beside a step.
-pub(crate) fn body(shell: &Shell, preview: Option<AnyView>, wide: bool, cx: &App) -> Div {
+pub(crate) fn body(shell: &Shell, preview: Option<AnyView>, wide: bool, card: bool, cx: &App) -> Div {
     let at = shell.step;
     let dots = (0..STEPS).map(move |i| {
         div()
@@ -694,6 +805,8 @@ pub(crate) fn body(shell: &Shell, preview: Option<AnyView>, wide: bool, cx: &App
         .relative()
         .flex()
         .bg(rgb(BACKGROUND))
+        // On the whole screen: a window of its own, the shutter's blades around it.
+        .when(card, |d| d.rounded(px(RADIUS_L)).border_1().border_color(alpha(ACCENT, 0.18)).shadow(unisic_kit::kit::drop_shadow(alpha(0x000000, 0.45), 24., 64.)))
         .when(wide, |d| d.child(rail(at)))
         .child(main)
         .when(!last, |d| {

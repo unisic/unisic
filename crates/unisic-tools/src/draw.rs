@@ -180,8 +180,11 @@ impl HighlightMode {
 /// A style change (the canvas's property setters). With marks selected it goes to them.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Set {
+    /// The line's color; its opacity stays (`Opacity`).
     Color(Color),
+    Opacity(u8),
     FillColor(Color),
+    FillOpacity(u8),
     Fill(bool),
     Width(f32),
     FontSize(f32),
@@ -216,6 +219,7 @@ pub struct Listed {
 #[derive(Clone)]
 struct Style {
     color: Option<Color>,
+    opacity: u8,
     fill_color: Color,
     fill: bool,
     width: f32,
@@ -260,6 +264,10 @@ pub enum Target {
     TextBg,
 }
 
+fn from_percent(percent: f32) -> u8 {
+    (percent.clamp(0., 100.) * 2.55).round() as u8
+}
+
 impl Target {
     /// showAlpha: the fill and the text background may be see-through.
     pub fn has_alpha(self) -> bool {
@@ -292,6 +300,8 @@ pub struct Drawing {
     pub tools: Tools,
     /// None until the user picks one, so the highlighter can bring its own yellow.
     pub color: Option<Color>,
+    /// How opaque lines are drawn, apart from the color so that picking another keeps it.
+    pub opacity: u8,
     pub width: f32,
     /// Whether a spotlight is an ellipse (spotlightShape).
     pub spot_round: bool,
@@ -387,6 +397,7 @@ impl Default for Drawing {
             measure_box: false,
             head: Head::Filled,
             fill: false,
+            opacity: 255,
             fill_color: FILL_COLOR,
             step_size: SIZE,
             zoom: 2.,
@@ -565,7 +576,8 @@ impl<K: PartialEq> Layer<K> {
 
 impl Drawing {
     pub fn color(&self) -> Color {
-        self.color.unwrap_or(if self.tools.active == Tool::Highlight { HIGHLIGHT_COLOR } else { DEFAULT_COLOR })
+        let [r, g, b, _] = self.color.unwrap_or(if self.tools.active == Tool::Highlight { HIGHLIGHT_COLOR } else { DEFAULT_COLOR });
+        [r, g, b, self.opacity]
     }
 
     pub fn rev(&self) -> u64 {
@@ -710,6 +722,12 @@ impl Drawing {
                     self.picker = Some(Picker::of(Target::Stroke, self.color()));
                 }
             }
+            Action::Opacity(percent) => self.set(marks, Set::Opacity(from_percent(percent))),
+            // An opacity asked for is a fill asked for.
+            Action::FillOpacity(percent) => {
+                self.set(marks, Set::FillOpacity(from_percent(percent)));
+                self.set(marks, Set::Fill(true));
+            }
             Action::Width(w) => self.set(marks, Set::Width(w)),
             Action::SpotRound(round) => self.spot_round = round,
             Action::SpotBlur(blur) => self.set_spot(marks, Outside { blur, ..self.spot }),
@@ -762,11 +780,13 @@ impl Drawing {
             Set::Head(_) => 14,
             Set::Zoom(_) => 15,
             Set::Blur(_) => 16,
+            Set::Opacity(_) => 17,
+            Set::FillOpacity(_) => 18,
         };
         let before = self.style();
         self.apply(&set);
         let now = self.style();
-        let same = |a: &Style, b: &Style| (a.color, a.fill_color, a.fill, a.width, a.font_size, a.step_size, a.zoom, a.blur, a.head, &a.text) == (b.color, b.fill_color, b.fill, b.width, b.font_size, b.step_size, b.zoom, b.blur, b.head, &b.text);
+        let same = |a: &Style, b: &Style| (a.color, a.opacity, a.fill_color, a.fill, a.width, a.font_size, a.step_size, a.zoom, a.blur, a.head, &a.text) == (b.color, b.opacity, b.fill_color, b.fill, b.width, b.font_size, b.step_size, b.zoom, b.blur, b.head, &b.text);
         if same(&before, &now) {
             return;
         }
@@ -796,7 +816,9 @@ impl Drawing {
     fn apply(&mut self, set: &Set) {
         match set.clone() {
             Set::Color(c) => self.color = Some(c),
+            Set::Opacity(a) => self.opacity = a,
             Set::FillColor(c) => self.fill_color = c,
+            Set::FillOpacity(a) => self.fill_color[3] = a,
             Set::Fill(on) => self.fill = on,
             Set::Width(w) => self.width = w,
             Set::FontSize(s) => self.font_size = s,
@@ -816,18 +838,19 @@ impl Drawing {
     }
 
     fn style(&self) -> Style {
-        Style { color: self.color, fill_color: self.fill_color, fill: self.fill, width: self.width, font_size: self.font_size, step_size: self.step_size, zoom: self.zoom, blur: self.blur, head: self.head, text: self.text_style.clone() }
+        Style { color: self.color, opacity: self.opacity, fill_color: self.fill_color, fill: self.fill, width: self.width, font_size: self.font_size, step_size: self.step_size, zoom: self.zoom, blur: self.blur, head: self.head, text: self.text_style.clone() }
     }
 
     /// Options alone, for dressing a mark.
     fn styled(s: &Style) -> Drawing {
-        Drawing { color: s.color, fill_color: s.fill_color, fill: s.fill, width: s.width, font_size: s.font_size, step_size: s.step_size, zoom: s.zoom, blur: s.blur, head: s.head, text_style: s.text.clone(), ..Default::default() }
+        Drawing { color: s.color, opacity: s.opacity, fill_color: s.fill_color, fill: s.fill, width: s.width, font_size: s.font_size, step_size: s.step_size, zoom: s.zoom, blur: s.blur, head: s.head, text_style: s.text.clone(), ..Default::default() }
     }
 
     /// applyStyleToSelected: the options onto a mark. A redaction bar keeps its black
     /// inside, and only a rectangle, an ellipse or a callout has a fill to switch.
     fn dress(&self, item: &mut Item) {
-        item.color = self.color.unwrap_or(item.color);
+        let [r, g, b, _] = self.color.unwrap_or(item.color);
+        item.color = [r, g, b, self.opacity];
         if item.redact.is_none() {
             item.fill_color = self.fill_color;
             if matches!(item.shape, Shape::Rect(..) | Shape::Ellipse(..) | Shape::Callout { .. }) {
@@ -850,6 +873,7 @@ impl Drawing {
         let step = matches!(item.shape, Shape::Step { .. });
         Style {
             color: Some(item.color),
+            opacity: item.color[3],
             fill_color: item.fill_color,
             fill: item.fill,
             width: item.width,
@@ -899,7 +923,7 @@ impl Drawing {
         let s = Drawing::seeded(item);
         // Sizes a mark does not have stay what they were.
         let (font, step) = (matches!(item.shape, Shape::Text { .. } | Shape::Callout { .. }), matches!(item.shape, Shape::Step { .. }));
-        (self.color, self.fill_color, self.fill, self.width, self.head, self.text_style) = (s.color, s.fill_color, s.fill, s.width.floor(), s.head, s.text);
+        (self.color, self.opacity, self.fill_color, self.fill, self.width, self.head, self.text_style) = (s.color, s.opacity, s.fill_color, s.fill, s.width.floor(), s.head, s.text);
         if font {
             self.font_size = s.font_size;
         }
@@ -914,7 +938,7 @@ impl Drawing {
 
     fn restore(&mut self) {
         if let Some(s) = self.backup.take() {
-            (self.color, self.fill_color, self.fill, self.width, self.head, self.text_style) = (s.color, s.fill_color, s.fill, s.width, s.head, s.text);
+            (self.color, self.opacity, self.fill_color, self.fill, self.width, self.head, self.text_style) = (s.color, s.opacity, s.fill_color, s.fill, s.width, s.head, s.text);
             (self.font_size, self.step_size, self.zoom, self.blur) = (s.font_size, s.step_size, s.zoom, s.blur);
         }
     }
@@ -1606,7 +1630,9 @@ impl Drawing {
         self.guides.clear();
         // The popup's eyedropper: this press only reads the pixel and brings the popup back.
         if let Some(target) = self.picking.take() {
-            self.picker = Some(Picker::of(target, pixel(p).unwrap_or(self.target_color(target))));
+            let [r, g, b, a] = self.target_color(target);
+            let [r, g, b, _] = pixel(p).unwrap_or([r, g, b, a]);
+            self.picker = Some(Picker::of(target, [r, g, b, a]));
             return true;
         }
         self.close_picker();
@@ -3032,6 +3058,28 @@ mod tests {
         assert!(d.picker().is_some() && d.color() == [0, 255, 0, 255]);
         d.key(&key("escape"), Tool::for_key, &mut marks, b);
         assert!(d.picker().is_none() && crate::color::recent().contains(&0x00FF00));
+    }
+
+    #[test]
+    fn the_opacity_stays_when_the_color_changes() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 200., 200.]);
+        d.act(Action::Pick(Tool::Rect), &mut marks, b);
+        d.act(Action::Opacity(50.), &mut marks, b);
+        assert_eq!((d.color(), d.color), ([0xFF, 0x47, 0x57, 128], None), "the highlighter keeps its yellow");
+        d.act(Action::Color(0x0000FF), &mut marks, b);
+        assert_eq!(d.color(), [0, 0, 255, 128]);
+        d.act(Action::Hsv(120., 1., 1.), &mut marks, b);
+        assert_eq!(d.color(), [0, 255, 0, 128]);
+        d.act(Action::FillOpacity(100.), &mut marks, b);
+        assert_eq!((d.fill, d.fill_color), (true, [255, 71, 87, 255]));
+        // Of two marks selected each keeps its own color.
+        for (x, c) in [(10., [1, 2, 3, 255]), (50., [4, 5, 6, 255])] {
+            marks.add(Item::new(Shape::Rect([x, 10.], [x + 20., 40.]), c, 4.));
+        }
+        d.act(Action::Pick(Tool::Edit), &mut marks, b);
+        d.select_all(&mut marks);
+        d.act(Action::Opacity(20.), &mut marks, b);
+        assert_eq!(marks.items().iter().map(|i| i.color).collect::<Vec<_>>(), [[1, 2, 3, 51], [4, 5, 6, 51]]);
     }
 
     #[test]

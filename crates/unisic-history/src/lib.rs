@@ -3,6 +3,7 @@
 // Every change is one read-modify-write of the file, so a capture another process
 // (the CLI) added meanwhile is kept. Everything here blocks; call it off the UI thread.
 
+pub mod adopt;
 pub mod filter;
 pub mod label;
 pub mod stats;
@@ -23,7 +24,7 @@ use std::{
 };
 
 /// HistoryStore's cap: past it the oldest entry that is not starred goes, with its thumbnail.
-pub const LIMIT: usize = 500;
+pub const LIMIT: usize = 2000;
 
 static PROBLEM: OnceLock<Box<dyn Fn(String) + Send + Sync>> = OnceLock::new();
 
@@ -506,8 +507,12 @@ impl Store {
         }
         let added = entry.clone();
         let evicted = self.change(move |entries| {
+            // A search of the folders (`adopt`) may have listed the recording first.
+            let (mut gone, kept): (Vec<_>, _) = std::mem::take(entries).into_iter().partition(|e| entry.kind != "image" && e.file == entry.file);
+            *entries = kept;
             entries.insert(0, entry);
-            cap(entries)
+            gone.extend(cap(entries));
+            gone
         })?;
         for thumb in evicted.into_iter().filter_map(|e| e.thumb) {
             let _ = fs::remove_file(thumb);
@@ -1356,7 +1361,7 @@ mod tests {
         // Newest first: the two oldest are starred, so the oldest plain ones go instead.
         let mut list: Vec<Entry> = (0..LIMIT + 2).map(|n| entry(n, n >= LIMIT)).collect();
         let gone = cap(&mut list);
-        assert_eq!(gone.iter().map(|e| e.file.file_name().unwrap().to_owned()).collect::<Vec<_>>(), ["499.png", "498.png"]);
+        assert_eq!(gone.iter().map(|e| e.file.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>(), [format!("{}.png", LIMIT - 1), format!("{}.png", LIMIT - 2)]);
         assert_eq!(list.len(), LIMIT);
         assert!(list[LIMIT - 2].favorite && list[LIMIT - 1].favorite);
         // HistoryStoreTest: everything starred runs past the cap.

@@ -389,15 +389,15 @@ pub fn active_window() -> Option<[i32; 4]> {
 }
 
 /// `crate::focused_app` here: KWin's script where KWin runs, else EWMH on an X11 session.
-pub fn focused_app() -> Option<crate::Focused> {
+pub fn focused_app(own: bool) -> Option<crate::Focused> {
     let bus = Connection::session().ok();
     let session = Session::detect(bus.as_ref());
     let (title, pid, class) = match session.kwin {
-        true => kwin::focused_window().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten()?,
+        true => kwin::focused_window(own).inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten()?,
         false if session.x11 => x11::focused_window()?,
         false => return None,
     };
-    if pid == Some(std::process::id()) {
+    if !own && pid == Some(std::process::id()) {
         return None;
     }
     let process = pid.and_then(program).unwrap_or(class);

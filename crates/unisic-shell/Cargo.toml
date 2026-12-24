@@ -11,6 +11,7 @@ unisic-settings = { path = "../unisic-settings" }
 unisic-log = { path = "../unisic-log" }
 unisic-capture = { path = "../unisic-capture" }
 unisic-update = { path = "../unisic-update" }
+unisic-upload = { path = "../unisic-upload" }
 # Everything below is in the tree already (zbus and gpui pull it in).
 async-channel = "2"
 dirs = "6"
@@ -49,7 +50,9 @@ windows-registry = "0.6.1"
 # In the tree already (gpui): the Dock icon of a binary started outside an app bundle
 # and the menu bar icon.
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+# In the tree already (objc2-app-kit): the mouse buttons pressed in other apps.
+block2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSApplication", "NSEvent", "NSImage", "NSResponder"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSGeometry", "NSString"] }
 
 [target.'cfg(any(target_os = "linux", windows, target_os = "macos"))'.dependencies]

@@ -2663,13 +2663,13 @@
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="215"/>
-        <source>The active window, frame included</source>
-        <translation>The active window, frame included</translation>
+        <source>Active window with frame</source>
+        <translation>Active window with frame</translation>
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="216"/>
-        <source>A long page, stitched as it scrolls</source>
-        <translation>A long page, stitched as it scrolls</translation>
+        <source>A long page in one picture</source>
+        <translation>A long page in one picture</translation>
     </message>
     <message>
         <source>Needs XWayland (Flatpak: --socket=x11)</source>
@@ -6477,24 +6477,8 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
         <translation>%1 px</translation>
     </message>
     <message>
-        <source>Buttons carry their Xbox names: Home is the Xbox, PS or Home button, Select and Start the two small buttons in the middle, LB and RB the shoulder buttons, LT and RT the triggers where the controller reports them as buttons. Unisic only listens, so the game still gets every press. Steam may use Home for its own menu while it runs; pick another chord then, such as Select+RB.</source>
-        <translation>Buttons carry their Xbox names: Home is the Xbox, PS or Home button, Select and Start the two small buttons in the middle, LB and RB the shoulder buttons, LT and RT the triggers where the controller reports them as buttons. Unisic only listens, so the game still gets every press. Steam may use Home for its own menu while it runs; pick another chord then, such as Select+RB.</translation>
-    </message>
-    <message>
-        <source>Connected: %1</source>
-        <translation>Connected: %1</translation>
-    </message>
-    <message>
         <source>Cannot read %1: this account has no access to input devices. Run “%2”, then log out and back in.</source>
         <translation>Cannot read %1: this account has no access to input devices. Run “%2”, then log out and back in.</translation>
-    </message>
-    <message>
-        <source>No controller connected.</source>
-        <translation>No controller connected.</translation>
-    </message>
-    <message>
-        <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
-        <translation>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</translation>
     </message>
     <message>
         <source>Mode for weaker computers</source>
@@ -6535,10 +6519,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
     <message>
         <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
         <translation>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</translation>
-    </message>
-    <message>
-        <source>Use a game controller</source>
-        <translation>Use a game controller</translation>
     </message>
     <message>
         <source>Game controller</source>
@@ -6714,10 +6694,6 @@ Starred (favorite) captures in the selection are kept - un-star them first.</tra
     <message>
         <source>Puts the stamp on every new screenshot before it is saved, copied or uploaded.</source>
         <translation>Puts the stamp on every new screenshot before it is saved, copied or uploaded.</translation>
-    </message>
-    <message>
-        <source>Game controllers cannot be read on this system.</source>
-        <translation>Game controllers cannot be read on this system.</translation>
     </message>
     <message>
         <source>The game&apos;s sound, and everything else you hear. Apart from the switch for recordings.</source>

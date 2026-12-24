@@ -280,8 +280,10 @@ fn open(dialog: Dialog, mark_seen: bool, cx: &mut App) {
         })
         .detach();
     }
+    let opening = if dialog == Dialog::Welcome { crate::opening::Opening::start(cx) } else { None };
     let shell = cx.global_mut::<Shell>();
-    (shell.dialog, shell.mark_seen, shell.step) = (Some(dialog), mark_seen, 0);
+    shell.opening = opening;
+    (shell.dialog, shell.mark_seen, shell.step, shell.imported, shell.importable) = (Some(dialog), mark_seen, 0, None, crate::migrate::found());
     if dialog == Dialog::SystemCheck {
         shell.system_rows = path_report();
     }
@@ -296,13 +298,38 @@ pub fn window_closed(cx: &mut App) {
     }
 }
 
-/// Main.qml's first-run timer: the Welcome tour on a fresh config, else the System
-/// check once if something is missing, else the crash notice once per crash, the only one
-/// for a start hidden in the tray. Not on a dev run (UNISIC_GPUI_DIALOG=first-run asks
-/// for it there).
+/// Not on a dev run: UNISIC_GPUI_DIALOG=first-run asks for the first-run dialogs there.
+fn first_run_enabled() -> bool {
+    std::env::var("UNISIC_GPUI_DIALOG").is_ok_and(|v| v == "first-run") || crate::desktop_enabled("first-run")
+}
+
+/// The Welcome tour on a fresh config, asked as the main window opens: the window is then
+/// on the whole screen until the tour ends ([`first_tour`]).
+pub fn welcome(cx: &mut App) -> bool {
+    let shell = cx.global::<Shell>();
+    if shell.show_welcome && shell.dialog.is_none() && first_run_enabled() {
+        open(Dialog::Welcome, true, cx);
+    }
+    first_tour(cx)
+}
+
+/// Whether the tour of a first run is open, not one asked for in Settings.
+pub fn first_tour(cx: &App) -> bool {
+    let shell = cx.global::<Shell>();
+    shell.mark_seen && shell.dialog == Some(Dialog::Welcome)
+}
+
+/// Where the tour is on the whole screen: in the middle, as large as the window it leaves
+/// behind. None where it fills its window.
+pub fn card(window: &Window, cx: &App) -> Option<gpui::Bounds<gpui::Pixels>> {
+    (cx.global::<Shell>().dialog == Some(Dialog::Welcome)).then(|| crate::opening::card(window)).flatten()
+}
+
+/// Main.qml's first-run timer, less the tour ([`welcome`]): the System check once if
+/// something is missing, else the crash notice once per crash, the only one for a start
+/// hidden in the tray.
 pub(crate) fn first_run(cx: &mut App) {
-    let asked = std::env::var("UNISIC_GPUI_DIALOG").is_ok_and(|v| v == "first-run");
-    if !asked && !crate::desktop_enabled("first-run") {
+    if !first_run_enabled() {
         return;
     }
     cx.spawn(async move |cx| {
@@ -311,8 +338,6 @@ pub(crate) fn first_run(cx: &mut App) {
             let shell = cx.global::<Shell>();
             let hidden = cx.windows().is_empty();
             if !hidden && shell.dialog.is_some() {
-            } else if !hidden && shell.show_welcome {
-                open(Dialog::Welcome, true, cx);
             } else if !hidden && !shell.system_check_seen && has_warnings() {
                 open(Dialog::SystemCheck, true, cx);
             } else {
@@ -333,6 +358,18 @@ pub(crate) fn close(cx: &mut App) {
     if !cx.has_global::<Shell>() {
         return;
     }
+    // A first run's tour goes behind the shutter, which closes it once shut.
+    let leave = if first_tour(cx) { crate::opening::Opening::leave(cx) } else { None };
+    let left = leave.is_some();
+    cx.global_mut::<Shell>().opening = leave;
+    if left {
+        return cx.refresh_windows();
+    }
+    finish(cx);
+}
+
+/// The end of [`close`], at once or behind the shutter.
+pub(crate) fn finish(cx: &mut App) {
     let shell = cx.global_mut::<Shell>();
     let closed = shell.dialog.take();
     // Each opening starts over: the log at its tail, the notes in the interface language.
@@ -475,6 +512,9 @@ fn key(dialog: Dialog, e: &KeyDownEvent, window: &mut Window, cx: &mut App) {
     if cx.global::<Shell>().hotkeys.recording.is_some() {
         return;
     }
+    if crate::opening::skip(cx) {
+        return cx.stop_propagation();
+    }
     let focus = cx.global::<Shell>().dialog_focus.clone();
     match (dialog, e.keystroke.key.as_str()) {
         (_, "escape") => close(cx),
@@ -498,13 +538,14 @@ fn key(dialog: Dialog, e: &KeyDownEvent, window: &mut Window, cx: &mut App) {
     cx.stop_propagation();
 }
 
-/// The tour covers the title bar too; the window draws only its drag strip and buttons
-/// over it (Main.qml keeps the header, the port gives the room to the steps).
-pub fn welcome_open(cx: &App) -> bool {
-    cx.try_global::<Shell>().is_some_and(|s| s.dialog == Some(Dialog::Welcome))
+/// The shutter over the start and the end of the tour while it plays, to lay over
+/// everything else. Asked for before [`overlay`]: it closes the tour.
+pub fn shutter(window: &mut Window, cx: &mut App) -> Option<impl IntoElement + use<>> {
+    cx.try_global::<Shell>()?;
+    crate::opening::frame(window, cx)
 }
 
-/// The open dialog, to lay over the whole window as the last child.
+/// The open dialog, to lay over the whole window.
 pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let shell = cx.try_global::<Shell>()?;
     let dialog = shell.dialog?;
@@ -526,7 +567,15 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
                 cx.global_mut::<Shell>().themes = (read, ids, names.leak());
             }
             let preview = cx.try_global::<crate::welcome::CardPreview>().map(|p| p.0.clone());
-            crate::welcome::body(cx.global::<Shell>(), preview, window.viewport_size().width >= px(crate::welcome::RAIL_FROM), cx).into_any_element()
+            let card = card(window, cx);
+            let width = card.map_or(window.viewport_size().width, |c| c.size.width);
+            let body = crate::welcome::body(cx.global::<Shell>(), preview, width >= px(crate::welcome::RAIL_FROM), card.is_some(), cx);
+            match card {
+                Some(card) => crate::opening::around(card, window)
+                    .child(div().absolute().top(card.top()).left(card.left()).w(card.size.width).h(card.size.height).child(body))
+                    .into_any_element(),
+                None => body.into_any_element(),
+            }
         }
         Dialog::Log => {
             let view = cx.global::<Shell>().log.clone().unwrap_or_else(|| cx.new(crate::logview::LogView::new));
@@ -551,7 +600,7 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             .inset_0()
             .occlude()
             .child(body);
-    Some(unisic_kit::kit::appear(el, "dialog", ANIM_MED, cx))
+    Some(unisic_kit::kit::appear(el, "dialog", ANIM_MED, cx).into_any_element())
 }
 
 /// The screen reader's name for the dialog, and for the tour where it is.
@@ -635,7 +684,9 @@ fn system_check(rows: &[(&'static str, bool, String)]) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .p(px(SPACING_XL))
+        .px(px(SPACING_XL))
+        // Clear of the window buttons, which stay on top.
+        .py(px(CHROME_TOP))
         .bg(MODAL_SCRIM)
         .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
         .child(card)
@@ -709,7 +760,9 @@ fn shortcuts() -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .p(px(SPACING_XL))
+        .px(px(SPACING_XL))
+        // Clear of the window buttons, which stay on top.
+        .py(px(CHROME_TOP))
         .bg(MODAL_SCRIM)
         .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
         .child(sheet)
@@ -795,7 +848,8 @@ mod tests {
         struct Page;
         impl Render for Page {
             fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                div().size_full().children(overlay(window, cx))
+                let shutter = shutter(window, cx);
+                div().size_full().children(overlay(window, cx)).children(shutter)
             }
         }
         let dir = std::env::temp_dir().join(format!("unisic-dialogs-folders-{}", std::process::id()));
@@ -818,6 +872,12 @@ mod tests {
             assert!(cx.did_prompt_for_paths(), "{name}");
         };
         let saved = |name: &str, cx: &mut gpui::VisualTestContext| cx.update(|_, cx| unisic_kit::settings::text(cx, name));
+        // The first click only ends the opening over the tour.
+        assert!(cx.update(|_, cx| cx.global::<Shell>().opening.is_some()));
+        let under = cx.debug_bounds("welcome-shots").expect("the tour under the opening");
+        cx.simulate_click(under.center(), Default::default());
+        cx.run_until_parked();
+        assert!(!cx.did_prompt_for_paths() && cx.update(|_, cx| cx.global::<Shell>().opening.is_none()));
         // Canceled, nothing changes.
         press("welcome-shots", cx);
         cx.simulate_path_prompt_response(|asked| {

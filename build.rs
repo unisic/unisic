@@ -7,7 +7,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_resource::compile(version_rc(), embed_resource::NONE).manifest_required().unwrap();
     }
-    embed_svgs();
+    embed_assets();
 }
 
 // resources/unisic.rc with the icon's absolute path and the crate version filled in.
@@ -24,9 +24,9 @@ fn version_rc() -> std::path::PathBuf {
     out
 }
 
-// Every SVG under assets/ goes into the binary as a sorted (path, bytes) table, so the
+// Every SVG and PNG under assets/ goes into the binary as a sorted (path, bytes) table, so the
 // AssetSource works wherever the executable is copied.
-fn embed_svgs() {
+fn embed_assets() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
     let mut files = Vec::new();
     walk(&root, &mut files);
@@ -45,7 +45,7 @@ fn walk(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
         let path = entry.unwrap().path();
         if path.is_dir() {
             walk(&path, files);
-        } else if path.extension().is_some_and(|e| e == "svg") {
+        } else if path.extension().is_some_and(|e| e == "svg" || e == "png") {
             files.push(path);
         }
     }

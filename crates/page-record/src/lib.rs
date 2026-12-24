@@ -2,6 +2,7 @@
 // Geometria zawsze z galezi `compact` QML, jak na Capture.
 const COMPACT: bool = true;
 
+pub mod adopt;
 mod border;
 pub mod osd;
 pub mod cli;
@@ -75,6 +76,7 @@ pub fn init(cx: &mut gpui::App) {
         replay::settings_changed(cx);
         game::update(cx);
         game::art_settings_changed(cx);
+        adopt::folders_changed(cx);
     })
     .detach();
     // The tray's Stop and Save rows follow the recorder and the ring.
@@ -173,13 +175,11 @@ const GIF_QUALITY: &[&str] = &["Fast / small", "Balanced", "Best"];
 const GIF_MAX: &[&str] = &["No limit", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
 const VIDEO_QUALITY: &[&str] = &["25%", "40%", "50%", "60%", "75%", "90%", "100%"];
 const VIDEO_MAX: &[&str] = &["No limit", "10 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
-const REPLAY: &[&str] = &["10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 
-const GIF_TIPS: [&str; 4] = [
+const GIF_TIPS: [&str; 3] = [
     "GIF has no audio track. For a clip with sound, switch to Video mode and record an MP4 or WebM instead.",
     "File size grows quickly with area, frame rate and duration. A small region at 15-30 FPS usually looks great and stays easy to share.",
     "Every recording is converted in two passes (a color palette first, then the frames), so colors stay crisp - the trade-off is a short encode after you stop.",
-    "Instant replay always saves a video, never a GIF - its length and audio options live in Video mode.",
 ];
 
 pub struct RecordPage {
@@ -446,8 +446,6 @@ impl RecordPage {
         cx.observe(&history, |_, _, cx| cx.notify()).detach();
         let session = session::session(cx);
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
-        let replay = replay::replay(cx);
-        cx.observe(&replay, |_, _, cx| cx.notify()).detach();
         // UAppAudioPicker: the list refreshes every 3 s while the picker shows (Video mode),
         // and at once when it shows (render).
         let app_audio = audio::app_list_available();
@@ -544,12 +542,14 @@ impl Render for RecordPage {
 
         let header = div()
             .flex()
+            // A narrow window puts the switch under the title.
+            .flex_wrap()
             .items_start()
             .gap(px(24.))
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(270.))
                     .flex()
                     .flex_col()
                     .gap(px(6.))
@@ -632,7 +632,7 @@ impl Render for RecordPage {
         ]
         .map(|(id, art, t)| {
             let enabled = t.enabled;
-            let tile = source_tile(id, t, move |_k| div().size_full().child(tile_art(art, true).size_full()), card_w, COMPACT);
+            let tile = source_tile(id, t, move |_k| div().size_full().child(tile_art(art, true).size_full()), card_w, COMPACT, window);
             let kind = match id {
                 "screen" => Kind::Screen,
                 "region" => Kind::Region,
@@ -659,33 +659,17 @@ impl Render for RecordPage {
             Some(Phase::Paused) => format!("{} {clock}", tr("Paused")),
             Some(Phase::Encoding) => tr("Encoding…").into(),
         };
-        let (replaying, clip_secs) = {
-            let r = replay::replay(cx);
-            let r = r.read(cx);
-            (r.active(), r.clip_seconds(cx))
-        };
+        let control_w = ((w - 14.) / 2.).floor();
         let controls = [
             ("pause", if paused { "play" } else { "pause" }, rgb(ACCENT), if paused { tr("Resume") } else { tr("Pause") }, pause_sub, "hotkeyPauseRecording", live),
             ("stop", "stop", rgb(DANGER), trc("RecordPage", "Stop"), tr("Save the file").to_string(), "", live),
-            // The ring has its own recorder, so this tile is never locked by a recording.
-            (
-                "replay",
-                "media-record",
-                rgb(if replaying { REC_DOT } else { ACCENT }),
-                if replaying { tr("Save replay") } else { trc("RecordPage", "Start replay") },
-                arg(tr("Last %1 s, always a video"), &[&clip_secs]),
-                "hotkeyInstantReplay",
-                available,
-            ),
         ]
         .map(|(id, icon, icon_color, title, sub, hotkey, enabled)| {
             let t = Tile { icon, icon_color, title, sub: sub.into(), hotkey: settings::keys(cx, hotkey), enabled };
-            let tile = action_tile(id, t, cell_w, COMPACT, window)
-                .when(id == "replay", |t| t.aria_description(tr("Instant replay always saves a video, never a GIF")));
+            let tile = action_tile(id, t, control_w, COMPACT, window);
             match id {
                 "pause" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::toggle_pause(cx))),
                 "stop" if enabled => tile.on_click(cx.listener(|_, _: &ClickEvent, _, cx| session::stop(cx))),
-                "replay" if enabled => tile.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| if replaying { replay::save(cx) } else { replay::start(cx) })),
                 _ => tile,
             }
         });
@@ -771,7 +755,7 @@ impl Render for RecordPage {
         let options =
             options.child(Self::switch_row("cursor", trc("RecordPage", "Include mouse cursor"), "", "includeCursor", cx));
 
-        let more = inspector_section(COMPACT, false).child(section_label(if gif { tr("Good to know") } else { tr("Audio & replay") }));
+        let more = inspector_section(COMPACT, false).child(section_label(if gif { tr("Good to know") } else { trc("SettingsPage", "Audio") }));
         let more = if gif {
             more.child(
                 div()
@@ -821,11 +805,6 @@ impl Render for RecordPage {
                 tr("Keeps every source on its own named track for editing, behind a first track with the full mix. Needs two sources or more, otherwise the recording has one track anyway."),
                 "separateAudioTracks",
                 cx,
-            ))
-            .child(inspector_row(
-                tr("Clip length"),
-                "",
-                settings::value_combo("replay", cx, "instantReplaySeconds", REPLAY).w(px(104.)).aria_label(tr("Clip length")),
             ))
         };
 

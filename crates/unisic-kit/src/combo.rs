@@ -178,9 +178,11 @@ pub struct ComboBox {
     search: bool,
     font_preview: bool,
     label: Option<Label>,
+    picture: Option<Picture>,
     remove: Option<(usize, OnSelect)>,
 }
 
+type Picture = fn(&str, f32) -> AnyElement;
 type Label = Rc<dyn Fn(usize, &'static str) -> &'static str>;
 
 // A page's own face for the closed field, given the hover fade; and the border at rest and open.
@@ -218,6 +220,7 @@ pub fn combo_box(id: impl Into<ElementId>, options: &'static [&'static str], sel
         search: false,
         font_preview: false,
         label: None,
+        picture: None,
         remove: None,
     }
 }
@@ -262,6 +265,12 @@ impl ComboBox {
     /// are the interface's and leaves a user's names. The page still gets indices.
     pub fn label(mut self, f: impl Fn(usize, &'static str) -> &'static str + 'static) -> Self {
         self.label = Some(Rc::new(f));
+        self
+    }
+
+    /// Puts `f(option, size)` before each name, in the field and in the list.
+    pub fn picture(mut self, f: Picture) -> Self {
+        self.picture = Some(f);
         self
     }
 
@@ -336,7 +345,7 @@ fn pick(state: &Entity<ComboState>, on_select: &Option<OnSelect>, ix: usize, win
 
 impl RenderOnce for ComboBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let ComboBox { id, base, options, selected, on_select, face, custom, inert, tip, search, font_preview, label, remove } = self;
+        let ComboBox { id, base, options, selected, on_select, face, custom, inert, tip, search, font_preview, label, picture, remove } = self;
         let count = options.len();
         // What the options read as; the indices stay those of `options`.
         let options: std::borrow::Cow<[&'static str]> = match label {
@@ -378,7 +387,7 @@ impl RenderOnce for ComboBox {
             0.
         } else {
             let widest = entries.iter().map(|&i| crate::kit::text_width(window, options[i], FONT_M, gpui::FontWeight::NORMAL, None)).fold(0., f32::max);
-            (widest + 20. + 5. + 15. + 2. * LIST_PAD + if remove.is_some() { REMOVE_W } else { 0. }).ceil()
+            (widest + 20. + 5. + 15. + 2. * LIST_PAD + if remove.is_some() { REMOVE_W } else { 0. } + if picture.is_some() { 26. } else { 0. }).ceil()
         };
         let (open, shown, hover, ring, place, above) = state.update(cx, |s, _| {
             if focused && !s.was_focused {
@@ -523,6 +532,7 @@ impl RenderOnce for ComboBox {
             .map(|d| match face {
                 Some(Face(face, ..)) => d.child(face(hover)),
                 None => d
+                    .children(picture.zip(options.get(selected)).map(|(f, name)| div().flex_none().mr(px(8.)).child(f(name, 18.))))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(text))
                     .child(
                         icon("chevron-down", 16.)
@@ -593,6 +603,7 @@ impl RenderOnce for ComboBox {
                 .when(open, |d| d.cursor_pointer().on_click(move |_, window, cx| pick(&row_state, &row_select, ix, window, cx)))
                 // The original's rows have no colour animation: the highlight snaps.
                 .when(open, |d| d.hover(|s| s.bg(lit())))
+                .children(picture.map(|f| div().flex_none().mr(px(8.)).child(f(label, 18.))))
                 .child(
                     div()
                         .flex_1()

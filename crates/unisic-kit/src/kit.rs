@@ -328,9 +328,10 @@ pub fn button(
         .id(id.clone())
         .role(Role::Button)
         .h(px(if compact { 34. } else { 42. }))
-        // An even line box as tall as the button: an odd one (13 px at phi is 21) puts the
-        // label's top on a half pixel, which layout rounds down, a pixel below center.
-        .line_height(px(if compact { 34. } else { 42. }))
+        // An even line box: an odd one (13 px at phi is 21) puts the label's top on a half
+        // pixel, which layout rounds down, a pixel below center. It fits inside the border of
+        // the lowest button there is (28 px).
+        .line_height(px(24.))
         .px(px(pad_x))
         .flex()
         .flex_none()
@@ -847,22 +848,21 @@ impl RenderOnce for Slider {
     }
 }
 
-/// UShortcutList: a chip per binding in `list` ("A+B, C"), then the add button while
-/// there are fewer than four. The add button is UShortcutRecorder in its addStyle:
+/// UShortcutList: a chip per binding, with a controller icon where the flag beside it is
+/// set, then the add button while there are fewer than four. The add button is
+/// UShortcutRecorder in its addStyle:
 /// `recording` is Some while it listens, with its focus and the modifiers held so far
 /// ("Meta+Shift"). The host records the chord; `on_add` starts or stops the listening,
 /// `on_remove` gets the index of the chip whose × was clicked.
 pub fn shortcut_list(
     id: impl Into<ElementId>,
-    list: &str,
+    chips: Vec<(bool, SharedString)>,
     name: impl Into<SharedString>,
     recording: Option<(&FocusHandle, &str)>,
     on_add: impl Fn(&mut Window, &mut App) + 'static,
     on_remove: impl Fn(&usize, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let keys: Vec<SharedString> =
-        list.split(", ").filter(|s| !s.is_empty()).map(|s| s.to_string().into()).collect();
-    let n = keys.len();
+    let n = chips.len();
     let on_remove = Rc::new(on_remove);
     let name = name.into();
     div()
@@ -870,7 +870,7 @@ pub fn shortcut_list(
         .flex()
         .flex_wrap()
         .gap(px(6.))
-        .children(keys.into_iter().enumerate().map(|(i, k)| {
+        .children(chips.into_iter().enumerate().map(|(i, (pad, k))| {
             let on_remove = on_remove.clone();
             // QML: text at 10, close button 20 wide at 2 from the right, all inside the border.
             div()
@@ -886,8 +886,9 @@ pub fn shortcut_list(
                 .border_1()
                 .border_color(DIVIDER)
                 .role(Role::ListItem)
-                .aria_label(k.clone())
+                .aria_label(if pad { format!("{}: {k}", tr("Game controller")).into() } else { k.clone() })
                 .aria_description(name.clone())
+                .when(pad, |d| d.child(icon("line-gamepad", 16.).text_color(TEXT_SECONDARY)))
                 .child(txt(FONT_S + 1.).text_color(rgb(TEXT_PRIMARY)).child(k))
                 .child(
                     icon_button("remove", "close", 10., false)
@@ -920,7 +921,7 @@ pub fn shortcut_list(
             let idle = recording.is_none();
             d.child(match recording {
                 // 2 px border inside the box: the text stays where the idle one was.
-                Some((focus, _)) => add.track_focus(focus).w(px(150.)).bg(alpha(ACCENT, 0.16)).border_2().border_color(rgb(ACCENT)),
+                Some((focus, _)) => add.track_focus(focus).min_w(px(150.)).px(px(12.)).bg(alpha(ACCENT, 0.16)).border_2().border_color(rgb(ACCENT)),
                 None => add.px(px(13.)).border_1().border_color(ACCENT_55),
             }
             .hover_fade(move |s| if idle { s.bg(ACCENT_10) } else { s })
@@ -1007,7 +1008,7 @@ pub fn sidebar_item(window: &Window, icon_name: &'static str, label: &'static st
     let weight = if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM };
     // 2 px short of the tile: a label measured to the exact room still elides once
     // rendered, as macOS's San Francisco lays out a fraction wider than its shaped line.
-    let room = 60. - 2. * SPACING_XS - 2.;
+    let room = 68. - 2. * 2. - 2.;
     let size = (11. * room / text_width(window, label, 11., weight, None)).clamp(9., 11.);
     div()
         .id(label)
@@ -1015,7 +1016,7 @@ pub fn sidebar_item(window: &Window, icon_name: &'static str, label: &'static st
         .role(Role::ListItem)
         .aria_label(label)
         .aria_selected(active)
-        .w(px(60.))
+        .w(px(68.))
         .h(px(56.))
         .flex()
         .flex_none()
@@ -1023,7 +1024,7 @@ pub fn sidebar_item(window: &Window, icon_name: &'static str, label: &'static st
         .items_center()
         .justify_center()
         .gap(px(4.))
-        .px(px(SPACING_XS))
+        .px(px(2.))
         .rounded(px(10.))
         .cursor_pointer()
         .child(icon(icon_name, 20.).map(|i| {
@@ -1428,6 +1429,11 @@ pub fn kbd(text: impl Into<SharedString>) -> Div {
         .children(text.split(' ').map(|k| SharedString::from(key_glyph(k).to_owned())))
 }
 
+/// The width of [`kbd`] with `text`; macOS draws its symbols narrower.
+fn kbd_width(window: &Window, text: &str) -> f32 {
+    (text_width(window, text, 11., FontWeight::MEDIUM, Some(FONT_MONO)) + 12.).max(22.)
+}
+
 /// A key's name as macOS prints it: the modifiers as their symbols.
 fn key_glyph(key: &str) -> &str {
     match key {
@@ -1497,7 +1503,7 @@ pub fn action_tile(
     let icon_w = if compact { 28. } else { 34. };
     let gap = if compact { 8. } else { 12. };
     let keys = t.hotkey.join(" ");
-    let key_w = (text_width(window, &keys, 11., FontWeight::MEDIUM, Some(FONT_MONO)) + 12.).max(22.);
+    let key_w = kbd_width(window, &keys);
     let show_key = !keys.is_empty()
         && width - icon_x - icon_w - gap - 32. - key_w
             >= text_width(window, t.title, 13., FontWeight::SEMIBOLD, None);
@@ -1569,13 +1575,23 @@ pub fn source_tile(
     art: impl FnOnce(f32) -> Div,
     width: f32,
     compact: bool,
+    window: &Window,
 ) -> Animated<Stateful<Div>> {
     let art_w = width - 20.;
     let art_h = if compact { (art_w * 132. / 220.).round().min(132.) } else { 132. };
     let k = (art_w / 220.).min(art_h / 132.).min(1.);
     let hotkey_row = div().h(px(22.)).px(px(4.)).flex().items_center().gap(px(4.));
     let hotkey_row = if !t.hotkey.is_empty() {
-        hotkey_row.children(t.hotkey.iter().map(|k| kbd(k.clone())))
+        // Past the paddings and the border. Keys that do not fit there side by side share one cap.
+        let room = width - 28.;
+        let apart: f32 = t.hotkey.iter().map(|k| kbd_width(window, k) + 4.).sum();
+        hotkey_row.map(|row| if apart - 4. <= room {
+            row.children(t.hotkey.iter().map(|k| kbd(k.clone())))
+        } else {
+            let keys = chord(&t.hotkey);
+            let size = 11. * (room - 12.) / text_width(window, &keys, 11., FontWeight::MEDIUM, None);
+            row.child(kbd(keys).font_family(FONT_FAMILY).text_size(px(size.clamp(9., 11.))).max_w_full().overflow_hidden().debug_selector(|| "chord".into()))
+        })
     } else if t.bindable {
         hotkey_row
             .child(txt(FONT_S).min_w_0().truncate().text_color(TEXT_SECONDARY).child(tr("No hotkey yet,")))
@@ -2051,9 +2067,9 @@ mod tests {
     }
 
     impl Render for Tile {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let t = SourceTile { title: "Region", sub: "".into(), hotkey: vec![], bindable: true, hotkey_search: self.search, sub_lines: 2, enabled: true };
-            div().size_full().child(source_tile("region", t, |_| div(), 220., true).on_click(cx.listener(|this, _, _, _| this.started = true)))
+            div().size_full().child(source_tile("region", t, |_| div(), 220., true, window).on_click(cx.listener(|this, _, _, _| this.started = true)))
         }
     }
 
@@ -2091,7 +2107,7 @@ mod tests {
             let act = super::Tile { icon: "", icon_color: ACCENT_FULL.into(), title: "Replay", sub: "".into(), hotkey: vec![], enabled: true };
             div()
                 .size_full()
-                .child(source_tile("src", src, |_| div(), 220., true).on_click(press("source")))
+                .child(source_tile("src", src, |_| div(), 220., true, window).on_click(press("source")))
                 .child(action_tile("act", act, 220., false, window).on_click(press("action")))
         }
     }
@@ -2107,6 +2123,24 @@ mod tests {
             cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
         }
         assert_eq!(view.read_with(cx, |v, _| v.0.clone()), ["source", "action"]);
+    }
+
+    struct Narrow;
+
+    impl Render for Narrow {
+        fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let hotkey = ["Meta", "Ctrl", "Alt", "Shift", "Print"].map(String::from).to_vec();
+            let t = SourceTile { title: "Scrolling", sub: "".into(), hotkey, bindable: true, hotkey_search: "", sub_lines: 2, enabled: true };
+            div().size_full().child(source_tile("narrow", t, |_| div(), 142., true, window).debug_selector(|| "narrow".into()))
+        }
+    }
+
+    #[gpui::test]
+    fn a_long_shortcut_stays_inside_its_tile(cx: &mut gpui::TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| Narrow);
+        let tile = cx.debug_bounds("narrow").expect("the tile is drawn");
+        let cap = cx.debug_bounds("chord").expect("the keys share a cap");
+        assert!(cap.left() >= tile.left() && cap.right() <= tile.right() - px(14.) && cap.bottom() <= tile.bottom(), "{cap:?} leaves {tile:?}");
     }
 
     struct Ages(usize, gpui::Task<()>);
@@ -2292,7 +2326,7 @@ mod tests {
                 .child({
                     let me = cx.entity().downgrade();
                     let add = move |_: &mut Window, cx: &mut App| me.update(cx, |v, _| v.clicks.push("k")).unwrap();
-                    shortcut_list("k", "", "K", None, add, |_, _, _| {})
+                    shortcut_list("k", Vec::new(), "K", None, add, |_, _, _| {})
                 });
             div().size_full().child(row).child(text_field("f", "", "", "").w(px(200.)))
         }

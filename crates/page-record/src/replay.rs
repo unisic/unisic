@@ -178,16 +178,16 @@ fn ring_settings(cx: &App) -> Vec<String> {
 }
 
 /// GifRecorder::clipDirectory: the clips' folder, else the videos', else the captures'.
-fn clip_folder(cx: &App) -> Option<PathBuf> {
+pub(crate) fn clip_folder(cx: &App) -> Option<PathBuf> {
     first_folder(&["clipSaveDirectory", "videoSaveDirectory"], cx)
 }
 
 /// GifRecorder::sessionDirectory: the sessions' folder, else the clips'.
-fn session_folder(cx: &App) -> Option<PathBuf> {
+pub(crate) fn session_folder(cx: &App) -> Option<PathBuf> {
     first_folder(&["clipSessionDirectory", "clipSaveDirectory", "videoSaveDirectory"], cx)
 }
 
-fn first_folder(names: &[&str], cx: &App) -> Option<PathBuf> {
+pub(crate) fn first_folder(names: &[&str], cx: &App) -> Option<PathBuf> {
     names.iter().map(|name| settings::text(cx, name).trim().to_string()).find(|d| !d.is_empty()).map(PathBuf::from).or_else(unisic_capture::default_folder)
 }
 

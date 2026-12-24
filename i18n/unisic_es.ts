@@ -2663,13 +2663,13 @@
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="215"/>
-        <source>The active window, frame included</source>
+        <source>Active window with frame</source>
         <translation>La ventana activa, con su marco</translation>
     </message>
     <message>
         <location filename="../qml/pages/CapturePage.qml" line="216"/>
-        <source>A long page, stitched as it scrolls</source>
-        <translation>Una página larga, unida mientras se desplaza</translation>
+        <source>A long page in one picture</source>
+        <translation>Una página larga en una imagen</translation>
     </message>
     <message>
         <source>Needs XWayland (Flatpak: --socket=x11)</source>
@@ -6481,24 +6481,8 @@ Las capturas destacadas (favoritas) de la selección se conservan: quítales la 
         <translation>%1 px</translation>
     </message>
     <message>
-        <source>Buttons carry their Xbox names: Home is the Xbox, PS or Home button, Select and Start the two small buttons in the middle, LB and RB the shoulder buttons, LT and RT the triggers where the controller reports them as buttons. Unisic only listens, so the game still gets every press. Steam may use Home for its own menu while it runs; pick another chord then, such as Select+RB.</source>
-        <translation>Los botones llevan sus nombres de Xbox: Home es el botón Xbox, PS o Home; Select y Start, los dos botones pequeños del centro; LB y RB, los botones superiores; LT y RT, los gatillos cuando el mando los informa como botones. Unisic solo escucha, así que el juego sigue recibiendo cada pulsación. Steam puede usar Home para su propio menú mientras se ejecuta; en ese caso elige otra combinación, como Select+RB.</translation>
-    </message>
-    <message>
-        <source>Connected: %1</source>
-        <translation>Conectado: %1</translation>
-    </message>
-    <message>
         <source>Cannot read %1: this account has no access to input devices. Run “%2”, then log out and back in.</source>
         <translation>No se puede leer %1: esta cuenta no tiene acceso a los dispositivos de entrada. Ejecuta «%2» y luego cierra la sesión y vuelve a entrar.</translation>
-    </message>
-    <message>
-        <source>No controller connected.</source>
-        <translation>No hay ningún mando conectado.</translation>
-    </message>
-    <message>
-        <source>Save a clip from the controller, even in a game: hold Home (the Xbox or PS button) and press a shoulder button.</source>
-        <translation>Guarda clips desde el mando, incluso en un juego: mantén Home (el botón Xbox o PS) y pulsa un botón superior.</translation>
     </message>
     <message>
         <source>Mode for weaker computers</source>
@@ -6539,10 +6523,6 @@ Las capturas destacadas (favoritas) de la selección se conservan: quítales la 
     <message>
         <source>While it is on, recordings, clips and GIFs run at up to 30 frames per second, GIFs are made in Balanced quality at most, and an MP4 is compressed as it is recorded instead of again at the end, unless it was paused. It is ready sooner, but its file can be several times larger when no graphics card encodes it. Window glass and animations are off. Your own settings are kept and come back when you turn this off.</source>
         <translation>Mientras está activado, las grabaciones, los clips y los GIF tienen como máximo 30 fotogramas por segundo, los GIF se crean como mucho en calidad «Equilibrado» y el MP4 se comprime mientras se graba en lugar de otra vez al final, salvo que se haya pausado. Está listo antes, pero el archivo puede ser varias veces más grande si no lo codifica una tarjeta gráfica. El cristal de las ventanas y las animaciones están desactivados. Tus propios ajustes se conservan y vuelven cuando lo desactivas.</translation>
-    </message>
-    <message>
-        <source>Use a game controller</source>
-        <translation>Usar un mando de juego</translation>
     </message>
     <message>
         <source>Game controller</source>
@@ -6718,10 +6698,6 @@ Las capturas destacadas (favoritas) de la selección se conservan: quítales la 
     <message>
         <source>Puts the stamp on every new screenshot before it is saved, copied or uploaded.</source>
         <translation>Pone el sello en cada nueva captura antes de guardarla, copiarla o subirla.</translation>
-    </message>
-    <message>
-        <source>Game controllers cannot be read on this system.</source>
-        <translation>En este sistema no se pueden leer los mandos.</translation>
     </message>
     <message>
         <source>The game&apos;s sound, and everything else you hear. Apart from the switch for recordings.</source>
@@ -15008,6 +14984,106 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
     <message>
         <source>Watermark opacity: %1%</source>
         <translation>Opacidad de la marca de agua: %1%</translation>
+    </message>
+    <message>
+        <source>%1 overlaps with %2, the buttons of “%3”. Pick other ones.</source>
+        <translation>%1 coincide con %2, los botones de «%3». Elige otros.</translation>
+    </message>
+    <message>
+        <source>A game controller works too: add a shortcut and press one of its buttons, or hold several together.</source>
+        <translation>También funciona un mando: añade un atajo y pulsa uno de sus botones, o mantén pulsados varios a la vez.</translation>
+    </message>
+    <message>
+        <source>Import from another app</source>
+        <translation>Importar de otra aplicación</translation>
+    </message>
+    <message>
+        <source>Brings over shortcuts, folders and options, from ShareX the upload servers too. The shortcuts in Unisic change; the other app stays as it is.</source>
+        <translation>Trae atajos, carpetas y opciones, y de ShareX también los servidores de subida. Los atajos de Unisic cambian; la otra aplicación queda como está.</translation>
+    </message>
+    <message>
+        <source>Import from %1</source>
+        <translation>Importar de %1</translation>
+    </message>
+    <message>
+        <source>No settings of %1 found there.</source>
+        <translation>No se encontraron ahí ajustes de %1.</translation>
+    </message>
+    <message>
+        <source>Imported from %1. Settings: %2.</source>
+        <translation>Importado de %1. Ajustes: %2.</translation>
+    </message>
+    <message>
+        <source>Not imported: %1</source>
+        <translation>No importado: %1</translation>
+    </message>
+    <message>
+        <source>Recordings found in your folders and added to History: %1</source>
+        <translation>Grabaciones encontradas en tus carpetas y añadidas al historial: %1</translation>
+    </message>
+    <message>
+        <source>History is full. Recordings added from your folders: %1 of %2</source>
+        <translation>El historial está lleno. Grabaciones añadidas de tus carpetas: %1 de %2</translation>
+    </message>
+    <message>
+        <source>Wheel click</source>
+        <translation>Clic de rueda</translation>
+    </message>
+    <message>
+        <source>Mouse Back</source>
+        <translation>Ratón Atrás</translation>
+    </message>
+    <message>
+        <source>Mouse Forward</source>
+        <translation>Ratón Adelante</translation>
+    </message>
+    <message>
+        <source>%1 already runs “%2”. Pick another one.</source>
+        <translation>%1 ya ejecuta «%2». Elige otro.</translation>
+    </message>
+    <message>
+        <source>Input devices</source>
+        <translation>Dispositivos de entrada</translation>
+    </message>
+    <message>
+        <source>The wheel click and the side buttons of a mouse work too, alone or with Ctrl, Alt, Shift or Meta. The app under the pointer still gets the click.</source>
+        <translation>También sirven el clic de rueda y los botones laterales del ratón, solos o con Ctrl, Alt, Shift o Meta. La aplicación bajo el puntero sigue recibiendo el clic.</translation>
+    </message>
+    <message>
+        <source>January February March April May June July August September October November December</source>
+        <translation>Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre</translation>
+    </message>
+    <message>
+        <source>Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec</source>
+        <translation>ene feb mar abr may jun jul ago sept oct nov dic</translation>
+    </message>
+    <message>
+        <source>%1 %2 %3</source>
+        <translation>%1 %2 %3</translation>
+    </message>
+    <message>
+        <source>Switching from another app?</source>
+        <translation>¿Vienes de otra aplicación?</translation>
+    </message>
+    <message>
+        <source>Bring your shortcuts, folders and options over.</source>
+        <translation>Trae tus atajos, carpetas y opciones.</translation>
+    </message>
+    <message>
+        <source>Line opacity</source>
+        <translation>Opacidad de la línea</translation>
+    </message>
+    <message>
+        <source>Fill opacity</source>
+        <translation>Opacidad del relleno</translation>
+    </message>
+    <message>
+        <source>KDE still gives the shortcuts to Spectacle. Clear them on the Shortcuts page of System Settings; until then the ones you had here keep working.</source>
+        <translation>KDE sigue dando los atajos a Spectacle. Quítalos en la página Atajos de Preferencias del sistema; hasta entonces funcionan los que ya tenías aquí.</translation>
+    </message>
+    <message>
+        <source>Upload servers: %1.</source>
+        <translation>Servidores de subida: %1.</translation>
     </message>
 </context>
 </TS>

@@ -259,7 +259,7 @@ impl Sck {
                 (display_filter(&content, &screen), area)
             }
             Target::Window { of, at, .. } => window(of, *at)?,
-            Target::Picked => window(&[], Some(unisic_capture::active_window().ok_or("no active window")?))?,
+            Target::Picked => window(&[], Some(unisic_capture::active_window(false).ok_or("no active window")?))?,
         };
         let px = |v: i32| ((v as f64) * scale).round().max(2.) as usize;
         let config = config(px(rect[2]), px(rect[3]), cursor, fps);

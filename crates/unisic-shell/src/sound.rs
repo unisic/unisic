@@ -91,6 +91,13 @@ pub fn capture(cx: &App) {
     play(&settings::text(cx, "captureSound"), cx)
 }
 
+/// The Welcome tour's opening shuts: a shutter, unless the capture sound is off.
+pub(crate) fn shutter(cx: &App) {
+    if settings::text(cx, "captureSound") != "off" {
+        play("shutter", cx)
+    }
+}
+
 /// Recording sound: when a recording or a clip is written and in the history.
 pub fn recording(cx: &App) {
     play(&settings::text(cx, "recordingSound"), cx)

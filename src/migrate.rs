@@ -2,8 +2,8 @@
 // original's folders (unisic_log::paths): both apps read and write the one unisic.conf,
 // history, upload servers and counts, so there is nothing to copy, apart from what a
 // 0.9.0-beta build kept in folders of its own, taken in once. A debug build, or a run with
-// its folders set, has folders of its own, seeded once from the original's as the
-// original's dev build seeds from its release; the history comes in on every start after.
+// its folders set, has folders of its own and takes nothing from the original's: it starts
+// as new, and what is tried in it stays out of the user's own setup.
 // Nothing here writes over a value or a file the target already has.
 
 use serde_json::Value;
@@ -19,24 +19,6 @@ pub fn from_original() {
     let ours = (unisic_settings::config_dir(), data);
     if ours == original {
         into_shared(unisic_log::paths::beta(), &ours);
-        return;
-    }
-    // Builds up to 0.9.0-beta kept the upload servers in the data folder.
-    if !ours.0.join("destinations.json").exists() && ours.1.join("destinations.json").is_file() {
-        let _ = fs::create_dir_all(&ours.0).and_then(|()| fs::rename(ours.1.join("destinations.json"), ours.0.join("destinations.json")));
-    }
-    if !original.0.join("unisic.conf").is_file() {
-        return;
-    }
-    if !ours.0.join("unisic.conf").exists() {
-        let report = copy_all(&original, &ours).unwrap_or_else(|report| report);
-        unisic_log::info(&format!("first start: copied from the original app: {report}"));
-        return;
-    }
-    match fs::create_dir_all(&ours.1).and_then(|()| history(&original.1, &ours.1)) {
-        Ok(Some(n)) => unisic_log::info(&format!("copied {n} history entries from the original app")),
-        Ok(None) => {}
-        Err(e) => unisic_log::info(&format!("copying the original app's history failed: {e}")),
     }
 }
 
@@ -119,15 +101,6 @@ fn copy_all(old: &(PathBuf, PathBuf), new: &(PathBuf, PathBuf)) -> Result<String
     }
     // The shortcuts the other app wrote into the desktop's config run that app.
     values.retain(|k, _| !k.ends_with("desktopShortcutsInstalled"));
-    // A debug build seeds from the original as its dev build does from the release, with
-    // every key unbound (the original still holds them, each press would go there and
-    // show as a conflict) and no watched folder (both would upload each new file).
-    if cfg!(debug_assertions) {
-        let unbound = DEFS.iter().filter(|d| d.key.starts_with("hotkeys/") && matches!(d.kind, unisic_settings::Kind::Str(_)));
-        for key in unbound.map(|d| d.key).chain(["upload/watchFolder"]) {
-            values.insert(key.into(), "".into());
-        }
-    }
     let imported = settings.import_values(&values);
     done.push(format!("{} settings", imported.applied));
     if imported.action_disarmed {
@@ -302,8 +275,7 @@ mod tests {
         assert!(report.contains("2 history entries") && report.contains("2 upload servers"), "{report}");
         let s = unisic_settings::Settings::open(new.0.join("unisic.conf"));
         assert!(!s.auto_save());
-        // Tests build in debug: the dev build's seed binds no key, the defaults neither.
-        assert_eq!((s.hotkey_region(), s.hotkey_full_screen(), s.watch_folder()), (String::new(), String::new(), String::new()));
+        assert_eq!((s.hotkey_region(), s.watch_folder()), ("Meta+R".into(), "/w".into()));
         assert_eq!(Path::new(&s.tray_icon_path()), new.0.join("tray-icons/mine.png"));
         assert!(new.0.join("tray-icons/mine.png").is_file() && new.0.join("themes/nord.json").is_file());
         assert!(new.1.join("unisic.stats").is_file());
@@ -320,8 +292,8 @@ mod tests {
         copy_all(&old, &new).unwrap();
         assert_eq!(unisic_history::Store::new(new.1.clone()).load().unwrap().len(), 2);
 
-        // The history on every start: a newer capture of the original comes in, in time
-        // order; one removed here since does not come back.
+        // Run again, a newer capture comes in, in time order; one removed here since does
+        // not come back.
         let mut kept = fs::read_to_string(new.1.join("history.json")).unwrap();
         let ours: Vec<Value> = serde_json::from_str(&kept).unwrap();
         kept = serde_json::to_string(&ours[..1]).unwrap();

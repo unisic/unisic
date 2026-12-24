@@ -22,3 +22,5 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [target.'cfg(windows)'.dependencies]
 # The user's locale, for the interface language; process liveness for the settings lock.
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+# ksnip keeps its settings in the registry; the version the shell uses.
+windows-registry = "0.6.1"

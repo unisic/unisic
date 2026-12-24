@@ -324,7 +324,7 @@ impl Render for Notes {
         };
 
         let footer = div()
-            .h(px(32.))
+            .h(px(34.))
             .flex()
             .flex_none()
             .items_center()
@@ -369,7 +369,9 @@ impl Render for Notes {
             .flex()
             .items_center()
             .justify_center()
-            .p(px(SPACING_XL))
+            .px(px(SPACING_XL))
+            // Clear of the window buttons, which stay on top.
+            .py(px(CHROME_TOP))
             .bg(MODAL_SCRIM)
             .on_mouse_down(MouseButton::Left, |_, _, cx| crate::dialogs::close(cx))
             .child(card)

@@ -24,9 +24,11 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # In the tree already (unisic-capture). The single instance pipe, the console handler,
-# RegisterHotKey, the notification area icon, the Run key, Focus Assist and the
-# notification state.
+# RegisterHotKey, the notification area icon, the Run key, Focus Assist, the
+# notification state and the PlayStation pads.
 windows-sys = { version = "0.61.2", features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",

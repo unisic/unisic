@@ -74,6 +74,8 @@ Already using Unisic? The beta takes its place: when it starts, it closes the ol
 
 `Super` is the key with the Windows logo; the app calls it `Meta`. On a Mac use the Linux shortcuts with `⌘` instead of `Super`. If one of them is already taken by macOS, pick another. You can change all of them except the last one in **Settings > Hotkeys**, also to the wheel click and side buttons of a mouse or, on Linux and Windows, to controller buttons.
 
+Two shortcuts are on an Xbox or PlayStation controller from the start. On Windows `View` + `RB` (`Create` + `R1`) saves an instant replay and `View` + `LB` (`Create` + `L1`) turns instant replay on or off. On Linux it is the Xbox or PS button instead of `View`; on Windows that button opens the Game Bar. The app names the buttons as on an Xbox controller, with `Select` for `View` and `Create`.
+
 Coming from another app? **Settings > General > Import from another app** takes over shortcuts, folders and options from Spectacle, Flameshot, ksnip, Satty, ShareX, Medal, CleanShot X and the screenshot tool of macOS, each on the systems it runs on, and your custom upload servers from ShareX. The first start offers the ones it finds and takes the settings of one of them. Clips you copy into Unisic's clip folder show up in History by themselves.
 
 ## What works, and what may not

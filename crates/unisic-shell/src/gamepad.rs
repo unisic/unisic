@@ -8,7 +8,8 @@
 // eventfd that stops it. The kernel is asked to keep stick motion and scan codes from us,
 // so the thread wakes for buttons and the d-pad only. Windows has no event to wait on:
 // one thread asks XInput for the pads' buttons 30 times a second while a pad is there,
-// and every 2 seconds for one plugged in. macOS reads no controller here.
+// and every 2 seconds for one plugged in. XInput leaves the PlayStation pads out, so the
+// same thread takes theirs from their HID reports. macOS reads no controller here.
 //
 // The same reader fires the mouse shortcuts (mouse.rs), and touches a mouse only while one
 // is bound. Linux then opens the mice and the keyboards, with every key masked in the
@@ -70,7 +71,9 @@ const RECORD: usize = 24;
 
 /// The buttons a chord can hold, in the order it is written, by their evdev code. The
 /// names are the Xbox layout's: Home is the Xbox, PS or Home button, Select and Start the
-/// two small ones (View and Menu, Create and Options), Share the Xbox Series one.
+/// two small ones (View and Menu, Create and Options), Share the Xbox Series one. Windows
+/// names a PlayStation pad's face buttons by their place (Square is X, Triangle Y); Linux
+/// has the two the other way around, since hid-playstation gives Triangle xpad's code for X.
 const BUTTONS: [(&str, u16); 18] = [
     ("Home", 0x13c),
     ("Select", 0x13a),
@@ -429,12 +432,23 @@ mod reader {
     use super::*;
     use crate::mouse::{BACK, FORWARD, MIDDLE};
     use std::{
+        fs::File,
+        os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+        ptr::null,
         sync::{Arc, mpsc},
         thread,
     };
     use windows_sys::Win32::{
-        Foundation::{FreeLibrary, HMODULE},
-        System::LibraryLoader::{GetProcAddress, LoadLibraryW},
+        Devices::{
+            DeviceAndDriverInstallation::{CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW, CM_Get_Device_Interface_ListW, CR_SUCCESS},
+            HumanInterfaceDevice::{GUID_DEVINTERFACE_HID, HIDP_CAPS, HidD_FreePreparsedData, HidD_GetPreparsedData, HidD_SetNumInputBuffers, HidP_GetCaps},
+        },
+        Foundation::{ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, FreeLibrary, GetLastError, HMODULE},
+        Storage::FileSystem::{FILE_FLAG_OVERLAPPED, ReadFile},
+        System::{
+            IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
+            LibraryLoader::{GetProcAddress, LoadLibraryW},
+        },
         UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RWIN, VK_SHIFT, VK_XBUTTON1, VK_XBUTTON2},
     };
 
@@ -487,6 +501,169 @@ mod reader {
         let pressed = XINPUT.iter().filter(|(mask, _)| buttons & mask != 0).map(|&(_, code)| code);
         let triggers = [(left_trigger, 0x138), (right_trigger, 0x139)].into_iter().filter(|(pull, _)| *pull > TRIGGER).map(|(_, code)| code);
         pressed.chain(triggers).filter_map(bit).fold(0, |held, b| held | b)
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub(super) enum Model {
+        DualShock4,
+        /// The DualSense Edge too.
+        DualSense,
+    }
+
+    /// The PlayStation pad at a HID device path, which names the maker and the product:
+    /// "vid_054c&pid_0ce6" on a cable, "vid&0002054c_pid&0ce6" on Bluetooth.
+    pub(super) fn model(path: &str) -> Option<Model> {
+        let path = path.to_ascii_lowercase();
+        let (maker, product) = path.split_once("pid")?;
+        if !maker.trim_end_matches(['&', '_']).ends_with("054c") {
+            return None;
+        }
+        match product.get(1..5)? {
+            "05c4" | "09cc" => Some(Model::DualShock4),
+            "0ce6" | "0df2" => Some(Model::DualSense),
+            _ => None,
+        }
+    }
+
+    /// The PlayStation pads' buttons, the three bytes of a report as one number, by the
+    /// evdev codes the chords are written in. The lowest four bits are the d-pad.
+    const SONY: [(u32, u16); 13] = [
+        (0x01_0000, 0x13c),
+        (0x1000, 0x13a),
+        (0x2000, 0x13b),
+        (0x0100, 0x136),
+        (0x0200, 0x137),
+        (0x0400, 0x138),
+        (0x0800, 0x139),
+        (0x0020, BTN_SOUTH),
+        (0x0040, 0x131),
+        (0x0010, 0x133),
+        (0x0080, 0x134),
+        (0x4000, 0x13d),
+        (0x8000, 0x13e),
+    ];
+
+    /// The buttons in an input report; None for a report without them.
+    pub(super) fn sony_buttons(model: Model, report: &[u8]) -> Option<u32> {
+        let at = match (*report.first()?, model) {
+            // A DualSense on a cable; on Bluetooth its reports are longer.
+            (0x01, Model::DualSense) if report.len() == 64 => 8,
+            // The short report of both pads on Bluetooth, and the DualShock 4's on a cable.
+            (0x01, _) => 5,
+            // Bluetooth again, once a program (Steam, a game) has asked for the full one.
+            (0x11, Model::DualShock4) => 7,
+            (0x31, Model::DualSense) => 9,
+            _ => return None,
+        };
+        let bytes = report.get(at..at + 3)?;
+        let bits = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]);
+        let pressed = SONY.iter().filter(|(mask, _)| bits & mask != 0).map(|&(_, code)| code);
+        // Clockwise from up, 8 let go.
+        let hat: &[u16] = match bits & 0xf {
+            0 => &[BTN_DPAD_UP],
+            1 => &[BTN_DPAD_UP, BTN_DPAD_RIGHT],
+            2 => &[BTN_DPAD_RIGHT],
+            3 => &[BTN_DPAD_RIGHT, BTN_DPAD_DOWN],
+            4 => &[BTN_DPAD_DOWN],
+            5 => &[BTN_DPAD_DOWN, BTN_DPAD_LEFT],
+            6 => &[BTN_DPAD_LEFT],
+            7 => &[BTN_DPAD_LEFT, BTN_DPAD_UP],
+            _ => &[],
+        };
+        Some(pressed.chain(hat.iter().copied()).filter_map(bit).fold(0, |held, b| held | b))
+    }
+
+    /// The paths of the HID devices that are there now.
+    fn hid_paths() -> Vec<String> {
+        let mut len = 0;
+        // SAFETY: fills one number.
+        if unsafe { CM_Get_Device_Interface_List_SizeW(&mut len, &GUID_DEVINTERFACE_HID, null(), CM_GET_DEVICE_INTERFACE_LIST_PRESENT) } != CR_SUCCESS {
+            return Vec::new();
+        }
+        let mut list = vec![0u16; len as usize];
+        // SAFETY: fills at most the `len` characters of the list.
+        let got = unsafe { CM_Get_Device_Interface_ListW(&GUID_DEVINTERFACE_HID, null(), list.as_mut_ptr(), len, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) };
+        // A device that came between the two calls does not fit: the next look has it.
+        if got != CR_SUCCESS {
+            return Vec::new();
+        }
+        list.split(|&c| c == 0).filter(|path| !path.is_empty()).map(String::from_utf16_lossy).collect()
+    }
+
+    /// A PlayStation pad, opened to read beside Steam and the game. It sends 250 reports a
+    /// second and more: a read is always under way, and `look` takes what came of it, so
+    /// the thread wakes for the pad no more often than for XInput's.
+    struct Sony {
+        path: String,
+        model: Model,
+        file: File,
+        /// The read under way writes to these two until it is done.
+        state: Box<OVERLAPPED>,
+        report: Vec<u8>,
+        reading: bool,
+        held: Option<u32>,
+    }
+
+    impl Sony {
+        /// None for any other device, and for a pad that cannot be opened.
+        fn open(path: String) -> Option<Self> {
+            let model = model(&path)?;
+            let file = std::fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_OVERLAPPED).open(&path).ok()?;
+            let (mut parsed, mut caps) = (0, HIDP_CAPS::default());
+            // SAFETY: the handle is open, `parsed` is freed once and only when it was given.
+            unsafe {
+                if !HidD_GetPreparsedData(file.as_raw_handle(), &mut parsed) {
+                    return None;
+                }
+                HidP_GetCaps(parsed, &mut caps);
+                HidD_FreePreparsedData(parsed);
+                // Only the newest reports matter: Windows keeps 32 for a reader otherwise.
+                HidD_SetNumInputBuffers(file.as_raw_handle(), 2);
+            }
+            // A read has to ask for exactly one report's length.
+            let report = vec![0; caps.InputReportByteLength.into()];
+            let mut pad = Self { path, model, file, state: Box::default(), report, reading: false, held: None };
+            pad.read().then_some(pad)
+        }
+
+        /// Starts the next read. False for a pad that is gone.
+        fn read(&mut self) -> bool {
+            // SAFETY: no read is under way; the buffer and the state stay where they are
+            // until this one is done, which `drop` waits for.
+            self.reading = unsafe { ReadFile(self.file.as_raw_handle(), self.report.as_mut_ptr(), self.report.len() as u32, std::ptr::null_mut(), &mut *self.state) != 0 || GetLastError() == ERROR_IO_PENDING };
+            self.reading
+        }
+
+        /// Brings `held` up to the newest report. False for a pad that is gone.
+        fn look(&mut self) -> bool {
+            // The read under way and the two reports kept behind it, with room to spare.
+            for _ in 0..8 {
+                let mut got = 0;
+                // SAFETY: the state is that of the read under way; the call does not wait.
+                if unsafe { GetOverlappedResult(self.file.as_raw_handle(), &*self.state, &mut got, 0) } == 0 {
+                    // SAFETY: no preconditions.
+                    self.reading = unsafe { GetLastError() } == ERROR_IO_INCOMPLETE;
+                    return self.reading;
+                }
+                self.held = sony_buttons(self.model, &self.report[..got as usize]).or(self.held);
+                if !self.read() {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+
+    impl Drop for Sony {
+        fn drop(&mut self) {
+            if self.reading {
+                // SAFETY: the read is canceled and waited for before its buffer goes.
+                unsafe {
+                    CancelIoEx(self.file.as_raw_handle(), &*self.state);
+                    GetOverlappedResult(self.file.as_raw_handle(), &*self.state, &mut 0, 1);
+                }
+            }
+        }
     }
 
     pub struct Reader {
@@ -568,8 +745,9 @@ mod reader {
         // None while no mouse button is bound: the first look tells old presses from new.
         let mut mouse: Option<[bool; 3]> = None;
         let mut held: [Option<u32>; SLOTS] = [None; SLOTS];
+        let mut sony: Vec<Sony> = Vec::new();
         let mut chorder = Chorder::default();
-        let mut told: Option<[bool; SLOTS]> = None;
+        let mut told: Option<([bool; SLOTS], usize)> = None;
         let mut looked: Option<Instant> = None;
         loop {
             let bound = !lock(wish).mouse.is_empty();
@@ -585,6 +763,11 @@ mod reader {
             let look = looked.is_none_or(|at| at.elapsed() >= LOOK);
             if look {
                 looked = Some(Instant::now());
+                for path in hid_paths() {
+                    if !sony.iter().any(|pad| pad.path == path) {
+                        sony.extend(Sony::open(path));
+                    }
+                }
             }
             for (slot, held) in held.iter_mut().enumerate() {
                 if held.is_none() && !look {
@@ -600,13 +783,24 @@ mod reader {
                 }
                 *held = now;
             }
-            let connected = held.map(|h| h.is_some());
+            sony.retain_mut(|pad| {
+                let before = pad.held;
+                let there = pad.look();
+                if let (Some(before), Some(now)) = (before, pad.held)
+                    && before != now
+                {
+                    chorder.changed(before, now, wish);
+                }
+                there
+            });
+            let connected = (held.map(|h| h.is_some()), sony.len());
             if told != Some(connected) {
-                let names = (0..SLOTS).filter(|&i| connected[i]).map(|i| unisic_i18n::arg(unisic_i18n::tr("Controller %1"), &[&(i + 1)])).collect();
+                let names = (0..SLOTS).filter(|&i| connected.0[i]).map(|i| unisic_i18n::arg(unisic_i18n::tr("Controller %1"), &[&(i + 1)]));
+                let names = names.chain(sony.iter().map(|pad| if pad.model == Model::DualSense { "DualSense" } else { "DualShock 4" }.to_owned())).collect();
                 crate::send(crate::Event::Pad(Update::Status { connected: names, blocked: Vec::new(), blocked_mice: Vec::new() }));
                 told = Some(connected);
             }
-            let wait = if bound { POLL_MOUSE } else if connected.contains(&true) { POLL } else { LOOK };
+            let wait = if bound { POLL_MOUSE } else if connected.0.contains(&true) || !sony.is_empty() { POLL } else { LOOK };
             if woken.recv_timeout(wait) == Err(mpsc::RecvTimeoutError::Disconnected) {
                 return;
             }
@@ -1037,11 +1231,12 @@ mod tests {
             applied(Update::Recorded("Home+A".into()), cx);
             assert_eq!((listens(cx), binding(action, cx).as_str()), (None, "Home+A"));
             // Save clip's own buttons are not taken from it.
+            let taken = binding(Action::InstantReplay, cx);
             crate::hotkeys::record(action, window, cx);
-            applied(Update::Recorded("Home+RB".into()), cx);
+            applied(Update::Recorded(taken.clone()), cx);
             assert_eq!(binding(action, cx), "Home+A");
             // One button alone is a shortcut too, unless another action's chord holds it.
-            for one in ["Share", "Home"] {
+            for one in ["Share", taken.split('+').next().unwrap()] {
                 crate::hotkeys::record(action, window, cx);
                 applied(Update::Recorded(one.into()), cx);
                 assert_eq!(binding(action, cx), "Home+A, Share");
@@ -1075,6 +1270,45 @@ mod tests {
     fn xinput_buttons_are_the_chord_buttons() {
         assert_eq!(reader::buttons(0x0400 | 0x0200, 0, 0), chord("Home+RB"));
         assert_eq!(reader::buttons(0x0001, 31, 30), chord("Up+LT"), "a trigger counts once pulled past the threshold");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn playstation_pads_are_told_by_their_path() {
+        use reader::{Model, model};
+        let cable = r"\\?\HID#VID_054C&PID_0CE6&MI_03#7&2b491f3b&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        let bluetooth = r"\\?\hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002054c_pid&0ce6#8&1&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        assert_eq!([cable, bluetooth].map(model), [Some(Model::DualSense); 2]);
+        assert_eq!(model("hid#vid_054c&pid_0df2&mi_03#7"), Some(Model::DualSense), "the Edge");
+        assert_eq!(["05c4", "09cc"].map(|id| model(&format!("hid#vid_054c&pid_{id}#1"))), [Some(Model::DualShock4); 2]);
+        assert_eq!(["hid#vid_045e&pid_0ce6#1", "hid#vid_054c&pid_0268#1", "hid#vid_054c&pid", "hid#acpi0001"].map(model), [None; 4]);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn playstation_reports_are_the_chord_buttons() {
+        use reader::{Model, sony_buttons};
+        // The three button bytes, in a report of that number and length.
+        let read = |model, id: u8, len: usize, at: usize, bytes: [u8; 3]| {
+            let mut report = vec![0xff; len];
+            report[0] = id;
+            report[at..at + 3].copy_from_slice(&bytes);
+            sony_buttons(model, &report)
+        };
+        let places = [(Model::DualSense, 0x01, 64, 8), (Model::DualSense, 0x01, 78, 5), (Model::DualSense, 0x31, 78, 9), (Model::DualShock4, 0x01, 64, 5), (Model::DualShock4, 0x11, 547, 7)];
+        for (model, id, len, at) in places {
+            let read = |bytes| read(model, id, len, at, bytes);
+            assert_eq!(read([0x08, 0, 0]), Some(0), "nothing held");
+            assert_eq!(read([0x08, 0x12, 0]), Some(chord("Select+RB")));
+            assert_eq!(read([0x08, 0xed, 0x01]), Some(chord("Home+Start+LB+LT+RT+L3+R3")));
+            assert_eq!(read([0x28, 0, 0]), Some(chord("A")), "Cross");
+            assert_eq!(read([0xd8, 0, 0x06]), Some(chord("B+X+Y")), "the touchpad and the microphone button have no name");
+        }
+        let hat = |way| read(Model::DualSense, 0x01, 64, 8, [way, 0, 0]).map(chord_text).unwrap();
+        assert_eq!([0, 1, 2, 3, 4, 5, 6, 7].map(hat), ["Up", "Up+Right", "Right", "Down+Right", "Down", "Down+Left", "Left", "Up+Left"]);
+        assert_eq!(sony_buttons(Model::DualSense, &[0x02; 64]), None, "another report");
+        assert_eq!(sony_buttons(Model::DualSense, &[0x01, 0]), None, "cut short");
+        assert_eq!(sony_buttons(Model::DualSense, &[]), None);
     }
 
     #[test]

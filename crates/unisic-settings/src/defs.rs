@@ -225,9 +225,10 @@ settings! {
     // ThemeController's too: the bundled theme files the themes folder was given.
     list themes_seeded_files set_themes_seeded_files "themesSeededFiles" "ui/themesSeededFiles";
     // The port's own: the original reads no game controller. Pad chords ("Home+RB"), as
-    // the hotkeys keep keys: a list joined by ", ", "" is unbound.
-    str gamepad_instant_replay set_gamepad_instant_replay "gamepadInstantReplay" "gamepad/instantReplay" = "Home+RB";
-    str gamepad_replay_toggle set_gamepad_replay_toggle "gamepadReplayToggle" "gamepad/replayToggle" = "Home+LB";
+    // the hotkeys keep keys: a list joined by ", ", "" is unbound. On Windows Home opens the
+    // Game Bar over the game, and the presses after it are lost for a few seconds.
+    str gamepad_instant_replay set_gamepad_instant_replay "gamepadInstantReplay" "gamepad/instantReplay" = if cfg!(windows) { "Select+RB" } else { "Home+RB" };
+    str gamepad_replay_toggle set_gamepad_replay_toggle "gamepadReplayToggle" "gamepad/replayToggle" = if cfg!(windows) { "Select+LB" } else { "Home+LB" };
     str gamepad_full_screen set_gamepad_full_screen "gamepadFullScreen" "gamepad/fullScreen" = "";
     str gamepad_region set_gamepad_region "gamepadRegion" "gamepad/region" = "";
     str gamepad_scroll set_gamepad_scroll "gamepadScroll" "gamepad/scroll" = "";

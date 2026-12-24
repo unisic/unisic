@@ -125,7 +125,7 @@ jobs:
           choco install nsis -y --no-progress
           $numeric = ($env:VERSION -replace '-.*') + '.0'
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "-DVERSION=$env:VERSION" "-DVERSION_NUMERIC=$numeric" `
-              "-DBUNDLE=$PWD\stage\bin" "-DOUTDIR=$PWD\dist" packaging\windows\unisic.nsi
+              "-DBUNDLE=$PWD\stage\bin" "-DOUTDIR=$PWD\dist" "$PWD\packaging\windows\unisic.nsi"
           if ($LASTEXITCODE -ne 0) { throw "makensis exited with $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         with:

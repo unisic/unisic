@@ -20,6 +20,8 @@ ExclusiveArch:  x86_64
 
 %if 0%{?suse_version}
 BuildRequires:  appstream-glib
+# OBS rejects a package whose folders no installed package owns.
+BuildRequires:  hicolor-icon-theme
 %else
 # rust-toolchain.toml names the version the code needs.
 BuildRequires:  cargo >= 1.100
@@ -117,4 +119,8 @@ appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/*.xml
 %{_datadir}/icons/hicolor/scalable/apps/app.unisic.Unisic.svg
 %{_mandir}/man1/unisic.1*
 %{_datadir}/bash-completion/completions/unisic
+%if 0%{?suse_version}
+%dir %{_datadir}/zsh
+%dir %{_datadir}/zsh/site-functions
+%endif
 %{_datadir}/zsh/site-functions/_unisic

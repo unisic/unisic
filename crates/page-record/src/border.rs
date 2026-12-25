@@ -295,6 +295,7 @@ pub async fn open(place: Place, mode: Mode, reference: Option<[f32; 2]>, session
                 page_capture::through::pass(window);
                 page_capture::through::hide_from_capture(window);
                 page_capture::through::no_frame(window);
+                page_capture::through::no_activate(window);
             }
             cx.new(|cx| {
                 cx.observe(&session, |_, _, cx| cx.notify()).detach();

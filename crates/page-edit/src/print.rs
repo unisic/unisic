@@ -156,12 +156,18 @@ fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
             CommDlgExtendedError, DEVNAMES, PD_NOPAGENUMS, PD_NOSELECTION, PD_RETURNDC, PD_RETURNDEFAULT, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGW,
             PrintDlgW,
         },
+        System::Threading::GetCurrentProcessId,
+        UI::WindowsAndMessaging::{GA_ROOTOWNER, GetAncestor, GetForegroundWindow, GetWindowThreadProcessId},
     };
     let (w, h) = (image.width() as i32, image.height() as i32);
     unsafe {
-        // ponytail: no owner window, so the dialog is not modal to the editor as Qt's
-        // is; pass the editor's HWND here when gpui hands one to a background task.
-        let mut dialog = PRINTDLGW { lStructSize: size_of::<PRINTDLGW>() as u32, Flags: PD_RETURNDEFAULT, ..Default::default() };
+        // The window the command came from owns the dialog. Without an owner Windows opens
+        // the dialog behind that window, out of sight.
+        let front = GetForegroundWindow();
+        let mut process = 0;
+        GetWindowThreadProcessId(front, &mut process);
+        let owner = if process == GetCurrentProcessId() { GetAncestor(front, GA_ROOTOWNER) } else { std::ptr::null_mut() };
+        let mut dialog = PRINTDLGW { lStructSize: size_of::<PRINTDLGW>() as u32, hwndOwner: owner, Flags: PD_RETURNDEFAULT, ..Default::default() };
         if PrintDlgW(&mut dialog) != 0 && !dialog.hDevMode.is_null() {
             let mode = GlobalLock(dialog.hDevMode).cast::<DEVMODEW>();
             if !mode.is_null() {

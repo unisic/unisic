@@ -264,7 +264,10 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, ma
         // Only the card takes the pointer; the gutter lets clicks through.
         window.set_input_region(Some(&[Bounds::new(point(px(PAD), px(PAD)), size(px(w), px(h)))]));
         #[cfg(windows)]
-        crate::through::no_frame(window);
+        {
+            crate::through::no_frame(window);
+            crate::through::no_activate(window);
+        }
         cx.new(|cx: &mut Context<Card>| {
             ticking(dev, window, cx);
             cx.on_release(|card, cx| card.capture.drop_scratch(cx)).detach();

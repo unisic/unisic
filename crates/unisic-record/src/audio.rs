@@ -389,7 +389,7 @@ pub(crate) fn plan(audio: &Audio, monitors: &[(String, String)], app_tracks: boo
 /// fills the application slots while it runs. A system output or a microphone that does
 /// not open fails the recording.
 #[cfg(windows)]
-pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool) -> Result<(Plan, Vec<crate::win::audio::Capture>, Option<crate::win::audio::AppSlots>), String> {
+pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool, problems: &Arc<Mutex<Vec<String>>>) -> Result<(Plan, Vec<crate::win::audio::Capture>, Option<crate::win::audio::AppSlots>), String> {
     use crate::win::{Sound, audio::Capture};
     let (mut plan, mut inputs, mut captures) = (Plan::default(), Vec::<Input>::new(), Vec::new());
     let mut add = |capture: Capture, title: String, gain: Option<f64>, mix: bool, stem: bool| {
@@ -429,7 +429,7 @@ pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool) -> Result<(Plan, Vec<
     plan.tracks.labels = Arc::new(Mutex::new(vec![String::new(); slots]));
     let plan = lay(plan, inputs, audio.separate_tracks, shortest_buf);
     let first_slot = (slots > 0 && !plan.tracks.titles.is_empty()).then(|| plan.tracks.titles.len() - slots);
-    let filler = (slots > 0).then(|| crate::win::audio::AppSlots::start(&captures[captures.len() - slots..], audio.apps.clone(), plan.tracks.labels.clone()));
+    let filler = (slots > 0).then(|| crate::win::audio::AppSlots::start(&captures[captures.len() - slots..], audio.apps.clone(), plan.tracks.labels.clone(), problems.clone()));
     Ok((Plan { tracks: Tracks { first_slot, ..plan.tracks }, ..plan }, captures, filler))
 }
 

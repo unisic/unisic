@@ -338,6 +338,17 @@ pub(crate) fn app_id(exe: &str) -> String {
     id.strip_suffix(".exe").map(str::to_string).unwrap_or(id)
 }
 
+/// Whether a stream that is retried every second has now failed for 2 s, so the user is told:
+/// true once. `polls` counts the looks in a row, one each 500 ms, that found it failing.
+pub(crate) fn failed_for_good(polls: &mut u8, failing: bool) -> bool {
+    const TOLD: u8 = 4;
+    if *polls == TOLD {
+        return false;
+    }
+    *polls = if failing { *polls + 1 } else { 0 };
+    *polls == TOLD
+}
+
 /// QFileInfo::completeBaseName: the file name up to its last dot.
 pub(crate) fn base_name(path: &str) -> &str {
     let name = file_name(path);
@@ -347,6 +358,15 @@ pub(crate) fn base_name(path: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failing_application_is_told_once_and_a_short_failure_never() {
+        let mut polls = 0;
+        let mut told = |looks: &[bool]| looks.iter().filter(|failing| failed_for_good(&mut polls, **failing)).count();
+        assert_eq!(told(&[true, true, true, false]), 0);
+        assert_eq!(told(&[true; 20]), 1);
+        assert_eq!(told(&[false, true, true, true, true, true]), 0);
+    }
 
     #[test]
     fn every_hardware_output_is_recorded_beside_the_default() {

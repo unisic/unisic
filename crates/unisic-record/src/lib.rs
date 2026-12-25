@@ -274,7 +274,7 @@ struct Shared {
     /// GifRecorder::setOwnFrame.
     own_frame: Mutex<Option<overlay::OwnFrame>>,
     /// What a running recording has to say: an application whose sound it goes without.
-    problems: Mutex<Vec<String>>,
+    problems: Arc<Mutex<Vec<String>>>,
     /// The recording encoder's process id while frames are written to it; 0 otherwise.
     encoder: AtomicU32,
     /// Whether the open source leaves the app's own windows out of its frames: 0 before
@@ -297,7 +297,7 @@ impl Shared {
             kept: Mutex::default(),
             size: AtomicU64::new(0),
             own_frame: Mutex::new(None),
-            problems: Mutex::default(),
+            problems: Arc::default(),
             encoder: AtomicU32::new(0),
             hides_own_windows: AtomicU8::new(0),
         }
@@ -908,7 +908,7 @@ fn run(
     // Declared before the encoder, so they outlive it: the audio ends when they do, and
     // ffmpeg would cut the file there (-shortest).
     #[cfg(windows)]
-    let (sound, _captures, app_slots) = if output == Output::Gif || !options.audio.any() { (audio::Plan::default(), Vec::new(), None) } else { audio::open_plan(&options.audio, ffmpeg::shortest_buf())? };
+    let (sound, _captures, app_slots) = if output == Output::Gif || !options.audio.any() { (audio::Plan::default(), Vec::new(), None) } else { audio::open_plan(&options.audio, ffmpeg::shortest_buf(), &shared.problems)? };
     #[cfg(not(windows))]
     let sound = if output == Output::Gif || !options.audio.any() {
         audio::Plan::default()

@@ -1848,7 +1848,8 @@ mod tests {
         let image = image::RgbaImage::new(4, 4);
         image.save(&shot).unwrap();
         unisic_history::Store::new(dir.clone()).add(&shot, &image).unwrap();
-        let list = rx.recv_blocking().expect("loader recovered and sent list");
+        // A look between the two steps above finds no history yet and sends an empty list first.
+        let list = std::iter::repeat_with(|| rx.recv_blocking().expect("loader recovered and sent list")).find(|list| !list.is_empty()).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].file, shot);
         drop(rx);

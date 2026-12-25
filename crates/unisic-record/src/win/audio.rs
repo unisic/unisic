@@ -151,6 +151,8 @@ struct Shared {
     process: AtomicIsize,
     /// A packet that was not silence arrived.
     heard: AtomicBool,
+    /// Application: the HRESULT its stream does not open with, 0 while it does.
+    failed: AtomicU32,
     pipe: isize,
     /// Manual-reset: set once, the thread winds down.
     stop: isize,
@@ -166,7 +168,7 @@ impl Drop for Shared {
 
 impl Shared {
     fn new(source: Sound, device: &str, stop: isize) -> Self {
-        Self { source, device: device.to_string(), pid: AtomicU32::new(0), process: AtomicIsize::new(0), heard: AtomicBool::new(false), pipe: -1, stop }
+        Self { source, device: device.to_string(), pid: AtomicU32::new(0), process: AtomicIsize::new(0), heard: AtomicBool::new(false), failed: AtomicU32::new(0), pipe: -1, stop }
     }
 
     /// The system sound of one output, beside the stream that follows the default one. It
@@ -723,10 +725,12 @@ unsafe fn pump(s: &Shared, st: &mut Stream, mut format: Format) {
                         eprintln!("unisic-record: opening the {:?} stream failed, retrying every second, hr {:#010x}", s.source, e.code().0);
                     }
                     failing = !resting;
+                    s.failed.store(if resting { 0 } else { e.code().0 as u32 }, Ordering::Relaxed);
                     st.reset();
                     retry_at = qpc_now() + TICKS;
                 } else {
                     failing = false;
+                    s.failed.store(0, Ordering::Relaxed);
                 }
             }
             if !got_packet {
@@ -1235,10 +1239,10 @@ pub struct AppSlots {
 }
 
 impl AppSlots {
-    pub fn start(slots: &[Capture], apps: Vec<String>, labels: crate::audio::Labels) -> Self {
+    pub fn start(slots: &[Capture], apps: Vec<String>, labels: crate::audio::Labels, problems: Arc<Mutex<Vec<String>>>) -> Self {
         let slots: Vec<Arc<Shared>> = slots.iter().map(|capture| capture.shared.clone()).collect();
         let (stop, stopped) = mpsc::channel();
-        let thread = thread::Builder::new().name("unisic-app-slots".into()).spawn(move || fill_slots(&slots, &apps, &labels, &stopped)).ok();
+        let thread = thread::Builder::new().name("unisic-app-slots".into()).spawn(move || fill_slots(&slots, &apps, &labels, &problems, &stopped)).ok();
         Self { stop: Some(stop), thread }
     }
 }
@@ -1253,9 +1257,10 @@ impl Drop for AppSlots {
     }
 }
 
-fn fill_slots(slots: &[Arc<Shared>], apps: &[String], labels: &crate::audio::Labels, stopped: &mpsc::Receiver<()>) {
+fn fill_slots(slots: &[Arc<Shared>], apps: &[String], labels: &crate::audio::Labels, problems: &Mutex<Vec<String>>, stopped: &mpsc::Receiver<()>) {
     // The application id and the title of each slot taken.
     let mut taken: Vec<Option<(String, String)>> = vec![None; slots.len()];
+    let mut failing = vec![0u8; slots.len()];
     let found = sessions();
     let playing: Vec<&str> = found.iter().filter(|(_, playing, _)| *playing).map(|(_, _, image)| super::file_name(image)).collect();
     eprintln!("unisic-record: {} application tracks, {} audio sessions, playing now: {playing:?}", slots.len(), found.len());
@@ -1281,6 +1286,18 @@ fn fill_slots(slots: &[Arc<Shared>], apps: &[String], labels: &crate::audio::Lab
                 && slot.heard.load(Ordering::Relaxed)
             {
                 name.clone_from(title);
+            }
+        }
+        drop(names);
+        for ((slot, taken), polls) in slots.iter().zip(&taken).zip(&mut failing) {
+            let hr = slot.failed.load(Ordering::Relaxed);
+            // Only a ticked application: any other is in the system sound as well.
+            if let Some((_, title)) = taken
+                && !apps.is_empty()
+                && super::failed_for_good(polls, hr != 0 && slot.source_alive())
+            {
+                let why = super::open_error(Sound::Application, false, hr);
+                problems.lock().unwrap().push(unisic_i18n::arg(unisic_i18n::tr("Recording without the sound of %1: %2"), &[title, &why]));
             }
         }
         if stop {

@@ -6,7 +6,7 @@ use windows::Win32::{
     Graphics::Gdi::ScreenToClient,
     UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, SetWindowDisplayAffinity, SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED,
-        WS_EX_TRANSPARENT,
+        WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
     },
 };
 
@@ -50,6 +50,23 @@ pub fn no_frame(hwnd: isize) {
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, (&raw const color).cast(), 4);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const corners).cast(), 4);
     }
+}
+
+/// A click on the window `hwnd` leaves the keyboard with the app in front.
+pub fn no_activate(hwnd: isize) {
+    let hwnd = HWND(hwnd as *mut _);
+    // SAFETY: a stale handle makes both calls fail and nothing else.
+    unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE.0 as isize) };
+}
+
+/// Lets this process put a window in front. Windows gives that right to the process that
+/// received the last input, and after a hotkey the keys' release goes to the app in front.
+/// An empty mouse event of our own counts as that input and moves nothing.
+pub fn claim_foreground() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
+    let input = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
+    // SAFETY: a zeroed MOUSEINPUT is valid.
+    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
 }
 
 /// The pointer in the client pixels of `hwnd`.

@@ -17,7 +17,7 @@ One free app for Linux, Windows and macOS. No account, no telemetry.
 </div>
 
 > [!IMPORTANT]
-> **This is the beta of the new Unisic**, rewritten from scratch to be faster and lighter. It has no finished release yet, only test builds. If you need something you can rely on today, get the [stable Unisic](https://github.com/unisic/unisic/releases/latest) for Linux and Windows.
+> **This is the beta of the new Unisic**, rewritten from scratch to be faster and lighter. It has no finished release yet, only test builds. We and about ten friends use it every day and fix what breaks. If you need something you can rely on today, get the [stable Unisic](https://github.com/unisic/unisic/releases/latest) for Linux and Windows.
 
 ## What you can do with it
 
@@ -57,7 +57,7 @@ Download the newest build for your system from the **[test builds page](https://
 | **Linux** | Download the AppImage, allow it to run (`chmod +x Unisic*.AppImage`) and open it. For now it needs a very recent system: Fedora 45, Arch or openSUSE Tumbleweed. Recording needs `ffmpeg` installed. |
 | **macOS** (Apple silicon) | Unpack the zip and open Unisic. macOS blocks it the first time: go to **System Settings > Privacy & Security** and choose **Open Anyway**. Allow Screen Recording when asked, then start Unisic again. |
 
-Already using Unisic? The beta takes its place: when it starts, it closes the old Unisic, takes over its shortcuts and starts with your computer instead of it. Your settings and history stay. If the old one is recording, uploading or keeping an instant replay, the beta leaves it alone and asks you to close it yourself.
+Already using Unisic? The beta takes its place: when it starts, it closes the old Unisic, takes over its shortcuts and starts with your computer instead of it. Your settings and history stay. If the old one is recording, uploading or keeping an instant replay, the beta leaves it alone and asks you to close it yourself. The Windows installer does not wait: it closes the old Unisic right away, so finish a recording first.
 
 ## Shortcuts
 
@@ -76,6 +76,8 @@ Already using Unisic? The beta takes its place: when it starts, it closes the ol
 
 Two shortcuts are on an Xbox or PlayStation controller from the start. On Windows `View` + `RB` (`Create` + `R1`) saves an instant replay and `View` + `LB` (`Create` + `L1`) turns instant replay on or off. On Linux it is the Xbox or PS button instead of `View`; on Windows that button opens the Game Bar. The app names the buttons as on an Xbox controller, with `Select` for `View` and `Create`.
 
+Controllers work, but we have only tried an Xbox one on Linux and a PlayStation 5 one (DualSense) on Windows, and not every button. If yours does something odd, tell us.
+
 Coming from another app? **Settings > General > Import from another app** takes over shortcuts, folders and options from Spectacle, Flameshot, ksnip, Satty, ShareX, Medal, CleanShot X and the screenshot tool of macOS, each on the systems it runs on, and your custom upload servers from ShareX. The first start offers the ones it finds and takes the settings of one of them. Clips you copy into Unisic's clip folder show up in History by themselves.
 
 ## What works, and what may not
@@ -83,7 +85,7 @@ Coming from another app? **Settings > General > Import from another app** takes 
 | System | State of the beta |
 | --- | --- |
 | **Linux, KDE Plasma** | Works best, this is where it is made. |
-| **Windows 11** | Most things work. Scrolling screenshots, recorded sound and game controllers still need testing. |
+| **Windows 11** | Most things work. Recording a microphone and printing on paper still need testing. |
 | **Linux, X11** | Works in our tests, not yet tried much on real computers. |
 | **Linux, niri** | Works in our tests with the Noctalia shell, not yet tried on real computers. If buttons that choose a file say the dialog could not be opened, see [File dialogs on niri](docs/development.md#where-it-is-worse). |
 | **Linux, GNOME and other Wayland desktops** | Should work, but recording there has not been confirmed yet. |
@@ -99,7 +101,7 @@ This is where you can help: try it and tell us what broke. There is a form on th
 
 **Why a new version?** Speed and memory. Measured on one computer against the current stable app, Unisic starts in 0.2 s instead of 0.7 s, and waiting in the tray it takes about 27 MB of memory instead of 78 MB.
 
-**Will the old one go away?** It stays available to download until the new one is ready. On a computer where you start the beta, the beta takes its place. To go back, delete the beta and start the old Unisic again; on Linux also delete `~/.local/share/applications/app.unisic.Unisic.desktop`, or it will be missing from the menu.
+**Will the old one go away?** Yes, once the new one is fully ready. Until then you can still download it. On a computer where you start the beta, the beta takes its place. To go back, delete the beta and start the old Unisic again; on Linux also delete `~/.local/share/applications/app.unisic.Unisic.desktop`, or it will be missing from the menu.
 
 ## For developers
 

@@ -39,12 +39,35 @@ pub fn no_frame(window: &gpui::Window) {
     }
 }
 
+/// A click on `window` leaves the keyboard with the app in front.
+#[cfg(windows)]
+pub fn no_activate(window: &gpui::Window) {
+    if let Some(hwnd) = hwnd(window) {
+        unisic_record::win::through::no_activate(hwnd);
+    }
+}
+
 /// `window` stays out of screen captures, recordings included.
 #[cfg(windows)]
 pub fn hide_from_capture(window: &gpui::Window) {
     if let Some(hwnd) = hwnd(window) {
         unisic_record::win::through::hide_from_capture(hwnd);
     }
+}
+
+/// Puts `window` in front with the keyboard, also when another app holds both.
+#[cfg(windows)]
+pub fn take_keyboard(window: &gpui::Window) {
+    unisic_record::win::through::claim_foreground();
+    window.activate_window();
+}
+
+/// Whether the pointer is over `window`.
+#[cfg(windows)]
+pub fn under_pointer(window: &gpui::Window) -> bool {
+    let size = window.viewport_size();
+    let bounds = Bounds { origin: Default::default(), size };
+    hwnd(window).and_then(unisic_record::win::through::pointer_in).is_some_and(|at| over(&[bounds], window.scale_factor(), at))
 }
 
 /// As [`pass`], except over `rects()`: read every 30 ms until the window closes. One

@@ -312,6 +312,11 @@ fn open_with(
             for e in failed {
                 unisic_log::error(format_args!("region overlay: {e}"));
             }
+            // The first keys (Esc, Enter, W) belong to the overlay under the pointer.
+            #[cfg(windows)]
+            for window in session.read(cx).windows.clone() {
+                let _ = window.update(cx, |_, window, _| if crate::through::under_pointer(window) { crate::through::take_keyboard(window) });
+            }
             dev_hooks(&session, cx);
         });
     })

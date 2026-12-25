@@ -73,6 +73,8 @@ depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'qt6-wayland' 'qt6-multimedia'
 # them here states the gate without duplicating a runtime entry.
 makedepends=('cmake' 'ninja' 'pkgconf' 'qt6-tools' 'wayland' 'plasma-wayland-protocols'
              'systemd-libs' 'libpipewire')
+# The canvas tests draw text, which leaves no pixels on a system without a font.
+checkdepends=('ttf-dejavu')
 # The only optdepends that survive the no-optional-dependencies rule. A portal
 # backend is neither a feature gate nor a library this binary links: it is a
 # session component with several mutually exclusive providers. The

@@ -8,6 +8,7 @@ pkgbase = unisic
 	license = CC-BY-4.0
 	license = Unicode-3.0
 	license = Apache-2.0
+	checkdepends = ttf-dejavu
 	makedepends = cmake
 	makedepends = ninja
 	makedepends = pkgconf

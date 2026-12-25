@@ -1,7 +1,7 @@
 Name:           unisic
 Version:        0.8
 Release:        1%{?dist}
-Summary:        Capture, annotate, record and share your screen on Linux Wayland
+Summary:        Screenshot tool and screen recorder with annotations, OCR and uploads, for Wayland and X11
 
 License:        GPL-3.0-or-later AND CC-BY-4.0 AND Unicode-3.0
 URL:            https://github.com/unisic/unisic
@@ -184,13 +184,16 @@ Requires:       qt6-platformtheme-xdgdesktopportal
 %endif
 
 %description
-Unisic covers the whole workflow after you press the hotkey: annotate on the
-selection overlay before the shot is taken, keep editing afterwards (blur,
-pixelate, numbered steps, crop, smart eraser), record the same region as
-GIF/MP4/WebM, and push the result to the clipboard, disk or a custom upload
-destination. Built for Wayland on legitimate APIs (xdg-desktop-portal, KWin
-ScreenShot2, PipeWire, KGlobalAccel), with a fully silent native capture path
-on KDE Plasma. Zero telemetry.
+Unisic covers the whole workflow after you press the hotkey. Capture the full
+screen, a region, a window or a scrolling page, and draw on the selection
+before the shot is taken. Edit afterwards: blur, pixelate, numbered steps,
+crop, background removal. Record a region, a window or the full screen as MP4
+or WebM with sound, or as a GIF, and keep the last moments with instant replay.
+Copy text out of any region (OCR), scan QR codes, and send the result to the
+clipboard, disk or your own upload destination.
+
+Works on Wayland and X11, with a fully silent native capture path on KDE
+Plasma. No telemetry, no account.
 
 %prep
 %autosetup -n %{name}-%{version}

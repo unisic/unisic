@@ -23,8 +23,8 @@ the web interface is lost on the next release.
 
 The package on OBS still has the `_service` of the C++ version, which clones `main`. Replace it
 with the one here only after the first stable release has `unisic-obs.tar.xz`, since saving it runs
-it. The `obs` job of that release starts the old one, which finds no recipes and fails: the
-repositories keep what they have until then.
+it. The `obs` job of that release starts the old one, which packs the source without the
+crates and Rust, so nothing builds: the repositories keep what they have until then.
 
 ## Building without OBS
 

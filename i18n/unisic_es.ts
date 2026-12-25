@@ -15273,5 +15273,60 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
         <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
         <translation>No hay ningún fotograma clave (marca) en una parte que has cortado, así que se recodifica al guardar.</translation>
     </message>
+    <message>
+        <source>Mark</source>
+        <translation>Marca</translation>
+    </message>
+    <message>
+        <source>Kill</source>
+        <translation>Baja</translation>
+    </message>
+    <message>
+        <source>Death</source>
+        <translation>Muerte</translation>
+    </message>
+    <message>
+        <source>End of the round</source>
+        <translation>Fin de la ronda</translation>
+    </message>
+    <message>
+        <source>Next mark</source>
+        <translation>Marca siguiente</translation>
+    </message>
+    <message>
+        <source>Previous mark</source>
+        <translation>Marca anterior</translation>
+    </message>
+    <message>
+        <source>Moment marked</source>
+        <translation>Momento marcado</translation>
+    </message>
+    <message>
+        <source>Mark this moment of the session</source>
+        <translation>Marcar este momento de la sesión</translation>
+    </message>
+    <message>
+        <source>Marks need the whole session: turn on Keep the whole session in Settings &gt; Clips</source>
+        <translation>Las marcas necesitan toda la sesión: activa Conservar toda la sesión en Ajustes &gt; Clips</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) cut from your marks</source>
+        <translation>
+            <numerusform>%n clip cortado de tus marcas</numerusform>
+            <numerusform>%n clips cortados de tus marcas</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Cut a clip around every mark</source>
+        <translation>Cortar un clip alrededor de cada marca</translation>
+    </message>
+    <message>
+        <source>When the session ends, each moment you marked becomes a clip with the 15 seconds before and after it.</source>
+        <translation>Al terminar la sesión, cada momento que marcaste se convierte en un clip con los 15 segundos anteriores y posteriores.</translation>
+    </message>
+    <message>
+        <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
+        <translation>Atajo: marca lo que acaba de pasar en la sesión que se conserva. Necesita Conservar toda la sesión.</translation>
+    </message>
 </context>
 </TS>

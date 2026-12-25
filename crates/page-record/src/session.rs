@@ -94,8 +94,6 @@ pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'s
         })
         .await;
     cx.update(|cx| {
-        // The encode may have taken a while: this says the file is ready.
-        unisic_shell::sound::recording(cx);
         if let Some(history) = cx.try_global::<History>().map(|h| h.0.clone()) {
             history.update(cx, |list, cx| {
                 list.insert(0, entry.clone());
@@ -112,7 +110,11 @@ pub(crate) async fn remember_file(file: PathBuf, kind: &'static str, origin: &'s
 pub(crate) async fn finished(file: PathBuf, kind: &'static str, origin: &'static str, poster_at: f64, cx: &mut AsyncApp) {
     let (entry, poster) = remember_file(file, kind, origin, poster_at, cx).await;
     let inhibited = cx.background_spawn(async { unisic_shell::notify::inhibited() }).await;
-    cx.update(|cx| after(entry, poster, origin, inhibited, cx));
+    cx.update(|cx| {
+        // The encode may have taken a while: this says the file is ready.
+        unisic_shell::sound::recording(cx);
+        after(entry, poster, origin, inhibited, cx);
+    });
 }
 
 /// A kept session is up to an hour of everything on screen: only ever sent by hand.
@@ -134,7 +136,6 @@ pub(crate) fn with_history<T>(cx: &App, f: impl FnOnce(&[Entry]) -> T) -> T {
     f(cx.try_global::<History>().map(|h| h.0.read(cx).as_slice()).unwrap_or_default())
 }
 
-// The finish sound (playRecordingSound) is in remember_file.
 fn after(entry: Entry, poster: Option<Image>, origin: &str, inhibited: bool, cx: &mut App) {
     let file = entry.file.clone();
     unisic_kit::feedback::show_toast(cx, arg(tr("Saved %1"), &[&file.display()]), false);

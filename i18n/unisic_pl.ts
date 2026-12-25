@@ -15281,5 +15281,61 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
         <translation>W wyciętym fragmencie nie ma klatki kluczowej (kreski), więc ten zapis wymaga ponownego kodowania.</translation>
     </message>
+    <message>
+        <source>Mark</source>
+        <translation>Znacznik</translation>
+    </message>
+    <message>
+        <source>Kill</source>
+        <translation>Zabójstwo</translation>
+    </message>
+    <message>
+        <source>Death</source>
+        <translation>Śmierć</translation>
+    </message>
+    <message>
+        <source>End of the round</source>
+        <translation>Koniec rundy</translation>
+    </message>
+    <message>
+        <source>Next mark</source>
+        <translation>Następny znacznik</translation>
+    </message>
+    <message>
+        <source>Previous mark</source>
+        <translation>Poprzedni znacznik</translation>
+    </message>
+    <message>
+        <source>Moment marked</source>
+        <translation>Moment oznaczony</translation>
+    </message>
+    <message>
+        <source>Mark this moment of the session</source>
+        <translation>Oznacz ten moment sesji</translation>
+    </message>
+    <message>
+        <source>Marks need the whole session: turn on Keep the whole session in Settings &gt; Clips</source>
+        <translation>Znaczniki wymagają całej sesji: włącz Zachowuj całą sesję w Ustawienia &gt; Klipy</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) cut from your marks</source>
+        <translation>
+            <numerusform>%n klip wycięty ze znaczników</numerusform>
+            <numerusform>%n klipy wycięte ze znaczników</numerusform>
+            <numerusform>%n klipów wyciętych ze znaczników</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Cut a clip around every mark</source>
+        <translation>Wycinaj klip wokół każdego znacznika</translation>
+    </message>
+    <message>
+        <source>When the session ends, each moment you marked becomes a clip with the 15 seconds before and after it.</source>
+        <translation>Po zakończeniu sesji każdy oznaczony moment staje się klipem z 15 sekundami przed nim i po nim.</translation>
+    </message>
+    <message>
+        <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
+        <translation>Skrót: oznacza to, co właśnie się wydarzyło w zachowywanej sesji. Wymaga opcji Zachowuj całą sesję.</translation>
+    </message>
 </context>
 </TS>

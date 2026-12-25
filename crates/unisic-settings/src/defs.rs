@@ -147,6 +147,7 @@ settings! {
     bool clip_indicator set_clip_indicator "clipIndicator" "clips/indicator" = true;
     str clip_indicator_style set_clip_indicator_style "clipIndicatorStyle" "clips/indicatorStyle" = "pill";
     bool clip_keep_session set_clip_keep_session "clipKeepSession" "clips/keepSession" = false;
+    bool clip_mark_clips set_clip_mark_clips "clipMarkClips" "clips/markClips" = true;
     str clip_session_directory set_clip_session_directory "clipSessionDirectory" "clips/sessionDirectory" = "";
     bool clip_system_audio set_clip_system_audio "clipSystemAudio" "clips/systemAudio" = true;
     bool clip_microphone set_clip_microphone "clipMicrophone" "clips/microphone" = false;
@@ -165,6 +166,7 @@ settings! {
     str steam_grid_db_key set_steam_grid_db_key "steamGridDbKey" "clips/steamGridDbKey" = "";
     bool game_art_wikipedia set_game_art_wikipedia "gameArtWikipedia" "clips/gameArtWikipedia" = false;
     str hotkey_replay_toggle set_hotkey_replay_toggle "hotkeyReplayToggle" "hotkeys/replayToggle" = "";
+    str hotkey_mark set_hotkey_mark "hotkeyMark" "hotkeys/mark" = "";
     str hotkey_instant_replay set_hotkey_instant_replay "hotkeyInstantReplay" "hotkeys/instantReplay" = "Meta+Shift+I";
     str hotkey_clip_1 set_hotkey_clip_1 "hotkeyClip1" "hotkeys/clip1" = "";
     str hotkey_clip_2 set_hotkey_clip_2 "hotkeyClip2" "hotkeys/clip2" = "";
@@ -229,6 +231,7 @@ settings! {
     // Game Bar over the game, and the presses after it are lost for a few seconds.
     str gamepad_instant_replay set_gamepad_instant_replay "gamepadInstantReplay" "gamepad/instantReplay" = if cfg!(windows) { "Select+RB" } else { "Home+RB" };
     str gamepad_replay_toggle set_gamepad_replay_toggle "gamepadReplayToggle" "gamepad/replayToggle" = if cfg!(windows) { "Select+LB" } else { "Home+LB" };
+    str gamepad_mark set_gamepad_mark "gamepadMark" "gamepad/mark" = "";
     str gamepad_full_screen set_gamepad_full_screen "gamepadFullScreen" "gamepad/fullScreen" = "";
     str gamepad_region set_gamepad_region "gamepadRegion" "gamepad/region" = "";
     str gamepad_scroll set_gamepad_scroll "gamepadScroll" "gamepad/scroll" = "";

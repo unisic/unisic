@@ -15273,5 +15273,60 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
         <translation>Kein Schlüsselbild (Strich) in einem herausgeschnittenen Teil, daher wird neu kodiert.</translation>
     </message>
+    <message>
+        <source>Mark</source>
+        <translation>Markierung</translation>
+    </message>
+    <message>
+        <source>Kill</source>
+        <translation>Abschuss</translation>
+    </message>
+    <message>
+        <source>Death</source>
+        <translation>Tod</translation>
+    </message>
+    <message>
+        <source>End of the round</source>
+        <translation>Ende der Runde</translation>
+    </message>
+    <message>
+        <source>Next mark</source>
+        <translation>Nächste Markierung</translation>
+    </message>
+    <message>
+        <source>Previous mark</source>
+        <translation>Vorherige Markierung</translation>
+    </message>
+    <message>
+        <source>Moment marked</source>
+        <translation>Moment markiert</translation>
+    </message>
+    <message>
+        <source>Mark this moment of the session</source>
+        <translation>Diesen Moment der Sitzung markieren</translation>
+    </message>
+    <message>
+        <source>Marks need the whole session: turn on Keep the whole session in Settings &gt; Clips</source>
+        <translation>Markierungen brauchen die ganze Sitzung: Schalten Sie „Ganze Sitzung behalten“ unter Einstellungen &gt; Clips ein</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) cut from your marks</source>
+        <translation>
+            <numerusform>%n Clip aus Ihren Markierungen geschnitten</numerusform>
+            <numerusform>%n Clips aus Ihren Markierungen geschnitten</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Cut a clip around every mark</source>
+        <translation>Um jede Markierung einen Clip schneiden</translation>
+    </message>
+    <message>
+        <source>When the session ends, each moment you marked becomes a clip with the 15 seconds before and after it.</source>
+        <translation>Wenn die Sitzung endet, wird jeder markierte Moment zu einem Clip mit den 15 Sekunden davor und danach.</translation>
+    </message>
+    <message>
+        <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
+        <translation>Tastenkürzel: markiert, was in der behaltenen Sitzung gerade passiert ist. Braucht „Ganze Sitzung behalten“.</translation>
+    </message>
 </context>
 </TS>

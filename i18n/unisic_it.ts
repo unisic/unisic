@@ -15273,5 +15273,60 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
         <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
         <translation>Nessun fotogramma chiave (tacca) in una parte tagliata, quindi il salvataggio viene ricodificato.</translation>
     </message>
+    <message>
+        <source>Mark</source>
+        <translation>Segno</translation>
+    </message>
+    <message>
+        <source>Kill</source>
+        <translation>Uccisione</translation>
+    </message>
+    <message>
+        <source>Death</source>
+        <translation>Morte</translation>
+    </message>
+    <message>
+        <source>End of the round</source>
+        <translation>Fine del round</translation>
+    </message>
+    <message>
+        <source>Next mark</source>
+        <translation>Segno successivo</translation>
+    </message>
+    <message>
+        <source>Previous mark</source>
+        <translation>Segno precedente</translation>
+    </message>
+    <message>
+        <source>Moment marked</source>
+        <translation>Momento segnato</translation>
+    </message>
+    <message>
+        <source>Mark this moment of the session</source>
+        <translation>Segna questo momento della sessione</translation>
+    </message>
+    <message>
+        <source>Marks need the whole session: turn on Keep the whole session in Settings &gt; Clips</source>
+        <translation>I segni richiedono l’intera sessione: attiva Conserva l’intera sessione in Impostazioni &gt; Clip</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) cut from your marks</source>
+        <translation>
+            <numerusform>%n clip ricavata dai tuoi segni</numerusform>
+            <numerusform>%n clip ricavate dai tuoi segni</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Cut a clip around every mark</source>
+        <translation>Taglia una clip attorno a ogni segno</translation>
+    </message>
+    <message>
+        <source>When the session ends, each moment you marked becomes a clip with the 15 seconds before and after it.</source>
+        <translation>Al termine della sessione, ogni momento segnato diventa una clip con i 15 secondi prima e dopo.</translation>
+    </message>
+    <message>
+        <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
+        <translation>Scorciatoia: segna ciò che è appena successo nella sessione conservata. Richiede Conserva l’intera sessione.</translation>
+    </message>
 </context>
 </TS>

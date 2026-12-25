@@ -3987,6 +3987,7 @@ const CLIPS: &[Group] = &[
             .more().set(Bind::Ids("clipSource", &["screen", "window"])),
             chord("line-power", Action::ReplayToggle, "Hotkey: start instant replay, or stop it."),
             chord("line-save", Action::InstantReplay, "Hotkey: a clip of what just happened, as long as Clip length. Starts instant replay when it is off."),
+            chord("line-tag", Action::Mark, "Hotkey: marks what just happened in the session being kept. Needs Keep the whole session."),
         ],
     },
     Group {
@@ -4033,6 +4034,13 @@ const CLIPS: &[Group] = &[
                 Ctl::PathRow("", "", "Open"),
             )
             .set(Bind::Text("clipSessionDirectory")).shown("clipKeepSession").adv(),
+            row(
+                "line-tag",
+                "Cut a clip around every mark",
+                "When the session ends, each moment you marked becomes a clip with the 15 seconds before and after it.",
+                Ctl::Switch(true),
+            )
+            .set(Bind::Flag("clipMarkClips")).shown("clipKeepSession").adv(),
         ],
     },
     Group {
@@ -4644,6 +4652,7 @@ const HOTKEYS: &[Group] = &[
             chord("line-save", Action::InstantReplay, "Hotkey: a clip of what just happened, as long as Clip length. Starts instant replay when it is off.")
             .more(),
             chord("line-power", Action::ReplayToggle, "Hotkey: start instant replay, or stop it."),
+            chord("line-tag", Action::Mark, "Hotkey: marks what just happened in the session being kept. Needs Keep the whole session."),
             chord("line-cut", Action::TrimVideo, "Hotkey: pick a recording and cut it in the clip editor."),
         ],
     },

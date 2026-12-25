@@ -909,7 +909,7 @@ pub fn remove(b: Backend) -> Outcome {
 
 /// hotkeyActions() in the original's order, which is the order of the pasted commands,
 /// then the port's own.
-const ORDER: [Action; 24] = [
+const ORDER: [Action; 25] = [
     Action::CaptureFullscreen,
     Action::CaptureRegion,
     Action::CaptureScroll,
@@ -934,6 +934,7 @@ const ORDER: [Action; 24] = [
     Action::Clip(1),
     Action::Clip(2),
     Action::Clip(3),
+    Action::Mark,
 ];
 
 /// Our binary and `--hotkey <id>`. COSMIC and the gsettings and xfconf command fields

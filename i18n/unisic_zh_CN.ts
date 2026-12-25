@@ -14857,5 +14857,59 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
         <translation>剪掉的部分中没有关键帧（刻度），因此本次保存会重新编码。</translation>
     </message>
+    <message>
+        <source>Mark</source>
+        <translation>标记</translation>
+    </message>
+    <message>
+        <source>Kill</source>
+        <translation>击杀</translation>
+    </message>
+    <message>
+        <source>Death</source>
+        <translation>死亡</translation>
+    </message>
+    <message>
+        <source>End of the round</source>
+        <translation>回合结束</translation>
+    </message>
+    <message>
+        <source>Next mark</source>
+        <translation>下一个标记</translation>
+    </message>
+    <message>
+        <source>Previous mark</source>
+        <translation>上一个标记</translation>
+    </message>
+    <message>
+        <source>Moment marked</source>
+        <translation>已标记此刻</translation>
+    </message>
+    <message>
+        <source>Mark this moment of the session</source>
+        <translation>标记会话的此刻</translation>
+    </message>
+    <message>
+        <source>Marks need the whole session: turn on Keep the whole session in Settings &gt; Clips</source>
+        <translation>标记需要完整会话：请在 设置 &gt; 剪辑 中开启“保留整个会话”</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) cut from your marks</source>
+        <translation>
+            <numerusform>已根据标记剪出 %n 个剪辑</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Cut a clip around every mark</source>
+        <translation>围绕每个标记剪出剪辑</translation>
+    </message>
+    <message>
+        <source>When the session ends, each moment you marked becomes a clip with the 15 seconds before and after it.</source>
+        <translation>会话结束时，您标记的每个时刻都会成为一个剪辑，包含其前后各 15 秒。</translation>
+    </message>
+    <message>
+        <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
+        <translation>快捷键：标记正在保留的会话中刚刚发生的事。需要开启“保留整个会话”。</translation>
+    </message>
 </context>
 </TS>

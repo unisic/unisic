@@ -29,6 +29,7 @@ use unisic_kit::{
 use unisic_i18n::{arg, tr, trc};
 use unisic_record::preview::{self, Player};
 use timeline::{RULER_H, SPEEDS, TOOLS_H, TRACK_H, Trimming};
+use unisic_record::marks::{Mark, MarkKind};
 use unisic_record::trim::{self, Export, Fades, Look, Probe, Region, Track};
 
 const TOP_H: f32 = 44.;
@@ -73,6 +74,8 @@ const SHORTCUTS: &[(&[&str], &str)] = &[
     (&["Shift", "←"], "Move this clip earlier"),
     (&["Shift", "→"], "Move this clip later"),
     (&["↑", "↓"], "Raise or lower the selected part of a track"),
+    (&["N"], "Next mark"),
+    (&["Shift", "N"], "Previous mark"),
     (&["R"], "Loop"),
     (&["M"], "Mute the preview"),
     (&["C"], "Crop freely, or stop cropping"),
@@ -201,6 +204,8 @@ pub struct Trim {
     keyframes: Loaded<Vec<f64>>,
     strip: Loaded<(Arc<RenderImage>, u32)>,
     tracks: Loaded<Vec<Track>>,
+    /// The moments marked while this session was recorded.
+    marks: Vec<Mark>,
     /// Per track the loudest sample of each bin, against the loudest of the file.
     peaks: Loaded<Arc<Vec<Vec<f32>>>>,
     /// Per track, silent through the whole clip (an app that made no sound): not shown,
@@ -269,6 +274,7 @@ impl Trim {
             keyframes: Loaded::Idle,
             strip: Loaded::Busy,
             tracks: if gif { Loaded::Ready(Vec::new()) } else { Loaded::Busy },
+            marks: Vec::new(),
             peaks: Loaded::Idle,
             silent: Vec::new(),
             selected: None,
@@ -325,6 +331,16 @@ impl Trim {
         })
         .detach();
         if !gif {
+            let file = this.path.clone();
+            let marks = cx.background_spawn(async move { unisic_record::marks::read(&file) });
+            cx.spawn(async move |this, cx| {
+                let marks = marks.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.marks = marks;
+                    cx.notify();
+                });
+            })
+            .detach();
             let file = this.path.clone();
             cx.spawn(async move |this, cx| {
                 let probed = file.clone();
@@ -893,6 +909,7 @@ impl Trim {
             ("l", _) => self.seek_to(at + 10.),
             ("home", _) => self.seek_to(0.),
             ("end", _) => self.seek_to(self.end_preview()),
+            ("n", back) => self.next_mark(back),
             ("r", _) => self.toggle_loop(),
             ("m", _) if !self.gif => self.toggle_mute(),
             ("s", _) => self.split(),
@@ -966,7 +983,7 @@ impl Trim {
             "redo" => self.redo(),
             "close" => self.close(window, cx),
             "state" => eprintln!(
-                "trim: length {:.2} clips {:?} regions {:?} crop {:?} {:?} fades {:?} playhead {:.2} playing {} history {}/{} edited {} picture {} strip {} tracks {}",
+                "trim: length {:.2} clips {:?} regions {:?} crop {:?} {:?} fades {:?} playhead {:.2} playing {} history {}/{} edited {} picture {} strip {} tracks {} marks {:?}",
                 self.edit.length(),
                 self.edit.clips.iter().map(|c| (c.from, c.to, c.speed)).collect::<Vec<_>>(),
                 self.edit.regions.iter().map(|r| r.iter().map(|r| (r.from, r.to, r.level)).collect::<Vec<_>>()).collect::<Vec<_>>(),
@@ -981,9 +998,14 @@ impl Trim {
                 self.picture.is_some(),
                 matches!(self.strip, Loaded::Ready(_)),
                 self.tracks().len(),
+                self.marks_shown().iter().map(|(at, m)| (*at, m.kind)).collect::<Vec<_>>(),
             ),
-            // Anything else is a key, as typed: "space", "s", "delete", "i", "o".
-            key => self.key(&Keystroke { key: key.into(), ..Default::default() }, window, cx),
+            // Anything else is a key, as typed: "space", "s", "delete", "shift-n".
+            key => {
+                let shift = key.starts_with("shift-");
+                let modifiers = gpui::Modifiers { shift, ..Default::default() };
+                self.key(&Keystroke { modifiers, key: key.trim_start_matches("shift-").into(), ..Default::default() }, window, cx)
+            }
         }
         cx.notify();
     }

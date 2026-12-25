@@ -62,6 +62,8 @@ pub enum Action {
     StopRecording,
     InstantReplay,
     ReplayToggle,
+    /// Marks this moment in the session instant replay keeps.
+    Mark,
     TrimVideo,
     /// A clip with a length of its own: slot 0 to 3, each with its setting for the length.
     Clip(u8),
@@ -99,6 +101,7 @@ impl Action {
             Action::PauseRecording => "hotkeyPauseRecording",
             Action::InstantReplay => "hotkeyInstantReplay",
             Action::ReplayToggle => "hotkeyReplayToggle",
+            Action::Mark => "hotkeyMark",
             Action::TrimVideo => "hotkeyTrimVideo",
             Action::Clip(n) => ["hotkeyClip1", "hotkeyClip2", "hotkeyClip3", "hotkeyClip4"][n as usize],
             Action::EditImage => "hotkeyEditImage",
@@ -111,7 +114,7 @@ impl Action {
 
     /// The bindable actions, in the order of the Hotkeys pane. StopRecording is the
     /// fixed emergency stop: it has no row, the backends bind the hidden `hotkeyEmergencyStop`.
-    pub const HOTKEYS: [Action; 24] = [
+    pub const HOTKEYS: [Action; 25] = [
         Action::CaptureFullscreen,
         Action::CaptureRegion,
         Action::CaptureScroll,
@@ -127,6 +130,7 @@ impl Action {
         Action::PauseRecording,
         Action::InstantReplay,
         Action::ReplayToggle,
+        Action::Mark,
         Action::TrimVideo,
         Action::Clip(0),
         Action::Clip(1),
@@ -138,20 +142,20 @@ impl Action {
         Action::QrClipboard,
     ];
 
-    const ALL: [Action; 31] = {
-        let mut all = [Action::Show; 31];
+    const ALL: [Action; 32] = {
+        let mut all = [Action::Show; 32];
         let mut i = 0;
-        while i < 24 {
+        while i < 25 {
             all[i] = Action::HOTKEYS[i];
             i += 1;
         }
-        all[24] = Action::StopRecording;
-        all[25] = Action::CaptureScreen;
-        all[26] = Action::CaptureMonitor;
-        all[27] = Action::Recapture;
-        all[28] = Action::Show;
-        all[29] = Action::Quit;
-        all[30] = Action::SmokeTest;
+        all[25] = Action::StopRecording;
+        all[26] = Action::CaptureScreen;
+        all[27] = Action::CaptureMonitor;
+        all[28] = Action::Recapture;
+        all[29] = Action::Show;
+        all[30] = Action::Quit;
+        all[31] = Action::SmokeTest;
         all
     };
 
@@ -173,6 +177,7 @@ impl Action {
             Action::StopRecording => "stop-recording",
             Action::InstantReplay => "instant-replay",
             Action::ReplayToggle => "replay-toggle",
+            Action::Mark => "mark",
             Action::TrimVideo => "trim-video",
             Action::Clip(n) => ["clip-1", "clip-2", "clip-3", "clip-4"][n as usize],
             Action::EditImage => "edit-image",
@@ -212,6 +217,7 @@ impl Action {
             Action::StopRecording => "Stop recording",
             Action::InstantReplay => "Save the last moments as a clip",
             Action::ReplayToggle => "Turn instant replay on or off",
+            Action::Mark => "Mark this moment of the session",
             Action::TrimVideo => "Open a recording in the clip editor",
             Action::Clip(0) => "Save a clip of its own length (1)",
             Action::Clip(1) => "Save a clip of its own length (2)",

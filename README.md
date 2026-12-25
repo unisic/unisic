@@ -33,6 +33,8 @@ One free app for Linux, Windows and macOS. No account, no telemetry.
 
 **Save what just happened.** Turn on instant replay and Unisic keeps the last moments of your screen. Something great happened in a game? Press a key and it becomes a clip. On the Clips page, point at a clip to copy, upload or delete it.
 
+**Mark the good moments.** With **Keep the whole session** on, a key or a controller button marks the moment while you play. When you stop, Unisic cuts a clip around every mark, 15 seconds each way, and the marks stand on the timeline of the recording in the trim window. Give the key in **Settings > Hotkeys**; it has none to begin with.
+
 **Copy text out of a picture**, or read a QR code. It works on your own computer, nothing is sent anywhere.
 
 **Share a link.** Upload to a ready-made host or to your own server, and the link is copied for you. Nothing is uploaded unless you ask for it.

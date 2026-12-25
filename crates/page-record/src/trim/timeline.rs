@@ -439,6 +439,27 @@ impl Trim {
             .child(button("delete-clip", tr("Delete"), "line-trash", tr("Delete this clip (Del)"), Variant::Outline, count > 1, Self::delete_clip))
     }
 
+    /// The session's marks still in the edit, each where the timeline shows it first.
+    pub(super) fn marks_shown(&self) -> Vec<(f64, Mark)> {
+        let place = |m: &Mark| {
+            let ix = self.edit.clips.iter().position(|c| (c.from..=c.to).contains(&m.at))?;
+            Some((self.edit.place(ix, m.at), *m))
+        };
+        let mut shown: Vec<_> = self.marks.iter().filter_map(place).collect();
+        shown.sort_by(|a, b| a.0.total_cmp(&b.0));
+        shown
+    }
+
+    /// Moves the playhead to the next mark, or with `back` to the one before it.
+    pub(super) fn next_mark(&mut self, back: bool) {
+        let marks = self.marks_shown();
+        let mut times = marks.iter().map(|m| m.0);
+        let to = if back { times.rfind(|t| *t < self.playhead - 0.05) } else { times.find(|t| *t > self.playhead + 0.05) };
+        if let Some(to) = to {
+            self.seek_to(to);
+        }
+    }
+
     /// Time marks: a press on them moves the playhead, whatever is under it on the timeline.
     fn ruler(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let width = Self::track_w(window);
@@ -457,6 +478,35 @@ impl Trim {
                 div().absolute().inset_0().child(line).children(label)
             })
             .collect::<Vec<_>>();
+        let flags = self.marks_shown().into_iter().enumerate().filter_map(|(n, (at, mark))| {
+            let x = self.x_of(at, window);
+            let color = match mark.kind {
+                MarkKind::Mark => rgb(ACCENT),
+                MarkKind::Kill => rgb(SUCCESS),
+                MarkKind::Death => rgb(DANGER),
+                MarkKind::Round => rgb(TEXT_PRIMARY),
+            };
+            let flag = div()
+                .id(("mark", n))
+                .absolute()
+                .left(px(x - 5.))
+                .bottom_0()
+                .w(px(10.))
+                .h_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .cursor_pointer()
+                .child(div().size(px(8.)).flex_shrink_0().rounded(px(2.)).bg(color))
+                .child(div().w(px(2.)).flex_1().bg(color))
+                .tooltip(super::tip(format!("{} {}", tr(mark.kind.title()), fmt(at))))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.seek_to(at);
+                    cx.notify();
+                }));
+            (-5. ..=width + 5.).contains(&x).then_some(flag)
+        }).collect::<Vec<_>>();
         div()
             .id("ruler")
             .relative()
@@ -465,6 +515,7 @@ impl Trim {
             .overflow_hidden()
             .cursor(CursorStyle::ResizeLeftRight)
             .children(marks)
+            .children(flags)
             .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, window, cx| this.scrub_press(f32::from(e.position.x), window, cx)))
     }
 

@@ -213,6 +213,7 @@ pub const ACTIONS: &[Action] = &[
     Action::Clip(1),
     Action::Clip(2),
     Action::Clip(3),
+    Action::Mark,
 ];
 
 /// A hotkey, a tray row or a second launch for the recorder or the ring. A hotkey that
@@ -229,6 +230,7 @@ pub fn run(action: Action, owner: Option<AnyWindowHandle>, cx: &mut App) {
             Step::Pause => session::toggle_pause(cx),
             Step::StopRing => replay::stop(cx),
             Step::StartRing => replay::start(cx),
+            Step::Mark => replay::mark(cx),
             Step::SaveClip => match action {
                 Action::Clip(slot) => replay::save_last(replay::slot_seconds(slot, cx), cx),
                 _ => replay::save(cx),
@@ -244,6 +246,7 @@ enum Step {
     Pause,
     StopRing,
     StartRing,
+    Mark,
     SaveClip,
     Record(Kind, bool),
 }
@@ -261,6 +264,7 @@ fn plan(action: Action, tray: bool, phase: Option<Phase>, running: bool, active:
         Action::InstantReplay | Action::Clip(_) => vec![Step::StartRing],
         Action::ReplayToggle if active => vec![Step::StopRing],
         Action::ReplayToggle => vec![Step::StartRing],
+        Action::Mark => vec![Step::Mark],
         _ if recording && !tray && ACTIONS[..5].contains(&action) => vec![Step::Stop],
         _ if recording => vec![],
         Action::RecordVideo => vec![Step::Record(Kind::Region, false)],
@@ -986,6 +990,7 @@ mod tests {
         assert_eq!(plan(Action::Clip(2), false, None, false, false), [StartRing]);
         assert_eq!(plan(Action::ReplayToggle, false, None, false, true), [StopRing]);
         assert_eq!(plan(Action::ReplayToggle, true, rec, false, false), [StartRing]);
+        assert_eq!(plan(Action::Mark, false, rec, true, true), [Mark]);
     }
 
     #[gpui::test]

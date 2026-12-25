@@ -38,7 +38,7 @@ pub struct Track {
     pub mix: bool,
 }
 
-fn ffprobe(args: &[&str], path: &Path) -> Result<String, String> {
+pub(crate) fn ffprobe(args: &[&str], path: &Path) -> Result<String, String> {
     let mut command = Command::new("ffprobe");
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
@@ -89,6 +89,13 @@ fn parse_probe(said: &str) -> Probe {
 pub fn keyframes(path: &Path) -> Result<Vec<f64>, String> {
     let keys = parse_keyframes(&ffprobe(&["-select_streams", "v:0", "-show_entries", "packet=pts_time,flags:format=start_time", "-of", "csv=p=1"], path)?);
     if keys.is_empty() { Err("no keyframes".into()) } else { Ok(keys) }
+}
+
+/// Where a stream copy asked to start at `t` would really start: the keyframe at or before
+/// it. Reads one packet, for a file hours long.
+pub fn keyframe_before(path: &Path, t: f64) -> Result<f64, String> {
+    let said = ffprobe(&["-select_streams", "v:0", "-read_intervals", &format!("{t}%+#1"), "-show_entries", "packet=pts_time,flags:format=start_time", "-of", "csv=p=1"], path)?;
+    parse_keyframes(&said).first().copied().ok_or("no keyframe".into())
 }
 
 fn parse_keyframes(said: &str) -> Vec<f64> {
@@ -843,8 +850,10 @@ impl Export {
         let steps = self.steps(output, scratch);
         let kept = length_of(&joined(&self.clips));
         let count = steps.len() as f64;
-        for (i, args) in steps.iter().enumerate() {
-            run(args, kept, &|f| progress((i as f64 + f) / count), cancel)?;
+        for (i, mut args) in steps.into_iter().enumerate() {
+            // The source's marks sit at its own times, wrong in a cut.
+            args.splice(args.len() - 1..args.len() - 1, strings(&["-map_chapters", "-1"]));
+            run(&args, kept, &|f| progress((i as f64 + f) / count), cancel)?;
         }
         Ok(())
     }
@@ -1047,6 +1056,7 @@ mod tests {
         assert_eq!((p.width, p.height), (320, 240));
         assert!((p.duration - 3.).abs() < 0.1 && (p.frame_duration - 1. / 30.).abs() < 1e-6, "{p:?}");
         assert_eq!(keyframes(&source.0).unwrap(), [0., 1., 2.]);
+        assert_eq!([0., 0.9, 1., 2.7].map(|t| keyframe_before(&source.0, t).unwrap()), [0., 0., 1., 2.]);
         let tracks = audio_tracks(&source.0).unwrap();
         assert_eq!(tracks.iter().map(|t| (t.label.as_str(), t.mix)).collect::<Vec<_>>(), [("Mix", true), ("System", false)]);
         let (strip, tiles) = filmstrip(&source.0, p.duration, 8, 32, false).unwrap();

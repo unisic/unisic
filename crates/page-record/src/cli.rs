@@ -134,7 +134,10 @@ pub fn run(request: Request, app: Application) -> i32 {
                 let (file, kind) = (done.path.clone(), done.kind());
                 cx.spawn(async move |cx| {
                     session::remember_file(file, kind, "", 0., cx).await;
-                    cx.update(|cx| cx.quit());
+                    cx.update(|cx| {
+                        unisic_shell::sound::recording(cx);
+                        cx.quit();
+                    });
                 })
                 .detach();
             }

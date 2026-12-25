@@ -2,7 +2,7 @@
 //! save copies the newest ones aside and joins them into an MP4 without re-encoding the
 //! picture. Mirrors GifRecorder's Replay output (saveInstantReplay, exportReplaySnapshot).
 
-use crate::{Scratch, audio, ffmpeg, strings};
+use crate::{Scratch, audio, ffmpeg, marks, marks::Mark, strings};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -213,13 +213,15 @@ fn failed(what: &str, e: &str, cancel: &AtomicBool) {
 impl Ring {
     /// The whole session, when the ring that keeps it has ended: every segment joined into
     /// one MP4 in the sessions folder. None when nothing was recorded. A failed export
-    /// keeps the segments and says where.
-    pub fn export_session(&self, game: &str, cancel: &AtomicBool) -> Result<Option<PathBuf>, String> {
+    /// keeps the segments and says where. `marks` of a session `recorded` seconds long
+    /// become its chapters.
+    pub(crate) fn export_session(&self, game: &str, marks: &[Mark], recorded: f64, cancel: &AtomicBool) -> Result<Option<PathBuf>, String> {
         let (Some(out_dir), segments) = (&self.session_dir, written_segments(&self.dir)) else { return Ok(None) };
         if segments.is_empty() {
             return Ok(None);
         }
-        self.export(&self.dir, &segments, out_dir, stem("Session", game), cancel).map(Some).map_err(|e| {
+        let chapters = marks::chapters(marks, marks::overwritten(recorded, segments.len(), self.segments));
+        self.export(&self.dir, &segments, out_dir, stem("Session", game), chapters.as_deref(), cancel).map(Some).map_err(|e| {
             failed("session export", &e, cancel);
             match keep_failed(&self.dir) {
                 Some(kept) => arg(tr("Session not saved. Its recording is kept in %1"), &[&kept.display()]),
@@ -229,8 +231,8 @@ impl Ring {
     }
 
     /// Joins `names` (files in `dir`) into a new MP4 in `out_dir`: the picture is copied,
-    /// only the sound is encoded.
-    fn export(&self, dir: &Path, names: &[String], out_dir: &Path, stem: String, cancel: &AtomicBool) -> Result<PathBuf, String> {
+    /// only the sound is encoded. `chapters` is an ffmpeg metadata file's text.
+    fn export(&self, dir: &Path, names: &[String], out_dir: &Path, stem: String, chapters: Option<&str>, cancel: &AtomicBool) -> Result<PathBuf, String> {
         // Bare names: ffmpeg resolves them beside the list. The segments' headers say all a copy
         // needs, and without the short probe ffmpeg reads into each one, one after another.
         let concat: String = names.iter().map(|name| format!("file '{name}'\noption probesize 32\n")).collect();
@@ -243,6 +245,11 @@ impl Ring {
             .find(|p| !p.exists())
             .expect("an unbounded range");
         let mut args = strings(&["-f", "concat", "-safe", "0", "-i", &list.to_string_lossy()]);
+        if let Some(chapters) = chapters {
+            let file = dir.join("chapters.txt");
+            fs::write(&file, chapters).map_err(|_| tr("Could not prepare the replay export").to_string())?;
+            args.extend(strings(&["-f", "ffmetadata", "-i", &file.to_string_lossy(), "-map_chapters", "1"]));
+        }
         args.extend(copy_args(false, &self.tracks.finals(), &out));
         let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &dir.join("export.log"))?;
         let ended = loop {
@@ -297,7 +304,7 @@ impl Ring {
             }
             names.push(name);
         }
-        self.export(&snapshot.0, &names, out_dir, stem("Replay", game), cancel).inspect_err(|e| failed("saving a clip", e, cancel))
+        self.export(&snapshot.0, &names, out_dir, stem("Replay", game), None, cancel).inspect_err(|e| failed("saving a clip", e, cancel))
     }
 }
 

@@ -14009,4 +14009,14 @@ Applies to the next capture.</translation>
         <translation>Unavailable: this Windows does not expose the Focus Assist setting it needs.</translation>
     </message>
 </context>
+<context>
+    <name>Unisic</name>
+    <message numerus="yes">
+        <source>%n clip(s) cut from your marks</source>
+        <translation>
+            <numerusform>%n clip cut from your marks</numerusform>
+            <numerusform>%n clips cut from your marks</numerusform>
+        </translation>
+    </message>
+</context>
 </TS>

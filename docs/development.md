@@ -317,6 +317,13 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 - **Clips of several lengths.** The original saves one length. The port has four more
   hotkeys (`clip-1` to `clip-4`), each with a length of its own, and the ring keeps as
   much as the longest one with keys needs; the ring is on disk, so this costs no memory.
+- **Marks in a kept session.** A hotkey or a controller chord (`hotkeyMark`, `gamepadMark`,
+  both empty at first) marks the moment while the ring keeps the whole session
+  (`unisic_record::marks`). The marks are written into the session's MP4 as chapters, so they
+  survive a rename or a move; the trim window reads them back as flags on the ruler (`N`,
+  `Shift` `N`). When the ring stops, `clipMarkClips` cuts 15 s either way of each mark into
+  the clips' folder without encoding, overlapping ones as one clip. A session holds at most
+  1000 marks.
 - **Clips have a size limit.** The original encodes the ring at constant quality with no
   maximum. The port caps the bitrate by size, frame rate and the Video quality percent
   (at 50% and 60 fps 16 Mbit/s for 1080p and 25 for 1440p, half as much again for the
@@ -639,12 +646,12 @@ does not go to this machine's loopback),
 `UNISIC_REGION` too), `UNISIC_RECORD_WINDOW_PID=<pid>` (the window source
 records that process's biggest window, not the active one), `UNISIC_TRIM=<file>`
 (opens that recording in the trim window),
-`UNISIC_REPLAY="x,y,w,h[:start,save@<s>,stop@<s>,<setting>=<value>@<s>]"` (instant
+`UNISIC_REPLAY="x,y,w,h[:start,save@<s>,mark@<s>,stop@<s>,<setting>=<value>@<s>]"` (instant
 replay records that rectangle of the first screen, and the steps run at those seconds
 after start; a setting step changes it as its control would) and
 `UNISIC_TRIM_DO="seek:2,s,delete,seek:4,s,speed:2,earlier,zoom:2,aspect:3,size:2,crop:0.2,frame:40:20:200:160,gain:0.5,region:1:1:2:0,lossless,name:x,undo,redo,save,close,state"`
 (drives it, a step every 400 ms; `speed:n` is for the clip under the playhead and `speeds:n` for all of them, `earlier` and `later` move that clip; `region:track:from:to:level` sets a part of a track and
-selects it, level 0 cuts it out; `frame:x:y:w:h` is the crop drawn by hand; `turn:left` and `turn:right`, `flip:horizontal` and `flip:vertical`, `look:brightness:contrast:saturation` (each -100 to 100) change the picture; `fade:in:out` takes seconds; any other word is a key such as `space`, `i`, `o`).
+selects it, level 0 cuts it out; `frame:x:y:w:h` is the crop drawn by hand; `turn:left` and `turn:right`, `flip:horizontal` and `flip:vertical`, `look:brightness:contrast:saturation` (each -100 to 100) change the picture; `fade:in:out` takes seconds; any other word is a key such as `space`, `i`, `shift-n`).
 
 A run with `UNISIC_DATA` or `UNISIC_PAGE` set stays off the desktop: no
 instance socket, hotkeys, tray, autostart upkeep or portal screenshot grant (a run with

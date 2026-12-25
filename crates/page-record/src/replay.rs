@@ -4,21 +4,26 @@
 
 use crate::{game, osd, session};
 use gpui::{App, AppContext, Entity, Global};
-use unisic_i18n::{arg, tr};
+use unisic_i18n::{arg, tr, trn};
 use unisic_kit::{low_spec, settings, theme::*};
 use unisic_shell::Action;
 use page_capture::region::Place;
 use page_settings::previews::{self, Tone};
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::{Path, PathBuf}, sync::Arc, time::Duration};
 use unisic_record::{
     Output, Phase, Recorder,
     audio::Audio,
+    marks::{self, MarkKind},
     overlay::OwnFrame,
     source::{self, Backend, Target},
+    trim::{self, Clip, Export},
 };
 
 /// The lengths both pages offer, in seconds.
 pub const LENGTHS: [u32; 9] = [10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+
+/// How far the clip of a mark reaches either way, in seconds.
+const AROUND_MARK: f64 = 15.;
 
 pub struct Replay {
     recorder: Option<Arc<Recorder>>,
@@ -425,6 +430,7 @@ fn begin(auto: bool, cx: &mut App) {
             false if on => osd::show(tr("Instant replay off"), "", Tone::Rec, 1800, cx),
             false => {}
         });
+        let (kinds, folder) = cx.update(|cx| (mark_clips(cx), clip_folder(cx)));
         // A save in flight holds the other reference and ends with the ring.
         let ended = cx
             .background_spawn(async move {
@@ -432,7 +438,15 @@ fn begin(auto: bool, cx: &mut App) {
                 let mut recorder = recorder;
                 loop {
                     match Arc::try_unwrap(recorder) {
-                        Ok(recorder) => break recorder.finish(),
+                        // Cut before anything else has the session: what follows it may move the file.
+                        Ok(recorder) => {
+                            break recorder.finish().map(|session| {
+                                session.map(|session| {
+                                    let cut = cut_marks(&session.path, folder.as_deref(), &kinds);
+                                    (session, cut)
+                                })
+                            });
+                        }
                         Err(shared) => recorder = shared,
                     }
                     std::thread::sleep(Duration::from_millis(20));
@@ -441,9 +455,21 @@ fn begin(auto: bool, cx: &mut App) {
             .await;
         match ended {
             // The session a ring kept, written out when it stopped.
-            Ok(Some(session)) => {
-                eprintln!("unisic: session saved {}", session.path.display());
+            Ok(Some((session, (clips, failed)))) => {
+                eprintln!("unisic: session saved {}, {} clips", session.path.display(), clips.len());
+                let count = clips.len() as i64;
+                for (clip, poster_at) in clips {
+                    session::remember_file(clip, "video", "clip", poster_at, cx).await;
+                }
                 session::finished(session.path, "video", "session", 0., cx).await;
+                cx.update(|cx| {
+                    if count > 0 {
+                        osd::show(tr("Session saved"), &trn("%n clip(s) cut from your marks", count), Tone::Ok, 3500, cx);
+                    }
+                    if let Some(e) = failed {
+                        show_error(e, cx);
+                    }
+                });
             }
             Ok(None) => {}
             Err(e) if e == "cancelled" => {}
@@ -488,6 +514,60 @@ pub fn stop(cx: &mut App) {
             recorder.stop();
         }
     });
+}
+
+/// Marks this moment in the session the ring keeps, or says why there is none to mark.
+pub fn mark(cx: &mut App) {
+    let recorder = replay(cx).read(cx).recorder.clone();
+    if recorder.as_ref().is_some_and(|r| r.mark(MarkKind::Mark)) {
+        let at = recorder.map(|r| r.elapsed().as_secs()).unwrap_or_default();
+        osd::show(tr("Moment marked"), &crate::border::clock(at), Tone::Ok, 1500, cx);
+    } else if settings::flag(cx, "clipKeepSession") {
+        show_toast(tr("Start instant replay first"), cx);
+    } else {
+        show_error(tr("Marks need the whole session: turn on Keep the whole session in Settings > Clips"), cx);
+    }
+}
+
+/// The marks that get a clip of their own when the session ends.
+fn mark_clips(cx: &App) -> Vec<MarkKind> {
+    if settings::flag(cx, "clipMarkClips") { vec![MarkKind::Mark] } else { Vec::new() }
+}
+
+/// Cuts a clip around each mark of `kinds` in `session` into `folder`, without encoding
+/// again: the new files, each with the second its mark is at, and the first failure.
+fn cut_marks(session: &Path, folder: Option<&Path>, kinds: &[MarkKind]) -> (Vec<(PathBuf, f64)>, Option<String>) {
+    let marks: Vec<f64> = marks::read(session).into_iter().filter(|m| kinds.contains(&m.kind)).map(|m| m.at).collect();
+    if marks.is_empty() {
+        return Default::default();
+    }
+    let (mut cut, mut failed) = (Vec::new(), None);
+    let probe = match trim::probe(session) {
+        Ok(probe) => probe,
+        Err(e) => return (cut, Some(e)),
+    };
+    let folder = folder.or(session.parent()).unwrap_or(Path::new("."));
+    if let Err(e) = std::fs::create_dir_all(folder) {
+        return (cut, Some(e.to_string()));
+    }
+    let stem = session.file_stem().unwrap_or_default().to_string_lossy();
+    let mut names = (1..).map(|n| folder.join(format!("{stem}-clip-{n}.mp4"))).filter(|file| !file.exists());
+    for (from, to, at) in marks::clips(marks, AROUND_MARK, probe.duration) {
+        let done = trim::keyframe_before(session, from).and_then(|from| {
+            let export = Export { path: session.into(), clips: vec![Clip { from, to, speed: 1. }], lossless: true, size: (probe.width, probe.height), frame_duration: probe.frame_duration, ..Default::default() };
+            let file = names.next().unwrap_or_default();
+            export.run(&file, &|_| (), &Default::default())?;
+            Ok((file, at - from))
+        });
+        match done {
+            Ok(clip) => cut.push(clip),
+            Err(e) => {
+                eprintln!("unisic: clip of the mark at {at:.1} s: {e}");
+                failed.get_or_insert(e);
+            }
+        }
+    }
+    (cut, failed)
 }
 
 /// Saves a clip of Clip length.
@@ -540,7 +620,7 @@ pub(crate) fn save_last(seconds: u32, cx: &mut App) {
     .detach();
 }
 
-/// UNISIC_REPLAY="x,y,w,h[:start[,save@<s>][,stop@<s>][,<setting>=<value>@<s>]]": the
+/// UNISIC_REPLAY="x,y,w,h[:start[,save@<s>][,mark@<s>][,stop@<s>][,<setting>=<value>@<s>]]": the
 /// ring records that rectangle of the first screen, not all of it, and the steps run by
 /// themselves; a setting step changes it as its control would.
 fn dev_spec() -> Option<(Option<[i32; 4]>, String)> {
@@ -566,6 +646,7 @@ pub fn dev(cx: &mut App) {
                 "start" => start(cx),
                 "save" => save(cx),
                 "stop" => stop(cx),
+                "mark" => mark(cx),
                 other => match other.split_once('=') {
                     Some((setting, value)) => _ = settings::update(cx, |s| s.set(setting, value.into())),
                     None => eprintln!("UNISIC_REPLAY: no step {other:?}"),
@@ -631,6 +712,7 @@ mod tests {
                 ("clipSessionDirectory", "/a", false),
                 ("clipKeepSession", "true", true),
                 ("clipSessionDirectory", "/b", true),
+                ("clipMarkClips", "false", false),
                 ("clipSaveDirectory", "/c", false),
                 ("gifFps", "20", false),
             ] {

@@ -15281,5 +15281,61 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
         <translation>В вырезанном фрагменте нет ключевого кадра (засечки), поэтому запись перекодируется.</translation>
     </message>
+    <message>
+        <source>Mark</source>
+        <translation>Метка</translation>
+    </message>
+    <message>
+        <source>Kill</source>
+        <translation>Убийство</translation>
+    </message>
+    <message>
+        <source>Death</source>
+        <translation>Смерть</translation>
+    </message>
+    <message>
+        <source>End of the round</source>
+        <translation>Конец раунда</translation>
+    </message>
+    <message>
+        <source>Next mark</source>
+        <translation>Следующая метка</translation>
+    </message>
+    <message>
+        <source>Previous mark</source>
+        <translation>Предыдущая метка</translation>
+    </message>
+    <message>
+        <source>Moment marked</source>
+        <translation>Момент отмечен</translation>
+    </message>
+    <message>
+        <source>Mark this moment of the session</source>
+        <translation>Отметить этот момент сеанса</translation>
+    </message>
+    <message>
+        <source>Marks need the whole session: turn on Keep the whole session in Settings &gt; Clips</source>
+        <translation>Для меток нужен весь сеанс: включите «Сохранять весь сеанс» в разделе Настройки &gt; Клипы</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n clip(s) cut from your marks</source>
+        <translation>
+            <numerusform>Из меток вырезан %n клип</numerusform>
+            <numerusform>Из меток вырезано %n клипа</numerusform>
+            <numerusform>Из меток вырезано %n клипов</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Cut a clip around every mark</source>
+        <translation>Вырезать клип вокруг каждой метки</translation>
+    </message>
+    <message>
+        <source>When the session ends, each moment you marked becomes a clip with the 15 seconds before and after it.</source>
+        <translation>Когда сеанс заканчивается, каждый отмеченный момент становится клипом с 15 секундами до и после него.</translation>
+    </message>
+    <message>
+        <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
+        <translation>Горячая клавиша: отмечает то, что только что произошло в сохраняемом сеансе. Требует «Сохранять весь сеанс».</translation>
+    </message>
 </context>
 </TS>

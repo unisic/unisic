@@ -19,6 +19,7 @@ pub mod kwin_cast;
 pub mod kwin_window;
 #[cfg(target_os = "macos")]
 mod mac;
+pub mod marks;
 mod mkv;
 pub mod overlay;
 #[cfg(target_os = "linux")]
@@ -267,6 +268,8 @@ struct Shared {
     saving: Mutex<()>,
     /// The game being played, for the session's file name.
     game: Mutex<String>,
+    /// What was marked in the kept session; at most `marks::MOST`.
+    marks: Mutex<Vec<marks::Mark>>,
     /// Where a session's segments went when its ring ended by an error.
     kept: Mutex<Option<PathBuf>>,
     /// The first frame's width and height, packed; 0 before it.
@@ -294,6 +297,7 @@ impl Shared {
             ring: Mutex::new(None),
             saving: Mutex::new(()),
             game: Mutex::default(),
+            marks: Mutex::default(),
             kept: Mutex::default(),
             size: AtomicU64::new(0),
             own_frame: Mutex::new(None),
@@ -305,6 +309,16 @@ impl Shared {
 
     fn set(&self, phase: Phase) {
         self.phase.store(phase as u8, Relaxed);
+    }
+
+    fn mark(&self, kind: marks::MarkKind) -> bool {
+        let keeps = self.ring.lock().unwrap().as_ref().is_some_and(|ring| ring.session_dir.is_some());
+        let mut marks = self.marks.lock().unwrap();
+        let taken = keeps && marks.len() < marks::MOST;
+        if taken {
+            marks.push(marks::Mark { at: self.elapsed_ms.load(Relaxed) as f64 / 1000., kind });
+        }
+        taken
     }
 
     fn aborted(&self) -> bool {
@@ -445,6 +459,11 @@ impl Recorder {
         if !name.is_empty() {
             *self.shared.game.lock().unwrap() = name.into();
         }
+    }
+
+    /// Marks this moment in the session being kept; false when none is.
+    pub fn mark(&self, kind: marks::MarkKind) -> bool {
+        self.shared.mark(kind)
     }
 
     /// Waits for the recording to end by itself, by `stop` or by `abort`. None when it was
@@ -1193,7 +1212,8 @@ fn run(
             return Ok(None);
         }
         let game = shared.game.lock().unwrap().clone();
-        let exported = ring.export_session(&game, &shared.abort);
+        let marks = std::mem::take(&mut *shared.marks.lock().unwrap());
+        let exported = ring.export_session(&game, &marks, recorded.as_secs_f64(), &shared.abort);
         // Exported, empty, or kept aside by the export itself.
         guard.settled = true;
         let Some(file) = exported? else { return Ok(None) };
@@ -1634,6 +1654,7 @@ mod tests {
         let ring = Options { video_fps: 30, replay_secs: 10, ..Default::default() };
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Replay, clips.clone(), ring.clone());
         thread::sleep(Duration::from_millis(300));
+        assert!(!rec.mark(marks::MarkKind::Mark), "no session is kept");
         rec.stop();
         assert_eq!(rec.finish(), Ok(None), "a plain ring leaves no file");
         assert_eq!(scratch_dirs(), Vec::<PathBuf>::new());
@@ -1643,7 +1664,10 @@ mod tests {
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Replay, clips.clone(), ring);
         rec.set_game("Game");
         assert_eq!(rec.save_replay("", 30, &clips).map_err(|e| e.contains("first") || e.contains("segment")), Err(true), "nothing to save yet");
-        thread::sleep(Duration::from_millis(6600));
+        thread::sleep(Duration::from_millis(3300));
+        let marked = rec.elapsed().as_secs_f64();
+        assert!(rec.mark(marks::MarkKind::Mark) && rec.mark(marks::MarkKind::Kill));
+        thread::sleep(Duration::from_millis(3300));
         let clip = rec.save_replay("A: game", 30, &clips).unwrap();
         assert!(clip.file_name().unwrap().to_string_lossy().ends_with("_A- game.mp4"), "{clip:?}");
         let length = trim::probe(&clip).unwrap().duration;
@@ -1654,6 +1678,9 @@ mod tests {
         assert!(session.path.starts_with(&sessions) && session.path.file_name().unwrap().to_string_lossy().starts_with("Unisic_Session_"), "{:?}", session.path);
         assert!(session.path.to_string_lossy().ends_with("_Game.mp4"));
         let whole = trim::probe(&session.path).unwrap().duration;
+        let found = marks::read(&session.path);
+        assert_eq!(found.iter().map(|m| m.kind).collect::<Vec<_>>(), [marks::MarkKind::Mark, marks::MarkKind::Kill]);
+        assert!(marked > 1. && found.iter().all(|m| (m.at - marked).abs() < 0.1), "{found:?}, marked at {marked}");
         assert!(whole > length && (6.0..=8.5).contains(&whole), "{whole} s, all of it and not the clip's {length}");
         assert_eq!(fs::read_dir(&sessions).unwrap().count(), 1, "the hidden ring folder is gone");
         assert_eq!(fs::read_dir(&clips).unwrap().count(), 1);

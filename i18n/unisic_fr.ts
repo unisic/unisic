@@ -15328,5 +15328,33 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
         <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
         <translation>Raccourci : marque ce qui vient de se passer dans la session conservée. Nécessite Garder toute la session.</translation>
     </message>
+    <message>
+        <source>Mark kills, deaths and rounds by itself</source>
+        <translation>Marquer tout seul les éliminations, les morts et les manches</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.</source>
+        <translation>Counter-Strike 2 et League of Legends les signalent à Unisic sur cet ordinateur. Redémarrez Counter-Strike 2 après l’activation.</translation>
+    </message>
+    <message>
+        <source>Cut clips around kills too</source>
+        <translation>Découper aussi des clips autour des éliminations</translation>
+    </message>
+    <message>
+        <source>Kills within the same 30 seconds share one clip.</source>
+        <translation>Les éliminations dans les mêmes 30 secondes partagent un clip.</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 marks are off: another program uses port %1</source>
+        <translation>Les repères de Counter-Strike 2 sont désactivés : un autre programme utilise le port %1</translation>
+    </message>
+    <message>
+        <source>Could not set up Counter-Strike 2: %1</source>
+        <translation>Impossible de configurer Counter-Strike 2 : %1</translation>
+    </message>
+    <message>
+        <source>League of Legends marks need the curl program</source>
+        <translation>Les repères de League of Legends nécessitent le programme curl</translation>
+    </message>
 </context>
 </TS>

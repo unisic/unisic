@@ -148,6 +148,8 @@ settings! {
     str clip_indicator_style set_clip_indicator_style "clipIndicatorStyle" "clips/indicatorStyle" = "pill";
     bool clip_keep_session set_clip_keep_session "clipKeepSession" "clips/keepSession" = false;
     bool clip_mark_clips set_clip_mark_clips "clipMarkClips" "clips/markClips" = true;
+    bool clip_auto_marks set_clip_auto_marks "clipAutoMarks" "clips/autoMarks" = false;
+    bool clip_kill_clips set_clip_kill_clips "clipKillClips" "clips/killClips" = false;
     str clip_session_directory set_clip_session_directory "clipSessionDirectory" "clips/sessionDirectory" = "";
     bool clip_system_audio set_clip_system_audio "clipSystemAudio" "clips/systemAudio" = true;
     bool clip_microphone set_clip_microphone "clipMicrophone" "clips/microphone" = false;

@@ -15328,5 +15328,33 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
         <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
         <translation>Atajo: marca lo que acaba de pasar en la sesión que se conserva. Necesita Conservar toda la sesión.</translation>
     </message>
+    <message>
+        <source>Mark kills, deaths and rounds by itself</source>
+        <translation>Marcar bajas, muertes y rondas automáticamente</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.</source>
+        <translation>Counter-Strike 2 y League of Legends los comunican a Unisic en este ordenador. Reinicia Counter-Strike 2 después de activarlo.</translation>
+    </message>
+    <message>
+        <source>Cut clips around kills too</source>
+        <translation>Cortar clips también alrededor de las bajas</translation>
+    </message>
+    <message>
+        <source>Kills within the same 30 seconds share one clip.</source>
+        <translation>Las bajas dentro de los mismos 30 segundos comparten un clip.</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 marks are off: another program uses port %1</source>
+        <translation>Las marcas de Counter-Strike 2 están desactivadas: otro programa usa el puerto %1</translation>
+    </message>
+    <message>
+        <source>Could not set up Counter-Strike 2: %1</source>
+        <translation>No se pudo configurar Counter-Strike 2: %1</translation>
+    </message>
+    <message>
+        <source>League of Legends marks need the curl program</source>
+        <translation>Las marcas de League of Legends necesitan el programa curl</translation>
+    </message>
 </context>
 </TS>

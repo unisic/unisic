@@ -15337,5 +15337,33 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
         <translation>Горячая клавиша: отмечает то, что только что произошло в сохраняемом сеансе. Требует «Сохранять весь сеанс».</translation>
     </message>
+    <message>
+        <source>Mark kills, deaths and rounds by itself</source>
+        <translation>Самостоятельно отмечать убийства, смерти и раунды</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.</source>
+        <translation>Counter-Strike 2 и League of Legends сообщают о них Unisic на этом компьютере. После включения перезапустите Counter-Strike 2.</translation>
+    </message>
+    <message>
+        <source>Cut clips around kills too</source>
+        <translation>Вырезать клипы и вокруг убийств</translation>
+    </message>
+    <message>
+        <source>Kills within the same 30 seconds share one clip.</source>
+        <translation>Убийства в пределах одних и тех же 30 секунд попадают в один клип.</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 marks are off: another program uses port %1</source>
+        <translation>Метки Counter-Strike 2 отключены: порт %1 занят другой программой</translation>
+    </message>
+    <message>
+        <source>Could not set up Counter-Strike 2: %1</source>
+        <translation>Не удалось настроить Counter-Strike 2: %1</translation>
+    </message>
+    <message>
+        <source>League of Legends marks need the curl program</source>
+        <translation>Для меток League of Legends нужна программа curl</translation>
+    </message>
 </context>
 </TS>

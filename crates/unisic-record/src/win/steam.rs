@@ -38,6 +38,11 @@ fn text(key: &str, name: &str) -> String {
     String::from_utf16_lossy(&buf[..len])
 }
 
+/// The client's own folder, "" without Steam.
+pub fn root() -> String {
+    text(KEY, "SteamPath")
+}
+
 /// One Toolhelp snapshot of every process: pid and parent.
 pub fn processes() -> Vec<(u32, u32)> {
     snapshot().into_iter().map(|(pid, parent, _)| (pid, parent)).collect()
@@ -125,7 +130,7 @@ impl Steam {
 
     pub fn look(&mut self) -> Option<Game> {
         let app_id = number(KEY, "RunningAppID").filter(|id| *id > 0 && *id <= i32::MAX as u32)?;
-        let steam = text(KEY, "SteamPath");
+        let steam = root();
         let dir = self.install_dir(&steam, app_id);
         Some(Game { name: text(&format!("{KEY}\\Apps\\{app_id}"), "Name"), pid: self.game_root(dir), cover: game::steam_cover(&steam, app_id), steam_app: app_id })
     }

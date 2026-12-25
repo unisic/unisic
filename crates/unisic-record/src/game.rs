@@ -9,9 +9,12 @@
 //! On Windows: Steam through its registry key (win/steam.rs), then a process running from
 //! another launcher's install folder or a cloud client by its exe name (win/installs.rs).
 
-#[cfg(target_os = "linux")]
 use std::io::Read;
-use std::{collections::HashMap, fs, path::Path};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 /// A running game. `name` is empty when the game has none we can tell.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -132,8 +135,8 @@ pub fn cloud_page(cmdline: &[u8]) -> &'static str {
     }
 }
 
-/// Every `"key"  "value"` of a Steam text file (.acf, .vdf).
-fn vdf_values(text: &str, key: &str) -> Vec<String> {
+/// Every `"key"  "value"` of a Steam text file (.acf, .vdf, .cfg).
+pub(crate) fn vdf_values(text: &str, key: &str) -> Vec<String> {
     let quoted = format!("\"{key}\"");
     let mut out = Vec::new();
     let mut rest = text;
@@ -207,6 +210,21 @@ pub fn descendants(all: &[(u32, u32)], root: u32) -> Vec<u32> {
     out
 }
 
+/// Where a Steam client may keep its files, there or not.
+pub(crate) fn steam_roots() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    return Some(crate::win::steam::root()).filter(|root| !root.is_empty()).map(PathBuf::from).into_iter().collect();
+    #[cfg(not(windows))]
+    {
+        let places: &[&str] = if cfg!(target_os = "macos") {
+            &["Library/Application Support/Steam"]
+        } else {
+            &[".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"]
+        };
+        dirs::home_dir().map(|home| places.iter().map(|place| home.join(place)).collect()).unwrap_or_default()
+    }
+}
+
 /// Every library "path" in Steam's libraryfolders.vdf (backslashes doubled).
 pub fn library_paths(vdf: &str) -> Vec<String> {
     vdf_values(vdf, "path").into_iter().map(|p| p.replace("\\\\", "\\")).collect()
@@ -249,8 +267,7 @@ pub fn gfn_game(chunk: &str, mut current: String) -> String {
     current
 }
 
-#[cfg(target_os = "linux")]
-fn read_small(path: impl AsRef<Path>) -> Vec<u8> {
+pub(crate) fn read_small(path: impl AsRef<Path>) -> Vec<u8> {
     let mut out = Vec::new();
     if let Ok(file) = fs::File::open(path) {
         let _ = file.take(64 * 1024).read_to_end(&mut out);
@@ -344,10 +361,9 @@ impl Detector {
         if let Some(app) = self.steam.get(&app_id) {
             return app.clone();
         }
-        let home = dirs::home_dir().unwrap_or_default().to_string_lossy().into_owned();
-        let clients = [format!("{home}/.local/share/Steam"), format!("{home}/.steam/steam"), format!("{home}/.var/app/com.valvesoftware.Steam/.local/share/Steam")];
+        let clients: Vec<String> = steam_roots().iter().map(|root| root.to_string_lossy().into_owned()).collect();
         let text = |path: String| String::from_utf8_lossy(&read_small(path)).into_owned();
-        let mut roots = clients.to_vec();
+        let mut roots = clients.clone();
         for root in &clients {
             roots.extend(library_paths(&text(format!("{root}/steamapps/libraryfolders.vdf"))));
         }

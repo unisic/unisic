@@ -13,6 +13,7 @@ use std::{path::{Path, PathBuf}, sync::Arc, time::Duration};
 use unisic_record::{
     Output, Phase, Recorder,
     audio::Audio,
+    events,
     marks::{self, MarkKind},
     overlay::OwnFrame,
     source::{self, Backend, Target},
@@ -178,7 +179,7 @@ fn ring_settings(cx: &App) -> Vec<String> {
     // The pointer as the ring draws it: a halo color means nothing while there is no halo.
     let options = crate::options(cx);
     all.push(format!("{:?} {:?}", options.pointer(), options.drawn_pointer(true)));
-    all.push(format!("{:?}", settings::flag(cx, "clipKeepSession").then(|| session_folder(cx))));
+    all.push(format!("{:?}", settings::flag(cx, "clipKeepSession").then(|| (session_folder(cx), settings::flag(cx, "clipAutoMarks")))));
     all
 }
 
@@ -310,7 +311,7 @@ fn begin(auto: bool, cx: &mut App) {
     crate::warn_silent_mic(&options.audio, cx);
     options.keystrokes = settings::flag(cx, "clipKeystrokes");
     options.replay_secs = ring_need(cx);
-    let keep_session = settings::flag(cx, "clipKeepSession");
+    let (keep_session, auto_marks) = (settings::flag(cx, "clipKeepSession"), settings::flag(cx, "clipAutoMarks"));
     let (clips, sessions) = (clip_folder(cx), session_folder(cx));
     let seconds = if keep_session { 3600 } else { options.replay_secs };
     cx.spawn(async move |cx| {
@@ -350,6 +351,7 @@ fn begin(auto: bool, cx: &mut App) {
             let (cursor, fps) = (options.pointer(), options.fps(Output::Replay));
             let mut options = options;
             options.keep_session = sessions.filter(|_| keep_session);
+            options.auto_marks = auto_marks;
             let screen = match &target {
                 Target::Area { rect, screen, .. } if rect == screen => Some(*screen),
                 _ => None,
@@ -531,7 +533,23 @@ pub fn mark(cx: &mut App) {
 
 /// The marks that get a clip of their own when the session ends.
 fn mark_clips(cx: &App) -> Vec<MarkKind> {
-    if settings::flag(cx, "clipMarkClips") { vec![MarkKind::Mark] } else { Vec::new() }
+    let on = |name| settings::flag(cx, name);
+    // Not clipAutoMarks: turned off, it ends a session whose kills are marked already.
+    [on("clipMarkClips").then_some(MarkKind::Mark), on("clipKillClips").then_some(MarkKind::Kill)].into_iter().flatten().collect()
+}
+
+/// Counter-Strike 2 is told where to report, or no longer: it reads that only when it starts,
+/// so this does not wait for the ring.
+pub fn follow_games(cx: &mut App) {
+    if !events::want(settings::flag(cx, "clipKeepSession") && settings::flag(cx, "clipAutoMarks")) {
+        return;
+    }
+    cx.spawn(async |cx| {
+        if let (_, Some(e)) = cx.background_spawn(async { events::set_up() }).await {
+            cx.update(|cx| show_error(e, cx));
+        }
+    })
+    .detach();
 }
 
 /// Cuts a clip around each mark of `kinds` in `session` into `folder`, without encoding
@@ -713,6 +731,8 @@ mod tests {
                 ("clipKeepSession", "true", true),
                 ("clipSessionDirectory", "/b", true),
                 ("clipMarkClips", "false", false),
+                ("clipAutoMarks", "true", true),
+                ("clipKillClips", "true", false),
                 ("clipSaveDirectory", "/c", false),
                 ("gifFps", "20", false),
             ] {

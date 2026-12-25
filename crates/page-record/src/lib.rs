@@ -74,11 +74,13 @@ pub fn init(cx: &mut gpui::App) {
         stamp::refresh(cx);
         replay::update_dot(cx);
         replay::settings_changed(cx);
+        replay::follow_games(cx);
         game::update(cx);
         game::art_settings_changed(cx);
         adopt::folders_changed(cx);
     })
     .detach();
+    replay::follow_games(cx);
     // The tray's Stop and Save rows follow the recorder and the ring.
     let tray = |cx: &mut gpui::App| {
         let (status, replay) = (session::status(cx), replay::replay(cx).read(cx).active());

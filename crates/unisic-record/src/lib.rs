@@ -7,6 +7,7 @@
 mod app_tracks;
 pub mod art;
 pub mod audio;
+pub mod events;
 pub mod ffmpeg;
 pub mod game;
 #[cfg(target_os = "linux")]
@@ -142,6 +143,8 @@ pub struct Options {
     /// Settings::clipKeepSession, for an instant replay: the sessions folder. The ring
     /// then holds the whole session and writes it there as one file when it stops.
     pub keep_session: Option<PathBuf>,
+    /// Settings::clipAutoMarks: the games' kills, deaths and rounds become marks in it.
+    pub auto_marks: bool,
 }
 
 impl Default for Options {
@@ -169,6 +172,7 @@ impl Default for Options {
             encode_once: false,
             stamp: None,
             keep_session: None,
+            auto_marks: false,
         }
     }
 }
@@ -358,6 +362,9 @@ impl Recorder {
         options: Options,
     ) -> Self {
         let shared = Arc::new(Shared::new());
+        if options.auto_marks && options.keep_session.is_some() {
+            events::watch(&shared);
+        }
         let theirs = shared.clone();
         let thread = thread::spawn(move || {
             OPENING.set(Some(theirs.clone()));

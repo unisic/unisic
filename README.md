@@ -35,6 +35,8 @@ One free app for Linux, Windows and macOS. No account, no telemetry.
 
 **Mark the good moments.** With **Keep the whole session** on, a key or a controller button marks the moment while you play. When you stop, Unisic cuts a clip around every mark, 15 seconds each way, and the marks stand on the timeline of the recording in the trim window. Give the key in **Settings > Hotkeys**; it has none to begin with.
 
+Counter-Strike 2 and League of Legends can set marks by themselves: turn on **Mark kills, deaths and rounds by itself** in the clip settings, and Unisic marks your kills and deaths, and in Counter-Strike 2 the end of each round. **Cut clips around kills too** makes the clips for you. The games report this on your own computer, nothing is sent anywhere. This is new and has not been tried in a real match yet.
+
 **Copy text out of a picture**, or read a QR code. It works on your own computer, nothing is sent anywhere.
 
 **Share a link.** Upload to a ready-made host or to your own server, and the link is copied for you. Nothing is uploaded unless you ask for it.

@@ -4041,6 +4041,20 @@ const CLIPS: &[Group] = &[
                 Ctl::Switch(true),
             )
             .set(Bind::Flag("clipMarkClips")).shown("clipKeepSession").adv(),
+            row(
+                "line-gamepad",
+                "Mark kills, deaths and rounds by itself",
+                "Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.",
+                Ctl::Switch(false),
+            )
+            .set(Bind::Flag("clipAutoMarks")).shown("clipKeepSession").adv(),
+            row(
+                "line-cut",
+                "Cut clips around kills too",
+                "Kills within the same 30 seconds share one clip.",
+                Ctl::Switch(false),
+            )
+            .set(Bind::Flag("clipKillClips")).needs("clipAutoMarks").shown("clipKeepSession").adv(),
         ],
     },
     Group {

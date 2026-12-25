@@ -14911,5 +14911,33 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
         <translation>快捷键：标记正在保留的会话中刚刚发生的事。需要开启“保留整个会话”。</translation>
     </message>
+    <message>
+        <source>Mark kills, deaths and rounds by itself</source>
+        <translation>自动标记击杀、死亡和回合</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.</source>
+        <translation>《反恐精英 2》和《英雄联盟》会在本机上将其报告给 Unisic。开启后请重新启动《反恐精英 2》。</translation>
+    </message>
+    <message>
+        <source>Cut clips around kills too</source>
+        <translation>也围绕击杀剪出片段</translation>
+    </message>
+    <message>
+        <source>Kills within the same 30 seconds share one clip.</source>
+        <translation>同一 30 秒内的击杀合为一个片段。</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 marks are off: another program uses port %1</source>
+        <translation>《反恐精英 2》标记已停用：其他程序占用了端口 %1</translation>
+    </message>
+    <message>
+        <source>Could not set up Counter-Strike 2: %1</source>
+        <translation>无法设置《反恐精英 2》：%1</translation>
+    </message>
+    <message>
+        <source>League of Legends marks need the curl program</source>
+        <translation>《英雄联盟》标记需要 curl 程序</translation>
+    </message>
 </context>
 </TS>

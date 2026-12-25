@@ -15328,5 +15328,33 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <source>Hotkey: marks what just happened in the session being kept. Needs Keep the whole session.</source>
         <translation>Tastenkürzel: markiert, was in der behaltenen Sitzung gerade passiert ist. Braucht „Ganze Sitzung behalten“.</translation>
     </message>
+    <message>
+        <source>Mark kills, deaths and rounds by itself</source>
+        <translation>Kills, Tode und Runden von selbst markieren</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.</source>
+        <translation>Counter-Strike 2 und League of Legends melden sie Unisic auf diesem Computer. Starten Sie Counter-Strike 2 nach dem Einschalten neu.</translation>
+    </message>
+    <message>
+        <source>Cut clips around kills too</source>
+        <translation>Auch um Kills Clips schneiden</translation>
+    </message>
+    <message>
+        <source>Kills within the same 30 seconds share one clip.</source>
+        <translation>Kills innerhalb derselben 30 Sekunden teilen sich einen Clip.</translation>
+    </message>
+    <message>
+        <source>Counter-Strike 2 marks are off: another program uses port %1</source>
+        <translation>Counter-Strike-2-Markierungen sind aus: Ein anderes Programm nutzt Port %1</translation>
+    </message>
+    <message>
+        <source>Could not set up Counter-Strike 2: %1</source>
+        <translation>Counter-Strike 2 konnte nicht eingerichtet werden: %1</translation>
+    </message>
+    <message>
+        <source>League of Legends marks need the curl program</source>
+        <translation>Für Markierungen aus League of Legends wird das Programm curl benötigt</translation>
+    </message>
 </context>
 </TS>

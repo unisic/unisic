@@ -324,6 +324,18 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   `Shift` `N`). When the ring stops, `clipMarkClips` cuts 15 s either way of each mark into
   the clips' folder without encoding, overlapping ones as one clip. A session holds at most
   1000 marks.
+- **Marks set by the game** (`clipAutoMarks`, off at first; `clipKillClips` cuts clips around
+  the kills; `unisic_record::events`). Only interfaces the games offer are used. Counter-Strike
+  2 (Game State Integration): `gamestate_integration_unisic.cfg` is written into the game's cfg
+  folder in every Steam library, with a random token, and removed when the setting is turned
+  off; the game reads it when it starts and then posts its state to `127.0.0.1:24317`. League
+  of Legends (Live Client Data API): `https://127.0.0.1:2999` is asked through `curl` every 2 s
+  during a match, so a mark can be up to 2 s late. The code is the same on every system, but
+  neither game runs on all of them: Counter-Strike 2 has no macOS version, League of Legends no
+  Linux one. Both were tested with made-up reports, not with the games. Cost, only while a
+  session is kept with the setting on: two threads, ten looks a second at the local port (only
+  with Counter-Strike 2 installed) and one local connection attempt every 5 s; a request holds
+  at most 64 KB.
 - **Clips have a size limit.** The original encodes the ring at constant quality with no
   maximum. The port caps the bitrate by size, frame rate and the Video quality percent
   (at 50% and 60 fps 16 Mbit/s for 1080p and 25 for 1440p, half as much again for the

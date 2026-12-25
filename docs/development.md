@@ -14,7 +14,8 @@ the tray, notifications, sounds, themes and settings files. Of the 1799 rows lis
 `feature-coverage.md`, 96% are done and 1 row partly done (the rest do not apply); see
 [Gaps and plans](#gaps-and-plans). It is checked by tests, in an isolated KWin and in a
 Windows 11 VM, and used every day by its author and about ten friends, who report bugs as
-they find them. There is no finished release yet, only test builds.
+they find them. There is no finished release yet: versions with `-beta` are pre-releases, and between
+them there are test builds.
 
 ## Build and run
 
@@ -136,7 +137,9 @@ original's, so its first start is a new user's. To see one again:
 
 `.github/workflows/release.yml` builds every package. A push to `rust` (other than docs) or a
 manual run keeps them as artifacts of the run, as test builds stamped with the commit's time. On `main` a `version` in `Cargo.toml` with no
-`v<version>` tag yet is released to GitHub, as a pre-release when it has a suffix such as
+`v<version>` tag yet is released to GitHub, and so it is from another branch by a manual run with
+`release` on (`gh workflow run release.yml -R unisic/unisic --ref rust -f release=true`), which
+takes only a version with a suffix. It comes out as a pre-release when it has a suffix such as
 `-beta`; `CHANGELOG.md` must have its notes. A stable version also goes to the
 Microsoft Store, the AUR, COPR and the openSUSE Build Service; a pre-release does not, and its Packit check fails on purpose.
 

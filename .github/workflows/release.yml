@@ -2,6 +2,7 @@
 # They are test builds, stamped with the commit's time (UNISIC_BUILD).
 # On main a version in Cargo.toml that has no v<version> tag yet is released: the packages go
 # to a GitHub release and, for a stable version, the MSIX to the Microsoft Store.
+# A manual run with `release` does the same from another branch, for a pre-release only.
 name: Packages
 
 on:
@@ -9,14 +10,19 @@ on:
     branches: [main, rust]
     paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
+    inputs:
+      release:
+        description: Release the version in Cargo.toml (outside main only a pre-release)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # A newer push replaces the build of an older one; a release is never cut short.
 concurrency:
-  group: packages-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: packages-${{ github.ref }}${{ inputs.release && '-release' || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !inputs.release }}
 
 defaults:
   run:
@@ -35,11 +41,17 @@ jobs:
         with:
           fetch-depth: 0
       - id: v
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           [[ -n "$version" ]]
           build=true release=false stamp=
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+          if [[ "$RELEASE" == true && "$GITHUB_REF" != refs/heads/main && "$version" != *-* ]]; then
+            echo "::error::$version is a stable version, only main releases those."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/heads/main || "$RELEASE" == true ]]; then
             if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
               build=false
               echo "::notice::v$version is released already, nothing to do."

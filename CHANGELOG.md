@@ -22,6 +22,8 @@ the newest version at the top.
 - Clip timeline with a speed for each clip
 - Lossless cut of several clips at once
 - Copying, uploading and deleting clips on the Clips page
+- Moments marked during a recording, each with a clip around it
+- Automatic marks in Counter-Strike 2 and League of Legends
 - Recording status on Discord
 - Shortcuts on a game controller
 - Shortcuts on mouse buttons
@@ -54,6 +56,7 @@ the newest version at the top.
 - Less processor and memory use in the background
 
 **Fixed**
+- Recording on niri
 - Recordings lost when the encoder stopped
 - Sound lost while a game starts
 - Clips a second short
@@ -75,6 +78,8 @@ the newest version at the top.
 - Oś czasu z klipami, każdy z własną szybkością
 - Cięcie bezstratne kilku klipów naraz
 - Kopiowanie, wysyłanie i usuwanie klipów na stronie Klipy
+- Znaczniki momentów w trakcie nagrania, każdy z własnym klipem
+- Automatyczne znaczniki w Counter-Strike 2 i League of Legends
 - Nagrywanie widoczne na Discordzie
 - Skróty na kontrolerze do gier
 - Skróty na przyciskach myszy
@@ -88,6 +93,7 @@ the newest version at the top.
 - Zaznaczanie wielu przechwyceń w Historii jednym przeciągnięciem
 - Usuwanie przechwycenia z edytora
 - Kolor komunikatów i kropki powtórki błyskawicznej
+- Nowy wygląd komunikatów powtórki błyskawicznej, z dwoma dodatkowymi stylami
 
 **Ulepszone**
 - Prostsze ustawienia
@@ -106,6 +112,7 @@ the newest version at the top.
 - Mniejsze zużycie procesora i pamięci w tle
 
 **Naprawione**
+- Nagrywanie na niri
 - Nagrania tracone po awarii kodera
 - Dźwięk gubiony przy starcie gry
 - Klipy krótsze o sekundę

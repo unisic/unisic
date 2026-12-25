@@ -8,7 +8,7 @@
 
 One free app for Linux, Windows and macOS. No account, no telemetry.
 
-**[Try the beta](https://unisic.deandark.me/gpui/en.html)** · **[What's new](https://unisic.app/changelog/)** · **[Website](https://unisic.app)** · **[Discord](https://discord.gg/U2Eyw6xQBz)**
+**[Get the beta](https://github.com/unisic/unisic/releases)** · **[What's new](https://unisic.app/changelog/)** · **[Website](https://unisic.app)** · **[Discord](https://discord.gg/U2Eyw6xQBz)**
 
 <br />
 
@@ -17,7 +17,7 @@ One free app for Linux, Windows and macOS. No account, no telemetry.
 </div>
 
 > [!IMPORTANT]
-> **This is the beta of the new Unisic**, rewritten from scratch to be faster and lighter. It has no finished release yet, only test builds. We and about ten friends use it every day and fix what breaks. If you need something you can rely on today, get the [stable Unisic](https://github.com/unisic/unisic/releases/latest) for Linux and Windows.
+> **This is the beta of the new Unisic**, rewritten from scratch to be faster and lighter. It is a pre-release, not a finished version. We and about ten friends use it every day and fix what breaks. If you need something you can rely on today, get the [stable Unisic](https://github.com/unisic/unisic/releases/latest) for Linux and Windows.
 
 ## What you can do with it
 
@@ -53,15 +53,15 @@ Unisic speaks English, Polish, Spanish, Italian, French, Russian, German and Sim
 
 ## Try it
 
-Download the newest build for your system from the **[test builds page](https://unisic.deandark.me/gpui/en.html)**.
+Download the newest version marked **Pre-release** from **[GitHub releases](https://github.com/unisic/unisic/releases)**. Builds with the very latest changes, made between releases, are on the [test builds page](https://unisic.deandark.me/gpui/en.html).
 
 | System | What to do |
 | --- | --- |
 | **Windows 11** | Run the installer, or unpack the zip. Everything recording needs is included. The builds are not signed yet, so Windows may warn you: choose **More info**, then **Run anyway**. |
-| **Linux** | Download the AppImage, allow it to run (`chmod +x Unisic*.AppImage`) and open it. For now it needs a very recent system: Fedora 45, Arch or openSUSE Tumbleweed. Recording needs `ffmpeg` installed. |
+| **Linux** | Download the AppImage, allow it to run (`chmod +x Unisic*.AppImage`) and open it. It needs a system from 2024 or newer, such as Ubuntu 24.04, Fedora 40, Arch or openSUSE Tumbleweed. Recording needs `ffmpeg` installed. |
 | **macOS** (Apple silicon) | Unpack the zip and open Unisic. macOS blocks it the first time: go to **System Settings > Privacy & Security** and choose **Open Anyway**. Allow Screen Recording when asked, then start Unisic again. |
 
-Already using Unisic? The beta takes its place: when it starts, it closes the old Unisic, takes over its shortcuts and starts with your computer instead of it. Your settings and history stay. If the old one is recording, uploading or keeping an instant replay, the beta leaves it alone and asks you to close it yourself. The Windows installer does not wait: it closes the old Unisic right away, so finish a recording first.
+Already using Unisic? With the beta channel chosen in its update settings, the old version moves to this one by itself. The beta takes its place: when it starts, it closes the old Unisic, takes over its shortcuts and starts with your computer instead of it. Your settings and history stay. If the old one is recording, uploading or keeping an instant replay, the beta leaves it alone and asks you to close it yourself. The Windows installer does not wait: it closes the old Unisic right away, so finish a recording first.
 
 ## Shortcuts
 

@@ -1,0 +1,26 @@
+# Packit builds each stable GitHub release into the COPR project deandark/Unisic. It needs
+# the Packit GitHub App on unisic/unisic, and github.com/unisic/unisic in the project's
+# "Packit allowed forge projects".
+specfile_path: unisic.spec
+upstream_package_name: unisic
+downstream_package_name: unisic
+upstream_tag_template: "v{version}"
+
+actions:
+  # COPR has one channel and everyone on it gets what is built, so a pre-release (0.9.0-beta)
+  # stops here and its Packit check shows as failed.
+  get-current-version:
+    - bash -c 'v=$(sed -n "s/^version = \"\(.*\)\"$/\1/p" Cargo.toml | head -1); case $v in *-*) echo "$v is a pre-release" >&2; exit 1;; esac; echo "$v"'
+
+jobs:
+  - job: copr_build
+    trigger: release
+    owner: deandark
+    project: Unisic
+    # cargo downloads the crates during the build.
+    enable_net: true
+    targets:
+      - fedora-43-x86_64
+      - fedora-44-x86_64
+      - fedora-45-x86_64
+      - fedora-rawhide-x86_64

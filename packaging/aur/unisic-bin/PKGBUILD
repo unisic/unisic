@@ -1,0 +1,47 @@
+# Maintainer: Unisic maintainers <contact@unisic.app>
+#
+# The program out of the release's AppImage, not a rebuild.
+# packaging/aur/sync.sh sets pkgver and the checksum.
+
+pkgname=unisic-bin
+pkgver=0.9.0
+pkgrel=1
+pkgdesc='Screenshot tool and screen recorder with annotations, OCR and uploads, for Wayland and X11 (binary release)'
+arch=('x86_64')
+url='https://github.com/unisic/unisic'
+license=('GPL-3.0-or-later' 'CC-BY-4.0' 'Unicode-3.0' 'Apache-2.0')
+# Linked: freetype2, libpipewire, libxcb, libxkbcommon, libxkbcommon-x11, libgcc. The rest
+# leaves no trace in the binary: wayland, libglvnd, vulkan-icd-loader, tesseract and
+# onnxruntime are loaded at run time, the others are programs it calls (pipewire has pw-dump,
+# pipewire-audio pw-record and pw-play; fontconfig fc-match). Recording, OCR and uploads do not work without
+# them, so none is optional. 'onnxruntime' is what every variant of it provides.
+depends=('libgcc' 'glibc' 'freetype2' 'fontconfig' 'libpipewire' 'libxcb' 'libxkbcommon'
+         'libxkbcommon-x11' 'wayland' 'libglvnd' 'vulkan-icd-loader' 'pipewire' 'pipewire-audio'
+         'ffmpeg' 'wl-clipboard' 'curl' 'zip' 'xdg-desktop-portal' 'onnxruntime'
+         'tesseract-data-eng' 'tesseract-data-pol' 'tesseract-data-osd' 'tesseract' 'hicolor-icon-theme')
+# Several packages provide each of these and an AUR helper would pick one for the user.
+optdepends=('vulkan-driver: drawing on the graphics card through Vulkan instead of OpenGL'
+            'xdg-desktop-portal-kde: screenshots and recording on KDE Plasma'
+            'xdg-desktop-portal-gnome: screenshots and recording on GNOME'
+            'xdg-desktop-portal-gtk: file dialogs on other desktops')
+provides=("unisic=$pkgver")
+conflicts=('unisic')
+options=('!strip' '!debug')
+_image="unisic-gpui-$pkgver-x86_64.AppImage"
+source=("$url/releases/download/v$pkgver/$_image")
+sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+
+prepare() {
+    # makepkg links the download into $srcdir; the copy is what may be made executable.
+    install -m755 "$_image" image
+    ./image --appimage-extract 'usr/*' >/dev/null
+}
+
+package() {
+    cp -dR --no-preserve=ownership squashfs-root/usr "$pkgdir/usr"
+    # The AppImage's own icon name.
+    rm "$pkgdir/usr/share/icons/hicolor/scalable/apps/unisic-gpui.svg"
+    mv "$pkgdir"/usr/share/licenses/{unisic,unisic-bin}
+    # The app leaves updates to the AUR helper when it finds this.
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/unisic-gpui/install-channel" <<< 'aur'
+}

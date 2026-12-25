@@ -70,6 +70,7 @@ jobs:
       - run: cargo build --release --locked
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
+          UNISIC_BUILD_NUMBER: ${{ needs.check.outputs.stamp || github.run_number }}
       - run: packaging/linux/build-appimage.sh target/release/unisic-gpui "$VERSION" dist
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -90,6 +91,7 @@ jobs:
       - run: cargo build --release --locked
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
+          UNISIC_BUILD_NUMBER: ${{ needs.check.outputs.stamp || github.run_number }}
       - run: packaging/macos/build-app.sh target/release/unisic-gpui "$VERSION" dist
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -113,6 +115,7 @@ jobs:
       - run: cargo build --release --locked
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
+          UNISIC_BUILD_NUMBER: ${{ needs.check.outputs.stamp || github.run_number }}
       - run: packaging/windows/bundle.sh target/release/unisic-gpui.exe stage/bin
       - name: Zip and installer
         shell: pwsh
@@ -207,6 +210,15 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
           gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" \
             --title "Unisic $VERSION" --notes-file NOTES.md "${prerelease[@]}"
+
+  # Needs the secret AUR_SSH_KEY (packaging/aur/README.md).
+  aur:
+    needs: [check, release]
+    if: ${{ needs.check.outputs.release == 'true' && !contains(needs.check.outputs.version, '-') }}
+    uses: ./.github/workflows/aur.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+    secrets: inherit
 
   # The Store has one channel, so it gets stable versions only. Needs the secrets
   # MSSTORE_TENANT_ID, MSSTORE_CLIENT_ID, MSSTORE_CLIENT_SECRET (a Microsoft Entra app with the

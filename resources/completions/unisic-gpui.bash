@@ -29,4 +29,4 @@ _unisic_gpui()
         *) COMPREPLY=() ;;
     esac
 }
-complete -F _unisic_gpui unisic-gpui
+complete -F _unisic_gpui unisic-gpui unisic

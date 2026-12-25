@@ -88,17 +88,10 @@ for `--screen`, `--delay`, `--output` and `--format`. Exit codes of a one-shot c
 `--output` a capture flag hands the capture to the running instance, or starts one with
 the window open, as the original does.
 
-Shell completions and the man page are installed by hand (no package does it yet):
-
-```sh
-install -Dm644 resources/completions/unisic-gpui.bash ~/.local/share/bash-completion/completions/unisic-gpui
-install -Dm644 resources/completions/_unisic-gpui     ~/.local/share/zsh/site-functions/_unisic-gpui
-install -Dm644 resources/unisic-gpui.1               ~/.local/share/man/man1/unisic-gpui.1
-```
-
-For zsh, `~/.local/share/zsh/site-functions` must be on `fpath`. A system install uses
-`/usr/share/bash-completion/completions`, `/usr/share/zsh/site-functions` and
-`/usr/share/man/man1`, as the original's CMake install does.
+`packaging/linux/install-files.sh <binary> <root>` installs the program with its menu entry,
+icon, OCR models, man page and bash and zsh completions; every Linux package goes through it.
+It also adds the old names, so shortcuts and pinned launchers of the C++ version keep working:
+`unisic` as a link to `unisic-gpui`, and a hidden `app.unisic.Unisic.desktop`.
 
 ```sh
 unisic-gpui --record --fullscreen --output clip.mp4            # until Ctrl+C
@@ -145,11 +138,14 @@ original's, so its first start is a new user's. To see one again:
 `.github/workflows/release.yml` builds every package. A push to `rust` (other than docs) or a
 manual run keeps them as artifacts of the run, as test builds stamped with the commit's time. On `main` a `version` in `Cargo.toml` with no
 `v<version>` tag yet is released to GitHub, as a pre-release when it has a suffix such as
-`-beta`; `CHANGELOG.md` must have its notes. A stable version also goes to the Microsoft Store.
+`-beta`; `CHANGELOG.md` must have its notes. A stable version also goes to the
+Microsoft Store, the AUR and COPR; a pre-release does not, and its Packit check fails on purpose.
 
 | Package | Built by |
 | --- | --- |
 | AppImage, x86_64, glibc 2.39 or newer | `packaging/linux/build-appimage.sh`, on Ubuntu 24.04 |
+| AUR `unisic` (from source) and `unisic-bin` (from the AppImage) | `packaging/aur`, pushed by `.github/workflows/aur.yml` |
+| RPM for Fedora 43 and newer, in COPR `deandark/Unisic` | `unisic.spec`, built by Packit (`.packit.yaml`) |
 | Windows zip and installer, x64 | `packaging/windows/bundle.sh`, then `packaging/windows/unisic.nsi` |
 | Microsoft Store MSIX, x64, unsigned (the Store signs it) | `packaging/windows/pack-msix.ps1` |
 | `Unisic.app` as zip and dmg, Apple silicon, signed ad hoc | `packaging/macos/build-app.sh` |

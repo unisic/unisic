@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.unisic.Unisic</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later AND CC-BY-4.0 AND Unicode-3.0 AND Apache-2.0</project_license>
+  <name>Unisic</name>
+  <developer id="app.unisic">
+    <name>Unisic maintainers</name>
+  </developer>
+  <summary>Capture, annotate, record, share</summary>
+  <description>
+    <p>
+      Unisic covers the whole workflow after you press the hotkey: capture the full screen,
+      a region, a window or a scrolling page, draw on the selection before the shot is taken,
+      then send the result to the clipboard, to disk or to your own upload destination.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Editor with arrows, shapes, text, numbered steps, stickers, blur, pixelate, crop and background removal</li>
+      <li>Recording of a region, a window or the full screen as MP4 or WebM with sound, or as a GIF</li>
+      <li>Instant replay, which saves the last moments of the screen as a clip</li>
+      <li>Trim window with a timeline: cut, reorder, speed up or slow down each clip</li>
+      <li>Text recognition and QR codes, both on your own computer</li>
+      <li>History of every capture, searchable, ready to edit or upload again</li>
+    </ul>
+    <p>Works on Wayland and X11. No telemetry, no account.</p>
+  </description>
+  <launchable type="desktop-id">app.unisic.UnisicGpui.desktop</launchable>
+  <categories>
+    <category>Graphics</category>
+    <category>Utility</category>
+  </categories>
+  <url type="homepage">https://unisic.app</url>
+  <url type="bugtracker">https://github.com/unisic/unisic/issues</url>
+  <url type="vcs-browser">https://github.com/unisic/unisic</url>
+  <url type="donation">https://ko-fi.com/unisic</url>
+  <content_rating type="oars-1.1" />
+  <branding>
+    <color type="primary" scheme_preference="light">#C8ACD6</color>
+    <color type="primary" scheme_preference="dark">#17153B</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/unisic/unisic/main/docs/screenshots/region.webp</image>
+      <caption>Draw on the selection before the shot is taken</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/unisic/unisic/main/docs/screenshots/editor.webp</image>
+      <caption>Mark up a capture and hide what others should not see</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/unisic/unisic/main/docs/screenshots/trim.webp</image>
+      <caption>Cut a recording into clips on a timeline</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/unisic/unisic/main/docs/screenshots/capture.webp</image>
+      <caption>Pick what to capture and what happens after the shot</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/unisic/unisic/main/docs/screenshots/record.webp</image>
+      <caption>Record the screen, a region or a window</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/unisic/unisic/main/docs/screenshots/history.webp</image>
+      <caption>Every capture in one place</caption>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <binary>unisic-gpui</binary>
+    <binary>unisic</binary>
+  </provides>
+</component>

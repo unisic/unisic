@@ -1,4 +1,4 @@
-#compdef unisic-gpui
+#compdef unisic-gpui unisic
 # zsh completion for unisic-gpui, after unisic/resources/completions/_unisic. The
 # options, and which of them take a value, are read from `unisic-gpui --help`, which
 # the binary answers before anything starts, so this file never lists them and can

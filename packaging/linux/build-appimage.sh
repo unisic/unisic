@@ -37,13 +37,10 @@ chmod +x "$CACHE/appimagetool-1.9.1"
 APP=$(mktemp -d)
 trap 'rm -rf "$APP"' EXIT
 chmod 755 "$APP"
-ICONS=$APP/usr/share/icons/hicolor/scalable/apps
-mkdir -p "$APP/usr/bin" "$APP/usr/share/unisic" "$ICONS"
-cp "$BIN" "$APP/usr/bin/unisic-gpui"
-cp -R "$ROOT/crates/unisic-ocr/models" "$APP/usr/share/unisic/models"
+"$ROOT/packaging/linux/install-files.sh" "$BIN" "$APP"
 # Desktop integration (libappimage) takes the icon from .DirIcon or the icon theme and
 # refuses to register an image that has neither.
-for icon in "$APP/unisic-gpui.svg" "$ICONS/unisic-gpui.svg" "$APP/.DirIcon"; do
+for icon in "$APP/unisic-gpui.svg" "$APP/usr/share/icons/hicolor/scalable/apps/unisic-gpui.svg" "$APP/.DirIcon"; do
     cp "$ROOT/assets/unisic.svg" "$icon"
 done
 cat > "$APP/unisic-gpui.desktop" <<'EOF'

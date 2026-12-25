@@ -1,0 +1,124 @@
+name: AUR publish
+
+# Points both AUR recipes (`unisic` from source, `unisic-bin` from the AppImage) at a
+# published release and pushes them. release.yml calls this once the release exists, since
+# sync.sh downloads its files to hash them. Run it by hand to try a failed push again:
+# release.yml skips a version that already has its tag.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version to publish, without the leading v (e.g. 0.9.0)"
+        type: string
+        required: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  aur:
+    name: AUR
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Install tooling
+        run: |
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed git openssh namcap pacman-contrib
+
+      - uses: actions/checkout@v4
+
+      # makepkg refuses to run as root, and the container is root. Everything
+      # below therefore runs as `builder`, which needs passwordless sudo for
+      # makepkg -s to install build dependencies.
+      - name: Create the build user
+        run: |
+          useradd -m builder
+          printf 'builder ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: Configure SSH for the AUR
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          if [[ -z "$AUR_SSH_KEY" ]]; then
+            echo "::error::AUR_SSH_KEY secret is not configured (see packaging/aur/README.md)"
+            exit 1
+          fi
+          install -d -m 700 -o builder -g builder /home/builder/.ssh
+          # base64, because this job runs in a container: the runner hands the
+          # step's environment to the container through a KEY=value file, where
+          # a value spanning lines stops at the first newline. A PEM key pasted
+          # in raw arrives as its BEGIN line and nothing else. A raw one is
+          # still accepted so an existing secret keeps working.
+          if [[ "$AUR_SSH_KEY" == *"PRIVATE KEY"* ]]; then
+            printf '%s\n' "$AUR_SSH_KEY" > /home/builder/.ssh/aur
+          elif ! printf '%s' "$AUR_SSH_KEY" | base64 -d > /home/builder/.ssh/aur 2>/dev/null; then
+            # base64's own "invalid input" names neither the secret nor what is
+            # wrong with it, and it fires before the check below ever runs. The
+            # shape, the length and a hash prefix say enough without printing a
+            # byte of the value.
+            echo "secret ${#AUR_SSH_KEY} bytes, sha256 $(printf '%s' "$AUR_SSH_KEY" | sha256sum | cut -c1-16)"
+            case "$AUR_SSH_KEY" in
+              ssh-*|ecdsa-*)
+                echo "::error::AUR_SSH_KEY holds a PUBLIC key. The secret needs the private half - the file without .pub: base64 -w0 < ~/.ssh/aur | gh secret set AUR_SSH_KEY" ;;
+              *)
+                echo "::error::AUR_SSH_KEY is neither a PEM private key nor base64. Set it to one unbroken line: base64 -w0 < ~/.ssh/aur | gh secret set AUR_SSH_KEY" ;;
+            esac
+            exit 1
+          fi
+          # Before the check below, not with the rest at the end: ssh refuses a
+          # key file the world can read, and would report that as the format
+          # being wrong.
+          chmod 600 /home/builder/.ssh/aur
+          # A key ssh cannot parse fails five minutes later as a plain
+          # "Permission denied (publickey)", which reads as a wrong account
+          # rather than a wrong file. The public half - the one the AUR account
+          # page shows - lands here every time somebody copies from the website.
+          if ! ssh-keygen -y -f /home/builder/.ssh/aur >/dev/null 2>&1; then
+            # Lengths and a hash prefix, never the bytes: enough to tell a
+            # truncated secret from a wrong one without printing either.
+            echo "secret ${#AUR_SSH_KEY} bytes, key file $(wc -c < /home/builder/.ssh/aur) bytes, sha256 $(sha256sum < /home/builder/.ssh/aur | cut -c1-16)"
+            ssh-keygen -y -f /home/builder/.ssh/aur || true
+            echo "::error::AUR_SSH_KEY is not a usable OpenSSH private key. The AUR account page shows the PUBLIC half; the secret needs the private one (the file without .pub)."
+            exit 1
+          fi
+          # The host key is PINNED rather than ssh-keyscan'd: a keyscan trusts
+          # whatever answers on the day, which is exactly the thing a known
+          # hosts file exists to prevent.
+          cat > /home/builder/.ssh/known_hosts <<'EOF'
+          aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN
+          EOF
+          cat > /home/builder/.ssh/config <<'EOF'
+          Host aur.archlinux.org
+              User aur
+              IdentityFile ~/.ssh/aur
+              IdentitiesOnly yes
+          EOF
+          chown -R builder:builder /home/builder/.ssh
+          chmod 600 /home/builder/.ssh/aur /home/builder/.ssh/config
+          chmod 644 /home/builder/.ssh/known_hosts
+
+      - name: Publish to the AUR
+        run: |
+          # The AUR has one channel, the stable one.
+          if [[ "$VERSION" == *-* ]]; then
+            echo "::notice::${VERSION} is a pre-release, the AUR stays on the last stable version"
+            exit 0
+          fi
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          runuser -u builder -- bash -lc "
+            set -e
+            git config --global user.name 'Unisic release bot'
+            git config --global user.email 'noreply@github.com'
+            cd '$GITHUB_WORKSPACE/packaging/aur'
+            bash ./sync.sh --version '$VERSION' --check bin --push
+          "

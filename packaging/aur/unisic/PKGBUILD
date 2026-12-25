@@ -1,0 +1,52 @@
+# Maintainer: Unisic maintainers <contact@unisic.app>
+#
+# Built from the source of the tagged release.
+# packaging/aur/sync.sh sets pkgver and the checksum.
+
+pkgname=unisic
+pkgver=0.9.0
+pkgrel=1
+pkgdesc='Screenshot tool and screen recorder with annotations, OCR and uploads, for Wayland and X11'
+arch=('x86_64')
+url='https://github.com/unisic/unisic'
+license=('GPL-3.0-or-later' 'CC-BY-4.0' 'Unicode-3.0' 'Apache-2.0')
+# Linked: freetype2, libpipewire, libxcb, libxkbcommon, libxkbcommon-x11, libgcc. The rest
+# leaves no trace in the binary: wayland, libglvnd, vulkan-icd-loader, tesseract and
+# onnxruntime are loaded at run time, the others are programs it calls (pipewire has pw-dump,
+# pipewire-audio pw-record and pw-play; fontconfig fc-match). Recording, OCR and uploads do not work without
+# them, so none is optional. 'onnxruntime' is what every variant of it provides.
+depends=('libgcc' 'glibc' 'freetype2' 'fontconfig' 'libpipewire' 'libxcb' 'libxkbcommon'
+         'libxkbcommon-x11' 'wayland' 'libglvnd' 'vulkan-icd-loader' 'pipewire' 'pipewire-audio'
+         'ffmpeg' 'wl-clipboard' 'curl' 'zip' 'xdg-desktop-portal' 'onnxruntime'
+         'tesseract-data-eng' 'tesseract-data-pol' 'tesseract-data-osd' 'tesseract' 'hicolor-icon-theme')
+makedepends=('cargo' 'clang' 'pkgconf')
+# Several packages provide each of these and an AUR helper would pick one for the user.
+optdepends=('vulkan-driver: drawing on the graphics card through Vulkan instead of OpenGL'
+            'xdg-desktop-portal-kde: screenshots and recording on KDE Plasma'
+            'xdg-desktop-portal-gnome: screenshots and recording on GNOME'
+            'xdg-desktop-portal-gtk: file dialogs on other desktops')
+provides=("unisic=$pkgver")
+conflicts=('unisic-bin')
+# The C code in the crates does not link with makepkg's -flto.
+options=('!lto' '!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    # Shown in Settings; without it the app calls itself a dev build.
+    export UNISIC_BUILD_NUMBER="$pkgver-$pkgrel" CARGO_TARGET_DIR=target
+    cargo build --release --frozen
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    packaging/linux/install-files.sh target/release/unisic-gpui "$pkgdir"
+    # The app leaves updates to the AUR helper when it finds this.
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/unisic-gpui/install-channel" <<< 'aur'
+}

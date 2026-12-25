@@ -36,11 +36,11 @@ pub struct OcrWord {
 const DET_MODEL: &str = "PP-OCRv6_det_tiny.onnx";
 const REC_MODEL: &str = "PP-OCRv6_rec_tiny.onnx";
 
-// Found from the binary, as an AppImage or tarball sets no variable; UNISIC_GPUI_MODELS overrides
+// Found from the binary, as an AppImage or tarball sets no variable; UNISIC_MODELS overrides
 // it, and a debug build falls back to the crate's own copy so `cargo run` and the tests work.
 fn model(file: &str) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = std::env::var_os("UNISIC_GPUI_MODELS").filter(|d| !d.is_empty()) {
+    if let Some(dir) = std::env::var_os("UNISIC_MODELS").filter(|d| !d.is_empty()) {
         dirs.push(dir.into());
     }
     if let Some(bin) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
@@ -241,7 +241,7 @@ fn run(image: &RgbaImage, options: &Options, boxes: bool) -> Result<(String, Vec
     let _ = (options, boxes);
     #[cfg(target_os = "macos")]
     return vision::recognize(image).map_err(|why| {
-        eprintln!("unisic-gpui: OCR: Vision: {why}");
+        eprintln!("unisic: OCR: Vision: {why}");
         engine_failed("Vision", &why)
     });
     #[allow(unreachable_code)]
@@ -254,7 +254,7 @@ fn run(image: &RgbaImage, options: &Options, boxes: bool) -> Result<(String, Vec
         match setup().and_then(|(env, det, rec)| paddle::recognize(env, &det, &rec, image, threads)) {
             Ok(read) => return Ok(read),
             Err(why) => {
-                eprintln!("unisic-gpui: OCR: PaddleOCR cannot run ({why}), using Tesseract");
+                eprintln!("unisic: OCR: PaddleOCR cannot run ({why}), using Tesseract");
                 failed = Some(engine_failed("PaddleOCR", &why));
             }
         }
@@ -348,7 +348,7 @@ mod tests {
     #[cfg(debug_assertions)]
     #[test]
     fn model_ships_with_the_crate() {
-        if std::env::var_os("UNISIC_GPUI_MODELS").is_some() {
+        if std::env::var_os("UNISIC_MODELS").is_some() {
             return;
         }
         assert!(model(DET_MODEL).is_some());

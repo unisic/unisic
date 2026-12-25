@@ -330,7 +330,7 @@ fn begin(auto: bool, cx: &mut App) {
                     };
                     tries += 1;
                     if !auto || pids.is_empty() || tries > 10 {
-                        eprintln!("unisic-gpui: instant replay: no window to record: {e}");
+                        eprintln!("unisic: instant replay: no window to record: {e}");
                         cx.update(|cx| show_error(tr("No window to record: instant replay did not start"), cx));
                         return Err(String::new());
                     }
@@ -442,13 +442,13 @@ fn begin(auto: bool, cx: &mut App) {
         match ended {
             // The session a ring kept, written out when it stopped.
             Ok(Some(session)) => {
-                eprintln!("unisic-gpui: session saved {}", session.path.display());
+                eprintln!("unisic: session saved {}", session.path.display());
                 session::finished(session.path, "video", "session", 0., cx).await;
             }
             Ok(None) => {}
             Err(e) if e == "cancelled" => {}
             Err(e) => {
-                eprintln!("unisic-gpui: instant replay: {e}");
+                eprintln!("unisic: instant replay: {e}");
                 cx.update(|cx| show_error(arg(tr("Instant replay failed: %1"), &[&e]), cx));
             }
         }
@@ -527,7 +527,7 @@ pub(crate) fn save_last(seconds: u32, cx: &mut App) {
             });
             match saved {
                 Ok(path) => {
-                    eprintln!("unisic-gpui: clip saved {}", path.display());
+                    eprintln!("unisic: clip saved {}", path.display());
                     cx.spawn(async move |cx| session::finished(path, "video", "replay", 0., cx).await).detach();
                 }
                 Err(e) => {
@@ -540,11 +540,11 @@ pub(crate) fn save_last(seconds: u32, cx: &mut App) {
     .detach();
 }
 
-/// UNISIC_GPUI_REPLAY="x,y,w,h[:start[,save@<s>][,stop@<s>][,<setting>=<value>@<s>]]": the
+/// UNISIC_REPLAY="x,y,w,h[:start[,save@<s>][,stop@<s>][,<setting>=<value>@<s>]]": the
 /// ring records that rectangle of the first screen, not all of it, and the steps run by
 /// themselves; a setting step changes it as its control would.
 fn dev_spec() -> Option<(Option<[i32; 4]>, String)> {
-    let spec = std::env::var("UNISIC_GPUI_REPLAY").ok()?;
+    let spec = std::env::var("UNISIC_REPLAY").ok()?;
     let (area, steps) = spec.split_once(':').unwrap_or((&spec, ""));
     let numbers: Vec<i32> = area.split(',').filter_map(|n| n.trim().parse().ok()).collect();
     Some((<[i32; 4]>::try_from(numbers).ok(), steps.to_string()))
@@ -568,7 +568,7 @@ pub fn dev(cx: &mut App) {
                 "stop" => stop(cx),
                 other => match other.split_once('=') {
                     Some((setting, value)) => _ = settings::update(cx, |s| s.set(setting, value.into())),
-                    None => eprintln!("UNISIC_GPUI_REPLAY: no step {other:?}"),
+                    None => eprintln!("UNISIC_REPLAY: no step {other:?}"),
                 },
             });
         }

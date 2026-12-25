@@ -157,8 +157,8 @@ fn settings_cli_exports_and_imports_the_servers_too() {
     let dir = scratch("cli");
     // Only this test reads the settings and the servers from the default folders.
     unsafe {
-        std::env::set_var("UNISIC_GPUI_CONFIG", dir.join("config"));
-        std::env::set_var("UNISIC_GPUI_DATA", dir.join("data"));
+        std::env::set_var("UNISIC_CONFIG", dir.join("config"));
+        std::env::set_var("UNISIC_DATA", dir.join("data"));
     }
     let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(settings_cli(&args(&["unisic", "--version"])), None);

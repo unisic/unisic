@@ -737,10 +737,10 @@ fn cli_upload(file: &Path) -> i32 {
     match unisic_upload::upload_file(file, &unisic_upload::Job::default()) {
         Ok(links) => {
             if !links.note.is_empty() {
-                eprintln!("unisic-gpui: {}", links.note);
+                eprintln!("unisic: {}", links.note);
             }
             if links.url.is_empty() {
-                eprintln!("unisic-gpui: uploaded to {}, which gives no link", links.server);
+                eprintln!("unisic: uploaded to {}, which gives no link", links.server);
             } else {
                 println!("{}", links.link());
                 // A file that is in the history gets its link there: the server's own,
@@ -748,13 +748,13 @@ fn cli_upload(file: &Path) -> i32 {
                 let stored = unisic_history::Store::default_location()
                     .and_then(|store| store.set_links(file, &links.url, &links.delete_url));
                 if let Err(e) = stored {
-                    eprintln!("unisic-gpui: capture history: {e}");
+                    eprintln!("unisic: capture history: {e}");
                 }
             }
             0
         }
         Err(e) => {
-            eprintln!("unisic-gpui: upload failed: {e}");
+            eprintln!("unisic: upload failed: {e}");
             1
         }
     }
@@ -788,7 +788,7 @@ fn install_desktop_file() {
     match unisic_capture::ensure_desktop_file(&unisic_update::stage::launcher(), unisic_shell::replace::wanted()) {
         Ok(Some(path)) => eprintln!("installed {}", path.display()),
         Ok(None) => {}
-        Err(e) => eprintln!("unisic-gpui: desktop file: {e}"),
+        Err(e) => eprintln!("unisic: desktop file: {e}"),
     }
 }
 
@@ -1140,7 +1140,7 @@ fn run_action(action: Action, cx: &mut App) {
                 .filter(|w| w.update(cx, |_, window, cx| page_capture::step_aside(window, hide, false, tray, cx)).unwrap_or(false));
             page_record::run(action, owner, cx)
         }
-        other => eprintln!("unisic-gpui: {} is not ported yet", other.id()),
+        other => eprintln!("unisic: {} is not ported yet", other.id()),
     }
 }
 
@@ -1235,11 +1235,11 @@ fn main() {
         // instance takes those over, see below.
         cli::Cli::Launch(command) => command,
     };
-    // UNISIC_GPUI_SCROLL_PAGE: only the self-scrolling test page, see page_capture::scroll::page.
-    if let Ok(spec) = std::env::var("UNISIC_GPUI_SCROLL_PAGE") {
+    // UNISIC_SCROLL_PAGE: only the self-scrolling test page, see page_capture::scroll::page.
+    if let Ok(spec) = std::env::var("UNISIC_SCROLL_PAGE") {
         application().with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
             if let Err(e) = page_capture::scroll::page::open(&spec, cx) {
-                eprintln!("UNISIC_GPUI_SCROLL_PAGE: {e}");
+                eprintln!("UNISIC_SCROLL_PAGE: {e}");
                 cx.quit();
             }
         });
@@ -1255,7 +1255,7 @@ fn main() {
         });
         return;
     }
-    // UNISIC_GPUI_EDITOR: only an editor window, see page_edit::editor::dev.
+    // UNISIC_EDITOR: only an editor window, see page_edit::editor::dev.
     if let Ok(spec) = std::env::var(page_edit::editor::dev::DEV_EDITOR) {
         application().with_assets(Assets).with_quit_mode(QuitMode::Explicit).run(move |cx: &mut App| {
             unisic_kit::settings::init(cx);
@@ -1283,7 +1283,7 @@ fn main() {
     std::thread::spawn(|| {
         install_desktop_file();
         if let Err(e) = unisic_capture::keep_window_place("Unisic") {
-            eprintln!("unisic-gpui: window place: {e}");
+            eprintln!("unisic: window place: {e}");
         }
     });
     // KeyBinding::new parses without the host OS, so `secondary-` is rejected there.
@@ -1304,7 +1304,7 @@ fn main() {
             match cli::parse(&[url]) {
                 Ok(cli::Cli::Launch(Command::Theme(id))) => unisic_shell::send(unisic_shell::Event::Theme(id)),
                 Ok(_) => {}
-                Err(e) => eprintln!("unisic-gpui: {e}"),
+                Err(e) => eprintln!("unisic: {e}"),
             }
         }
     });
@@ -1369,13 +1369,13 @@ fn main() {
             }
         })
         .detach();
-        // UNISIC_GPUI_PAGE=capture|record|..|settings picks the first page.
-        let start = std::env::var("UNISIC_GPUI_PAGE").map_or(Page::Capture, |name| {
+        // UNISIC_PAGE=capture|record|..|settings picks the first page.
+        let start = std::env::var("UNISIC_PAGE").map_or(Page::Capture, |name| {
             Page::ALL
                 .into_iter()
                 .find(|p| p.label().eq_ignore_ascii_case(&name))
                 .unwrap_or_else(|| {
-                    eprintln!("UNISIC_GPUI_PAGE: no page {name:?}, opening Capture");
+                    eprintln!("UNISIC_PAGE: no page {name:?}, opening Capture");
                     Page::Capture
                 })
         });

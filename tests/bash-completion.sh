@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs resources/completions/unisic-gpui.bash against the real `unisic-gpui --help`,
+# Runs resources/completions/unisic.bash against the real `unisic --help`,
 # after unisic/tests/bash-completion.sh. tests/cli.rs runs it.
-# Usage: bash-completion.sh <unisic-gpui binary> <unisic-gpui.bash>
+# Usage: bash-completion.sh <unisic binary> <unisic.bash>
 set -u
 binary=$1
 source "$2"
@@ -15,14 +15,14 @@ check()
 {
     local expected=$1
     shift
-    COMP_WORDS=(unisic-gpui "$@")
+    COMP_WORDS=(unisic "$@")
     COMP_CWORD=$#
     COMPREPLY=()
     compopt_args=
-    _unisic_gpui "$binary"
+    _unisic "$binary"
     local got="${COMPREPLY[*]-}"
     if [[ $got != "$expected" ]]; then
-        printf 'FAIL: unisic-gpui %s\n  expected: %s\n  got:      %s\n' "$*" "$expected" "$got"
+        printf 'FAIL: unisic %s\n  expected: %s\n  got:      %s\n' "$*" "$expected" "$got"
         fails=$((fails + 1))
     fi
 }
@@ -35,7 +35,7 @@ check_compopt()
     shift
     check '' "$@"
     if [[ $compopt_args != "$want" ]]; then
-        printf 'FAIL: unisic-gpui %s\n  expected compopt: %s\n  got:              %s\n' "$*" "$want" "$compopt_args"
+        printf 'FAIL: unisic %s\n  expected compopt: %s\n  got:              %s\n' "$*" "$want" "$compopt_args"
         fails=$((fails + 1))
     fi
 }

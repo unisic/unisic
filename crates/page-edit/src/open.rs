@@ -343,21 +343,21 @@ pub fn drop_overlay(cx: &mut App) -> Option<impl IntoElement + use<>> {
     )
 }
 
-/// Dev switches for the router with no pointer: UNISIC_GPUI_DROP="<path>:<path>" is a
+/// Dev switches for the router with no pointer: UNISIC_DROP="<path>:<path>" is a
 /// drop of those files on the main window (an entry that is not an absolute path counts
-/// as a remote url), UNISIC_GPUI_DRAG="<path>:<path>" holds them over it without
-/// dropping (empty for a drag whose files are not known yet), UNISIC_GPUI_PASTE=1 is a
+/// as a remote url), UNISIC_DRAG="<path>:<path>" holds them over it without
+/// dropping (empty for a drag whose files are not known yet), UNISIC_PASTE=1 is a
 /// Ctrl+V.
 pub fn dev(cx: &mut App) {
-    if let Some(paths) = std::env::var_os("UNISIC_GPUI_DRAG") {
+    if let Some(paths) = std::env::var_os("UNISIC_DRAG") {
         let verdict = Some(verdict(&std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
         cx.set_global(DragOver { verdict, pinned: true });
     }
-    if let Some(paths) = std::env::var_os("UNISIC_GPUI_DROP") {
+    if let Some(paths) = std::env::var_os("UNISIC_DROP") {
         let (local, remote): (Vec<_>, Vec<_>) = std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()).partition(|p| p.is_absolute());
         open_dropped(&local, !remote.is_empty(), cx);
     }
-    if std::env::var_os("UNISIC_GPUI_PASTE").is_some() {
+    if std::env::var_os("UNISIC_PASTE").is_some() {
         paste(cx);
     }
 }

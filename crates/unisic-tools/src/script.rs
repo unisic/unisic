@@ -1,4 +1,4 @@
-//! The scripted drawing behind UNISIC_GPUI_REGION_DRAW and UNISIC_GPUI_EDITOR_DRAW: entries
+//! The scripted drawing behind UNISIC_REGION_DRAW and UNISIC_EDITOR_DRAW: entries
 //! split by semicolons, each a tool id, optional words and points. The overlay and the
 //! editor each document their own switch.
 

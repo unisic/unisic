@@ -1,4 +1,4 @@
-; Per-user Windows installer for the folder the release zip holds (unisic-gpui.exe,
+; Per-user Windows installer for the folder the release zip holds (unisic.exe,
 ; ffmpeg.exe and ffprobe.exe from ffmpeg.sh, onnxruntime.dll and the Visual C++ runtime
 ; DLLs it links, share\unisic\models).
 ; Built with NSIS 3 on any OS:
@@ -26,15 +26,18 @@
   !define OUTDIR "."
 !endif
 
-!define EXE "unisic-gpui.exe"
+!define EXE "unisic.exe"
 ; The Run value Unisic writes for "Start at login" (unisic_capture::DESKTOP_ID).
-!define APP_ID "app.unisic.UnisicGpui"
+!define APP_ID "app.unisic.Unisic"
 ; The unisic:// link scheme, per user.
 !define URL_KEY "Software\Classes\unisic"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
-; The original's Inno Setup entry (packaging/windows/unisic.iss in the Qt tree) and Run value.
+; The original's Inno Setup entry (packaging/windows/unisic.iss in the Qt tree).
 !define QT_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\{E5B31D14-31A5-4639-800D-2E19950EFEC3}_is1"
-!define QT_APP_ID "app.unisic.Unisic"
+; The builds up to 0.9.0-beta, which had names of their own.
+!define BETA_EXE "unisic-gpui.exe"
+!define BETA_ID "app.unisic.UnisicGpui"
+!define BETA_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${BETA_ID}"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define APPROVED_KEY "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 
@@ -47,7 +50,7 @@ RequestExecutionLevel user
 ManifestDPIAware true
 
 Name "Unisic"
-OutFile "${OUTDIR}\unisic-${VERSION}-windows-x64-setup.exe"
+OutFile "${OUTDIR}\Unisic-${VERSION}-windows-x64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Unisic"
 
 VIProductVersion "${VERSION_NUMERIC}"
@@ -81,7 +84,7 @@ VIAddVersionKey /LANG=0 "ProductVersion" "${VERSION}"
 !macro CloseUnisic
   nsExec::Exec 'taskkill /IM "${EXE}" /T /F'
   Pop $0
-  nsExec::Exec 'taskkill /IM "unisic.exe" /T /F'
+  nsExec::Exec 'taskkill /IM "${BETA_EXE}" /T /F'
   Pop $0
   Sleep 500
 !macroend
@@ -92,8 +95,11 @@ Function .onInit
     Abort
   ${EndIf}
   !insertmacro MUI_LANGDLL_DISPLAY
-  ; Over the original: its folder, where the user may have moved it.
+  ; Over the original or the beta: its folder, where the user may have moved it.
   ReadRegStr $0 HKCU "${QT_UNINSTALL_KEY}" "InstallLocation"
+  ${If} $0 == ""
+    ReadRegStr $0 HKCU "${BETA_UNINSTALL_KEY}" "InstallLocation"
+  ${EndIf}
   ${If} $0 != ""
   ${AndIfNot} ${FileExists} "$INSTDIR\${EXE}"
     StrCpy $INSTDIR $0
@@ -101,8 +107,9 @@ Function .onInit
 FunctionEnd
 
 ; The original's files go: Qt's bin\, its Inno uninstaller and the entries that
-; point at them. Its settings and history stay where they are, for the copy on
-; the first start. Its login item becomes this app's.
+; point at them. Its settings and history stay where they are. Its login item has
+; this app's name and starts this app from now on, unless it is switched off.
+; The beta's login item is left to the first start (autostart::adopt_beta).
 Function ReplaceOriginal
   ; The user may have picked another folder for this app than the original's.
   ReadRegStr $1 HKCU "${QT_UNINSTALL_KEY}" "InstallLocation"
@@ -125,12 +132,13 @@ Function ReplaceOriginal
     Delete "$INSTDIR\unins*.msg"
   ${EndIf}
   DeleteRegKey HKCU "${QT_UNINSTALL_KEY}"
-  ReadRegStr $0 HKCU "${RUN_KEY}" "${QT_APP_ID}"
+  ReadRegStr $0 HKCU "${RUN_KEY}" "${APP_ID}"
   ${If} $0 != ""
     WriteRegStr HKCU "${RUN_KEY}" "${APP_ID}" '"$INSTDIR\${EXE}" --tray-only'
   ${EndIf}
-  DeleteRegValue HKCU "${RUN_KEY}" "${QT_APP_ID}"
-  DeleteRegValue HKCU "${APPROVED_KEY}" "${QT_APP_ID}"
+  Delete "$INSTDIR\${BETA_EXE}"
+  DeleteRegKey HKCU "${BETA_UNINSTALL_KEY}"
+  RMDir /r "$LOCALAPPDATA\Unisic\unisic\updates-gpui"
   ; Its desktop shortcut, if the user had one, now starts this app.
   ${If} ${FileExists} "$DESKTOP\Unisic.lnk"
     CreateShortcut "$DESKTOP\Unisic.lnk" "$INSTDIR\${EXE}"
@@ -211,10 +219,12 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Unisic.lnk"
   Delete "$DESKTOP\Unisic.lnk"
   ; The builds the app downloaded for itself; settings, history and logs stay.
-  RMDir /r "$LOCALAPPDATA\Unisic\unisic\updates-gpui"
+  RMDir /r "$LOCALAPPDATA\Unisic\unisic\updates"
   ; Windows would try to start the deleted exe at every login.
   DeleteRegValue HKCU "${RUN_KEY}" "${APP_ID}"
   DeleteRegValue HKCU "${APPROVED_KEY}" "${APP_ID}"
+  DeleteRegValue HKCU "${RUN_KEY}" "${BETA_ID}"
+  DeleteRegValue HKCU "${APPROVED_KEY}" "${BETA_ID}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${URL_KEY}"
 SectionEnd

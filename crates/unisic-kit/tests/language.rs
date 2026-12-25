@@ -9,8 +9,8 @@ fn a_change_of_the_setting_changes_the_language_at_once(cx: &mut gpui::TestAppCo
     let _ = std::fs::remove_dir_all(&dir);
     // Safe: the only test of this binary, nothing else reads the environment yet.
     unsafe {
-        std::env::set_var("UNISIC_GPUI_CONFIG", &dir);
-        std::env::set_var("UNISIC_GPUI_SET", "uiLanguage=pl");
+        std::env::set_var("UNISIC_CONFIG", &dir);
+        std::env::set_var("UNISIC_SET", "uiLanguage=pl");
     }
     cx.update(settings::init);
     let polish = translation_in("pl", "", "", "Quit").expect("the Polish catalogue has Quit");

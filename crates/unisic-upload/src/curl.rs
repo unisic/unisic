@@ -357,10 +357,10 @@ pub(crate) struct Output {
     pub stderr: String,
 }
 
-/// UNISIC_GPUI_UPLOAD_LOCAL=1 (and every test of this crate): refuse any address that
+/// UNISIC_UPLOAD_LOCAL=1 (and every test of this crate): refuse any address that
 /// is not this machine's loopback, so a dev run can never put a file on a real host.
 fn local_only() -> bool {
-    cfg!(test) || std::env::var_os("UNISIC_GPUI_UPLOAD_LOCAL").is_some()
+    cfg!(test) || std::env::var_os("UNISIC_UPLOAD_LOCAL").is_some()
 }
 
 /// Runs curl to its end, or kills it: on `job.cancel()`, and at `ceiling`.
@@ -373,7 +373,7 @@ pub(crate) fn run(
     ceiling: Duration,
 ) -> Result<Output, String> {
     if local_only() && !is_loopback(&host_of(target)) {
-        return Err("Refused: only local addresses are allowed in this run (UNISIC_GPUI_UPLOAD_LOCAL)".into());
+        return Err("Refused: only local addresses are allowed in this run (UNISIC_UPLOAD_LOCAL)".into());
     }
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());

@@ -260,7 +260,7 @@ pub fn run(run: Run, cx: &mut App) {
             .detach();
         }
         Run::CrashReport => {
-            let path = std::env::temp_dir().join(format!("unisic-gpui-crash-{}.txt", std::process::id()));
+            let path = std::env::temp_dir().join(format!("unisic-crash-{}.txt", std::process::id()));
             let text = unisic_log::synthetic_crash_report(&path);
             if text.is_ok() {
                 cx.reveal_path(&path);
@@ -325,13 +325,13 @@ fn install_channel(cx: &App, _: &Settings) -> String {
     cx.try_global::<Updater>().map_or_else(|| unisic_update::stage::Install::detect().channel_check(), |up| up.install.channel_check())
 }
 
-/// UNISIC_GPUI_DEV_BUTTON=<a button's label> presses it a second after the start, for a
+/// UNISIC_DEV_BUTTON=<a button's label> presses it a second after the start, for a
 /// run with nobody at the pointer.
 pub fn press_from_env(cx: &mut App) {
-    let Some(&(_, pressed)) = std::env::var("UNISIC_GPUI_DEV_BUTTON").ok().and_then(|label| ACTIONS.iter().find(|a| a.0 == label)) else { return };
+    let Some(&(_, pressed)) = std::env::var("UNISIC_DEV_BUTTON").ok().and_then(|label| ACTIONS.iter().find(|a| a.0 == label)) else { return };
     cx.spawn(async move |cx| {
         cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
-        cx.update(|cx| if enabled(pressed, cx) { run(pressed, cx) } else { unisic_log::warn("[dev] UNISIC_GPUI_DEV_BUTTON: the button is disabled") });
+        cx.update(|cx| if enabled(pressed, cx) { run(pressed, cx) } else { unisic_log::warn("[dev] UNISIC_DEV_BUTTON: the button is disabled") });
     })
     .detach();
 }
@@ -586,7 +586,7 @@ fn filename(_: &App, s: &Settings) -> String {
 
 fn identity(cx: &App, s: &Settings) -> String {
     let hotkeys = unisic_shell::hotkeys::backend_name(cx);
-    format!("app=unisic-gpui desktop={} hotkeys={hotkeys} config={}", unisic_shell::APP_ID, s.path().display())
+    format!("app=unisic desktop={} hotkeys={hotkeys} config={}", unisic_shell::APP_ID, s.path().display())
 }
 
 // App.capScreenshotCursor: the backend a capture tries first draws the pointer in.
@@ -734,7 +734,7 @@ fn renders(report: &str) -> bool {
 }
 
 fn crash_report(_: &App, _: &Settings) -> String {
-    let path = std::env::temp_dir().join(format!("unisic-gpui-smoke-crash-{}.txt", std::process::id()));
+    let path = std::env::temp_dir().join(format!("unisic-smoke-crash-{}.txt", std::process::id()));
     let text = unisic_log::synthetic_crash_report(&path);
     let _ = std::fs::remove_file(&path);
     match text {
@@ -746,7 +746,7 @@ fn crash_report(_: &App, _: &Settings) -> String {
 
 // An export read back by settings that start empty gives the same export.
 fn settings_round_trip(cx: &App, s: &Settings) -> String {
-    let dir = std::env::temp_dir().join(format!("unisic-gpui-smoke-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("unisic-smoke-{}", std::process::id()));
     // A test has no shell, and must not copy the user's servers and their keys out.
     let servers = match cx.has_global::<unisic_shell::Shell>() {
         true => unisic_upload::Uploads::open_default().map_or(Value::Null, |u| u.json()),
@@ -864,7 +864,7 @@ fn diagnostic_log(_: &App, _: &Settings) -> String {
 
 // The one-shot latch must persist, or the tour shows on every start or never.
 fn welcome_screen(_: &App, s: &Settings) -> String {
-    let path = std::env::temp_dir().join(format!("unisic-gpui-smoke-welcome-{}.json", std::process::id()));
+    let path = std::env::temp_dir().join(format!("unisic-smoke-welcome-{}.json", std::process::id()));
     let reads = |value: bool| {
         let mut scratch = Settings::open(&path);
         scratch.set_show_welcome(value);

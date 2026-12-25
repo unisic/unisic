@@ -30,7 +30,7 @@ pub fn on_important(cx: &mut App, f: impl Fn(SharedString, &mut App) + 'static) 
 pub fn show_toast(cx: &mut App, text: impl Into<SharedString>, important: bool) {
     let text = text.into();
     if important {
-        eprintln!("unisic-gpui: Toast: {text}");
+        eprintln!("unisic: Toast: {text}");
     } else if !crate::settings::flag(cx, "showNotifications") {
         return;
     }

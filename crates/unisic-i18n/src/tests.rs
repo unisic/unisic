@@ -10,7 +10,7 @@ fn every_catalogue_parses_and_keeps_its_placeholders() {
             _ => 2,
         };
         // 2532 finished entries each, 7 of them plurals; lrelease drops the vanished ones.
-        // The port's own 315 (314 in the context UnisicGpui) stand in every file but the English one.
+        // The port's own 315 (314 in the context Unisic) stand in every file but the English one.
         let finished = if code == "en" { 2532 } else { 2847 };
         let dropped = if code == "zh_CN" { 122 } else { 221 };
         assert_eq!(line, format!("catalogue {code} finished={finished} unfinished=0 dropped={dropped} plural=7 forms={forms}"));

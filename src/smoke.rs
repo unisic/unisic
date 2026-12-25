@@ -262,7 +262,7 @@ fn on_path(program: &str) -> bool {
 
 // One scratch name per run and check: a second run overwrites, nothing piles up.
 fn scratch(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("unisic-gpui-smoke-{}-{name}", std::process::id()))
+    std::env::temp_dir().join(format!("unisic-smoke-{}-{name}", std::process::id()))
 }
 
 // devTestImage: a gradient, so a wrong crop or scale shows.
@@ -874,7 +874,7 @@ const UNFOCUSED: &str = "SKIP (window inactive: the clipboard cannot be read bac
 
 fn preview_window(cx: &mut App) -> Task<String> {
     // One file for every run: the preview reads it after this returns.
-    let file = std::env::temp_dir().join("unisic-gpui-smoke-preview.png");
+    let file = std::env::temp_dir().join("unisic-smoke-preview.png");
     if dev_image().save(&file).is_err() {
         return Task::ready("FAIL".into());
     }

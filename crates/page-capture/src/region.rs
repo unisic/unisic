@@ -408,7 +408,7 @@ async fn open_window(session: &Entity<Session>, index: usize, cx: &mut AsyncApp)
         match opened.await {
             Ok(window) => return Ok(window.into()),
             // GNOME has no layer shell; a fullscreen toplevel is the next best.
-            Err(e) => eprintln!("unisic-gpui: {name}: no layer shell ({e}), the overlay goes fullscreen"),
+            Err(e) => eprintln!("unisic: {name}: no layer shell ({e}), the overlay goes fullscreen"),
         }
     }
     // Windows: a pop-up over the whole monitor, the tool window kept on top, with no task
@@ -496,7 +496,7 @@ impl Session {
     fn finish(&mut self, picked: Picked, cx: &mut Context<Self>) {
         let Some(done) = self.done.take() else { return };
         if let Some(shown) = self.shown {
-            eprintln!("unisic-gpui: region overlays were up {} ms", shown.elapsed().as_millis());
+            eprintln!("unisic: region overlays were up {} ms", shown.elapsed().as_millis());
         }
         let windows = std::mem::take(&mut self.windows);
         // Deferred: the overlay whose key or click ended the session is busy until then.
@@ -611,16 +611,16 @@ fn crop(image: &RenderImage, width: u32, r: crate::selection::Rect) -> Image {
     })
 }
 
-const DEV_REGION: &str = "UNISIC_GPUI_REGION";
-const DEV_CANCEL: &str = "UNISIC_GPUI_REGION_CANCEL";
+const DEV_REGION: &str = "UNISIC_REGION";
+const DEV_CANCEL: &str = "UNISIC_REGION_CANCEL";
 
 /// Whether a dev hook is set; the Capture page then starts a region on its own.
 pub fn dev_mode() -> bool {
     std::env::var_os(DEV_REGION).is_some() || std::env::var_os(DEV_CANCEL).is_some() || dev::fake().is_some()
 }
 
-/// UNISIC_GPUI_REGION="x,y,w,h[@screen]" selects that logical rectangle on the named
-/// screen (the first one without a name) and confirms; UNISIC_GPUI_REGION_CANCEL=<ms>
+/// UNISIC_REGION="x,y,w,h[@screen]" selects that logical rectangle on the named
+/// screen (the first one without a name) and confirms; UNISIC_REGION_CANCEL=<ms>
 /// cancels after that long. Either one also caps the overlay at 1.5 s, so a dev run can
 /// never leave it stuck on screen.
 fn dev_hooks(session: &Entity<Session>, cx: &mut App) {
@@ -653,10 +653,10 @@ fn dev_hooks(session: &Entity<Session>, cx: &mut App) {
                         let [x, y, w, h] = rect;
                         screen.selection.set((x * sx, y * sy), ((x + w) * sx, (y + h) * sy));
                     }
-                    None => eprintln!("UNISIC_GPUI_REGION: no screen named {spec:?}"),
+                    None => eprintln!("UNISIC_REGION: no screen named {spec:?}"),
                 }
             }),
-            None => eprintln!("UNISIC_GPUI_REGION: want x,y,w,h[@screen], got {spec:?}"),
+            None => eprintln!("UNISIC_REGION: want x,y,w,h[@screen], got {spec:?}"),
         }
         if let Ok(spec) = std::env::var(dev::DEV_DRAW) {
             session.update(cx, |s, cx| s.dev_draw(&spec, cx));

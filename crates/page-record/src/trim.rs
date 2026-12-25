@@ -393,7 +393,7 @@ impl Trim {
             }
         })
         .detach();
-        if let Ok(script) = std::env::var("UNISIC_GPUI_TRIM_DO") {
+        if let Ok(script) = std::env::var("UNISIC_TRIM_DO") {
             cx.spawn_in(window, async move |this, cx| {
                 for step in script.split(',') {
                     cx.background_executor().timer(Duration::from_millis(400)).await;
@@ -648,7 +648,7 @@ impl Trim {
                 }
                 Ok(false) => unisic_kit::feedback::show_toast(cx, tr("Starred. Unstar to allow deleting"), true),
                 Err(e) => {
-                    eprintln!("unisic-gpui: {}: not moved to the trash: {e}", this.path.display());
+                    eprintln!("unisic: {}: not moved to the trash: {e}", this.path.display());
                     unisic_kit::feedback::show_toast(cx, arg(tr("Could not move %1 to trash; the file is still on disk"), &[&this.path.display()]), true);
                 }
             });
@@ -914,7 +914,7 @@ impl Trim {
         }
     }
 
-    /// UNISIC_GPUI_TRIM_DO: one scripted step, a key by its name or "name:value".
+    /// UNISIC_TRIM_DO: one scripted step, a key by its name or "name:value".
     fn dev_step(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (name, value) = step.split_once(':').unwrap_or((step, ""));
         let number = value.parse::<f64>().unwrap_or(0.);
@@ -2230,7 +2230,7 @@ mod tests {
     }
 
     /// The test platform decorates the window itself, the original's useSystemDecoration
-    /// case; the frameless header is checked in a nested KWin (UNISIC_GPUI_TRIM).
+    /// case; the frameless header is checked in a nested KWin (UNISIC_TRIM).
     #[gpui::test]
     fn a_decorated_window_has_no_buttons_of_its_own(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };

@@ -88,7 +88,7 @@ callDBus("{me}", "{path}", "app.unisic.KWinWindowGeometry", "report",
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let file = dir.join(format!("window-{}.js", std::process::id()));
     fs::write(&file, js).map_err(|e| format!("{}: {e}", file.display()))?;
-    let plugin = format!("unisic-gpui-window-{}", std::process::id());
+    let plugin = format!("unisic-window-{}", std::process::id());
     let result = (|| {
         unisic_capture::run_kwin_script(&bus, &file, &plugin).map_err(|e| format!("KWin refused the helper script: {e}"))?;
         match answered.recv_timeout(Duration::from_secs(3)) {

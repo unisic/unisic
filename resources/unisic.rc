@@ -18,9 +18,9 @@ BEGIN
       VALUE "CompanyName", "Unisic"
       VALUE "FileDescription", "Unisic"
       VALUE "FileVersion", "@VERSION@"
-      VALUE "InternalName", "unisic-gpui"
+      VALUE "InternalName", "unisic"
       VALUE "LegalCopyright", "GPL-3.0-or-later"
-      VALUE "OriginalFilename", "unisic-gpui.exe"
+      VALUE "OriginalFilename", "unisic.exe"
       VALUE "ProductName", "Unisic"
       VALUE "ProductVersion", "@VERSION@"
     END

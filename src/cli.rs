@@ -9,7 +9,7 @@ use unisic_shell::{
 
 /// printHelp. The completions in resources/completions read the options and their
 /// value names from here, so a line keeps the `  --option VALUE   description` shape.
-pub const HELP: &str = "Usage: unisic-gpui [OPTION]
+pub const HELP: &str = "Usage: unisic [OPTION]
 
 Capture:
   --fullscreen                 Capture all screens
@@ -325,8 +325,8 @@ mod tests {
             assert!(listed.contains(&option), "{option} of the recording CLI is not in the help");
         }
         // The man page, which CMake generated in the original so its version could not drift.
-        let man = include_str!("../resources/unisic-gpui.1");
-        assert!(man.contains(&format!("\"unisic-gpui {}\"", env!("CARGO_PKG_VERSION"))), "the man page names another version");
+        let man = include_str!("../resources/unisic.1");
+        assert!(man.contains(&format!("\"unisic {}\"", env!("CARGO_PKG_VERSION"))), "the man page names another version");
         for option in listed {
             assert!(man.contains(&option.replace('-', "\\-")), "{option} is not in the man page");
         }

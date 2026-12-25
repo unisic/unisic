@@ -1,9 +1,12 @@
-// Takes the place of the original (C++) Unisic on Linux at the start of a release build:
-// closes a running one, moves its login entry to ours and stops its own updater. The menu
-// entry is `unisic_capture::ensure_desktop_file`'s, the desktop's shortcuts are
-// `binder::adopt`'s. Its package stays installed: removing that is the user's or the
-// package manager's. On Windows the installer does all of this (packaging/windows/unisic.nsi);
-// the original never ran on macOS.
+// Takes the place of an older Unisic on Linux at the start of a release build: the C++
+// version, whose names this app has now, and the builds up to 0.9.0-beta, which had names
+// of their own. Closes a running one, moves the beta's login entry to ours (the C++
+// version's has our name: `autostart::refresh_if_stale`) and stops the C++ version's own
+// updater. The menu entry is `unisic_capture::ensure_desktop_file`'s, the desktop's
+// shortcuts are `binder::adopt`'s. A package stays installed: removing that is the user's
+// or the package manager's. On Windows the installer does all of this
+// (packaging/windows/unisic.nsi); on macOS only the beta's login item is left to take
+// (`autostart::adopt_beta`).
 //
 // What is on disk decides each time, so a start with nothing left to take changes nothing.
 
@@ -13,9 +16,9 @@ use std::{
     sync::OnceLock,
 };
 
-/// The original's login entries, the older name last.
-const LOGIN: [&str; 2] = ["app.unisic.Unisic.desktop", "org.unisic.Unisic.desktop"];
-/// Turned on by website/static/install.sh: installs the original again every day.
+/// The login entries under other names than ours: the beta's, and the C++ version's first one.
+const LOGIN: [&str; 2] = ["app.unisic.UnisicGpui.desktop", "org.unisic.Unisic.desktop"];
+/// Turned on by website/static/install.sh: installs the C++ version again every day.
 const TIMER: &str = "unisic-update.timer";
 
 /// What `run` found, told once the tray is up.
@@ -32,34 +35,33 @@ pub(crate) fn found() -> Option<Found> {
     FOUND.get().copied()
 }
 
-/// Whether this run stands in for the original: an installed release build, not a test run
-/// on files of its own. A Flatpak sees neither the original's process nor its files.
+/// Whether this run stands in for an older one: an installed release build, not a test run
+/// on files of its own. A Flatpak sees neither its process nor its files.
 pub fn wanted() -> bool {
     cfg!(target_os = "linux")
         && !cfg!(debug_assertions)
         && !crate::autostart::sandboxed()
-        && ["UNISIC_GPUI_CONFIG", "UNISIC_GPUI_INSTANCE"].iter().all(|name| std::env::var_os(name).is_none())
+        && ["UNISIC_CONFIG", "UNISIC_INSTANCE"].iter().all(|name| std::env::var_os(name).is_none())
         && crate::desktop_enabled("replace")
 }
 
-/// Before the shared settings are read: the original writes them out as it quits.
+/// Before the shared settings are read: the older one writes them out as it quits.
 #[cfg(target_os = "linux")]
 pub fn run() {
-    // With this app already up, an original started by hand since then stays.
+    // With this app already up, an older one started by hand since then stays.
     if !wanted() || std::os::unix::net::UnixStream::connect(crate::instance::socket_path()).is_ok() {
         return;
     }
-    let closed = close();
+    let closed = older().map(|(socket, program)| close(&socket, program));
     let Some(config) = dirs::config_dir() else { return };
     let moved = take_login(&config.join("autostart"), || crate::autostart::set(true)).unwrap_or_else(|e| {
-        eprintln!("unisic-gpui: the original's login entry: {e}");
+        eprintln!("unisic: the old version's login entry: {e}");
         false
     });
     stop_timer(&config, &mut crate::binder::run_tool);
     let found = match closed {
-        Closed::Busy => Some(Found::Busy),
-        Closed::Yes => Some(Found::Replaced),
-        Closed::No => moved.then_some(Found::Replaced),
+        _ if closed.contains(&Closed::Busy) => Some(Found::Busy),
+        _ => (moved || closed.contains(&Closed::Yes)).then_some(Found::Replaced),
     };
     if let Some(found) = found {
         let _ = FOUND.set(found);
@@ -73,13 +75,44 @@ enum Closed {
     Busy,
 }
 
-/// Asks the original to quit, as a session's end does. Found through its single-instance
+/// The single-instance socket and the program of the C++ version (a QLocalServer's file, in
+/// Qt's temp folder) and of the beta.
+#[cfg(target_os = "linux")]
+fn older() -> [(PathBuf, &'static str); 2] {
+    let uid = unsafe { libc::getuid() };
+    [(std::env::temp_dir().join(format!("{}.{uid}", crate::APP_ID)), "unisic"), (beta_socket(), "unisic-gpui")]
+}
+
+#[cfg(target_os = "linux")]
+fn beta_socket() -> PathBuf {
+    let uid = unsafe { libc::getuid() };
+    dirs::runtime_dir().unwrap_or_else(std::env::temp_dir).join(format!("{}.{uid}", unisic_capture::BETA_ID))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn beta_runs() -> bool {
+    std::os::unix::net::UnixStream::connect(beta_socket()).is_ok()
+}
+
+/// The process that answers on `socket`, when it is this user's.
+#[cfg(target_os = "linux")]
+fn peer(socket: &Path) -> Option<i32> {
+    use std::os::fd::AsRawFd;
+    let peer = std::os::unix::net::UnixStream::connect(socket).ok()?;
+    let mut who = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: `who` is a ucred of `size` bytes and the socket is open for the call.
+    let done = unsafe { libc::getsockopt(peer.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut who).cast(), &mut size) };
+    (done == 0 && who.uid == unsafe { libc::getuid() } && who.pid > 1).then_some(who.pid)
+}
+
+/// Asks an older one to quit, as a session's end does. Found through its single-instance
 /// socket, never by name, and never killed: what does not quit in time runs on.
 #[cfg(target_os = "linux")]
-fn close() -> Closed {
-    let Some(pid) = crate::hotkeys::original_pid() else { return Closed::No };
+fn close(socket: &Path, program: &str) -> Closed {
+    let Some(pid) = peer(socket) else { return Closed::No };
     let proc = PathBuf::from(format!("/proc/{pid}"));
-    if !fs::read_link(proc.join("exe")).is_ok_and(|exe| is_original(&exe)) {
+    if !fs::read_link(proc.join("exe")).is_ok_and(|exe| runs_from(&exe, program)) {
         return Closed::No;
     }
     if works(&proc) {
@@ -91,19 +124,19 @@ fn close() -> Closed {
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
-        if !fs::read_link(proc.join("exe")).is_ok_and(|exe| is_original(&exe)) {
+        if !fs::read_link(proc.join("exe")).is_ok_and(|exe| runs_from(&exe, program)) {
             return Closed::Yes;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    eprintln!("unisic-gpui: the original Unisic ({pid}) did not quit");
+    eprintln!("unisic: the old Unisic ({pid}) did not quit");
     Closed::No
 }
 
-/// /usr/bin/unisic or an AppImage's mount, also " (deleted)" after a package update.
-fn is_original(exe: &Path) -> bool {
+/// /usr/bin/<program> or an AppImage's mount, also " (deleted)" after a package update.
+fn runs_from(exe: &Path, program: &str) -> bool {
     let name = exe.file_name().unwrap_or_default().to_string_lossy();
-    name.strip_suffix(" (deleted)").unwrap_or(&name) == "unisic"
+    name.strip_suffix(" (deleted)").unwrap_or(&name) == program
 }
 
 /// Its ffmpeg (a recording, a conversion, the replay) or curl (an upload) runs. It drops
@@ -115,7 +148,7 @@ fn works(proc: &Path) -> bool {
     pids.iter().any(|pid| fs::read_to_string(proc.with_file_name(pid).join("comm")).is_ok_and(|name| matches!(name.trim(), "ffmpeg" | "curl")))
 }
 
-/// Whether login started the original and now starts this app. Ours is written first:
+/// Whether login started an older one and now starts this app. Ours is written first:
 /// when that fails, theirs stays.
 fn take_login(dir: &Path, enable: impl FnOnce() -> io::Result<()>) -> io::Result<bool> {
     let theirs: Vec<PathBuf> = LOGIN.iter().map(|name| dir.join(name)).filter(|path| path.is_file()).collect();
@@ -130,14 +163,14 @@ fn take_login(dir: &Path, enable: impl FnOnce() -> io::Result<()>) -> io::Result
 }
 
 /// A desktop's own autostart settings leave the file and turn it off inside.
-fn switched_off(entry: &str) -> bool {
+pub(crate) fn switched_off(entry: &str) -> bool {
     entry.lines().any(|line| matches!(line.replace(' ', "").to_lowercase().as_str(), "hidden=true" | "x-gnome-autostart-enabled=false"))
 }
 
 fn stop_timer(config: &Path, run: &mut dyn FnMut(&str, &[&str]) -> Option<String>) {
     let on = fs::symlink_metadata(config.join("systemd/user/timers.target.wants").join(TIMER)).is_ok();
     if on && run("systemctl", &["--user", "disable", "--now", TIMER]).is_none() {
-        eprintln!("unisic-gpui: could not turn {TIMER} off");
+        eprintln!("unisic: could not turn {TIMER} off");
     }
 }
 
@@ -153,13 +186,19 @@ mod tests {
     }
 
     #[test]
-    fn only_the_originals_program_is_closed() {
+    fn only_the_older_ones_program_is_closed() {
         for exe in ["/usr/bin/unisic", "/usr/bin/unisic (deleted)", "/tmp/.mount_UnisicAb/usr/bin/unisic"] {
-            assert!(is_original(Path::new(exe)), "{exe}");
+            assert!(runs_from(Path::new(exe), "unisic") && !runs_from(Path::new(exe), "unisic-gpui"), "{exe}");
         }
         for exe in ["/usr/bin/unisic-gpui", "/home/a/unisic/bash", "/tmp/.mount_unisic_x/usr/bin/unisic-gpui (deleted)", "/"] {
-            assert!(!is_original(Path::new(exe)), "{exe}");
+            assert!(!runs_from(Path::new(exe), "unisic"), "{exe}");
         }
+    }
+
+    #[test]
+    fn neither_older_socket_is_ours() {
+        let ours = crate::instance::socket_path();
+        assert!(older().iter().all(|(socket, _)| socket.file_name() != ours.file_name()));
     }
 
     #[test]

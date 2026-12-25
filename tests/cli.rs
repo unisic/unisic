@@ -8,14 +8,14 @@ use std::{
 };
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_unisic-gpui")).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_unisic")).args(args).output().unwrap()
 }
 
 #[test]
 fn help_and_version_answer_first_and_exit_0() {
     let help = run(&["--region", "--help", "--bogus"]);
     assert_eq!(help.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&help.stdout).starts_with("Usage: unisic-gpui [OPTION]\n"));
+    assert!(String::from_utf8_lossy(&help.stdout).starts_with("Usage: unisic [OPTION]\n"));
     let version = run(&["--version", "--help"]);
     assert_eq!(version.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&version.stdout), format!("{}\n", unisic_log::VERSION));
@@ -24,7 +24,7 @@ fn help_and_version_answer_first_and_exit_0() {
 #[test]
 fn a_bad_command_line_exits_2_with_the_help_on_stderr() {
     for (args, message) in [
-        (&["--bogus"][..], "Unknown option: --bogus\n\nUsage: unisic-gpui"),
+        (&["--bogus"][..], "Unknown option: --bogus\n\nUsage: unisic"),
         (&["--region", "--delay", "61"], "--delay expects whole seconds from 0 to 60\n\nUsage:"),
         (&["--format", "png"], "--format requires --output\n\nUsage:"),
         (&["--upload", "a.png", "--region"], "--upload takes one file and nothing else\n\nUsage:"),
@@ -50,13 +50,13 @@ fn a_bad_command_line_copies_nothing_from_the_original() {
     }
     let ours = home.join("ours");
     for args in [&["--bogus"][..], &["--gif", "--fps", "x"], &["--upload", "a.png", "--region"]] {
-        let status = Command::new(env!("CARGO_BIN_EXE_unisic-gpui"))
+        let status = Command::new(env!("CARGO_BIN_EXE_unisic"))
             .args(args)
             .env("HOME", &home)
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("XDG_DATA_HOME")
-            .env("UNISIC_GPUI_CONFIG", ours.join("config"))
-            .env("UNISIC_GPUI_DATA", ours.join("data"))
+            .env("UNISIC_CONFIG", ours.join("config"))
+            .env("UNISIC_DATA", ours.join("data"))
             .output()
             .unwrap()
             .status;
@@ -71,8 +71,8 @@ fn bash_completion_reads_the_help() {
     let root = env!("CARGO_MANIFEST_DIR");
     let run = Command::new("bash")
         .arg(format!("{root}/tests/bash-completion.sh"))
-        .arg(env!("CARGO_BIN_EXE_unisic-gpui"))
-        .arg(format!("{root}/resources/completions/unisic-gpui.bash"))
+        .arg(env!("CARGO_BIN_EXE_unisic"))
+        .arg(format!("{root}/resources/completions/unisic.bash"))
         .output();
     let run = match run {
         // Straight to stderr: the harness swallows eprintln! of a test that passes.

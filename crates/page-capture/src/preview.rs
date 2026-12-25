@@ -142,7 +142,7 @@ pub fn open_with(file: &Path, actions: bool, cx: &mut App) {
 /// App.showQr: the code of `text` in a preview of its own, or an error toast that says why not.
 pub fn show_qr(text: &str, cx: &mut App) {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let file = std::env::temp_dir().join(format!("unisic-gpui-preview-{}-{}.png", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let file = std::env::temp_dir().join(format!("unisic-preview-{}-{}.png", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     match page_servers::sources::qr_image(text) {
         Err(why) => show_toast(cx, why, true),
         Ok(qr) if qr.save(&file).is_err() => show_toast(cx, tr("Could not create QR code"), true),
@@ -195,7 +195,7 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
             match opened {
                 Some(opened) => match opened.await {
                     Ok(_) => return,
-                    Err(e) => eprintln!("unisic-gpui: no layer shell for the preview ({e}), it opens as a window"),
+                    Err(e) => eprintln!("unisic: no layer shell for the preview ({e}), it opens as a window"),
                 },
                 None => {}
             }
@@ -223,7 +223,7 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
             Ok(card) => {
                 card.update(cx, |_, window, cx| keep_above(true, window, cx)).ok();
             }
-            Err(e) => eprintln!("unisic-gpui: preview: {e}"),
+            Err(e) => eprintln!("unisic: preview: {e}"),
         }
     })
     .detach();
@@ -284,7 +284,7 @@ fn keep_above(on: bool, window: &Window, cx: &mut App) {
         // The window has to be mapped before KWin lists it.
         wait.await;
         if let Err(e) = unisic_capture::keep_window_above(TITLE, on) {
-            eprintln!("unisic-gpui: preview: not kept above: {e}");
+            eprintln!("unisic: preview: not kept above: {e}");
         }
     })
     .detach();
@@ -375,7 +375,7 @@ impl Preview {
                 let _ = old.update(cx, |_, window, _| window.remove_window());
             }
             Err(e) => {
-                eprintln!("unisic-gpui: preview: {e}");
+                eprintln!("unisic: preview: {e}");
                 let _ = this.update(cx, |p, _| {
                     if let Some(l) = &mut p.s.layer {
                         l.hopping = false;

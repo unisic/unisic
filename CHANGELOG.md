@@ -1,4 +1,4 @@
-# Unisic GPUI - Release notes
+# Unisic - Release notes
 
 Shown in-app when the version label is clicked (Settings > General > Current version),
 and the text of the GitHub release (scripts/gen-changelog.sh). Names of the main changes

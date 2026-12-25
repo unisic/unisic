@@ -330,8 +330,8 @@ impl TextInput {
             header: false,
             escape_clears: false,
             on_change: None,
-            // UNISIC_GPUI_FOCUS=<field id, e.g. search or field-1001002> focuses that field once it is drawn.
-            dev_focus: std::env::var("UNISIC_GPUI_FOCUS").is_ok_and(|v| v == id.to_string()),
+            // UNISIC_FOCUS=<field id, e.g. search or field-1001002> focuses that field once it is drawn.
+            dev_focus: std::env::var("UNISIC_FOCUS").is_ok_and(|v| v == id.to_string()),
             parked: None,
             read_only: false,
             masked: false,
@@ -882,8 +882,8 @@ impl RenderOnce for TextField {
                     input.update(cx, |i, cx| {
                         window.focus(&i.focus, cx);
                         i.moved(window, cx);
-                        // UNISIC_GPUI_TYPE=<text> is then typed into it.
-                        if let Ok(t) = std::env::var("UNISIC_GPUI_TYPE") {
+                        // UNISIC_TYPE=<text> is then typed into it.
+                        if let Ok(t) = std::env::var("UNISIC_TYPE") {
                             i.replace_text_in_range(None, &t, window, cx);
                         }
                     })

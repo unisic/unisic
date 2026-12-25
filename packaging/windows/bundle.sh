@@ -2,13 +2,13 @@
 # Fills the folder the Windows zip, installer and Store package are made from. Runs in Git
 # Bash on Windows with Visual Studio (its C++ runtime DLLs are taken along):
 #
-#   packaging/windows/bundle.sh <unisic-gpui.exe> <folder>
+#   packaging/windows/bundle.sh <unisic.exe> <folder>
 #
 # The ONNX Runtime download is pinned by URL and SHA-256, the ones background.rs has, and
 # kept in $CACHE between runs.
 set -euo pipefail
 
-[ $# -eq 2 ] || { echo "usage: $0 <unisic-gpui.exe> <folder>" >&2; exit 2; }
+[ $# -eq 2 ] || { echo "usage: $0 <unisic.exe> <folder>" >&2; exit 2; }
 BIN=$1 DIR=$2
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 export CACHE=${CACHE:-$HOME/.cache/unisic-packaging}
@@ -16,7 +16,7 @@ ORT=onnxruntime-win-x64-1.31.1
 ORT_SHA=5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c
 
 mkdir -p "$CACHE" "$DIR/share/unisic"
-cp "$BIN" "$DIR/unisic-gpui.exe"
+cp "$BIN" "$DIR/unisic.exe"
 cp -R "$ROOT/crates/unisic-ocr/models" "$DIR/share/unisic/models"
 sh "$ROOT/packaging/windows/ffmpeg.sh" "$DIR"
 

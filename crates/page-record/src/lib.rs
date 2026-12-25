@@ -48,10 +48,10 @@ use unisic_record::{
     source::Backend,
 };
 
-/// UNISIC_GPUI_RECORD="gif|video:screen|region|window[:seconds[:source]]" starts that
+/// UNISIC_RECORD="gif|video:screen|region|window[:seconds[:source]]" starts that
 /// recording when the page opens; the seconds replace the page's duration limit.
-/// UNISIC_GPUI_TRIM="<file>" opens that recording in the trim window at start, and
-/// UNISIC_GPUI_TRIM_DO="seek:1,s,delete,save,state,..." then drives it, a step every 400 ms.
+/// UNISIC_TRIM="<file>" opens that recording in the trim window at start, and
+/// UNISIC_TRIM_DO="seek:1,s,delete,save,state,..." then drives it, a step every 400 ms.
 static ISOLATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn init(cx: &mut gpui::App) {
@@ -60,7 +60,7 @@ pub fn init(cx: &mut gpui::App) {
         let present = cx.background_spawn(async { unisic_shell::dialogs::screencast_portal() }).await;
         cx.update(|cx| {
             if !present && !unisic_shell::dialogs::x11_session() {
-                eprintln!("unisic-gpui: no ScreenCast portal backend on this desktop, recording disabled (install a backend such as xdg-desktop-portal-wlr, -kde or -gnome)");
+                eprintln!("unisic: no ScreenCast portal backend on this desktop, recording disabled (install a backend such as xdg-desktop-portal-wlr, -kde or -gnome)");
             }
             cx.set_global(Portal(present));
             cx.refresh_windows();
@@ -115,8 +115,8 @@ pub fn init(cx: &mut gpui::App) {
     // Settings::instantReplayAuto: "launch" starts the ring now, "game" the detector.
     game::init(cx);
     game::update(cx);
-    if let Some(path) = std::env::var_os("UNISIC_GPUI_TRIM") {
-        trim::open(path.into(), cx, |e, _| eprintln!("unisic-gpui: {e}"));
+    if let Some(path) = std::env::var_os("UNISIC_TRIM") {
+        trim::open(path.into(), cx, |e, _| eprintln!("unisic: {e}"));
     }
     replay::dev(cx);
 }
@@ -145,7 +145,7 @@ pub fn open_history(window: &mut Window, cx: &mut App) {
 }
 
 fn dev_request() -> Option<(bool, Kind, Option<u32>, Backend)> {
-    let spec = std::env::var("UNISIC_GPUI_RECORD").ok()?;
+    let spec = std::env::var("UNISIC_RECORD").ok()?;
     let parsed = (|| {
         let mut parts = spec.split(':');
         let gif = match parts.next()? {
@@ -164,7 +164,7 @@ fn dev_request() -> Option<(bool, Kind, Option<u32>, Backend)> {
         Some((gif, kind, (secs > 0).then_some(secs), backend))
     })();
     if parsed.is_none() {
-        eprintln!("UNISIC_GPUI_RECORD: want gif|video:screen|region|window[:seconds[:source]], got {spec:?}");
+        eprintln!("UNISIC_RECORD: want gif|video:screen|region|window[:seconds[:source]], got {spec:?}");
     }
     parsed
 }
@@ -351,7 +351,7 @@ fn record_with(
         match ended {
             Ok(Some(done)) => {
                 eprintln!(
-                    "unisic-gpui: recorded {} {}x{} {} frames {:.2} s {} bytes {}",
+                    "unisic: recorded {} {}x{} {} frames {:.2} s {} bytes {}",
                     done.path.display(),
                     done.width,
                     done.height,

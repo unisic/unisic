@@ -154,7 +154,7 @@ mod tests {
             let config = std::env::temp_dir().join(format!("unisic-update-gate-{}", std::process::id())).join("unisic.conf");
             unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(config));
             cx.set_global(Gate { blockers, allowed });
-            let install = Install { kind: Kind::System, exe: "/nowhere/unisic-gpui".into(), appimage: None, bundle: None, dev: true, staging: "/nowhere/updates".into() };
+            let install = Install { kind: Kind::System, exe: "/nowhere/unisic".into(), appimage: None, bundle: None, dev: true, staging: "/nowhere/updates".into() };
             unisic_update::init(install, on_event, cx);
         });
     }

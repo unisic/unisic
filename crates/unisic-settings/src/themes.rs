@@ -461,7 +461,7 @@ pub fn seed(dir: &Path, seeded: Vec<String>) -> Vec<String> {
         let dest = dir.join(name);
         if made.is_ok() && !dest.exists() {
             if let Err(e) = fs::write(&dest, text) {
-                eprintln!("unisic-gpui: {}: {e}", dest.display());
+                eprintln!("unisic: {}: {e}", dest.display());
             }
         }
     }

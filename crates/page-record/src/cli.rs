@@ -5,7 +5,7 @@ use gpui::{App, Application, QuitMode};
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 use unisic_record::{Options, Output, source::Backend};
 
-pub const USAGE: &str = "       unisic-gpui (--gif | --record) [--fullscreen | --window | --region | --area x,y,w,h] --output <path>
+pub const USAGE: &str = "       unisic (--gif | --record) [--fullscreen | --window | --region | --area x,y,w,h] --output <path>
                    [--duration <seconds>] [--fps <n>] [--cursor] [--quality <n>] [--screen <name>]
                    [--source auto|kwin-cast|kwin-shot|portal] [--audio system,mic,app=<binary>,tracks]
                    [--highlight] [--keys] [--countdown <seconds>]
@@ -155,13 +155,13 @@ pub fn run(request: Request, app: Application) -> i32 {
                         done.pointer_samples
                     );
                     if let Some(note) = &done.note {
-                        eprintln!("unisic-gpui: {note}");
+                        eprintln!("unisic: {note}");
                     }
                     0
                 }
                 Ok(None) => 3,
                 Err(e) => {
-                    eprintln!("unisic-gpui: {e}");
+                    eprintln!("unisic: {e}");
                     1
                 }
             });

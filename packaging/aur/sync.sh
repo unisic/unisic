@@ -64,7 +64,7 @@ fetch_sha() {
 say "Hashing the source tarball"
 src_sha="$(fetch_sha "https://github.com/${repo}/archive/refs/tags/v${version}.tar.gz")"
 say "Hashing the AppImage"
-bin_sha="$(fetch_sha "https://github.com/${repo}/releases/download/v${version}/unisic-gpui-${version}-x86_64.AppImage")"
+bin_sha="$(fetch_sha "https://github.com/${repo}/releases/download/v${version}/Unisic-${version}-x86_64.AppImage")"
 
 # Both recipes install the same program, so what it needs is the same too.
 deps_of() { sed -n '/^depends=(/,/)/p' "${here}/$1/PKGBUILD"; }

@@ -691,9 +691,9 @@ fn wait(mut child: ffmpeg::Child, shared: &Shared) -> Result<Option<()>, String>
 }
 
 /// How long a stopped encoder may make no progress before it is given up on:
-/// GifRecorder::stopWatchdogTick's 25 s, UNISIC_GPUI_STOP_STALL_MS to shorten.
+/// GifRecorder::stopWatchdogTick's 25 s, UNISIC_STOP_STALL_MS to shorten.
 fn stall() -> Duration {
-    let ms = std::env::var("UNISIC_GPUI_STOP_STALL_MS").ok().and_then(|v| v.parse().ok()).filter(|&ms| ms > 0);
+    let ms = std::env::var("UNISIC_STOP_STALL_MS").ok().and_then(|v| v.parse().ok()).filter(|&ms| ms > 0);
     Duration::from_millis(ms.unwrap_or(25_000))
 }
 
@@ -1428,8 +1428,8 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         // SAFETY: set before any thread of this test reads it.
         unsafe {
-            std::env::set_var("UNISIC_GPUI_DATA", &dir);
-            std::env::set_var("UNISIC_GPUI_STOP_STALL_MS", "800");
+            std::env::set_var("UNISIC_DATA", &dir);
+            std::env::set_var("UNISIC_STOP_STALL_MS", "800");
         }
         let options = Options { gif_fps: 30, gif_max_secs: 1, video_fps: 30, ..Default::default() };
 
@@ -1675,7 +1675,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-live-audio-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         // SAFETY: set before any thread of this test reads it.
-        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        unsafe { std::env::set_var("UNISIC_DATA", &dir) };
         let out = dir.join("live.mp4");
         let audio = audio::Audio { system: true, separate_tracks: true, ..Default::default() };
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, out.clone(), Options { video_fps: 30, audio, ..Default::default() });

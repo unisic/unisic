@@ -1,10 +1,10 @@
 //! Dev switches that drive the editor with no pointer:
 //!
-//! UNISIC_GPUI_EDITOR=<file> | WxH opens only an editor: on that file as the file it edits,
+//! UNISIC_EDITOR=<file> | WxH opens only an editor: on that file as the file it edits,
 //! or on a generated W x H picture as a fresh capture.
 //!
-//! UNISIC_GPUI_EDITOR_DRAW="..." then plays entries split by semicolons, their points in
-//! image pixels. An entry is either a stroke as in UNISIC_GPUI_REGION_DRAW
+//! UNISIC_EDITOR_DRAW="..." then plays entries split by semicolons, their points in
+//! image pixels. An entry is either a stroke as in UNISIC_REGION_DRAW
 //! (`rect #ff0000 4 10,10 200,120`, `edit shift 30,30`, `text 5,5 "hi"`), or one of:
 //! `crop x,y x,y` (drags the crop out and applies it), `turn left|right|fliph|flipv`,
 //! `resize [WxH]` (with no size its dialog), `rename` (as a click on the file's name), `insert <file> [x,y]`, `zoom <factor>|fit|in|out|toggle`, `pan dx,dy`,
@@ -27,7 +27,7 @@
 //! (busy, text mode, lines, selected text, findings, glyph boxes), the open list and
 //! library, the quick row, the last toast and the status as one line.
 //!
-//! UNISIC_GPUI_EDITOR_QUIT=<ms> quits that long after the script.
+//! UNISIC_EDITOR_QUIT=<ms> quits that long after the script.
 
 use super::{
     Editor, Layout, ops,
@@ -41,9 +41,9 @@ use image::{Rgba, RgbaImage};
 use std::{path::PathBuf, time::Duration};
 use unisic_tools::{Tool, props::Action, script::parse_draw};
 
-pub const DEV_EDITOR: &str = "UNISIC_GPUI_EDITOR";
-const DEV_DRAW: &str = "UNISIC_GPUI_EDITOR_DRAW";
-const DEV_QUIT: &str = "UNISIC_GPUI_EDITOR_QUIT";
+pub const DEV_EDITOR: &str = "UNISIC_EDITOR";
+const DEV_DRAW: &str = "UNISIC_EDITOR_DRAW";
+const DEV_QUIT: &str = "UNISIC_EDITOR_QUIT";
 
 /// Colour ramps under a 64 px grid, like the overlay's fake screen: every pixel says where
 /// it was, so a crop or a turn shows in the saved file.

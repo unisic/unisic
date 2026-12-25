@@ -14010,7 +14010,7 @@ Se aplica a la próxima captura.</translation>
     </message>
 </context>
 <context>
-    <name>UnisicGpui</name>
+    <name>Unisic</name>
     <message>
         <source>Tesseract is not installed, so OCR can't recognize anything with it yet. Install it, e.g. “tesseract”.</source>
         <translation>Tesseract no está instalado, así que el OCR aún no puede reconocer nada con él. Instálalo, p. ej. «tesseract».</translation>

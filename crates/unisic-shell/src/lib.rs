@@ -269,14 +269,14 @@ fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<E
 
 /// Whether this run touches the desktop with `part`: "instance" (the socket), "hotkeys"
 /// (the registrations), "tray" (the icon) or "autostart" (a stale entry rewritten). A dev
-/// run (UNISIC_GPUI_DATA or UNISIC_GPUI_PAGE set) does not, so test runs neither reach the
-/// instance the user has open nor leave rows in the desktop's shortcut settings. UNISIC_GPUI_SHELL decides it
+/// run (UNISIC_DATA or UNISIC_PAGE set) does not, so test runs neither reach the
+/// instance the user has open nor leave rows in the desktop's shortcut settings. UNISIC_SHELL decides it
 /// outright: on, off, or the parts to turn on ("instance,tray").
 pub fn desktop_enabled(part: &str) -> bool {
-    match std::env::var("UNISIC_GPUI_SHELL").as_deref() {
+    match std::env::var("UNISIC_SHELL").as_deref() {
         Ok("on") => true,
         Ok(parts) => parts.split(',').any(|p| p == part),
-        Err(_) => ["UNISIC_GPUI_DATA", "UNISIC_GPUI_PAGE"].iter().all(|name| std::env::var_os(name).is_none()),
+        Err(_) => ["UNISIC_DATA", "UNISIC_PAGE"].iter().all(|name| std::env::var_os(name).is_none()),
     }
 }
 
@@ -370,7 +370,7 @@ impl Shell {
             welcome,
             themes: (None, vec![], &[]),
             dialog,
-            // UNISIC_GPUI_DIALOG=system-check opens it without `open`.
+            // UNISIC_DIALOG=system-check opens it without `open`.
             system_rows: if dialog == Some(dialogs::Dialog::SystemCheck) { dialogs::path_report() } else { Vec::new() },
             log: None,
             notes: None,
@@ -464,7 +464,7 @@ fn follow_theme_files(cx: &mut App) {
     std::thread::spawn(move || {
         let mut watch = match unisic_settings::themes::Watch::new(&unisic_settings::themes::themes_dir(), &desktop) {
             Ok(watch) => watch,
-            Err(e) => return eprintln!("unisic-gpui: themes folder not watched: {e}"),
+            Err(e) => return eprintln!("unisic: themes folder not watched: {e}"),
         };
         while let Ok(change) = watch.wait() {
             if changed.send_blocking(change).is_err() {
@@ -510,10 +510,16 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
     // A run on another settings file is not the one login starts.
     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     if desktop_enabled("autostart")
-        && std::env::var_os("UNISIC_GPUI_CONFIG").is_none()
-        && let Err(e) = autostart::refresh_if_stale()
+        && std::env::var_os("UNISIC_CONFIG").is_none()
+        && let Err(e) = {
+            #[cfg(all(any(windows, target_os = "macos"), not(debug_assertions)))]
+            let adopted = autostart::adopt_beta();
+            #[cfg(not(all(any(windows, target_os = "macos"), not(debug_assertions))))]
+            let adopted = Ok(());
+            adopted.and_then(|()| autostart::refresh_if_stale())
+        }
     {
-        eprintln!("unisic-gpui: autostart: {e}");
+        eprintln!("unisic: autostart: {e}");
     }
     let tray = desktop_enabled("tray").then(|| tray::Tray::start(&stored.options.tray_hidden, supported)).flatten();
     let hotkeys = hotkeys::Hotkeys::start(desktop_enabled("hotkeys"), cx);
@@ -634,7 +640,7 @@ pub fn toast(text: impl Into<String>, cx: &mut App) {
     let text = text.into();
     match cx.try_global::<Shell>().and_then(|s| s.toast.clone()) {
         Some(show) => show(text, cx),
-        None => eprintln!("unisic-gpui: {text}"),
+        None => eprintln!("unisic: {text}"),
     }
 }
 
@@ -687,7 +693,7 @@ fn portal_answered(on: bool, answer: Result<(u32, bool), String>, cx: &mut App) 
         }
         Ok((1, _)) => settings::get(cx).portal_autostart_granted(),
         other => {
-            eprintln!("unisic-gpui: autostart: portal answered {other:?}");
+            eprintln!("unisic: autostart: portal answered {other:?}");
             toast(tr("The desktop refused the autostart request"), cx);
             settings::get(cx).portal_autostart_granted()
         }

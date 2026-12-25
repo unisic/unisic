@@ -42,9 +42,9 @@ pub fn init(cx: &mut App) {
     settings.set_themes_seeded_files(seeded);
     init_with(cx, settings);
     apply_language(cx);
-    // UNISIC_GPUI_SET="name=value;name=value" changes settings as a control would,
+    // UNISIC_SET="name=value;name=value" changes settings as a control would,
     // so a run can be driven without the pointer.
-    if let Ok(list) = std::env::var("UNISIC_GPUI_SET") {
+    if let Ok(list) = std::env::var("UNISIC_SET") {
         update(cx, |s| {
             let pairs = list.split(';').filter_map(|pair| pair.split_once('='));
             pairs.fold(false, |changed, (name, v)| s.set(name, v.into()) || changed)

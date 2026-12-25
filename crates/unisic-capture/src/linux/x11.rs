@@ -32,7 +32,7 @@ pub fn monitors(display: Option<&str>, pointer: bool) -> Result<(Vec<(String, [i
 /// `pointer_screen` and `primary_screen` on X11: the monitor in gpui's logical pixels, root
 /// pixels over its scale.
 pub fn screen(pointer: bool) -> Option<(String, [i32; 4], f32)> {
-    let (monitors, scale) = monitors(None, pointer).inspect_err(|e| eprintln!("unisic-gpui: {e}")).ok()?;
+    let (monitors, scale) = monitors(None, pointer).inspect_err(|e| eprintln!("unisic: {e}")).ok()?;
     let (name, rect) = monitors.into_iter().next()?;
     Some((name, rect.map(|v| (v as f32 / scale).round() as i32), scale))
 }

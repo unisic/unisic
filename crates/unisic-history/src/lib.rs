@@ -38,7 +38,7 @@ pub fn on_problem(report: impl Fn(String) + Send + Sync + 'static) {
 fn problem(text: String) {
     match PROBLEM.get() {
         Some(report) => report(text),
-        None => eprintln!("unisic-gpui: {text}"),
+        None => eprintln!("unisic: {text}"),
     }
 }
 
@@ -723,7 +723,7 @@ pub fn delete(ids: &[Id]) -> io::Result<Vec<Id>> {
     let removed = Store::default_location()?.remove(ids)?;
     for entry in removed.iter().filter(|e| e.file.exists()) {
         if let Err(e) = trash::delete(&entry.file) {
-            eprintln!("unisic-gpui: {}: not moved to the trash: {e}", entry.file.display());
+            eprintln!("unisic: {}: not moved to the trash: {e}", entry.file.display());
             problem(arg(tr("Could not move %1 to trash; the file is still on disk"), &[&entry.file.display()]));
         }
     }
@@ -779,7 +779,7 @@ fn renamed(file: &Path, name: &str) -> Option<PathBuf> {
 
 pub fn record(file: &Path, image: &RgbaImage) -> Entry {
     Store::default_location().and_then(|store| store.add(file, image)).unwrap_or_else(|e| {
-        eprintln!("unisic-gpui: capture history: {e}");
+        eprintln!("unisic: capture history: {e}");
         Entry::new(file, image)
     })
 }
@@ -788,14 +788,14 @@ pub fn record(file: &Path, image: &RgbaImage) -> Entry {
 /// is printed on stderr and leaves the old thumbnail.
 pub fn refresh(file: &Path, image: &RgbaImage) {
     if let Err(e) = Store::default_location().and_then(|store| store.refresh(file, image)) {
-        eprintln!("unisic-gpui: capture history: {e}");
+        eprintln!("unisic: capture history: {e}");
     }
 }
 
 /// `record` for a recording, see `Store::add_recording`.
 pub fn record_recording(file: &Path, kind: &str, origin: &str, poster: Option<&RgbaImage>) -> Entry {
     Store::default_location().and_then(|store| store.add_recording(file, kind, origin, poster)).unwrap_or_else(|e| {
-        eprintln!("unisic-gpui: capture history: {e}");
+        eprintln!("unisic: capture history: {e}");
         Entry { kind: kind.into(), origin: origin.into(), ..Entry::new(file, poster.unwrap_or(&RgbaImage::new(0, 0))) }
     })
 }

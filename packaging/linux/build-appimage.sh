@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the Linux x86_64 AppImage around a release binary:
 #
-#   packaging/linux/build-appimage.sh <unisic-gpui binary> <version> [out dir]
+#   packaging/linux/build-appimage.sh <unisic binary> <version> [out dir]
 #
 # <version> is what the binary itself says. It runs on systems with the glibc the binary was
 # built against or newer, so the release one is built on Ubuntu 24.04 (glibc 2.39).
@@ -9,7 +9,7 @@
 # The downloads are pinned by URL and SHA-256 and kept in $CACHE between runs.
 set -eu
 
-[ $# -ge 2 ] || { echo "usage: $0 <unisic-gpui binary> <version> [out dir]" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: $0 <unisic binary> <version> [out dir]" >&2; exit 2; }
 BIN=$1 VERSION=$2 OUT=${3:-dist}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 CACHE=${CACHE:-$HOME/.cache/unisic-packaging}
@@ -40,26 +40,26 @@ chmod 755 "$APP"
 "$ROOT/packaging/linux/install-files.sh" "$BIN" "$APP"
 # Desktop integration (libappimage) takes the icon from .DirIcon or the icon theme and
 # refuses to register an image that has neither.
-for icon in "$APP/unisic-gpui.svg" "$APP/usr/share/icons/hicolor/scalable/apps/unisic-gpui.svg" "$APP/.DirIcon"; do
+for icon in "$APP/unisic.svg" "$APP/usr/share/icons/hicolor/scalable/apps/unisic.svg" "$APP/.DirIcon"; do
     cp "$ROOT/assets/unisic.svg" "$icon"
 done
-cat > "$APP/unisic-gpui.desktop" <<'EOF'
+cat > "$APP/unisic.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Unisic
-Exec=unisic-gpui
-Icon=unisic-gpui
+Exec=unisic
+Icon=unisic
 Categories=Graphics;Utility;
 Terminal=false
 EOF
 cat > "$APP/AppRun" <<'EOF'
 #!/bin/sh
-exec "$(dirname "$(readlink -f "$0")")/usr/bin/unisic-gpui" "$@"
+exec "$(dirname "$(readlink -f "$0")")/usr/bin/unisic" "$@"
 EOF
 chmod +x "$APP/AppRun"
 
 # The name the updater looks for (feed.rs).
-FILE=$OUT/unisic-gpui-$VERSION-x86_64.AppImage
+FILE=$OUT/Unisic-$VERSION-x86_64.AppImage
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 "$CACHE/appimagetool-1.9.1" --no-appstream \
     --runtime-file "$CACHE/runtime-20251108" "$APP" "$FILE"
 echo "$FILE"

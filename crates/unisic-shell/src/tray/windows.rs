@@ -339,7 +339,7 @@ fn run(hidden: Vec<Action>, supported: &'static [Action], ready: mpsc::Sender<Op
     let mut state =
         State { hidden, supported, now: Dynamic::default(), update: None, path: String::new(), dark: true, icon: null_mut(), added: false, taskbar_created: 0, glyphs: None, click: Click::Show };
     unsafe {
-        let (instance, class) = (GetModuleHandleW(null()), wide("UnisicGpuiTray"));
+        let (instance, class) = (GetModuleHandleW(null()), wide("UnisicTray"));
         let registered = RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance, lpszClassName: class.as_ptr(), ..Default::default() });
         // Never shown, and not message-only: that kind does not hear TaskbarCreated.
         let window = CreateWindowExW(0, class.as_ptr(), null(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), instance, null());

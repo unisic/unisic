@@ -1,8 +1,7 @@
 // StagedUpdate.cpp and StagedUpdate_win.cpp, with UpdateChecker's install kinds and its
 // download: which install this is, where a new version goes, the bootstrap that starts
-// a staged one, and the restart. Every path here is this port's own: its data folder,
-// its marker names, its file names. The C++ Unisic's /usr/bin/unisic, its
-// ~/.local/share/Unisic and its UNISIC_* markers are never read or written.
+// a staged one, and the restart. The staging folder, its pointer and the UNISIC_* markers
+// are the C++ version's too: its updater installs this app over itself that way.
 
 use std::ffi::OsString;
 use std::fs;
@@ -18,11 +17,11 @@ use crate::feed::{self, Asset};
 use crate::{fetch, version};
 
 /// Set for a staged copy, so it never redirects again.
-pub const STAGED: &str = "UNISIC_GPUI_STAGED";
+pub const STAGED: &str = "UNISIC_STAGED";
 /// The installed binary that started a staged copy: restarts go through it.
-pub const BOOTSTRAP_EXE: &str = "UNISIC_GPUI_BOOTSTRAP_EXE";
+pub const BOOTSTRAP_EXE: &str = "UNISIC_BOOTSTRAP_EXE";
 /// Windows: the instance a restart replaces, which the new one waits for.
-pub const RESTART_WAIT_PID: &str = "UNISIC_GPUI_RESTART_WAIT_PID";
+pub const RESTART_WAIT_PID: &str = "UNISIC_RESTART_WAIT_PID";
 
 /// No release file of the port is near this; a feed that says more is not downloaded.
 const MAX_PACKAGE: u64 = 1 << 30;
@@ -63,15 +62,13 @@ pub struct Install {
     pub staging: PathBuf,
 }
 
-/// <data>/updates-gpui, on Windows out of the roaming profile. The data folder is the
-/// original app's, and its own updates/ holds a `current` it would start, and one this
-/// would clean away as older.
+/// <data>/updates, on Windows out of the roaming profile.
 pub fn staging_dir() -> PathBuf {
-    unisic_log::paths::local_data_dir().map(|d| d.join("updates-gpui")).unwrap_or_default()
+    unisic_log::paths::local_data_dir().map(|d| d.join("updates")).unwrap_or_default()
 }
 
-/// The AppImage this process runs from. $APPIMAGE alone is not enough: a child of the
-/// C++ Unisic's AppImage inherits it, and that file is not ours to replace. The binary
+/// The AppImage this process runs from. $APPIMAGE alone is not enough: a child of
+/// another AppImage inherits it, and that file is not ours to replace. The binary
 /// must sit in the mounted $APPDIR as well.
 pub fn appimage_of(appimage: Option<OsString>, appdir: Option<OsString>, exe: &Path) -> Option<PathBuf> {
     let image = PathBuf::from(appimage.filter(|v| !v.is_empty())?);
@@ -103,10 +100,10 @@ fn store_path(exe: &Path) -> bool {
 }
 
 /// A packaging channel that owns updates leaves one word at
-/// <prefix>/share/unisic-gpui/install-channel. Whitelisted: a stray file never invents
+/// <prefix>/share/unisic/install-channel. Whitelisted: a stray file never invents
 /// a kind the rest does not handle.
 fn install_channel(exe: &Path) -> Option<Kind> {
-    let path = exe.parent()?.join("../share/unisic-gpui/install-channel");
+    let path = exe.parent()?.join("../share/unisic/install-channel");
     let mut line = String::new();
     fs::File::open(path).ok()?.take(64).read_to_string(&mut line).ok()?;
     (line.lines().next()?.trim().to_lowercase() == "aur").then_some(Kind::Aur)
@@ -257,9 +254,9 @@ fn write_file(path: &Path, body: &[u8], mode: u32) -> io::Result<()> {
 /// the bundle the zip holds (packaging/macos/build-app.sh).
 pub fn staged_exe(ver_dir: &Path) -> PathBuf {
     if cfg!(windows) {
-        ver_dir.join("bin").join("unisic-gpui.exe")
+        ver_dir.join("bin").join("unisic.exe")
     } else if cfg!(target_os = "macos") {
-        ver_dir.join("Unisic.app/Contents/MacOS/unisic-gpui")
+        ver_dir.join("Unisic.app/Contents/MacOS/unisic")
     } else {
         ver_dir.join("squashfs-root").join("AppRun")
     }
@@ -692,7 +689,7 @@ fn write_test_package(dir: &Path) -> io::Result<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         let pkg = dir.join("test.zip");
-        write_file(&pkg, &test_zip(b"Unisic.app/Contents/MacOS/unisic-gpui"), 0o600)?;
+        write_file(&pkg, &test_zip(b"Unisic.app/Contents/MacOS/unisic"), 0o600)?;
         Ok(pkg)
     }
     #[cfg(not(any(windows, target_os = "macos")))]
@@ -705,7 +702,7 @@ fn write_test_package(dir: &Path) -> io::Result<PathBuf> {
     #[cfg(windows)]
     {
         let pkg = dir.join("test.zip");
-        write_file(&pkg, &test_zip(b"bin/unisic-gpui.exe"), 0o600)?;
+        write_file(&pkg, &test_zip(b"bin/unisic.exe"), 0o600)?;
         Ok(pkg)
     }
 }
@@ -812,41 +809,41 @@ pub(crate) mod tests {
         // A copy in the home and the package under /usr both stage the new version in
         // the user's data folder; macOS only swaps a bundle (below).
         if !cfg!(target_os = "macos") {
-            for exe in ["/home/u/apps/unisic-gpui", "/usr/bin/unisic-gpui"] {
+            for exe in ["/home/u/apps/unisic", "/usr/bin/unisic"] {
                 let own = install(Kind::System, exe, false);
                 assert_eq!((own.can_self_update(), own.external()), (true, false));
                 assert_eq!(own.channel_check(), "PASS - channel 'system', self-update yes");
             }
         }
         for kind in [Kind::Aur, Kind::Flatpak, Kind::Store] {
-            let external = install(kind, "/usr/bin/unisic-gpui", false);
+            let external = install(kind, "/usr/bin/unisic", false);
             assert_eq!((external.can_self_update(), external.external()), (false, true));
             assert_eq!(external.channel_check(), format!("PASS - channel '{}' (owns updates), self-update no", kind.name()));
         }
-        let dev = install(Kind::System, "/home/u/unisic/target/debug/unisic-gpui", true);
+        let dev = install(Kind::System, "/home/u/unisic/target/debug/unisic", true);
         assert!(!dev.can_self_update());
         assert_eq!(dev.channel_check(), "SKIP (dev build: every update path is off by design) - channel 'system', self-update no");
         // An AppImage whose file is gone or read-only has no path at all.
-        let mut image = install(Kind::AppImage, "/tmp/.mount_x/usr/bin/unisic-gpui", false);
-        image.appimage = Some("/nonexistent/unisic-gpui-0.1.0-x86_64.AppImage".into());
+        let mut image = install(Kind::AppImage, "/tmp/.mount_x/usr/bin/unisic", false);
+        image.appimage = Some("/nonexistent/Unisic-0.1.0-x86_64.AppImage".into());
         assert_eq!(image.channel_check(), "FAIL (no update path at all) - channel 'appimage', self-update no");
     }
 
     #[test]
     fn a_store_copy_is_known_by_its_package_volume() {
-        for exe in [r"C:\Program Files\WindowsApps\Unisic_0.9.0.0_x64__abc\unisic-gpui.exe", r"D:\windowsapps\Unisic\unisic-gpui.exe"] {
+        for exe in [r"C:\Program Files\WindowsApps\Unisic_0.9.0.0_x64__abc\unisic.exe", r"D:\windowsapps\Unisic\unisic.exe"] {
             assert!(store_path(Path::new(exe)), "{exe}");
         }
-        for exe in [r"C:\Users\u\AppData\Local\Programs\Unisic\unisic-gpui.exe", r"C:\MyWindowsApps\unisic-gpui.exe", "/usr/bin/unisic-gpui"] {
+        for exe in [r"C:\Users\u\AppData\Local\Programs\Unisic\unisic.exe", r"C:\MyWindowsApps\unisic.exe", "/usr/bin/unisic"] {
             assert!(!store_path(Path::new(exe)), "{exe}");
         }
     }
 
     #[test]
     fn a_bundle_is_found_only_from_its_macos_folder() {
-        assert_eq!(bundle_of(Path::new("/Applications/Unisic.app/Contents/MacOS/unisic-gpui")), Some("/Applications/Unisic.app".into()));
-        assert_eq!(bundle_of(Path::new("/usr/bin/unisic-gpui")), None);
-        assert_eq!(bundle_of(Path::new("/x/Unisic/Contents/MacOS/unisic-gpui")), None);
+        assert_eq!(bundle_of(Path::new("/Applications/Unisic.app/Contents/MacOS/unisic")), Some("/Applications/Unisic.app".into()));
+        assert_eq!(bundle_of(Path::new("/usr/bin/unisic")), None);
+        assert_eq!(bundle_of(Path::new("/x/Unisic/Contents/MacOS/unisic")), None);
     }
 
     #[test]
@@ -854,15 +851,15 @@ pub(crate) mod tests {
         let dir = scratch("appimage");
         let mount = dir.join("mount/usr/bin");
         fs::create_dir_all(&mount).unwrap();
-        let (exe, image) = (mount.join("unisic-gpui"), dir.join("unisic-gpui-0.1.0-x86_64.AppImage"));
+        let (exe, image) = (mount.join("unisic"), dir.join("Unisic-0.1.0-x86_64.AppImage"));
         fs::write(&exe, "").unwrap();
         fs::write(&image, "").unwrap();
         let appdir = Some(dir.join("mount").into_os_string());
         assert_eq!(appimage_of(Some(image.clone().into()), appdir.clone(), &exe), Some(fs::canonicalize(&image).unwrap()));
-        // The C++ Unisic's AppImage started this process: its file is not ours.
+        // Another AppImage started this process: its file is not ours.
         let other = dir.join("elsewhere");
         fs::write(&other, "").unwrap();
-        assert_eq!(appimage_of(Some("/opt/Unisic-0.8.11-x86_64.AppImage".into()), appdir.clone(), &other), None);
+        assert_eq!(appimage_of(Some("/opt/Other-1.0-x86_64.AppImage".into()), appdir.clone(), &other), None);
         assert_eq!(appimage_of(Some(image.clone().into()), None, &exe), None);
         assert_eq!(appimage_of(Some("".into()), appdir.clone(), &exe), None);
         assert_eq!(appimage_of(None, appdir, &exe), None);
@@ -877,8 +874,8 @@ pub(crate) mod tests {
     #[test]
     fn the_install_channel_file_is_whitelisted() {
         let dir = scratch("channel");
-        let exe = dir.join("bin/unisic-gpui");
-        let marker = dir.join("share/unisic-gpui");
+        let exe = dir.join("bin/unisic");
+        let marker = dir.join("share/unisic");
         fs::create_dir_all(dir.join("bin")).unwrap();
         fs::create_dir_all(&marker).unwrap();
         assert_eq!(install_channel(&exe), None);
@@ -893,7 +890,7 @@ pub(crate) mod tests {
     fn the_pointer_flips_over_an_old_one_and_prune_keeps_the_live_stage() {
         let staging = scratch("pointer");
         assert!(read_pointer(&staging).is_none());
-        let launcher = Path::new("/usr/bin/unisic-gpui");
+        let launcher = Path::new("/usr/bin/unisic");
         write_pointer(&staging, "0.2.0", &staging.join("0.2.0/squashfs-root/AppRun"), launcher).unwrap();
         write_pointer(&staging, "0.3.0", &staging.join("0.3.0/squashfs-root/AppRun"), launcher).unwrap();
         let pointer = read_pointer(&staging).unwrap();
@@ -957,8 +954,7 @@ pub(crate) mod tests {
         fs::set_permissions(staging.join("current"), fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(staged_target(&staging, "0.1.0"), Some(exe));
 
-        // Nor a pointer that names a binary outside the staging folder: the C++
-        // Unisic's, or anything else.
+        // Nor a pointer that names a binary outside the staging folder.
         write_pointer(&staging, "9.0.0", Path::new("/bin/sh"), Path::new("")).unwrap();
         assert_eq!(staged_target(&staging, "0.1.0"), None);
         write_pointer(&staging, "9.0.0", &staging.join("0.2.0/../../../../../../bin/sh"), Path::new("")).unwrap();
@@ -982,7 +978,7 @@ pub(crate) mod tests {
     fn the_bootstrap_becomes_the_staged_version_with_its_arguments_and_markers() {
         let staging = scratch("bootstrap");
         let out = staging.join("out");
-        let script = format!("#!/bin/sh\necho \"$UNISIC_GPUI_STAGED|$UNISIC_GPUI_BOOTSTRAP_EXE|$*\" > '{}'\nexit 42\n", out.display());
+        let script = format!("#!/bin/sh\necho \"$UNISIC_STAGED|$UNISIC_BOOTSTRAP_EXE|$*\" > '{}'\nexit 42\n", out.display());
         staged(&staging, "0.2.0", &script);
         let me = std::env::current_exe().unwrap();
         let run = |staging: &Path| Command::new(&me).args(["--exact", "stage::tests::bootstrap_child", "--nocapture"]).env("UNISIC_UPDATE_TEST_STAGING", staging).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().code();
@@ -1044,9 +1040,9 @@ pub(crate) mod tests {
             return;
         }
         let text = |(program, args): (PathBuf, Vec<OsString>)| format!("{} {}", program.display(), args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join("|"));
-        let exe = Path::new("/home/u/apps/unisic gpui");
-        assert_eq!(text(restart_command(exe, false, Some(Path::new("/usr/bin/systemd-run")))), "/usr/bin/systemd-run --user|--collect|--quiet|--|/bin/sh|-c|sleep 1; exec \"$0\"|/home/u/apps/unisic gpui");
-        assert_eq!(text(restart_command(exe, true, None)), "/bin/sh -c|sleep 1; exec \"$0\" --tray-only|/home/u/apps/unisic gpui");
+        let exe = Path::new("/home/u/my apps/unisic");
+        assert_eq!(text(restart_command(exe, false, Some(Path::new("/usr/bin/systemd-run")))), "/usr/bin/systemd-run --user|--collect|--quiet|--|/bin/sh|-c|sleep 1; exec \"$0\"|/home/u/my apps/unisic");
+        assert_eq!(text(restart_command(exe, true, None)), "/bin/sh -c|sleep 1; exec \"$0\" --tray-only|/home/u/my apps/unisic");
     }
 
     #[cfg(unix)]
@@ -1077,18 +1073,18 @@ pub(crate) mod tests {
     fn a_checked_download_replaces_the_appimage_in_one_rename() {
         use std::os::unix::fs::PermissionsExt;
         let dir = scratch("inplace");
-        let target = dir.join("unisic-gpui-0.1.0-x86_64.AppImage");
+        let target = dir.join("Unisic-0.1.0-x86_64.AppImage");
         fs::write(&target, b"old app").unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o750)).unwrap();
         let mut install = install(Kind::AppImage, "/x", false);
         install.appimage = Some(target.clone());
         install.staging = dir.join("staging-never-made");
         let body: Vec<u8> = (0..300_000u32).map(|i| (i * 7) as u8).collect();
-        let name = "unisic-gpui-0.2.0-x86_64.AppImage";
+        let name = "Unisic-0.2.0-x86_64.AppImage";
         let progress = AtomicU32::new(0);
 
         // What an update cut short left goes; a file of the user's does not.
-        let (left, own) = (dir.join("unisic-gpui-0.1.9-x86_64.AppImage.part"), dir.join("notes.part"));
+        let (left, own) = (dir.join("Unisic-0.1.9-x86_64.AppImage.part"), dir.join("notes.part"));
         fs::write(&left, "").unwrap();
         fs::write(&own, "").unwrap();
         let part = download(&install, &asset(name, &body, &body), &progress).unwrap();
@@ -1110,8 +1106,8 @@ pub(crate) mod tests {
             (asset(name, &body, &body[..1000]), "Update failed: download looks truncated"),
             (Asset { sha256: String::new(), ..asset(name, &body, &body) }, "Update failed: the release publishes no size or checksum to check the download against - nothing was installed"),
             (Asset { size: 0, ..asset(name, &body, &body) }, "Update failed: the release publishes no size or checksum to check the download against - nothing was installed"),
-            (asset("Unisic-0.8.11-x86_64.AppImage", &body, &body), "Update failed: the release publishes no size or checksum to check the download against - nothing was installed"),
-            (asset("unisic-gpui-0.2.0-x86_64.AppImage/../../x", &body, &body), "Update failed: the release publishes no size or checksum to check the download against - nothing was installed"),
+            (asset("unisic-0.2.0-x86_64.AppImage", &body, &body), "Update failed: the release publishes no size or checksum to check the download against - nothing was installed"),
+            (asset("Unisic-0.2.0-x86_64.AppImage/../../x", &body, &body), "Update failed: the release publishes no size or checksum to check the download against - nothing was installed"),
         ];
         for (asset, why) in refused {
             assert_eq!(download(&install, &asset, &progress).unwrap_err(), why, "{}", asset.name);
@@ -1130,14 +1126,14 @@ pub(crate) mod tests {
     #[test]
     fn a_checked_download_is_staged_and_the_pointer_follows() {
         let dir = scratch("staged");
-        let mut install = install(Kind::System, "/home/u/apps/unisic-gpui", false);
+        let mut install = install(Kind::System, "/home/u/apps/unisic", false);
         install.staging = dir.join("data/updates");
         // The scratch file standing in for the AppImage: it unpacks itself as one does.
         let body = b"#!/bin/sh\n[ \"$1\" = --appimage-extract ] || exit 2\nmkdir -p squashfs-root && echo '#!/bin/sh' > squashfs-root/AppRun && chmod 755 squashfs-root/AppRun\n";
-        let name = "unisic-gpui-0.2.0-x86_64.AppImage";
+        let name = "Unisic-0.2.0-x86_64.AppImage";
         let progress = AtomicU32::new(0);
         fs::create_dir_all(install.staging.join("0.1.5")).unwrap();
-        fs::write(install.staging.join("unisic-gpui-0.1.5-x86_64.AppImage"), "").unwrap();
+        fs::write(install.staging.join("Unisic-0.1.5-x86_64.AppImage"), "").unwrap();
         fs::write(install.staging.join(TRIES), "0.2.0\n3\n").unwrap();
 
         let part = download(&install, &asset(name, body, body), &progress).unwrap();
@@ -1151,7 +1147,7 @@ pub(crate) mod tests {
 
         // A package that does not unpack leaves the pointer on the version before.
         let broken = b"#!/bin/sh\nexit 1\n";
-        let name = "unisic-gpui-0.3.0-x86_64.AppImage";
+        let name = "Unisic-0.3.0-x86_64.AppImage";
         let part = download(&install, &asset(name, broken, broken), &progress).unwrap();
         assert_eq!(stage(&install, &part, name, "0.3.0").unwrap_err(), "Update failed: could not unpack the new version");
         assert_eq!(read_pointer(&install.staging).unwrap().version, "0.2.0");
@@ -1164,14 +1160,14 @@ pub(crate) mod tests {
     fn a_checked_download_swaps_the_bundle_in_one_step() {
         let dir = scratch("bundle");
         let bundle = dir.join("Unisic.app");
-        let exe = bundle.join("Contents/MacOS/unisic-gpui");
+        let exe = bundle.join("Contents/MacOS/unisic");
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
         fs::write(&exe, b"old app").unwrap();
         let mut install = install(Kind::System, exe.to_str().unwrap(), false);
         install.bundle = bundle_of(&exe);
         assert!(install.can_self_update());
-        let (name, progress) = ("unisic-gpui-0.2.0-macos-arm64.zip", AtomicU32::new(0));
-        let zip = test_zip(b"Unisic.app/Contents/MacOS/unisic-gpui");
+        let (name, progress) = ("Unisic-0.2.0-macos-arm64.zip", AtomicU32::new(0));
+        let zip = test_zip(b"Unisic.app/Contents/MacOS/unisic");
 
         let part = download(&install, &asset(name, &zip, &zip), &progress).unwrap();
         assert_eq!(part, dir.join(format!("{name}.part")));
@@ -1194,15 +1190,15 @@ pub(crate) mod tests {
     fn the_dry_run_unpacks_a_stand_in_and_leaves_the_staging_folder_as_it_was() {
         let staging = scratch("dryrun").join("updates");
         if cfg!(unix) {
-            let exe = if cfg!(target_os = "macos") { "Unisic.app/Contents/MacOS/unisic-gpui" } else { "squashfs-root/AppRun" };
+            let exe = if cfg!(target_os = "macos") { "Unisic.app/Contents/MacOS/unisic" } else { "squashfs-root/AppRun" };
             assert_eq!(verify(&staging), Ok(format!("{exe} unpacked, pointer replaced, in {}", staging.display())));
         }
         assert_eq!(fs::read_dir(&staging).map(|d| d.count()).unwrap_or(0), 0);
-        let zip = test_zip(b"bin/unisic-gpui.exe");
-        assert_eq!(zip.len(), 30 + 19 + 46 + 19 + 22);
-        assert_eq!((&zip[..4], &zip[49..53], &zip[114..118]), (&b"PK\x03\x04"[..], &b"PK\x01\x02"[..], &b"PK\x05\x06"[..]));
-        // The end record: 65 bytes of directory at offset 49.
-        assert_eq!(&zip[126..134], [65, 0, 0, 0, 49, 0, 0, 0]);
+        let zip = test_zip(b"bin/unisic.exe");
+        assert_eq!(zip.len(), 30 + 14 + 46 + 14 + 22);
+        assert_eq!((&zip[..4], &zip[44..48], &zip[104..108]), (&b"PK\x03\x04"[..], &b"PK\x01\x02"[..], &b"PK\x05\x06"[..]));
+        // The end record: 60 bytes of directory at offset 44.
+        assert_eq!(&zip[116..124], [60, 0, 0, 0, 44, 0, 0, 0]);
         let _ = fs::remove_dir_all(staging.parent().unwrap());
     }
 }

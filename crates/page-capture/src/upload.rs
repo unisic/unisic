@@ -265,7 +265,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-page-capture-upload-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        unsafe { std::env::set_var("UNISIC_DATA", &dir) };
         let dest = |name: &str, url: String| -> unisic_upload::Destination {
             serde_json::from_value(serde_json::json!({ "name": name, "requestUrl": url, "fileFormName": "file", "urlPath": "$json:url$" })).unwrap()
         };
@@ -321,9 +321,9 @@ mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), before);
 
         // A copied picture has no file: History gets a tile with its link alone.
-        unsafe { std::env::set_var("UNISIC_GPUI_CLIPBOARD", format!("image:{}", file.display())) };
+        unsafe { std::env::set_var("UNISIC_CLIPBOARD", format!("image:{}", file.display())) };
         cx.update(page_servers::sources::upload_clipboard);
-        unsafe { std::env::remove_var("UNISIC_GPUI_CLIPBOARD") };
+        unsafe { std::env::remove_var("UNISIC_CLIPBOARD") };
         let linked = (0..600).find_map(|_| {
             cx.run_until_parked();
             std::thread::sleep(std::time::Duration::from_millis(50));

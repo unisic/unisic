@@ -1,6 +1,6 @@
-#compdef unisic-gpui unisic
-# zsh completion for unisic-gpui, after unisic/resources/completions/_unisic. The
-# options, and which of them take a value, are read from `unisic-gpui --help`, which
+#compdef unisic
+# zsh completion for unisic. The
+# options, and which of them take a value, are read from `unisic --help`, which
 # the binary answers before anything starts, so this file never lists them and can
 # never fall behind the real CLI. No subcommands, so an empty word lists every option.
 setopt localoptions no_bash_rematch

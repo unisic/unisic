@@ -239,7 +239,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
     let (monitor, region) = match parsed {
         Ok(parsed) => parsed,
         Err(e) => {
-            eprintln!("unisic-gpui: helper: {e}");
+            eprintln!("unisic: helper: {e}");
             return cx.quit();
         }
     };
@@ -247,7 +247,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
         let window = match open_window("", monitor, 1., region, true, cx).await {
             Ok(window) => window,
             Err(e) => {
-                eprintln!("unisic-gpui: helper: {e}");
+                eprintln!("unisic: helper: {e}");
                 return cx.update(|cx| cx.quit());
             }
         };
@@ -320,7 +320,7 @@ impl Controller {
         if self.finishing {
             self.wait += 1;
             if self.wait >= 45 {
-                eprintln!("unisic-gpui: scroll capture: no frame after hiding the badge");
+                eprintln!("unisic: scroll capture: no frame after hiding the badge");
                 return Step::Done(self.complete(false));
             }
         }
@@ -404,7 +404,7 @@ impl Controller {
     /// completeFinish: scrolled up, the image ends with the frame it started from.
     fn complete(&mut self, added: bool) -> Option<Image> {
         if self.covered > 0 && !added && !self.start_rows.as_ref().is_some_and(|rows| self.stitcher.append_below(0, rows)) {
-            eprintln!("unisic-gpui: scroll capture: the rows under the badge are missing (finished away from the bottom of the image)");
+            eprintln!("unisic: scroll capture: the rows under the badge are missing (finished away from the bottom of the image)");
         }
         self.finishing = false;
         // The canvas can be hundreds of MB.
@@ -566,10 +566,10 @@ impl Worker {
                 Err(e) if self.ctl.stitcher.is_empty() => return Tick::end(Err(e)),
                 // A stream that failed is gone for good: what was stitched is the image.
                 Err(e) if !matches!(self.frames, Frames::Kwin(_)) => {
-                    eprintln!("unisic-gpui: scroll capture: {e}");
+                    eprintln!("unisic: scroll capture: {e}");
                     step = Step::Done(self.ctl.complete(false));
                 }
-                Err(e) => eprintln!("unisic-gpui: scroll capture: {e}"),
+                Err(e) => eprintln!("unisic: scroll capture: {e}"),
             }
         }
         match step {
@@ -618,7 +618,7 @@ fn spawn(open: impl FnOnce() -> Result<Option<Frames>, String> + Send + 'static,
             ticks += 1;
             let done = tick.done.is_some();
             if done && dev {
-                eprintln!("unisic-gpui: scroll capture: {}", worker.stats.report(ticks, began.elapsed()));
+                eprintln!("unisic: scroll capture: {}", worker.stats.report(ticks, began.elapsed()));
             }
             if answer.send(tick).is_err() || done {
                 break;
@@ -1041,7 +1041,7 @@ impl Render for Overlay {
     }
 }
 
-/// UNISIC_GPUI_SCROLL_LOOK=going|lost|full|covered: the overlay in a plain window of ours
+/// UNISIC_SCROLL_LOOK=going|lost|full|covered: the overlay in a plain window of ours
 /// over a still of the dev page, so a window screenshot can show it.
 pub fn look(state: &str, cx: &mut App) -> Result<(), String> {
     let region = match state {
@@ -1094,7 +1094,7 @@ pub fn look(state: &str, cx: &mut App) -> Result<(), String> {
     Ok(())
 }
 
-pub const DEV_LOOK: &str = "UNISIC_GPUI_SCROLL_LOOK";
+pub const DEV_LOOK: &str = "UNISIC_SCROLL_LOOK";
 
 struct Look {
     overlay: gpui::Entity<Overlay>,
@@ -1114,15 +1114,15 @@ impl Render for Look {
     }
 }
 
-const DEV_SCROLL: &str = "UNISIC_GPUI_SCROLL";
+const DEV_SCROLL: &str = "UNISIC_SCROLL";
 
 /// Whether the dev hook is set; the Capture page then starts a scrolling capture on its own.
 pub fn dev_mode() -> bool {
     std::env::var_os(DEV_SCROLL).is_some()
 }
 
-/// UNISIC_GPUI_SCROLL="<n>f" finishes a capture after n stills, "<n>ms" after that long;
-/// UNISIC_GPUI_REGION picks its rectangle. The run's timings go to stderr.
+/// UNISIC_SCROLL="<n>f" finishes a capture after n stills, "<n>ms" after that long;
+/// UNISIC_REGION picks its rectangle. The run's timings go to stderr.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum DevEnd {
     Stills(u32),

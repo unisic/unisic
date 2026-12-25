@@ -1,7 +1,7 @@
-//! A dev page for scrolling capture. UNISIC_GPUI_SCROLL_PAGE="<px/s>:x,y,w,h[@screen]"
+//! A dev page for scrolling capture. UNISIC_SCROLL_PAGE="<px/s>:x,y,w,h[@screen]"
 //! opens a window that big at that place on the screen, showing a generated page that
 //! starts to scroll itself after START, holds at the bottom for HOLD and quits.
-//! UNISIC_GPUI_SCROLL_PAGE_REF=<path> saves the whole page there to compare with.
+//! UNISIC_SCROLL_PAGE_REF=<path> saves the whole page there to compare with.
 
 use gpui::{
     App, AppContext, Bounds, Context, Render, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas,
@@ -107,7 +107,7 @@ fn parse(spec: &str) -> Option<(f32, [f32; 4], &str)> {
 
 pub fn open(spec: &str, cx: &mut App) -> Result<(), String> {
     let (speed, [x, y, w, h], name) = parse(spec).ok_or(format!("want <px/s>:x,y,w,h[@screen], got {spec:?}"))?;
-    if let Some(path) = std::env::var_os("UNISIC_GPUI_SCROLL_PAGE_REF") {
+    if let Some(path) = std::env::var_os("UNISIC_SCROLL_PAGE_REF") {
         unisic_capture::save_png(&render(w as u32), path.as_ref()).map_err(|e| e.to_string())?;
     }
     // X11: an override-redirect window, placed where asked like the layer.
@@ -149,7 +149,7 @@ pub fn open(spec: &str, cx: &mut App) -> Result<(), String> {
     });
     cx.spawn(async move |cx| {
         if let Err(e) = opened.await {
-            eprintln!("unisic-gpui: scroll dev page: {e}");
+            eprintln!("unisic: scroll dev page: {e}");
             cx.update(|cx| cx.quit());
         }
     })

@@ -442,20 +442,20 @@ pub fn shortcuts(id: impl Into<gpui::ElementId>, action: Action, name: String, c
     })
 }
 
-/// UNISIC_GPUI_HOTKEY_RECORD="capture-region=super-shift-f9": starts that row's recorder and
+/// UNISIC_HOTKEY_RECORD="capture-region=super-shift-f9": starts that row's recorder and
 /// presses the chord inside the app, since a test cannot press keys on the desktop.
 /// "capture-region=" only starts the recorder.
 pub fn dev_record(window: &mut gpui::Window, cx: &mut App) {
     // Leaked once per run: gpui parses keystrokes only from 'static text.
-    let Ok(spec) = std::env::var("UNISIC_GPUI_HOTKEY_RECORD").map(|s| &*s.leak()) else { return };
+    let Ok(spec) = std::env::var("UNISIC_HOTKEY_RECORD").map(|s| &*s.leak()) else { return };
     let parsed = spec.split_once('=').and_then(|(id, key)| Some((Action::from_id(id)?, key)));
-    let Some((action, key)) = parsed else { return eprintln!("UNISIC_GPUI_HOTKEY_RECORD: expected <action id>=<gpui keystroke>, got {spec:?}") };
+    let Some((action, key)) = parsed else { return eprintln!("UNISIC_HOTKEY_RECORD: expected <action id>=<gpui keystroke>, got {spec:?}") };
     record(action, window, cx);
     // No keystroke leaves the recorder listening, to look at.
     match gpui::Keystroke::parse(key) {
         Ok(keystroke) => drop(window.dispatch_keystroke(keystroke, cx)),
         Err(_) if key.is_empty() => {}
-        Err(e) => eprintln!("UNISIC_GPUI_HOTKEY_RECORD: {e}"),
+        Err(e) => eprintln!("UNISIC_HOTKEY_RECORD: {e}"),
     }
 }
 
@@ -807,13 +807,11 @@ mod win32 {
 pub(crate) use linux::{PORTAL, PORTAL_PATH, request};
 #[cfg(target_os = "linux")]
 pub use linux::alternates_check;
-#[cfg(target_os = "linux")]
-pub(crate) use linux::original_pid;
 
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{Backend, Cmd, Update, taken_elsewhere};
-    use crate::{Action, Event, keys, send};
+    use crate::{Action, Event, keys, replace::beta_runs, send};
     use unisic_i18n::{arg, tr};
     use std::{
         collections::HashMap,
@@ -830,19 +828,18 @@ mod linux {
         zvariant::{OwnedObjectPath, OwnedValue, Value},
     };
 
-    // Our own component: the original is "unisic", written to only by `take_over`. A debug
-    // build has its own, so it never takes the release one's keys.
-    pub const COMPONENT: &str = if cfg!(debug_assertions) { "unisic-gpui-dev" } else { "unisic-gpui" };
-    const COMPONENT_FRIENDLY: &str = if cfg!(debug_assertions) { "Unisic (gpui dev)" } else { "Unisic" };
+    // The C++ version's component, so the keys the user gave it stay. A debug build has its
+    // own and never takes the release one's.
+    pub const COMPONENT: &str = if cfg!(debug_assertions) { "unisic_dev" } else { "unisic" };
+    const COMPONENT_FRIENDLY: &str = if cfg!(debug_assertions) { "Unisic (dev)" } else { "Unisic" };
     const KGA: Option<&str> = Some("org.kde.kglobalaccel");
     const KGA_PATH: &str = "/kglobalaccel";
     const KGA_IFACE: Option<&str> = Some("org.kde.KGlobalAccel");
     // KGlobalAccel SetShortcutFlag.
     const SET_PRESENT: u32 = 0x2;
     const SET_PRESENT_NO_AUTOLOADING: u32 = SET_PRESENT | 0x4;
-    /// The original's component of the same kind of build, and its single-instance socket.
-    const ORIGINAL: &str = if cfg!(debug_assertions) { "unisic_dev" } else { "unisic" };
-    const ORIGINAL_SOCKET: &str = if cfg!(debug_assertions) { "app.unisic.UnisicDev" } else { "app.unisic.Unisic" };
+    /// The component of the builds up to 0.9.0-beta, written to only to let its keys go.
+    const BETA: &str = if cfg!(debug_assertions) { "unisic-gpui-dev" } else { "unisic-gpui" };
     const IS_DEFAULT: u32 = 0x8;
 
     pub fn run(stored: HashMap<Action, String>, x11: bool, commands: Receiver<Cmd>, again: Sender<Cmd>) {
@@ -850,7 +847,7 @@ mod linux {
         let bus = connection::Builder::session().and_then(|b| b.method_timeout(Duration::from_secs(2)).build());
         let bus = match bus {
             Ok(bus) => bus,
-            Err(e) => return eprintln!("unisic-gpui: hotkeys: no session bus: {e}"),
+            Err(e) => return eprintln!("unisic: hotkeys: no session bus: {e}"),
         };
         let has_name = |name: &str| {
             bus.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "NameHasOwner", &name)
@@ -858,9 +855,9 @@ mod linux {
                 .and_then(|r| r.body().deserialize::<bool>().ok())
                 .unwrap_or(false)
         };
-        // UNISIC_GPUI_HOTKEYS=portal takes the portal on a KDE desktop, =x11 XGrabKey on a
+        // UNISIC_HOTKEYS=portal takes the portal on a KDE desktop, =x11 XGrabKey on a
         // KDE X11 session (the original's UNISIC_HOTKEY_BACKEND).
-        let forced = std::env::var("UNISIC_GPUI_HOTKEYS").unwrap_or_default();
+        let forced = std::env::var("UNISIC_HOTKEYS").unwrap_or_default();
         // "none" is a desktop with no way to bind a key, to try the shortcut stores on.
         if forced == "none" {
             return;
@@ -878,13 +875,13 @@ mod linux {
             if started {
                 return kglobalaccel(&bus, stored, commands);
             }
-            eprintln!("unisic-gpui: hotkeys: KGlobalAccel is not on the bus");
+            eprintln!("unisic: hotkeys: KGlobalAccel is not on the bus");
         }
         // AppContext::defineHotkeys: X11 without KGlobalAccel grabs straight from the server.
         if x11 && forced != "portal" {
             match x11::Grabs::open(None) {
                 Ok(grabs) => return x11::serve(grabs, stored, commands, again),
-                Err(e) => eprintln!("unisic-gpui: hotkeys: no X server: {e}"),
+                Err(e) => eprintln!("unisic: hotkeys: no X server: {e}"),
             }
         }
         portal(&bus, stored, commands, again);
@@ -928,7 +925,7 @@ mod linux {
     enum Holder {
         /// "Spectacle (Capture Rectangular Region)".
         App(String),
-        /// The original Unisic: its release ("unisic") or dev ("unisic_dev") component.
+        /// The other kind of build: the release ("unisic") or the dev ("unisic_dev") component.
         Unisic(&'static str),
     }
 
@@ -938,57 +935,35 @@ mod linux {
         reply.body().deserialize::<Vec<String>>().ok().filter(|o| o.first().is_some_and(|c| !c.is_empty()))
     }
 
-    /// Whether the original Unisic is running: something answers on its single-instance socket
-    /// (a QLocalServer's file, in Qt's temp folder).
-    fn original_runs() -> bool {
-        original().is_some()
-    }
-
-    fn original() -> Option<std::os::unix::net::UnixStream> {
-        let uid = unsafe { libc::getuid() };
-        std::os::unix::net::UnixStream::connect(std::env::temp_dir().join(format!("{ORIGINAL_SOCKET}.{uid}"))).ok()
-    }
-
-    /// The process behind that socket, when it is this user's.
-    pub(crate) fn original_pid() -> Option<i32> {
-        use std::os::fd::AsRawFd;
-        let peer = original()?;
-        let mut who = libc::ucred { pid: 0, uid: 0, gid: 0 };
-        let mut size = size_of::<libc::ucred>() as libc::socklen_t;
-        // SAFETY: `who` is a ucred of `size` bytes and the socket is open for the call.
-        let done = unsafe { libc::getsockopt(peer.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut who).cast(), &mut size) };
-        (done == 0 && who.uid == unsafe { libc::getuid() } && who.pid > 1).then_some(who.pid)
-    }
-
     /// KGlobalAccel keeps an uninstalled program's shortcuts and refuses their keys to
-    /// everyone else. While the original does not run, its hold on `wished` ends here; it
+    /// everyone else. While the beta does not run, its hold on `wished` ends here; it
     /// registers its keys again at its next start, so nothing of it is lost.
-    fn take_over(bus: &Connection, wished: &[i32], original_runs: impl Fn() -> bool) {
+    fn take_over(bus: &Connection, wished: &[i32], beta_runs: impl Fn() -> bool) {
         for &key in wished {
             if let Some([component, action, ..]) = owner(bus, key).as_deref()
-                && component == ORIGINAL
-                && !original_runs()
+                && component == BETA
+                && !beta_runs()
             {
                 forget(bus, action);
             }
         }
     }
 
-    /// Drops one of the original's actions from the daemon.
+    /// Drops one of the beta's actions from the daemon.
     fn forget(bus: &Connection, action: &str) {
-        if let Err(e) = bus.call_method(KGA, KGA_PATH, KGA_IFACE, "unregister", &(ORIGINAL, action)) {
-            eprintln!("unisic-gpui: hotkeys: unregister {ORIGINAL} {action}: {e}");
+        if let Err(e) = bus.call_method(KGA, KGA_PATH, KGA_IFACE, "unregister", &(BETA, action)) {
+            eprintln!("unisic: hotkeys: unregister {BETA} {action}: {e}");
         }
     }
 
-    /// The keys a leftover of the original holds for `action`. An older build stored the
+    /// The keys a leftover of the beta holds for `action`. An older build stored the
     /// daemon's refusal as "no key", so a row with none here gets them back. Only once: the
     /// leftover goes, also while another program has its key, or it would be next in line
     /// for that key once it is free.
-    fn inherited(bus: &Connection, action: Action, original_runs: impl Fn() -> bool) -> Option<String> {
-        let held = kga_keys(bus, "shortcut", &(vec![ORIGINAL, action.id(), "", ""],)).ok()?;
+    fn inherited(bus: &Connection, action: Action, beta_runs: impl Fn() -> bool) -> Option<String> {
+        let held = kga_keys(bus, "shortcut", &(vec![BETA, action.id(), "", ""],)).ok()?;
         let list = keys::format(&held);
-        if list.is_empty() || original_runs() {
+        if list.is_empty() || beta_runs() {
             return None;
         }
         forget(bus, action.id());
@@ -999,10 +974,12 @@ mod linux {
     fn foreign_owner(bus: &Connection, action: Action, key: i32) -> Option<Holder> {
         let owner = owner(bus, key).filter(|o| o[0] != COMPONENT || o.get(1).is_none_or(|a| a != action.id()))?;
         let component = &owner[0];
-        match component.as_str() {
-            "unisic" => return Some(Holder::Unisic("release")),
-            "unisic_dev" => return Some(Holder::Unisic("dev")),
-            _ => {}
+        if component != COMPONENT {
+            match component.as_str() {
+                "unisic" => return Some(Holder::Unisic("release")),
+                "unisic_dev" => return Some(Holder::Unisic("dev")),
+                _ => {}
+            }
         }
         let name = owner.get(2).filter(|n| !n.is_empty()).unwrap_or(component);
         Some(Holder::App(match owner.get(3).filter(|a| !a.is_empty()) {
@@ -1050,9 +1027,9 @@ mod linux {
     /// The reply is not trusted either: what `shortcut` reports afterwards is.
     fn kga_set(bus: &Connection, action: Action, list: &str) {
         let wished = keys::expand_shift_digits(&keys::parse(list));
-        take_over(bus, &wished, original_runs);
+        take_over(bus, &wished, beta_runs);
         if let Err(e) = kga_keys(bus, "setShortcut", &(id(action), &wished, SET_PRESENT_NO_AUTOLOADING)) {
-            eprintln!("unisic-gpui: hotkeys: setShortcut {}: {e}", action.id());
+            eprintln!("unisic: hotkeys: setShortcut {}: {e}", action.id());
         }
         let active = kga_keys(bus, "shortcut", &(id(action),)).unwrap_or_default();
         let conflict = conflict(bus, action, &wished, &active);
@@ -1068,7 +1045,7 @@ mod linux {
         if kept.len() < held.len()
             && let Err(e) = kga_keys(bus, "setShortcut", &(id(action), &kept, SET_PRESENT_NO_AUTOLOADING))
         {
-            eprintln!("unisic-gpui: hotkeys: free {}: {e}", action.id());
+            eprintln!("unisic: hotkeys: free {}: {e}", action.id());
         }
     }
 
@@ -1079,18 +1056,18 @@ mod linux {
             Ok(signals) => {
                 std::thread::spawn(move || kga_signals(signals));
             }
-            Err(e) => eprintln!("unisic-gpui: hotkeys: cannot listen to KGlobalAccel: {e}"),
+            Err(e) => eprintln!("unisic: hotkeys: cannot listen to KGlobalAccel: {e}"),
         }
         for action in Action::HOTKEYS {
             if let Err(e) = bus.call_method(KGA, KGA_PATH, KGA_IFACE, "doRegister", &(id(action),)) {
-                eprintln!("unisic-gpui: hotkeys: doRegister {}: {e}", action.id());
+                eprintln!("unisic: hotkeys: doRegister {}: {e}", action.id());
                 continue;
             }
             // IsDefault with autoloading (GlobalHotkeys::defineAction): a fresh daemon
             // binds the stored keys, a key edited in System Settings is loaded back and
             // never clobbered. The reply echoes the request even when nothing is active,
             // so the real state is queried.
-            let left = inherited(bus, action, original_runs);
+            let left = inherited(bus, action, beta_runs);
             let list = stored.get(&action).or(left.as_ref()).map_or("", String::as_str);
             let _ = kga_keys(bus, "setShortcut", &(id(action), keys::parse(list), IS_DEFAULT));
             let active = kga_keys(bus, "shortcut", &(id(action),)).unwrap_or_default();
@@ -1111,10 +1088,10 @@ mod linux {
         match bus.call_method(KGA, KGA_PATH, KGA_IFACE, "doRegister", &(id(Action::StopRecording),)) {
             // "" releases a stop an earlier run bound.
             Ok(_) => {
-                inherited(bus, Action::StopRecording, original_runs);
+                inherited(bus, Action::StopRecording, beta_runs);
                 kga_set(bus, Action::StopRecording, stored.get(&Action::StopRecording).map_or("", String::as_str));
             }
-            Err(e) => eprintln!("unisic-gpui: hotkeys: doRegister stop-recording: {e}"),
+            Err(e) => eprintln!("unisic: hotkeys: doRegister stop-recording: {e}"),
         }
         // Dev builds: F8 runs the smoke test, a fixed key the Hotkeys page does not list.
         if cfg!(debug_assertions) {
@@ -1124,7 +1101,7 @@ mod linux {
                 .map_err(|e| e.to_string())
                 .and_then(|_| kga_keys(bus, "setShortcut", &(&smoke, keys::parse("F8"), SET_PRESENT_NO_AUTOLOADING)));
             if let Err(e) = bound {
-                eprintln!("unisic-gpui: hotkeys: smoke-test F8: {e}");
+                eprintln!("unisic: hotkeys: smoke-test F8: {e}");
             }
         }
         send(Event::Hotkeys(Update::Backend(Backend::KGlobalAccel)));
@@ -1142,11 +1119,11 @@ mod linux {
     /// that is bound already reaches the window. The daemon keeps the keys: a crash here
     /// loses nothing, and an autoloading set brings back what it holds by then.
     fn kga_listening(bus: &Connection, on: bool) {
-        // So does what an original that no longer runs left behind; for it there is no way back.
-        let leftover = on && !original_runs();
+        // So does what a beta that no longer runs left behind; for it there is no way back.
+        let leftover = on && !beta_runs();
         for action in Action::HOTKEYS {
             if leftover {
-                let _ = bus.call_method(KGA, KGA_PATH, KGA_IFACE, "setInactive", &(vec![ORIGINAL, action.id(), "", ""],));
+                let _ = bus.call_method(KGA, KGA_PATH, KGA_IFACE, "setInactive", &(vec![BETA, action.id(), "", ""],));
             }
             let done = if on {
                 bus.call_method(KGA, KGA_PATH, KGA_IFACE, "setInactive", &(id(action),)).map(drop).map_err(|e| e.to_string())
@@ -1154,7 +1131,7 @@ mod linux {
                 kga_keys(bus, "setShortcut", &(id(action), Vec::<i32>::new(), SET_PRESENT)).map(drop)
             };
             if let Err(e) = done {
-                eprintln!("unisic-gpui: hotkeys: listening {on} {}: {e}", action.id());
+                eprintln!("unisic: hotkeys: listening {on} {}: {e}", action.id());
             }
         }
     }
@@ -1272,7 +1249,7 @@ mod linux {
         loop {
             match bus.call_method(PORTAL, PORTAL_PATH, Some("org.freedesktop.DBus.Properties"), "Get", &(SHORTCUTS_IFACE, "version")) {
                 Ok(_) => return true,
-                Err(e) if timed_out(&e) && started.elapsed() < patience => eprintln!("unisic-gpui: hotkeys: the portal is slow to answer, asking again"),
+                Err(e) if timed_out(&e) && started.elapsed() < patience => eprintln!("unisic: hotkeys: the portal is slow to answer, asking again"),
                 Err(_) => return false,
             }
         }
@@ -1287,14 +1264,14 @@ mod linux {
         }
         let options: HashMap<&str, Value> = HashMap::new();
         if let Err(e) = bus.call_method(PORTAL, PORTAL_PATH, Some("org.freedesktop.host.portal.Registry"), "Register", &(crate::APP_ID, options)) {
-            eprintln!("unisic-gpui: hotkeys: portal app id registration: {e}");
+            eprintln!("unisic: hotkeys: portal app id registration: {e}");
         }
     }
 
     /// A session with every assigned action (the emergency stop included) bound; the ids the
     /// portal took (none when the user cancelled its dialog).
     fn portal_bind(bus: &Connection, bindings: &HashMap<Action, String>, serial: u32) -> Result<(OwnedObjectPath, Vec<String>), String> {
-        let token = |kind: &str| format!("unisic_gpui_{kind}_{}_{serial}", std::process::id());
+        let token = |kind: &str| format!("unisic_{kind}_{}_{serial}", std::process::id());
         let (create, session, bind) = (token("create"), token("session"), token("bind"));
         let options = HashMap::from([("handle_token", Value::from(create.as_str())), ("session_handle_token", Value::from(session.as_str()))]);
         let (code, created) = request(bus, &create, || bus.call_method(PORTAL, PORTAL_PATH, SHORTCUTS, "CreateSession", &(options,)))?;
@@ -1340,7 +1317,7 @@ mod linux {
             let signals = match rule.and_then(|rule| MessageIterator::for_match_rule(rule, bus, Some(16))) {
                 Ok(signals) => signals,
                 Err(e) => {
-                    eprintln!("unisic-gpui: hotkeys: cannot watch the portal: {e}");
+                    eprintln!("unisic: hotkeys: cannot watch the portal: {e}");
                     continue;
                 }
             };
@@ -1381,7 +1358,7 @@ mod linux {
             });
             match &taken {
                 Ok(_) => break,
-                Err(e) => eprintln!("unisic-gpui: hotkeys: portal: {e}"),
+                Err(e) => eprintln!("unisic: hotkeys: portal: {e}"),
             }
         }
         let failed = taken.is_err();
@@ -1436,7 +1413,7 @@ mod linux {
                     }
                 });
             }
-            Err(e) => return eprintln!("unisic-gpui: hotkeys: cannot listen to the portal: {e}"),
+            Err(e) => return eprintln!("unisic: hotkeys: cannot listen to the portal: {e}"),
         }
         let mut session: Option<OwnedObjectPath> = None;
         let mut serial = 0;
@@ -1488,7 +1465,7 @@ mod linux {
                         }
                         // Only our current session's Closed counts, not one we closed.
                         if closed.is_none() || closed == ours {
-                            eprintln!("unisic-gpui: hotkeys: the portal lost our shortcuts, binding them again");
+                            eprintln!("unisic: hotkeys: the portal lost our shortcuts, binding them again");
                             session = None;
                             needed = true;
                         }
@@ -1648,7 +1625,7 @@ mod linux {
                     let refused = match grabs.bind(&wanted(&bindings, listening)) {
                         Ok(refused) => refused,
                         Err(e) => {
-                            eprintln!("unisic-gpui: hotkeys: X server: {e}");
+                            eprintln!("unisic: hotkeys: X server: {e}");
                             return send(Event::Hotkeys(Update::Backend(super::Backend::None)));
                         }
                     };
@@ -1921,11 +1898,11 @@ mod linux {
         }
 
         #[test]
-        fn an_uninstalled_originals_keys_come_over_and_a_running_ones_stay() {
+        fn an_uninstalled_betas_keys_come_over_and_a_running_ones_stay() {
             let Some(bus) = Bus::start("kga") else {
                 return eprintln!("skipped: no dbus-daemon to run a private bus");
             };
-            let left = |action: Action| (ORIGINAL.to_owned(), action.id().to_owned());
+            let left = |action: Action| (BETA.to_owned(), action.id().to_owned());
             let (copy, ocr) = (keys::parse("Meta+Shift+C"), keys::parse("Meta+Shift+T"));
             let held = Held::default();
             held.lock().unwrap().extend([(left(Action::CopyLast), copy.clone()), (left(Action::OcrRegion), ocr.clone())]);
@@ -1934,7 +1911,7 @@ mod linux {
 
             take_over(&client, &copy, || true);
             assert_eq!(inherited(&client, Action::OcrRegion, || true), None);
-            assert_eq!(held.lock().unwrap().len(), 2, "a running original lost its keys");
+            assert_eq!(held.lock().unwrap().len(), 2, "a running beta lost its keys");
 
             take_over(&client, &copy, || false);
             assert_eq!(owner(&client, copy[0]), None, "the leftover still holds the key");
@@ -1946,7 +1923,7 @@ mod linux {
             held.lock().unwrap().insert(("kwin".into(), "Overview".into()), copy.clone());
             take_over(&client, &copy, || false);
             assert_eq!(owner(&client, copy[0]).unwrap()[0], "kwin");
-            // The original waiting behind it goes all the same: it would get that key next.
+            // The beta waiting behind it goes all the same: it would get that key next.
             let next = left(Action::RecordVideo);
             held.lock().unwrap().insert(next.clone(), keys::parse("Meta+Shift+R"));
             let ours = HashMap::from([(Action::RecordVideo, "F9".to_owned())]);

@@ -164,17 +164,18 @@ pub enum Start {
     Forwarded(i32),
 }
 
-/// `app.unisic.UnisicGpui.<uid>`, `app.unisic.UnisicGpuiDev.<uid>` for a debug build so it
-/// runs beside the release one, as the original's dev build. UNISIC_GPUI_INSTANCE=<name>
+/// `app.unisic.Unisic.<uid>.sock`, `app.unisic.UnisicDev.<uid>.sock` for a debug build so
+/// it runs beside the release one. The C++ version's has no `.sock`: it speaks another
+/// protocol, and `replace` has to tell the two apart. UNISIC_INSTANCE=<name>
 /// appends a suffix, so a test run neither reaches nor blocks the instance the user has open.
 fn name() -> String {
     #[cfg(unix)]
     let uid = unsafe { libc::getuid() }.to_string();
     #[cfg(not(unix))]
     let uid = std::env::var("USERNAME").unwrap_or_default();
-    match std::env::var("UNISIC_GPUI_INSTANCE") {
-        Ok(suffix) if !suffix.is_empty() => format!("{APP_ID}.{uid}.{suffix}"),
-        _ => format!("{APP_ID}.{uid}"),
+    match std::env::var("UNISIC_INSTANCE") {
+        Ok(suffix) if !suffix.is_empty() => format!("{APP_ID}.{uid}.sock.{suffix}"),
+        _ => format!("{APP_ID}.{uid}.sock"),
     }
 }
 
@@ -248,7 +249,7 @@ pub fn start(command: &Command) -> Start {
             if let Some(code) = handoff() {
                 return Start::Forwarded(code);
             }
-            eprintln!("unisic-gpui: single instance socket {}: {e}", path.display());
+            eprintln!("unisic: single instance socket {}: {e}", path.display());
             return Start::Primary(Guard(None));
         }
     };
@@ -378,7 +379,7 @@ mod tests {
     fn a_debug_build_has_a_socket_of_its_own() {
         let path = socket_path();
         let file = path.file_name().unwrap().to_str().unwrap();
-        assert!(file.starts_with(if cfg!(debug_assertions) { "app.unisic.UnisicGpuiDev." } else { "app.unisic.UnisicGpui." }), "{file}");
+        assert!(file.starts_with(if cfg!(debug_assertions) { "app.unisic.UnisicDev." } else { "app.unisic.Unisic." }) && file.contains(".sock"), "{file}");
     }
 
     #[test]

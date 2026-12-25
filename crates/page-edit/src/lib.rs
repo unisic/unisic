@@ -409,7 +409,7 @@ fn trim_video_art(k: f32) -> Div {
         )
 }
 
-/// UNISIC_GPUI_DATA is one variable for the whole test process: a test that points the
+/// UNISIC_DATA is one variable for the whole test process: a test that points the
 /// capture history at a folder of its own holds this while it does.
 #[cfg(test)]
 pub(crate) static TEST_DATA: std::sync::Mutex<()> = std::sync::Mutex::new(());

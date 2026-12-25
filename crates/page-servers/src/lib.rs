@@ -69,7 +69,7 @@ pub struct ServersPage {
     // Where the keyboard was when the sheet opened, to go back there when it closes.
     opener: Option<FocusHandle>,
     refocus: Refocus,
-    // UNISIC_GPUI_SERVERS_KEYS, until the first frame sends them.
+    // UNISIC_SERVERS_KEYS, until the first frame sends them.
     dev_keys: Option<String>,
 }
 
@@ -106,7 +106,7 @@ impl ServersPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         // One small file, read where the page is built: the list is there on the first frame.
         let uploads = Uploads::open_default().unwrap_or_else(|e| {
-            let mut uploads = Uploads::open(std::env::temp_dir().join("unisic-gpui"));
+            let mut uploads = Uploads::open(std::env::temp_dir().join("unisic"));
             uploads.problem = Some(arg(tr("No data folder (%1). Servers are kept in the temporary folder for now."), &[&e]));
             uploads
         });
@@ -134,7 +134,7 @@ impl ServersPage {
             page_focus: cx.focus_handle(),
             opener: None,
             refocus: Refocus::Keep,
-            dev_keys: std::env::var("UNISIC_GPUI_SERVERS_KEYS").ok(),
+            dev_keys: std::env::var("UNISIC_SERVERS_KEYS").ok(),
         };
         this.dev(cx);
         this
@@ -142,16 +142,16 @@ impl ServersPage {
 
     /// The dev switches: what a click would do, done once when the page opens.
     fn dev(&mut self, cx: &mut Context<Self>) {
-        // UNISIC_GPUI_SERVERS_EDIT=<server name, or + for a new one> opens the edit sheet.
-        if let Ok(name) = std::env::var("UNISIC_GPUI_SERVERS_EDIT") {
+        // UNISIC_SERVERS_EDIT=<server name, or + for a new one> opens the edit sheet.
+        if let Ok(name) = std::env::var("UNISIC_SERVERS_EDIT") {
             let draft = if name == "+" { Some(Draft::new_server()) } else { self.uploads.find(&name).map(Draft::of) };
             if let Some(draft) = draft {
                 self.open_sheet(draft, cx);
             }
         }
-        // UNISIC_GPUI_SERVERS_DRAG=<name>:<slot>[:hold] drags a server to a slot (0 is
+        // UNISIC_SERVERS_DRAG=<name>:<slot>[:hold] drags a server to a slot (0 is
         // the top) and lets go, or with `hold` keeps it in hand.
-        if let Ok(drag) = std::env::var("UNISIC_GPUI_SERVERS_DRAG") {
+        if let Ok(drag) = std::env::var("UNISIC_SERVERS_DRAG") {
             let mut parts = drag.split(':');
             if let (Some(name), Some(Ok(slot))) = (parts.next(), parts.next().map(str::parse)) {
                 self.grab(name, cx);
@@ -161,8 +161,8 @@ impl ServersPage {
                 }
             }
         }
-        // UNISIC_GPUI_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>
-        let Ok(action) = std::env::var("UNISIC_GPUI_SERVERS_DO") else { return };
+        // UNISIC_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>
+        let Ok(action) = std::env::var("UNISIC_SERVERS_DO") else { return };
         match action.split_once(':').unwrap_or((&action, "")) {
             ("test", _) => self.start_test(cx),
             // A test, and a second later what Cancel does while it runs.
@@ -831,7 +831,7 @@ impl Render for ServersPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The Settings page changes these too.
         self.uploads.options = Options::of(settings::get(cx));
-        // UNISIC_GPUI_SERVERS_KEYS=tab,shift-tab,escape,down,... presses these keys in
+        // UNISIC_SERVERS_KEYS=tab,shift-tab,escape,down,... presses these keys in
         // this window, one every 150 ms, once the page is up: what a keyboard would do.
         if let Some(keys) = self.dev_keys.take() {
             // Leaked: the keystroke parser wants a 'static str, and this runs once per launch.

@@ -40,10 +40,10 @@ const TICK: Duration = Duration::from_millis(100);
 /// hoverExitTimer: a pointer that only grazes the edge does not restart the countdown.
 const GRACE: Duration = Duration::from_millis(140);
 
-/// UNISIC_GPUI_CARD=window puts the card in an ordinary window, which a window shot
-/// can take; UNISIC_GPUI_CARD=<action> (edit, copy, folder, upload or delete) clicks
+/// UNISIC_CARD=window puts the card in an ordinary window, which a window shot
+/// can take; UNISIC_CARD=<action> (edit, copy, folder, upload or delete) clicks
 /// that button half a second after the card is up.
-const DEV_CARD: &str = "UNISIC_GPUI_CARD";
+const DEV_CARD: &str = "UNISIC_CARD";
 
 /// `--notification-helper <screen> <x> <y> <w> <h> <style> <hidden> <order> <secs>
 /// <position> <margin> <kind> <thumbPath>`: the card in the helper process.
@@ -339,7 +339,7 @@ pub fn show(capture: Capture, history: Entity<Vec<Entry>>, options: &Options, ma
         }
         if let Err(e) = &opened {
             if let Some(e) = e {
-                eprintln!("unisic-gpui: no layer shell for the capture card ({e}), it opens as a window");
+                eprintln!("unisic: no layer shell for the capture card ({e}), it opens as a window");
             }
             // capNotificationHelper: without layer shell the card needs an X server, as the
             // original's helper does; with none the desktop's own notification shows it.
@@ -375,7 +375,7 @@ fn show_in_helper(capture: &Capture, history: &Entity<Vec<Entry>>, options: &Opt
     let mut helper = match Helper::spawn(args) {
         Ok(helper) => helper,
         Err(e) => {
-            eprintln!("unisic-gpui: {e}");
+            eprintln!("unisic: {e}");
             let _ = std::fs::remove_file(thumb);
             return false;
         }
@@ -440,7 +440,7 @@ fn show_in_helper(capture: &Capture, history: &Entity<Vec<Entry>>, options: &Opt
 pub fn run_helper(args: &[String], cx: &mut App) {
     use crate::helper;
     let fail = |e: String, cx: &mut App| {
-        eprintln!("unisic-gpui: helper: {e}");
+        eprintln!("unisic: helper: {e}");
         cx.quit()
     };
     let monitor = match helper::work_area(args) {
@@ -540,7 +540,7 @@ pub fn notify(mut capture: Capture, history: Entity<Vec<Entry>>, options: &Optio
                     after::copy_fallback(png, cx);
                     unisic_kit::feedback::show_toast(cx, tr("Copied to clipboard"), false);
                 }),
-                Err(e) => eprintln!("unisic-gpui: {e}"),
+                Err(e) => eprintln!("unisic: {e}"),
             })
             .detach();
         }
@@ -946,7 +946,7 @@ impl Card {
                             this.copied = 9;
                             cx.notify();
                         }
-                        Err(e) => eprintln!("unisic-gpui: {e}"),
+                        Err(e) => eprintln!("unisic: {e}"),
                     });
                 })
                 .detach();

@@ -195,7 +195,7 @@ mod tests {
         let scope = |unit: &str| scope_app_id(&format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}\n"));
         assert_eq!(scope("app-gnome-org.gnome.Terminal-1234.scope").as_deref(), Some("org.gnome.Terminal"));
         assert_eq!(scope("app-org.kde.konsole-a1b2.scope").as_deref(), Some("org.kde.konsole"));
-        assert_eq!(scope("app-gnome-unisic-gpui-1234.scope").as_deref(), Some("unisic-gpui"));
+        assert_eq!(scope("app-gnome-unisic-1234.scope").as_deref(), Some("unisic"));
         // No room for an id after the prefix: the regex drops its optional group.
         assert_eq!(scope("app-foo-1234.scope").as_deref(), Some("foo"));
         assert_eq!(scope("app-org.kde.konsole@x.service"), None);

@@ -87,7 +87,7 @@ fn aside_again(cx: &mut App) -> bool {
     true
 }
 
-/// UNISIC_GPUI_OPTIONS for this run: "key=value;..." laid over the settings, see Options::set.
+/// UNISIC_OPTIONS for this run: "key=value;..." laid over the settings, see Options::set.
 #[derive(Default)]
 struct DevOptions(String);
 
@@ -131,7 +131,7 @@ pub fn options(cx: &App) -> unisic_after::Options {
     if let Some(dev) = cx.try_global::<DevOptions>()
         && let Err(e) = o.set_all(&dev.0)
     {
-        eprintln!("UNISIC_GPUI_OPTIONS: {e}");
+        eprintln!("UNISIC_OPTIONS: {e}");
     }
     o
 }
@@ -176,7 +176,7 @@ pub fn set_recording_state(recording: bool, encoding: bool, replay: bool, cx: &m
 }
 
 pub fn dev_options(cx: &mut App) {
-    if let Ok(list) = std::env::var("UNISIC_GPUI_OPTIONS") {
+    if let Ok(list) = std::env::var("UNISIC_OPTIONS") {
         cx.set_global(DevOptions(list));
     }
     after::sweep_scratch(cx);
@@ -244,7 +244,7 @@ pub fn delete(entries: Vec<Entry>, history: Entity<Vec<Entry>>, cx: &mut App) {
                 unisic_shell::sound::trash(cx);
             }
         }),
-        Err(e) => eprintln!("unisic-gpui: capture history: {e}"),
+        Err(e) => eprintln!("unisic: capture history: {e}"),
     })
     .detach();
 }
@@ -280,7 +280,7 @@ pub struct CapturePage {
     // The capture history, newest first, shared with History.
     history: Entity<Vec<Entry>>,
     // A dev hook asks for a capture at startup, as if its tile was clicked: a region
-    // hook (see region::dev_hooks), or UNISIC_GPUI_SHOOT=fullscreen|window|region|last.
+    // hook (see region::dev_hooks), or UNISIC_SHOOT=fullscreen|window|region|last.
     dev_shot: Option<Shot>,
     // This desktop can take a scrolling capture; the tile is disabled until that is known.
     scroll_ok: bool,
@@ -311,7 +311,7 @@ fn servers() -> (&'static [&'static str], Vec<bool>) {
 impl CapturePage {
     pub fn new(history: Entity<Vec<Entry>>, cx: &mut Context<Self>) -> Self {
         cx.observe(&history, |_, _, cx| cx.notify()).detach();
-        let dev_shot = match std::env::var("UNISIC_GPUI_SHOOT").as_deref() {
+        let dev_shot = match std::env::var("UNISIC_SHOOT").as_deref() {
             Ok("fullscreen") => Some(Shot::Now(Target::FullScreen)),
             Ok("window") => Some(Shot::Now(Target::ActiveWindow)),
             Ok("monitor") => Some(Shot::Now(Target::ActiveScreen)),
@@ -320,7 +320,7 @@ impl CapturePage {
             Ok("measure") => Some(Shot::Region(region::Purpose::Measure)),
             Ok("ocr") => Some(Shot::Region(region::Purpose::Ocr)),
             Ok(other) => {
-                eprintln!("UNISIC_GPUI_SHOOT: want fullscreen, window, region, measure, ocr or last, got {other:?}");
+                eprintln!("UNISIC_SHOOT: want fullscreen, window, region, measure, ocr or last, got {other:?}");
                 None
             }
             Err(_) => (region::dev_mode() || scroll::dev_mode()).then_some(Shot::Region(region::Purpose::Shot)),

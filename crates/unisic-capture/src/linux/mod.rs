@@ -398,7 +398,7 @@ mod tests {
 /// Where the active window is, where KWin runs; None anywhere else or when it says nothing.
 pub fn active_window() -> Option<[i32; 4]> {
     let bus = Connection::session().ok()?;
-    Session::detect(Some(&bus)).kwin.then(|| kwin::active_window().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten())?
+    Session::detect(Some(&bus)).kwin.then(|| kwin::active_window().inspect_err(|e| eprintln!("unisic: KWin script: {e}")).ok().flatten())?
 }
 
 /// `crate::focused_app` here: KWin's script where KWin runs, else EWMH on an X11 session.
@@ -406,7 +406,7 @@ pub fn focused_app(own: bool) -> Option<crate::Focused> {
     let bus = Connection::session().ok();
     let session = Session::detect(bus.as_ref());
     let (title, pid, class) = match session.kwin {
-        true => kwin::focused_window(own).inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten()?,
+        true => kwin::focused_window(own).inspect_err(|e| eprintln!("unisic: KWin script: {e}")).ok().flatten()?,
         false if session.x11 => x11::focused_window()?,
         false => return None,
     };

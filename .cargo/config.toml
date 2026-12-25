@@ -1,5 +1,5 @@
 # A clean Windows has no VCRUNTIME140.dll (it comes with the Visual C++ Redistributable,
 # which many PCs have from games and others lack): link the C runtime into the exe, so
-# unisic-gpui.exe starts on any Windows 10 or 11 without an installer for it.
+# unisic.exe starts on any Windows 10 or 11 without an installer for it.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]

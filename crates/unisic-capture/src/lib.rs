@@ -31,9 +31,11 @@ pub use image;
 
 /// The name the desktop shows our windows under: window app id, .desktop file and icon.
 /// A debug build has its own, gray icon, so it is told apart from a release beside it.
-pub const DESKTOP_ID: &str = if cfg!(debug_assertions) { "app.unisic.UnisicGpuiDev" } else { "app.unisic.UnisicGpui" };
+pub const DESKTOP_ID: &str = if cfg!(debug_assertions) { "app.unisic.UnisicDev" } else { "app.unisic.Unisic" };
 /// What menus and login settings call the app.
-pub const DISPLAY_NAME: &str = if cfg!(debug_assertions) { "Unisic GPUI (dev)" } else { "Unisic" };
+pub const DISPLAY_NAME: &str = if cfg!(debug_assertions) { "Unisic (dev)" } else { "Unisic" };
+/// `DESKTOP_ID` of the builds up to 0.9.0-beta, whose entries and shortcuts this app takes over.
+pub const BETA_ID: &str = if cfg!(debug_assertions) { "app.unisic.UnisicGpuiDev" } else { "app.unisic.UnisicGpui" };
 pub use platform::ensure_desktop_file;
 
 /// Straight-alpha RGBA, rows tightly packed.
@@ -298,9 +300,9 @@ impl AreaGrabber {
     }
 }
 
-/// ~/Pictures/Unisic, as the original app; UNISIC_GPUI_PICTURES when set, for dev runs.
+/// ~/Pictures/Unisic, as the original app; UNISIC_PICTURES when set, for dev runs.
 pub fn default_folder() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("UNISIC_GPUI_PICTURES") {
+    if let Some(dir) = std::env::var_os("UNISIC_PICTURES") {
         return Some(dir.into());
     }
     dirs::picture_dir()

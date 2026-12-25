@@ -121,7 +121,7 @@ pub fn tessdata() -> Vec<String> {
 fn diagnostics(path: &std::ffi::OsStr, backend: &str, config: &std::path::Path, blur: Option<&str>, cursor: [bool; 2]) -> String {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| "(unset)".into());
     let yn = |b: bool| if b { "yes" } else { "no" };
-    let mut out = format!("Unisic GPUI {} (build {})\n", env!("CARGO_PKG_VERSION"), crate::notes::build_number());
+    let mut out = format!("Unisic {} (build {})\n", env!("CARGO_PKG_VERSION"), crate::notes::build_number());
     if let Some(date) = crate::notes::build_date() {
         out += &format!("Build date: {date}\n");
     }
@@ -298,9 +298,9 @@ pub fn window_closed(cx: &mut App) {
     }
 }
 
-/// Not on a dev run: UNISIC_GPUI_DIALOG=first-run asks for the first-run dialogs there.
+/// Not on a dev run: UNISIC_DIALOG=first-run asks for the first-run dialogs there.
 fn first_run_enabled() -> bool {
-    std::env::var("UNISIC_GPUI_DIALOG").is_ok_and(|v| v == "first-run") || crate::desktop_enabled("first-run")
+    std::env::var("UNISIC_DIALOG").is_ok_and(|v| v == "first-run") || crate::desktop_enabled("first-run")
 }
 
 /// The Welcome tour on a fresh config, asked as the main window opens: the window is then
@@ -493,10 +493,10 @@ pub fn on_session_bus(_: &str) -> bool {
     false
 }
 
-/// UNISIC_GPUI_DIALOG=system-check, welcome[:<step>], log, notes or shortcuts opens it at startup,
+/// UNISIC_DIALOG=system-check, welcome[:<step>], log, notes or shortcuts opens it at startup,
 /// for a look without a click.
 pub(crate) fn from_env() -> (Option<Dialog>, usize) {
-    let spec = std::env::var("UNISIC_GPUI_DIALOG").unwrap_or_default();
+    let spec = std::env::var("UNISIC_DIALOG").unwrap_or_default();
     match spec.split_once(':').unwrap_or((&spec, "0")) {
         ("system-check", _) => (Some(Dialog::SystemCheck), 0),
         ("welcome", step) => (Some(Dialog::Welcome), step.parse().unwrap_or(0).min(crate::welcome::STEPS - 1)),
@@ -806,7 +806,7 @@ mod tests {
         assert!(text.contains("zip: MISSING\n") != cfg!(windows), "{text}");
         assert!(text.contains(&format!("curl: {}\n", curl.display())), "{text}");
         assert!(text.contains("\n\n[Log]\nFile: (memory only)\nBuffered lines: ") && text.contains("\nPrevious run: "), "{text}");
-        assert!(text.starts_with(&format!("Unisic GPUI {} (build ", env!("CARGO_PKG_VERSION"))), "{text}");
+        assert!(text.starts_with(&format!("Unisic {} (build ", env!("CARGO_PKG_VERSION"))), "{text}");
         assert!(text.contains("config: /cfg/settings.json\n\n[Desktop]\n") && text.contains("\nKWin on bus: "), "{text}");
         assert!(text.contains("\n\n[Capabilities]\nRecording (ScreenCast): ") && text.contains("\nGlobal hotkey backend: portal\n\n[External tools]\n"), "{text}");
         #[cfg(unix)]

@@ -16,14 +16,13 @@ fn launcher() -> String {
 
 /// The error is the toast's text; the cause goes to the log.
 fn failed(on: bool, place: &dyn std::fmt::Display, cause: impl std::fmt::Display) -> io::Error {
-    eprintln!("unisic-gpui: autostart: {place}: {cause}");
+    eprintln!("unisic: autostart: {place}: {cause}");
     let text = if on { tr("Could not enable autostart: cannot write %1") } else { tr("Could not disable autostart: cannot remove %1") };
     io::Error::other(arg(text, &[place]))
 }
 
 #[cfg(not(target_os = "macos"))]
 fn path() -> io::Result<PathBuf> {
-    // Never app.unisic.Unisic.desktop: that one is the original's.
     let dir = dirs::config_dir().ok_or_else(|| io::Error::other("no config folder"))?;
     Ok(dir.join("autostart").join(format!("{}.desktop", crate::APP_ID)))
 }
@@ -70,12 +69,12 @@ pub fn request_portal(on: bool) -> Result<(u32, bool), String> {
     use zbus::zvariant::Value;
     static SERIAL: AtomicU32 = AtomicU32::new(0);
     let bus = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
-    let token = format!("unisic_gpui_background_{}_{}", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed));
+    let token = format!("unisic_background_{}_{}", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed));
     let options = std::collections::HashMap::from([
         ("handle_token", Value::from(token.as_str())),
         ("autostart", Value::from(on)),
         // Without it the portal grants background running but writes no entry.
-        ("commandline", Value::from(vec!["unisic-gpui", "--tray-only"])),
+        ("commandline", Value::from(vec!["unisic", "--tray-only"])),
         ("reason", Value::from(tr("Unisic starts hidden in the tray so its capture shortcuts work right after you log in."))),
     ]);
     let background = Some("org.freedesktop.portal.Background");
@@ -127,9 +126,23 @@ pub fn refresh_if_stale() -> io::Result<()> {
 fn refresh_at(path: &std::path::Path, exe: &str) -> io::Result<()> {
     let (text, named) = login_file(exe);
     match std::fs::read(path) {
-        Ok(old) if !String::from_utf8_lossy(&old).contains(&named) => std::fs::write(path, text),
+        Ok(old) if !String::from_utf8_lossy(&old).contains(&named) => {
+            // One the desktop's settings switched off inside is off, not to be turned on here.
+            if crate::replace::switched_off(&String::from_utf8_lossy(&old)) { std::fs::remove_file(path) } else { std::fs::write(path, text) }
+        }
         _ => Ok(()),
     }
+}
+
+/// The beta's LaunchAgent becomes ours. On Linux `replace` does that.
+#[cfg(target_os = "macos")]
+pub fn adopt_beta() -> io::Result<()> {
+    let theirs = path()?.with_file_name(format!("{}.plist", unisic_capture::BETA_ID));
+    if theirs.exists() {
+        set(true)?;
+        std::fs::remove_file(theirs)?;
+    }
+    Ok(())
 }
 
 /// autostartCommand: the quoted native path, started hidden in the tray.
@@ -146,13 +159,14 @@ fn switched_off(approved: &[u8]) -> bool {
 }
 
 #[cfg(windows)]
-pub use windows::{refresh_if_stale, set};
+pub use windows::{adopt_beta, refresh_if_stale, set};
 
 #[cfg(windows)]
 mod windows {
     use super::{failed, launcher, run_command, switched_off};
     use crate::APP_ID;
     use std::io;
+    use unisic_capture::BETA_ID;
     use windows_registry::{CURRENT_USER, Type};
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -164,8 +178,11 @@ mod windows {
             return store::enabled();
         }
         let has = CURRENT_USER.open(RUN).is_ok_and(|run| run.get_type(APP_ID).is_ok());
-        let off = CURRENT_USER.open(APPROVED).and_then(|key| key.get_value(APP_ID)).is_ok_and(|v| v.ty() == Type::Bytes && v.len() <= 16 && switched_off(&v));
-        has && !off
+        has && !off(APP_ID)
+    }
+
+    fn off(name: &str) -> bool {
+        CURRENT_USER.open(APPROVED).and_then(|key| key.get_value(name)).is_ok_and(|v| v.ty() == Type::Bytes && v.len() <= 16 && switched_off(&v))
     }
 
     fn write() -> io::Result<()> {
@@ -203,6 +220,19 @@ mod windows {
             Ok(stored) if stored != run_command(&launcher()) => write(),
             _ => Ok(()),
         }
+    }
+
+    /// The beta's Run value becomes ours, unless Task Manager switched it off. The
+    /// installer leaves it to this: NSIS cannot read that switch.
+    pub fn adopt_beta() -> io::Result<()> {
+        let Ok(run) = CURRENT_USER.options().read().write().open(RUN) else { return Ok(()) };
+        if unisic_update::stage::from_store() || run.get_type(BETA_ID).is_err() {
+            return Ok(());
+        }
+        if !off(BETA_ID) {
+            set(true)?;
+        }
+        run.remove_value(BETA_ID).map_err(io::Error::other)
     }
 
     /// StoreStartup_win.cpp: a package has a private copy of HKCU, which login never reads,
@@ -315,7 +345,7 @@ mod tests {
 
     #[test]
     fn the_run_value_quotes_the_native_path_and_an_odd_first_byte_is_off() {
-        assert_eq!(super::run_command("C:/Program Files/Unisic/unisic-gpui.exe"), "\"C:\\Program Files\\Unisic\\unisic-gpui.exe\" --tray-only");
+        assert_eq!(super::run_command("C:/Program Files/Unisic/unisic.exe"), "\"C:\\Program Files\\Unisic\\unisic.exe\" --tray-only");
         assert!(super::switched_off(&[3, 0, 0, 0]) && super::switched_off(&[7]));
         assert!(!super::switched_off(&[2, 0, 0, 0]) && !super::switched_off(&[6]) && !super::switched_off(&[]));
     }
@@ -357,16 +387,20 @@ mod tests {
     fn a_stale_exec_is_written_again_and_an_off_switch_stays_off() {
         let dir = std::env::temp_dir().join(format!("unisic-autostart-stale-{}", std::process::id()));
         let path = dir.join("a.desktop");
-        super::refresh_at(&path, "/new/unisic-gpui").unwrap();
+        super::refresh_at(&path, "/new/unisic").unwrap();
         assert!(!path.exists());
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(&path, super::entry("/old/unisic-gpui")).unwrap();
-        super::refresh_at(&path, "/new/unisic-gpui").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), super::entry("/new/unisic-gpui"));
+        std::fs::write(&path, super::entry("/old/unisic")).unwrap();
+        super::refresh_at(&path, "/new/unisic").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), super::entry("/new/unisic"));
+        // The C++ version's, switched off inside: gone, not on.
+        std::fs::write(&path, super::entry("/old/unisic") + "Hidden=true\n").unwrap();
+        super::refresh_at(&path, "/new/unisic").unwrap();
+        assert!(!path.exists());
         // A current entry the user edited otherwise is left as it is.
-        let edited = super::entry("/new/unisic-gpui") + "Hidden=false\n";
+        let edited = super::entry("/new/unisic") + "Hidden=false\n";
         std::fs::write(&path, &edited).unwrap();
-        super::refresh_at(&path, "/new/unisic-gpui").unwrap();
+        super::refresh_at(&path, "/new/unisic").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
         let _ = std::fs::remove_dir_all(dir);
     }

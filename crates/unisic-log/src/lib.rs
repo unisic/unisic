@@ -251,28 +251,27 @@ pub fn file_path() -> Option<PathBuf> {
     log().file.as_ref().map(|f| f.1.clone())
 }
 
-/// <data>/logs/gpui: the original keeps its unisic.log in <data>/logs and turns it over
-/// at start, so a shared file would move a running app's log away and read it as a run
-/// that was killed.
+/// The C++ version's own folder and file names: it has quit before `install` turns its log
+/// over, and its log ends in the same clean-exit line.
 pub fn dir() -> PathBuf {
-    paths::data_dir().unwrap_or_default().join("logs").join("gpui")
+    paths::data_dir().unwrap_or_default().join("logs")
 }
 
 fn now() -> String {
     jiff::Zoned::now().strftime("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
-/// Opens the log file (not with UNISIC_GPUI_LOG=0) and starts taking in stderr.
+/// Opens the log file (not with UNISIC_LOG=0) and starts taking in stderr.
 /// For the window process only: a batch mode's stderr is its output.
 pub fn install() {
-    if std::env::var("UNISIC_GPUI_LOG").as_deref() != Ok("0") {
-        let header = format!("=== unisic-gpui {} pid={} started {} ===", VERSION, std::process::id(), now());
+    if std::env::var("UNISIC_LOG").as_deref() != Ok("0") {
+        let header = format!("=== unisic {} pid={} started {} ===", VERSION, std::process::id(), now());
         // No file: the log stays in memory and nothing else changes.
         let _ = log().open(&dir(), &header);
     }
     #[cfg(any(unix, windows))]
     capture_stderr();
-    let header = format!("unisic-gpui {} pid={}", VERSION, std::process::id());
+    let header = format!("unisic {} pid={}", VERSION, std::process::id());
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     crash::install(&dir().join(CRASH_FILE), header.clone());
     #[cfg(windows)]
@@ -304,7 +303,7 @@ pub fn install() {
             ));
         }
     }));
-    info(&format!("unisic-gpui {} started", VERSION));
+    info(&format!("unisic {} started", VERSION));
 }
 
 static PANIC: Mutex<Option<String>> = Mutex::new(None);
@@ -645,9 +644,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(previous_in(&dir), PreviousRun::Unknown);
-        std::fs::write(dir.join("unisic.log.1"), "=== unisic-gpui ===\nlines\n=== clean exit 2026-01-01T00:00:00 reason=quit ===\n").unwrap();
+        std::fs::write(dir.join("unisic.log.1"), "=== unisic ===\nlines\n=== clean exit 2026-01-01T00:00:00 reason=quit ===\n").unwrap();
         assert_eq!(previous_in(&dir), PreviousRun::Clean);
-        std::fs::write(dir.join("unisic.log.1"), "=== unisic-gpui ===\nlines\n").unwrap();
+        std::fs::write(dir.join("unisic.log.1"), "=== unisic ===\nlines\n").unwrap();
         assert_eq!(previous_in(&dir), PreviousRun::Killed);
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
         {

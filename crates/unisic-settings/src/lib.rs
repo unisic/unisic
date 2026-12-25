@@ -198,9 +198,9 @@ fn user_dir(env: &str, dir: Option<PathBuf>, fallback: &str) -> String {
     dir.to_string_lossy().into_owned()
 }
 
-/// ~/Pictures/Unisic, as the original's; UNISIC_GPUI_PICTURES when set.
+/// ~/Pictures/Unisic, as the original's; UNISIC_PICTURES when set.
 pub fn default_save_dir() -> String {
-    user_dir("UNISIC_GPUI_PICTURES", dirs::picture_dir(), "Pictures")
+    user_dir("UNISIC_PICTURES", dirs::picture_dir(), "Pictures")
 }
 
 /// QStandardPaths::PicturesLocation, the home folder where there is none: where the
@@ -209,9 +209,9 @@ pub fn pictures_dir() -> PathBuf {
     dirs::picture_dir().or_else(dirs::home_dir).unwrap_or_default()
 }
 
-/// ~/Videos/Unisic; UNISIC_GPUI_VIDEOS when set.
+/// ~/Videos/Unisic; UNISIC_VIDEOS when set.
 pub fn default_video_save_dir() -> String {
-    user_dir("UNISIC_GPUI_VIDEOS", dirs::video_dir(), "Videos")
+    user_dir("UNISIC_VIDEOS", dirs::video_dir(), "Videos")
 }
 
 /// Where the settings file, the upload servers and the themes folder live: the original
@@ -238,7 +238,7 @@ pub fn adopt_original(conf: &Path) {
         let _lock = lock::take(conf);
         let copied = conf.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::copy(&legacy, conf));
         if let Err(e) = copied {
-            eprintln!("unisic-gpui: {}: {e}", legacy.display());
+            eprintln!("unisic: {}: {e}", legacy.display());
         }
     }
     let keys = keys();
@@ -256,7 +256,7 @@ pub fn adopt_original(conf: &Path) {
         write_private(conf, &ini::set(&text, "showWelcome", &ini::value(&(!seen).into())))
     });
     if let Err(e) = written {
-        eprintln!("unisic-gpui: {}: {e}", conf.display());
+        eprintln!("unisic: {}: {e}", conf.display());
     }
 }
 

@@ -6221,6 +6221,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
+name = "unisic"
+version = "0.9.0-beta"
+dependencies = [
+ "blocking",
+ "dirs",
+ "embed-resource",
+ "gpui",
+ "gpui_platform",
+ "image",
+ "libc",
+ "page-capture",
+ "page-clips",
+ "page-edit",
+ "page-history",
+ "page-record",
+ "page-servers",
+ "page-settings",
+ "serde_json",
+ "unisic-after",
+ "unisic-annotate",
+ "unisic-capture",
+ "unisic-history",
+ "unisic-i18n",
+ "unisic-kit",
+ "unisic-log",
+ "unisic-ocr",
+ "unisic-record",
+ "unisic-settings",
+ "unisic-shell",
+ "unisic-tools",
+ "unisic-update",
+ "unisic-upload",
+]
+
+[[package]]
 name = "unisic-after"
 version = "0.9.0-beta"
 dependencies = [
@@ -6261,41 +6296,6 @@ dependencies = [
  "windows-sys 0.61.2",
  "x11rb",
  "zbus 5.19.0",
-]
-
-[[package]]
-name = "unisic-gpui"
-version = "0.9.0-beta"
-dependencies = [
- "blocking",
- "dirs",
- "embed-resource",
- "gpui",
- "gpui_platform",
- "image",
- "libc",
- "page-capture",
- "page-clips",
- "page-edit",
- "page-history",
- "page-record",
- "page-servers",
- "page-settings",
- "serde_json",
- "unisic-after",
- "unisic-annotate",
- "unisic-capture",
- "unisic-history",
- "unisic-i18n",
- "unisic-kit",
- "unisic-log",
- "unisic-ocr",
- "unisic-record",
- "unisic-settings",
- "unisic-shell",
- "unisic-tools",
- "unisic-update",
- "unisic-upload",
 ]
 
 [[package]]

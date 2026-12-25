@@ -29,7 +29,7 @@ pub fn set(hwnd: isize, through: bool) {
 pub fn hide_from_capture(hwnd: isize) {
     // SAFETY: a stale handle makes the call fail and nothing else.
     if let Err(e) = unsafe { SetWindowDisplayAffinity(HWND(hwnd as *mut _), WDA_EXCLUDEFROMCAPTURE) } {
-        eprintln!("unisic-gpui: SetWindowDisplayAffinity: {e}");
+        eprintln!("unisic: SetWindowDisplayAffinity: {e}");
     }
 }
 

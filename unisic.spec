@@ -74,7 +74,7 @@ export UNISIC_BUILD_NUMBER=%{release}
 cargo build --release --locked %{?_smp_mflags}
 
 %install
-packaging/linux/install-files.sh target/release/unisic-gpui %{buildroot}
+packaging/linux/install-files.sh target/release/unisic %{buildroot}
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
@@ -84,14 +84,10 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/*.xml
 %license %{_datadir}/licenses/unisic/
 %doc README.md
 %{_bindir}/unisic
-%{_bindir}/unisic-gpui
 %{_datadir}/unisic/
 %{_datadir}/applications/app.unisic.Unisic.desktop
-%{_datadir}/applications/app.unisic.UnisicGpui.desktop
 %{_metainfodir}/app.unisic.Unisic.metainfo.xml
-%{_datadir}/icons/hicolor/scalable/apps/app.unisic.UnisicGpui.svg
+%{_datadir}/icons/hicolor/scalable/apps/app.unisic.Unisic.svg
 %{_mandir}/man1/unisic.1*
-%{_mandir}/man1/unisic-gpui.1*
 %{_datadir}/bash-completion/completions/unisic
-%{_datadir}/bash-completion/completions/unisic-gpui
-%{_datadir}/zsh/site-functions/_unisic-gpui
+%{_datadir}/zsh/site-functions/_unisic

@@ -573,7 +573,7 @@ mod linux {
 
     fn bus() -> Option<&'static Connection> {
         static BUS: OnceLock<Option<Connection>> = OnceLock::new();
-        BUS.get_or_init(|| Connection::session().inspect_err(|e| eprintln!("unisic-gpui: notifications: {e}")).ok()).as_ref()
+        BUS.get_or_init(|| Connection::session().inspect_err(|e| eprintln!("unisic: notifications: {e}")).ok()).as_ref()
     }
 
     pub(super) fn capture_args(capture: &Capture) -> Args {
@@ -604,7 +604,7 @@ mod linux {
             Ok(id) if id != 0 => Some(id),
             Ok(_) => None,
             Err(e) => {
-                eprintln!("unisic-gpui: notification: {e}");
+                eprintln!("unisic: notification: {e}");
                 None
             }
         }
@@ -613,7 +613,7 @@ mod linux {
     /// The server tells of it with NotificationClosed, for an entry already gone here.
     pub(super) fn close(id: u32) {
         if let Some(Err(e)) = bus().map(|bus| bus.call_method(Some(SERVICE), PATH, Some(SERVICE), "CloseNotification", &id)) {
-            eprintln!("unisic-gpui: notification: {e}");
+            eprintln!("unisic: notification: {e}");
         }
     }
 

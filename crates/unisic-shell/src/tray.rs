@@ -1079,7 +1079,7 @@ mod linux {
             Ok(signals) => {
                 std::thread::spawn(move || signals.flatten().for_each(&mut on));
             }
-            Err(e) => eprintln!("unisic-gpui: tray: {e}"),
+            Err(e) => eprintln!("unisic: tray: {e}"),
         }
     }
 
@@ -1109,7 +1109,7 @@ mod linux {
             let bus = match bus {
                 Ok(bus) => bus,
                 Err(e) => {
-                    eprintln!("unisic-gpui: tray: {e}");
+                    eprintln!("unisic: tray: {e}");
                     return None;
                 }
             };

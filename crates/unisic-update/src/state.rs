@@ -17,14 +17,14 @@ use crate::stage::{self, Install};
 use crate::{VERSION, fetch, version};
 
 /// Newest first, with drafts and, on the stable channel, prereleases among them. The
-/// original asks for /releases/latest, which here may be a release of the C++ app
-/// alone; the newest release with a file of this port is looked for in the list.
+/// original asks for /releases/latest; the newest release with a file to install is
+/// looked for in the list.
 const FEED_URL: &str = "https://api.github.com/repos/unisic/unisic/releases?per_page=30";
 /// The test builds, one release object with its signature in "<url>.minisig".
 const TEST_FEED_URL: &str = "https://unisic.deandark.me/gpui/feed.json";
 /// Points the whole flow at a feed of one's own, on every channel. On the test channel
 /// that one must be signed as well.
-pub const FEED_URL_ENV: &str = "UNISIC_GPUI_UPDATE_FEED_URL";
+pub const FEED_URL_ENV: &str = "UNISIC_UPDATE_FEED_URL";
 /// Thirty releases with their files are under 1 MB.
 const FEED_LIMIT: u64 = 4 << 20;
 /// A minisign signature file is some 300 bytes.
@@ -456,7 +456,7 @@ mod tests {
         let sha: String = sha2::Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
         let url = serve("200 OK", body.to_vec(), Some(body.len()));
         let file = format!(r#"{{"name":"{name}","size":{},"digest":"sha256:{sha}","browser_download_url":"{url}"}}"#, body.len());
-        format!("[{CPP_ONLY},{}]", CPP_ONLY.replacen("\"assets\": [", &format!("\"assets\": [{file},"), 1))
+        format!(r#"[{{"tag_name":"v10.0.0","assets":[{file}]}},{CPP_ONLY}]"#)
     }
 
     type Events = Rc<RefCell<Vec<String>>>;
@@ -486,7 +486,7 @@ mod tests {
     }
 
     fn install(dir: &std::path::Path, dev: bool) -> Install {
-        Install { kind: Kind::System, exe: "/home/u/apps/unisic-gpui".into(), appimage: None, bundle: None, dev, staging: dir.join("updates") }
+        Install { kind: Kind::System, exe: "/home/u/apps/unisic".into(), appimage: None, bundle: None, dev, staging: dir.join("updates") }
     }
 
     fn read<T>(cx: &mut TestAppContext, f: impl FnOnce(&Updater) -> T) -> T {
@@ -498,10 +498,10 @@ mod tests {
         let dir = scratch("uptodate");
         let events = start(install(&dir, false), format!("[{CPP_ONLY}]"), cx);
         let result = check_now(false, cx);
-        assert_eq!(result, Checked { ok: true, ..Default::default() });
+        assert_eq!(result, Checked { ok: true, latest_version: "0.8.11".into(), ..Default::default() });
         let (status, available, latest) = read(cx, |up| (up.status.clone(), up.available, up.latest.clone()));
         assert!(status.starts_with("Checked at ") && status.ends_with(" - up to date"), "{status}");
-        assert_eq!((available, latest.as_str()), (false, ""));
+        assert_eq!((available, latest.as_str()), (false, "0.8.11"));
         assert!(events.borrow().is_empty() && !dir.join("updates").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -563,7 +563,8 @@ mod tests {
         assert_eq!(ask(("206 Partial Content", newer), signature.clone()), refused);
         assert_eq!(ask(good.clone(), none.clone()), refused);
         assert_eq!(ask(good.clone(), ("404 Not Found", SIGNATURE.to_vec())), refused);
-        assert_eq!(ask(good, signature.clone()), (true, "0.0.1-beta-202601010000".into(), String::new()));
+        // Its files have the names of the builds up to 0.9.0-beta: read, and nothing in it to install.
+        assert_eq!(ask(good, signature.clone()), (true, String::new(), String::new()));
         // Nothing published yet, and a server that says no: not GitHub's words.
         assert_eq!(ask(none.clone(), none), (true, String::new(), String::new()));
         assert_eq!(ask(("429 Too Many Requests", vec![]), signature).2, "the server answered HTTP 429");
@@ -577,7 +578,7 @@ mod tests {
         let channel = |id: &str, cx: &mut TestAppContext| cx.update(|cx| settings::update(cx, |s| s.set_update_channel(id)));
         cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         channel("stable", cx);
-        let list = r#"{"tag_name":"x","assets":[{"name":"unisic-gpui-99.0.0-x86_64.rpm"}]}"#;
+        let list = r#"{"tag_name":"x","assets":[{"name":"Unisic-99.0.0-x86_64.rpm"}]}"#;
         start(install(&dir, false), list.into(), cx);
         assert!(check_now(true, cx).update_available);
         let shown = |cx: &mut TestAppContext| read(cx, |up| (up.available, up.latest.clone(), up.status.clone()));
@@ -604,7 +605,7 @@ mod tests {
     fn a_found_version_is_announced_once_then_downloaded_checked_and_staged(cx: &mut TestAppContext) {
         let dir = scratch("flow");
         let body = b"#!/bin/sh\n[ \"$1\" = --appimage-extract ] || exit 2\nmkdir -p squashfs-root && echo '#!/bin/sh' > squashfs-root/AppRun && chmod 755 squashfs-root/AppRun\n";
-        let events = start(install(&dir, false), feed_with("unisic-gpui-10.0.0-x86_64.AppImage", body), cx);
+        let events = start(install(&dir, false), feed_with("Unisic-10.0.0-x86_64.AppImage", body), cx);
 
         // The user's own check announces nothing, but the install is automatic.
         let result = check_now(true, cx);
@@ -624,7 +625,7 @@ mod tests {
         assert!(!read(cx, |up| up.downloading));
 
         // What the feed offers by the time of the restart changes nothing the labels say.
-        let newer = feed_with("unisic-gpui-11.0.0-x86_64.AppImage", body);
+        let newer = feed_with("Unisic-11.0.0-x86_64.AppImage", body);
         cx.update(|cx| state(cx, |up| up.feed = Some(serve("200 OK", newer.into_bytes(), None))));
         events.borrow_mut().clear();
         assert!(!check_now(false, cx).update_available);
@@ -638,7 +639,7 @@ mod tests {
     #[gpui::test]
     fn a_download_that_does_not_match_installs_nothing_and_a_dev_build_downloads_nothing(cx: &mut TestAppContext) {
         let dir = scratch("mismatch");
-        let feed = feed_with("unisic-gpui-10.0.0-x86_64.AppImage", b"what the release published");
+        let feed = feed_with("Unisic-10.0.0-x86_64.AppImage", b"what the release published");
         let feed = feed.replacen("\"digest\":\"sha256:", "\"digest\":\"sha256:0000", 1);
         let events = start(install(&dir, false), feed.clone(), cx);
         assert!(check_now(false, cx).update_available);
@@ -660,8 +661,8 @@ mod tests {
     #[gpui::test]
     fn a_release_without_this_platforms_file_and_a_simulated_one_only_say_so(cx: &mut TestAppContext) {
         let dir = scratch("noasset");
-        // A release of the port with packages but no AppImage.
-        let feed = feed_with("unisic-gpui-10.0.0-x86_64.rpm", b"rpm");
+        // A release with packages but no AppImage.
+        let feed = feed_with("Unisic-10.0.0-x86_64.rpm", b"rpm");
         let events = start(install(&dir, false), feed, cx);
         assert_eq!(check_now(false, cx).latest_version, "10.0.0");
         assert_eq!(read(cx, |up| up.status.clone()), NO_INSTALL_ASSET);

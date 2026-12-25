@@ -210,7 +210,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
     let (monitor, fractions) = match parsed {
         Ok(parsed) => parsed,
         Err(e) => {
-            eprintln!("unisic-gpui: helper: {e}");
+            eprintln!("unisic: helper: {e}");
             return cx.quit();
         }
     };

@@ -25,7 +25,7 @@
     </ul>
     <p>Works on Wayland and X11. No telemetry, no account.</p>
   </description>
-  <launchable type="desktop-id">app.unisic.UnisicGpui.desktop</launchable>
+  <launchable type="desktop-id">app.unisic.Unisic.desktop</launchable>
   <categories>
     <category>Graphics</category>
     <category>Utility</category>
@@ -66,7 +66,7 @@
     </screenshot>
   </screenshots>
   <provides>
-    <binary>unisic-gpui</binary>
+    <binary>unisic</binary>
     <binary>unisic</binary>
   </provides>
 </component>

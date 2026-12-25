@@ -66,7 +66,7 @@ fn shot_path(runtime_dir: Option<OsString>, n: u32) -> PathBuf {
     runtime_dir
         .filter(|dir| !dir.is_empty())
         .map_or_else(std::env::temp_dir, PathBuf::from)
-        .join(format!("unisic-gpui-shot-{}-{n}.png", std::process::id()))
+        .join(format!("unisic-shot-{}-{n}.png", std::process::id()))
 }
 
 #[cfg(test)]

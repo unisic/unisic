@@ -67,7 +67,7 @@ pub struct Options {
 
 impl Options {
     /// Sets one option from text, for the command line and the dev switch
-    /// UNISIC_GPUI_OPTIONS ("delay=3000;format=jpg;popup=0").
+    /// UNISIC_OPTIONS ("delay=3000;format=jpg;popup=0").
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
         let bad = || format!("{key}: cannot be {value:?}");
         let flag = || match value {

@@ -257,16 +257,16 @@ mod tests {
     fn an_exception_reads_as_its_signal_and_a_frame_as_module_plus_offset() {
         assert_eq!([0xC000_0005, 0xC000_00FD, 0xC000_001D, 0xC000_0094, 0xC000_008E, 0xE06D_7363].map(signal_for), [SIGSEGV, SIGSEGV, SIGILL, SIGFPE, SIGFPE, 0]);
         let mut text = Vec::new();
-        report(&mut |bytes| text.extend_from_slice(bytes), "unisic-gpui 1.0 pid=7", 1700000000, SIGSEGV, 0xC000_0005, 0x10, &[0x7ff6_0000_1a2b, 0x99], |frame, path| {
-            let name = br"C:\Program Files\Unisic\unisic-gpui.exe";
+        report(&mut |bytes| text.extend_from_slice(bytes), "unisic 1.0 pid=7", 1700000000, SIGSEGV, 0xC000_0005, 0x10, &[0x7ff6_0000_1a2b, 0x99], |frame, path| {
+            let name = br"C:\Program Files\Unisic\unisic.exe";
             path[..name.len()].copy_from_slice(name);
             (frame > 0x1000).then_some((name.len(), 0x7ff6_0000_0000))
         });
         assert_eq!(
             String::from_utf8(text).unwrap(),
-            "\n=== unisic crash report ===\nunisic-gpui 1.0 pid=7\nwhen: unix 1700000000\nsignal: 11 SIGSEGV (invalid memory access)\nexception: 0xc0000005\nfault address: 0x10\n\
+            "\n=== unisic crash report ===\nunisic 1.0 pid=7\nwhen: unix 1700000000\nsignal: 11 SIGSEGV (invalid memory access)\nexception: 0xc0000005\nfault address: 0x10\n\
              thread: crashing thread only; other threads and variable values\n        are not recoverable from a crash handler.\n\
-             backtrace (module+offset; run addr2line against a matching build):\n  unisic-gpui.exe+0x1a2b\n  0x99\n=== end crash report ===\n"
+             backtrace (module+offset; run addr2line against a matching build):\n  unisic.exe+0x1a2b\n  0x99\n=== end crash report ===\n"
         );
         let mut none = Vec::new();
         report(&mut |bytes| none.extend_from_slice(bytes), "", 0, SIGABRT, 0, 0, &[], |_, _| None);

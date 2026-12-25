@@ -20,9 +20,9 @@ use std::{
     time::Duration,
 };
 
-/// UNISIC_GPUI_HELPER=1 uses the helper wherever an X server answers, 0 never: the
+/// UNISIC_HELPER=1 uses the helper wherever an X server answers, 0 never: the
 /// original's UNISIC_NOTIFY_HELPER and UNISIC_RECORD_BORDER.
-pub const FORCE: &str = "UNISIC_GPUI_HELPER";
+pub const FORCE: &str = "UNISIC_HELPER";
 /// Lines either way that nobody read yet; a full pipe then makes the writer wait.
 const QUEUE: usize = 64;
 /// How often a side looks for the other's lines.
@@ -226,7 +226,7 @@ pub fn open<V: Render + 'static>(
         ..Default::default()
     };
     let fail = |e: String| -> ! {
-        eprintln!("unisic-gpui: helper: {e}");
+        eprintln!("unisic: helper: {e}");
         std::process::exit(1)
     };
     let opened = cx.open_window(options, move |window, cx| {

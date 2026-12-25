@@ -1,6 +1,6 @@
 # Wraps the Windows zip's folder into an MSIX package for the Microsoft Store:
 #
-#   pwsh packaging/windows/pack-msix.ps1 -Bin <folder with unisic-gpui.exe> -OutDir <dir> `
+#   pwsh packaging/windows/pack-msix.ps1 -Bin <folder with unisic.exe> -OutDir <dir> `
 #        -IdentityName <Package/Identity/Name> -Publisher "CN=..." -PublisherDisplayName <name>
 #
 # The three identity values come from Partner Center (Product identity); with others the

@@ -179,7 +179,7 @@ impl Capture {
         if let Some(entry) = &mut self.entry {
             let id = entry.id();
             if let Err(e) = unisic_history::Store::default_location().and_then(|store| store.set_file_by_id(id, &file)) {
-                eprintln!("unisic-gpui: capture history: {e}");
+                eprintln!("unisic: capture history: {e}");
             }
             entry.file = file.clone();
             history.update(cx, |list, cx| {

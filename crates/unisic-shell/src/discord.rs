@@ -82,7 +82,7 @@ pub fn show(status: Option<Status>, cx: &mut App) {
         }
         let (tx, rx) = mpsc::channel();
         if let Err(e) = std::thread::Builder::new().name("discord-presence".into()).spawn(move || run(&rx, CLIENT_ID, connect)) {
-            return eprintln!("unisic-gpui: Discord presence: {e}");
+            return eprintln!("unisic: Discord presence: {e}");
         }
         cx.set_global(Presence(tx));
     }
@@ -129,7 +129,7 @@ fn run(wanted: &Receiver<Option<Status>>, client_id: &str, connect: fn() -> io::
             match call(pipe, &set_activity(Some(status), pid, nonce), nonce) {
                 Ok(()) => break,
                 Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-                    eprintln!("unisic-gpui: Discord presence refused: {e}");
+                    eprintln!("unisic: Discord presence refused: {e}");
                     refused = true;
                     break;
                 }

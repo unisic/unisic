@@ -1,12 +1,12 @@
 #!/bin/sh
 # Builds Unisic.app on macOS, with everything it runs packed in: no Homebrew needed.
 #
-#   packaging/macos/build-app.sh <unisic-gpui binary> <version> [out dir]
+#   packaging/macos/build-app.sh <unisic binary> <version> [out dir]
 #
 # <version> is what the binary itself says: "0.9.0-beta", or "0.9.0-beta-202612220100" for a
 # test build made with UNISIC_BUILD=202612220100.
 #
-# Contents/MacOS        unisic-gpui
+# Contents/MacOS        unisic
 # Contents/Helpers      ffmpeg, ffprobe (found first: main.rs puts this folder at the head
 #                       of PATH). Not in MacOS: there macOS takes ffmpeg for the app itself
 #                       and gives it a second Dock icon while it records.
@@ -18,7 +18,7 @@
 # signed ad hoc; arm64 only, as the pinned ffmpeg is.
 set -eu
 
-[ $# -ge 2 ] || { echo "usage: $0 <unisic-gpui binary> <version> [out dir]" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: $0 <unisic binary> <version> [out dir]" >&2; exit 2; }
 BIN=$1 VERSION=$2 OUT=${3:-dist}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 CACHE=${CACHE:-$HOME/Library/Caches/unisic-packaging}
@@ -48,7 +48,7 @@ APP=$OUT/Unisic.app
 C=$APP/Contents
 rm -rf "$APP"
 mkdir -p "$C/MacOS" "$C/Helpers" "$C/Resources"
-cp "$BIN" "$C/MacOS/unisic-gpui"
+cp "$BIN" "$C/MacOS/unisic"
 ditto -x -k "$CACHE/ffmpeg-9.1.zip" "$C/Helpers"
 ditto -x -k "$CACHE/ffprobe-9.1.zip" "$C/Helpers"
 
@@ -67,10 +67,10 @@ cat > "$C/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>app.unisic.UnisicGpui</string>
+  <key>CFBundleIdentifier</key><string>app.unisic.Unisic</string>
   <key>CFBundleName</key><string>Unisic</string>
   <key>CFBundleDisplayName</key><string>Unisic</string>
-  <key>CFBundleExecutable</key><string>unisic-gpui</string>
+  <key>CFBundleExecutable</key><string>unisic</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -78,7 +78,7 @@ cat > "$C/Info.plist" <<EOF
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleURLTypes</key>
   <array><dict>
-    <key>CFBundleURLName</key><string>app.unisic.UnisicGpui</string>
+    <key>CFBundleURLName</key><string>app.unisic.Unisic</string>
     <key>CFBundleURLSchemes</key><array><string>unisic</string></array>
   </dict></array>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -95,16 +95,16 @@ for code in "$C/Helpers/ffmpeg" "$C/Helpers/ffprobe"; do
 done
 # Ad hoc, the designated requirement is the cdhash, which every build changes: macOS
 # would drop the Screen Recording grant on each update. The bundle id keeps it.
-codesign --force -s - --requirements '=designated => identifier "app.unisic.UnisicGpui"' "$APP"
-# The name the updater looks for (feed.rs): unisic-gpui-<version>-macos-arm64.zip.
-ditto -c -k --keepParent "$APP" "$OUT/unisic-gpui-$VERSION-macos-arm64.zip"
+codesign --force -s - --requirements '=designated => identifier "app.unisic.Unisic"' "$APP"
+# The name the updater looks for (feed.rs): Unisic-<version>-macos-arm64.zip.
+ditto -c -k --keepParent "$APP" "$OUT/Unisic-$VERSION-macos-arm64.zip"
 # The download for people: drag Unisic onto Applications.
-DMG=$OUT/unisic-gpui-$VERSION-macos-arm64.dmg
+DMG=$OUT/Unisic-$VERSION-macos-arm64.dmg
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 ditto "$APP" "$STAGE/Unisic.app"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -quiet -ov -format UDZO -volname Unisic -srcfolder "$STAGE" "$DMG"
 echo "$APP"
-echo "$OUT/unisic-gpui-$VERSION-macos-arm64.zip"
+echo "$OUT/Unisic-$VERSION-macos-arm64.zip"
 echo "$DMG"

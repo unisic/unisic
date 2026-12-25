@@ -14018,7 +14018,7 @@ Applies to the next capture.</source>
     </message>
 </context>
 <context>
-    <name>UnisicGpui</name>
+    <name>Unisic</name>
     <message>
         <source>Tesseract is not installed, so OCR can't recognize anything with it yet. Install it, e.g. “tesseract”.</source>
         <translation>Tesseract не установлен, поэтому OCR пока ничего не может распознать с его помощью. Установите его, например «tesseract».</translation>

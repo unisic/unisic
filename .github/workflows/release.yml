@@ -71,7 +71,7 @@ jobs:
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
           UNISIC_BUILD_NUMBER: ${{ needs.check.outputs.stamp || github.run_number }}
-      - run: packaging/linux/build-appimage.sh target/release/unisic-gpui "$VERSION" dist
+      - run: packaging/linux/build-appimage.sh target/release/unisic "$VERSION" dist
         env:
           VERSION: ${{ needs.check.outputs.version }}
       - uses: actions/upload-artifact@v4
@@ -92,7 +92,7 @@ jobs:
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
           UNISIC_BUILD_NUMBER: ${{ needs.check.outputs.stamp || github.run_number }}
-      - run: packaging/macos/build-app.sh target/release/unisic-gpui "$VERSION" dist
+      - run: packaging/macos/build-app.sh target/release/unisic "$VERSION" dist
         env:
           VERSION: ${{ needs.check.outputs.version }}
       - uses: actions/upload-artifact@v4
@@ -116,14 +116,14 @@ jobs:
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
           UNISIC_BUILD_NUMBER: ${{ needs.check.outputs.stamp || github.run_number }}
-      - run: packaging/windows/bundle.sh target/release/unisic-gpui.exe stage/bin
+      - run: packaging/windows/bundle.sh target/release/unisic.exe stage/bin
       - name: Zip and installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory dist | Out-Null
           # The name the updater looks for (feed.rs), with everything under bin.
-          7z a -bso0 "dist\unisic-gpui-$env:VERSION-windows-x86_64.zip" .\stage\bin
+          7z a -bso0 "dist\Unisic-$env:VERSION-windows-x86_64.zip" .\stage\bin
           if ($LASTEXITCODE -ne 0) { throw "7z exited with $LASTEXITCODE" }
           choco install nsis -y --no-progress
           $numeric = ($env:VERSION -replace '-.*') + '.0'

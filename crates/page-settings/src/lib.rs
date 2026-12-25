@@ -233,7 +233,7 @@ fn t(source: &'static str) -> &'static str {
 
 // The source the original has for a label with a number: "Opacity: 75%" is "Opacity: %1%".
 // `source` translated where the original's text has `theirs` for the port's `ours`: a
-// folder that is named apart, a command the original passes as %1.
+// command the original passes as %1.
 fn moved(translate: impl Fn(&'static str) -> &'static str, source: &'static str, ours: &str, theirs: &str) -> std::borrow::Cow<'static, str> {
     if !source.contains(ours) {
         return translate(source).into();
@@ -611,7 +611,7 @@ pub struct SettingsPage {
     bg_delete: bool,
     // A redraw is due while the background removal download runs.
     bg_tick: std::cell::Cell<bool>,
-    // UNISIC_GPUI_HOTKEY_RECORD waits for the first frame.
+    // UNISIC_HOTKEY_RECORD waits for the first frame.
     dev_record: bool,
     // The watermark preview as last painted, with the settings it was painted from.
     stamp: RefCell<Option<(String, Arc<RenderImage>)>>,
@@ -657,7 +657,7 @@ fn path_placeholder(bind: Bind, fixed: &'static str, s: &Settings) -> SharedStri
     }
 }
 
-// ~/.config/unisic-gpui/tray-icons: what the user drops here shows up among the tiles.
+// ~/.config/unisic/tray-icons: what the user drops here shows up among the tiles.
 fn tray_icons_dir() -> std::path::PathBuf {
     unisic_settings::config_dir().join("tray-icons")
 }
@@ -857,10 +857,10 @@ impl SettingsPage {
     }
 
     pub fn new(cx: &mut Context<Self>) -> Self {
-        // UNISIC_GPUI_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane;
+        // UNISIC_PANE=general|capture|..|after-capture|..|hotkeys picks the first pane;
         // "hotkeys:end" opens it scrolled to its end and "capture:7" at its eighth card,
         // for a screenshot of what is down there.
-        let pane = std::env::var("UNISIC_GPUI_PANE").unwrap_or_default();
+        let pane = std::env::var("UNISIC_PANE").unwrap_or_default();
         let (name, end) = pane.strip_suffix(":end").map_or((pane.as_str(), false), |name| (name, true));
         let tab = TABS[..tabs()].iter().position(|(label, _)| label.to_lowercase().replace(' ', "-") == name).unwrap_or(0);
         let scroll: [ScrollHandle; 10] = Default::default();
@@ -1758,14 +1758,14 @@ impl SettingsPage {
             _ => t(r.label).into(),
         };
         let found = self.found == Some(key);
-        let more = moved(t, help::detail(r.label), "~/.config/unisic-gpui/", "~/.config/unisic/");
+        let more = t(help::detail(r.label));
         let hint_text = moved(t, hint, INPUT_GROUP, "%1");
         let summary: SharedString = match (r.label, &self.stats) {
             ("Screenshots taken", Some((counts, _))) => counts.clone(),
             _ => t(r.help).into(),
         };
         // showHelp: the summary, the explanation, and why the row is grayed out.
-        let help_text: SharedString = [summary.as_ref(), more.as_ref()]
+        let help_text: SharedString = [summary.as_ref(), more]
             .into_iter()
             .filter(|t| !t.is_empty())
             .map(str::to_owned)
@@ -1998,7 +1998,7 @@ impl SettingsPage {
             let done = cx.background_spawn(async move { unisic_history::trash(&path) }).await;
             cx.update(|cx| {
                 if let Err(e) = done {
-                    eprintln!("unisic-gpui: {}: not moved to the trash: {e}", file.display());
+                    eprintln!("unisic: {}: not moved to the trash: {e}", file.display());
                     return unisic_shell::toast(arg(t("Could not move %1 to trash; the file is still on disk"), &[&file.display()]), cx);
                 }
                 if settings::get(cx).theme_name() == id {
@@ -2936,7 +2936,7 @@ impl SettingsPage {
                         let dir = tray_icons_dir();
                         match std::fs::create_dir_all(&dir) {
                             Ok(()) => cx.open_with_system(&dir),
-                            Err(why) => eprintln!("unisic-gpui: {}: {why}", dir.display()),
+                            Err(why) => eprintln!("unisic: {}: {why}", dir.display()),
                         }
                     })
                 })
@@ -2952,7 +2952,7 @@ impl SettingsPage {
                                 settings::reload_theme(cx);
                                 cx.open_with_system(&dir);
                             }
-                            Err(why) => eprintln!("unisic-gpui: {}: {why}", dir.display()),
+                            Err(why) => eprintln!("unisic: {}: {why}", dir.display()),
                         }
                     })
                 })
@@ -3050,7 +3050,7 @@ impl SettingsPage {
                     };
                     match std::fs::create_dir_all(&dir) {
                         Ok(()) => cx.open_with_system(Path::new(&dir)),
-                        Err(why) => eprintln!("unisic-gpui: {dir}: {why}"),
+                        Err(why) => eprintln!("unisic: {dir}: {why}"),
                     }
                 }))
                 .into_any_element(),
@@ -3327,7 +3327,7 @@ fn theme_line(def: &themes::Def, by: &str) -> Div {
 // The gallery's index, from the unisic-themes repository every Unisic app reads.
 const GALLERY_URL: &str = "https://raw.githubusercontent.com/unisic/unisic-themes/main/index.json";
 // Another index, such as a local one while a gallery change is tried out.
-const GALLERY_ENV: &str = "UNISIC_GPUI_THEMES_URL";
+const GALLERY_ENV: &str = "UNISIC_THEMES_URL";
 // Some 600 bytes a theme: room for the 500 the page reads.
 const GALLERY_LIMIT: u64 = 1 << 20;
 
@@ -4814,8 +4814,8 @@ mod tests {
             }
         };
         for (_, text, windows) in help::DETAILS {
-            same(text, "~/.config/unisic-gpui/", "~/.config/unisic/");
-            same(windows, "~/.config/unisic-gpui/", "~/.config/unisic/");
+            same(text, "", "");
+            same(windows, "", "");
         }
         for r in rows() {
             texts.push(r.help);
@@ -4915,12 +4915,12 @@ mod tests {
         let auto = rows().into_iter().find(|r| r.label == "Automatic updates").unwrap();
         let channel = rows().into_iter().find(|r| r.label == "Update channel").unwrap();
         let theme = rows().into_iter().find(|r| r.needs.is_empty()).unwrap();
-        let (own, aur, flatpak) = (copy(InstallKind::System, "/usr/bin/unisic-gpui", true), copy(InstallKind::Aur, "/usr/bin/unisic-gpui", false), copy(InstallKind::Flatpak, "/app/bin/unisic-gpui", false));
+        let (own, aur, flatpak) = (copy(InstallKind::System, "/usr/bin/unisic", true), copy(InstallKind::Aur, "/usr/bin/unisic", false), copy(InstallKind::Flatpak, "/app/bin/unisic", false));
         assert_eq!(hint(auto, &own), "Automatic checks are disabled in dev builds.");
         assert_eq!(hint(channel, &own), "");
         assert!(hint(auto, &aur).starts_with("This copy came from the AUR") && hint(channel, &aur) == hint(auto, &aur));
         assert!(hint(channel, &flatpak).starts_with("Flatpak installs are updated by Flatpak"));
-        let store = copy(InstallKind::Store, r"C:\Program Files\WindowsApps\Unisic\unisic-gpui.exe", false);
+        let store = copy(InstallKind::Store, r"C:\Program Files\WindowsApps\Unisic\unisic.exe", false);
         assert!(hint(auto, &store).starts_with("Microsoft Store installs") && update_note(&store).contains("Microsoft Store"));
         assert_eq!(hint(theme, &aur), theme.hint);
 
@@ -4929,7 +4929,7 @@ mod tests {
         assert!(update_note(&copy(InstallKind::AppImage, "/tmp/x", false)).starts_with("The AppImage location is read-only"));
         // Any copy outside a bundle stages its own update, the package under /usr too;
         // macOS updates only by swapping its bundle.
-        for exe in ["/usr/bin/unisic-gpui", "/opt/unisic-gpui/unisic-gpui"] {
+        for exe in ["/usr/bin/unisic", "/opt/unisic/unisic"] {
             let note = update_note(&copy(InstallKind::System, exe, false));
             assert_eq!(note, if cfg!(target_os = "macos") { "This copy's folder is read-only - it can't update itself from here." } else { "" });
         }
@@ -4938,7 +4938,7 @@ mod tests {
     #[gpui::test]
     fn the_updates_group_shows_a_found_version_with_the_buttons_this_copy_can_use(cx: &mut TestAppContext) {
         let (view, cx, _) = page("updates", cx);
-        cx.update(|_, cx| unisic_update::init(copy(InstallKind::System, "/usr/bin/unisic-gpui", true), |_, _| {}, cx));
+        cx.update(|_, cx| unisic_update::init(copy(InstallKind::System, "/usr/bin/unisic", true), |_, _| {}, cx));
         let buttons = |cx: &mut VisualTestContext| cx.update(|_, cx| update_buttons(cx.global::<Updater>()));
         let set = |change: fn(&mut Updater), view: &gpui::Entity<SettingsPage>, cx: &mut VisualTestContext| {
             cx.update(|_, cx| cx.update_global::<Updater, _>(|up, _| change(up)));

@@ -36,7 +36,7 @@ gpui_sum_tree = { git = "https://github.com/unisic/gpui", rev = "2451fafa865defe
 gpui_bench_metrics = { git = "https://github.com/unisic/gpui", rev = "2451fafa865defe85c82b6fd37a472af3131fee0" }
 
 [package]
-name = "unisic-gpui"
+name = "unisic"
 version.workspace = true
 edition.workspace = true
 

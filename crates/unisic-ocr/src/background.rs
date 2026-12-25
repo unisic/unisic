@@ -84,7 +84,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// unisic_upload::data_dir: UNISIC_GPUI_DATA, else the platform's data folder.
+/// unisic_upload::data_dir: UNISIC_DATA, else the platform's data folder.
 fn data_dir() -> Option<PathBuf> {
     unisic_log::paths::data_dir()
 }
@@ -230,7 +230,7 @@ pub fn start_download() -> bool {
         let mut d = lock(&DOWNLOAD);
         d.running = false;
         if let Err(why) = result {
-            eprintln!("unisic-gpui: background removal download: {why}");
+            eprintln!("unisic: background removal download: {why}");
             d.error = why;
         }
     });
@@ -526,7 +526,7 @@ pub fn remove(image: &RgbaImage) -> Result<RgbaImage, String> {
 fn remove_now(image: &RgbaImage) -> Result<RgbaImage, String> {
     #[cfg(target_os = "macos")]
     return crate::vision::remove(image).map_err(|why| {
-        eprintln!("unisic-gpui: background removal: Vision: {why}");
+        eprintln!("unisic: background removal: Vision: {why}");
         arg(tr("Background removal failed: %1"), &[&why])
     });
     #[allow(unreachable_code)]
@@ -554,7 +554,7 @@ fn remove_now(image: &RgbaImage) -> Result<RgbaImage, String> {
         drop_idle();
     }
     cut.map_err(|why| {
-        eprintln!("unisic-gpui: background removal: {why}");
+        eprintln!("unisic: background removal: {why}");
         arg(tr("Background removal failed: %1"), &[&why])
     })
 }
@@ -749,12 +749,12 @@ mod tests {
         assert_eq!(curl_error(Some(22), "curl: (22) The requested URL returned error: 404"), "Download failed: (22) The requested URL returned error: 404");
     }
 
-    // Downloads 181 MB and needs 2.2 GB free: run by hand with UNISIC_GPUI_DATA set to a scratch
+    // Downloads 181 MB and needs 2.2 GB free: run by hand with UNISIC_DATA set to a scratch
     // folder and UNISIC_BG_SAMPLE naming a picture.
     #[test]
     #[ignore]
     fn the_real_model_cuts_out_a_subject() {
-        assert!(std::env::var_os("UNISIC_GPUI_DATA").is_some(), "set UNISIC_GPUI_DATA to a scratch folder");
+        assert!(std::env::var_os("UNISIC_DATA").is_some(), "set UNISIC_DATA to a scratch folder");
         assert!(start_download());
         while download_state().running {
             std::thread::sleep(Duration::from_millis(500));

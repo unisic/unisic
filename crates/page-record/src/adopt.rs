@@ -65,7 +65,7 @@ pub fn look(cx: &mut App) {
                 unisic_kit::feedback::show_toast(cx, text, false);
             }),
             Ok(_) => {}
-            Err(e) => eprintln!("unisic-gpui: capture history: {e}"),
+            Err(e) => eprintln!("unisic: capture history: {e}"),
         }
         // One ffmpeg at a time, a frame each.
         let mut tried = cx.update(|cx| std::mem::take(&mut cx.default_global::<Look>().tried));
@@ -93,7 +93,7 @@ pub fn look(cx: &mut App) {
                 posters.extend(poster.await.map(|p| (file, p)));
             }
             if let Err(e) = cx.background_spawn(async move { Store::default_location()?.set_posters(&posters) }).await {
-                eprintln!("unisic-gpui: capture history: {e}");
+                eprintln!("unisic: capture history: {e}");
                 break;
             }
         }

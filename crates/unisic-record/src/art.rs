@@ -38,11 +38,11 @@ pub fn store_link(get: &Get<'_>, name: &str, steam_app: u32) -> Option<(&'static
     let body = |url: String| match get(&url, &[USER_AGENT], 1 << 20) {
         Ok((200, body)) => json(&body),
         Ok((status, _)) => {
-            eprintln!("unisic-gpui: store lookup for {name}: the server answered {status}");
+            eprintln!("unisic: store lookup for {name}: the server answered {status}");
             Default::default()
         }
         Err(e) => {
-            eprintln!("unisic-gpui: store lookup for {name}: {e}");
+            eprintln!("unisic: store lookup for {name}: {e}");
             Default::default()
         }
     };

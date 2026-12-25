@@ -186,7 +186,7 @@ pub fn run_helper(args: &[String], cx: &mut App) {
     match if dot { helper::work_area(args) } else { helper::monitor(args) } {
         Ok(monitor) => cx.set_global(Monitor(monitor)),
         Err(e) => {
-            eprintln!("unisic-gpui: helper: {e}");
+            eprintln!("unisic: helper: {e}");
             return cx.quit();
         }
     }
@@ -269,7 +269,7 @@ fn flash_in_helper(line: &str, ms: u64, cx: &mut App) {
         shown.pill_helper = match Helper::spawn(args) {
             Ok(mut helper) => helper.send(line).then_some(helper),
             Err(e) => {
-                eprintln!("unisic-gpui: the clip indicator: {e}");
+                eprintln!("unisic: the clip indicator: {e}");
                 None
             }
         };
@@ -356,7 +356,7 @@ pub fn set_status_dot(look: Option<(String, u32)>, cx: &mut App) {
     #[cfg(target_os = "linux")]
     if helper::wanted(cx.compositor_name()) {
         let args = std::iter::once(HELPER.to_string()).chain(helper::screen_args(None)).chain(["dot".to_string(), corner, color.to_string()]);
-        let helper = Helper::spawn(args).inspect_err(|e| eprintln!("unisic-gpui: the replay dot: {e}")).ok();
+        let helper = Helper::spawn(args).inspect_err(|e| eprintln!("unisic: the replay dot: {e}")).ok();
         cx.default_global::<Shown>().dot_helper = helper;
         return;
     }

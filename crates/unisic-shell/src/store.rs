@@ -84,13 +84,11 @@ pub(crate) fn write(now: &Stored, s: &mut Settings) -> bool {
     changes.into_iter().fold(false, |any, (differs, name, v)| (differs && s.set(name, v)) | any)
 }
 
-/// Builds before the settings file kept the bindings in hotkeys.json and the shell's own
+/// The first beta builds, before the settings file, kept the bindings in hotkeys.json and the shell's own
 /// state in shell.json, next to the history. Both are taken over once and renamed, so a
 /// later change in the settings is not undone by the old file.
 pub(crate) fn migrate(s: &mut Settings) -> bool {
-    let Some(dir) = std::env::var_os("UNISIC_GPUI_DATA").map(std::path::PathBuf::from).or_else(|| dirs::data_dir().map(|d| d.join(crate::APP_ID))) else {
-        return false;
-    };
+    let Some(dir) = unisic_log::paths::beta().map(|(_, data)| data) else { return false };
     migrate_from(&dir, s)
 }
 
@@ -103,7 +101,7 @@ fn migrate_from(dir: &std::path::Path, s: &mut Settings) -> bool {
             changed |= f(&v, s);
         }
         if let Err(e) = std::fs::rename(&path, path.with_extension("json.migrated")) {
-            eprintln!("unisic-gpui: {}: {e}", path.display());
+            eprintln!("unisic: {}: {e}", path.display());
         }
     };
     take("hotkeys.json", &mut |v, s| {

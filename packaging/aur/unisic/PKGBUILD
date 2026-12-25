@@ -46,7 +46,7 @@ build() {
 
 package() {
     cd "$pkgname-$pkgver"
-    packaging/linux/install-files.sh target/release/unisic-gpui "$pkgdir"
+    packaging/linux/install-files.sh target/release/unisic "$pkgdir"
     # The app leaves updates to the AUR helper when it finds this.
-    install -Dm644 /dev/stdin "$pkgdir/usr/share/unisic-gpui/install-channel" <<< 'aur'
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/unisic/install-channel" <<< 'aur'
 }

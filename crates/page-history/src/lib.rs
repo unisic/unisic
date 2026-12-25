@@ -41,7 +41,7 @@ pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
     unisic_history::on_problem(move |text| {
         // More than a toast can show at once stays on stderr.
         if let Err(e) = said.try_send(text) {
-            eprintln!("unisic-gpui: {}", e.into_inner());
+            eprintln!("unisic: {}", e.into_inner());
         }
     });
     cx.spawn(async move |cx| {
@@ -56,12 +56,12 @@ pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
         let store = match unisic_history::Store::default_location() {
             Ok(store) => store,
             Err(e) => {
-                eprintln!("unisic-gpui: capture history: {e}");
+                eprintln!("unisic: capture history: {e}");
                 return;
             }
         };
         let watch = store.watch().unwrap_or_else(|e| {
-            eprintln!("unisic-gpui: capture history watch: {e}");
+            eprintln!("unisic: capture history watch: {e}");
             unisic_history::Watch::polling()
         });
         follow_loop(&store, &loaded, watch, std::time::Duration::from_millis(250), std::time::Duration::from_secs(5));
@@ -108,7 +108,7 @@ fn follow_loop(
                     }
                 }
                 Err(e) => {
-                    eprintln!("unisic-gpui: capture history: {e}");
+                    eprintln!("unisic: capture history: {e}");
                     std::thread::sleep(retry);
                     retry = (retry * 2).min(retry_max);
                     continue;
@@ -121,7 +121,7 @@ fn follow_loop(
                 folder = change == unisic_history::Change::Folder;
             }
             Err(e) => {
-                eprintln!("unisic-gpui: capture history watch: {e}");
+                eprintln!("unisic: capture history watch: {e}");
                 std::thread::sleep(retry);
                 retry = (retry * 2).min(retry_max);
                 watch = store.watch().unwrap_or_else(|_| unisic_history::Watch::polling());
@@ -147,11 +147,11 @@ const KINDS: [(&str, &str); 6] = [
 const NAME_LINE: f32 = 15.;
 const META_LINE: f32 = 17.;
 
-/// UNISIC_GPUI_HISTORY="select=0,2;star;menu=1": what a pointer would do, half a second
+/// UNISIC_HISTORY="select=0,2;star;menu=1": what a pointer would do, half a second
 /// after the page is up. Steps: select=<rows>, all, star, unstar, copy-paths, zip=<file>,
 /// delete, confirm, clear, menu=<row>, pick=<label>, search=<text>, kind=<kind>,
 /// starred, focus, key=<key>, ctrl=<key>, open=<row>, copy=<row>, fav=<row>.
-const DEV: &str = "UNISIC_GPUI_HISTORY";
+const DEV: &str = "UNISIC_HISTORY";
 
 #[derive(Clone, Copy)]
 enum Confirm {
@@ -489,7 +489,7 @@ impl HistoryPage {
         });
         cx.background_spawn(async move {
             if let Err(e) = unisic_history::Store::default_location().and_then(|store| store.set_favorite(&ids, favorite)) {
-                eprintln!("unisic-gpui: capture history: {e}");
+                eprintln!("unisic: capture history: {e}");
             }
         })
         .detach();
@@ -1538,7 +1538,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-page-history-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // Every test sets the same value, so the race between them is harmless.
-        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        unsafe { std::env::set_var("UNISIC_DATA", &dir) };
         cx.update(unisic_kit::input::bind_text_keys);
         let image = image::RgbaImage::new(4, 4);
         let list: Vec<Capture> = (0..n)

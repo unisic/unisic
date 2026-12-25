@@ -103,7 +103,7 @@ fn watch_folder(cx: &mut App) {
             }
             let dir = watch.canonical_path().to_owned();
             for path in ready {
-                eprintln!("unisic-gpui: watched folder: uploading {}", path.display());
+                eprintln!("unisic: watched folder: uploading {}", path.display());
                 jobs.push(cx.update(|cx| start_file(path, Some(dir.clone()), cx)));
             }
         }
@@ -188,7 +188,7 @@ fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: 
                 _ => Ok(()),
             });
             if let Err(e) = stored {
-                eprintln!("unisic-gpui: capture history: {e}");
+                eprintln!("unisic: capture history: {e}");
             }
             Ok(links)
         }
@@ -291,10 +291,10 @@ fn classify(item: Option<ClipboardItem>) -> Copied {
     text.map_or(Copied::Nothing, Copied::Text)
 }
 
-/// The clipboard. UNISIC_GPUI_CLIPBOARD=text:<text>, file:<path> or image:<png path>
+/// The clipboard. UNISIC_CLIPBOARD=text:<text>, file:<path> or image:<png path>
 /// stands in for it, so a run can be driven without touching the real one.
 fn copied(cx: &App) -> Copied {
-    let Ok(fake) = std::env::var("UNISIC_GPUI_CLIPBOARD") else { return classify(cx.read_from_clipboard()) };
+    let Ok(fake) = std::env::var("UNISIC_CLIPBOARD") else { return classify(cx.read_from_clipboard()) };
     match fake.split_once(':') {
         Some(("text", text)) if !text.trim().is_empty() => Copied::Text(text.into()),
         Some(("file", path)) => Copied::Files(vec![path.into()]),

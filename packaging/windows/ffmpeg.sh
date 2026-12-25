@@ -1,5 +1,5 @@
 #!/bin/sh
-# Puts ffmpeg.exe, ffprobe.exe and their license next to unisic-gpui.exe in the folder the
+# Puts ffmpeg.exe, ffprobe.exe and their license next to unisic.exe in the folder the
 # Windows zip and installer are made from (main.rs puts that folder at the head of PATH).
 # Runs on any OS with curl and 7z:
 #
@@ -8,7 +8,7 @@
 # The download is pinned by URL and SHA-256 and kept in $CACHE between runs.
 set -eu
 
-[ $# -eq 1 ] && [ -d "$1" ] || { echo "usage: $0 <folder with unisic-gpui.exe>" >&2; exit 2; }
+[ $# -eq 1 ] && [ -d "$1" ] || { echo "usage: $0 <folder with unisic.exe>" >&2; exit 2; }
 CACHE=${CACHE:-$HOME/.cache/unisic-packaging}
 NAME=ffmpeg-9.1-essentials_build
 URL=https://github.com/GyanD/codexffmpeg/releases/download/9.1/$NAME.7z

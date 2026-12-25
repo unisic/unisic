@@ -444,7 +444,7 @@ impl Editor {
                     }
                     Ok(false) => this.say(tr("Starred. Unstar to allow deleting")),
                     Err(e) => {
-                        eprintln!("unisic-gpui: {name}: not moved to the trash: {e}");
+                        eprintln!("unisic: {name}: not moved to the trash: {e}");
                         this.say(arg(tr("Could not move %1 to trash; the file is still on disk"), &[&name]));
                     }
                 }
@@ -1486,7 +1486,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // The saves go into the capture history: this folder's, never the user's.
-        unsafe { std::env::set_var("UNISIC_GPUI_DATA", dir.join("data")) };
+        unsafe { std::env::set_var("UNISIC_DATA", dir.join("data")) };
         let picture = RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 30, 255]));
         let opened = dir.join("opened.png");
         picture.save(&opened).unwrap();

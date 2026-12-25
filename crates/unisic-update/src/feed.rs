@@ -1,13 +1,13 @@
-// The release feed: what handleCheckReply reads out of GitHub's answer. The repo's
-// releases also hold the C++ Unisic, so a release counts only when it carries a file of
-// this port, and the version is read from that file's name, never from the tag. The
-// list of test builds has the shape of one such release and counts only when signed.
+// The release feed: what handleCheckReply reads out of GitHub's answer. A release counts
+// only when it carries a file to install, and the version is read from that file's name,
+// never from the tag. The list of test builds has the shape of one such release and counts
+// only when signed.
 
 use serde_json::Value;
 
-/// Every release file of this port starts with this; the C++ app's start with "Unisic-"
-/// or "unisic-<version>" and are never offered or installed.
-pub const ASSET_PREFIX: &str = "unisic-gpui-";
+/// Every release file starts with this, as the C++ version's did: its updater looks for
+/// these names and installs this app through them.
+pub const ASSET_PREFIX: &str = "Unisic-";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Asset {
@@ -22,7 +22,7 @@ pub struct Asset {
 pub struct Release {
     pub version: String,
     /// The file this platform installs from: the AppImage on Linux, the portable zip on
-    /// Windows, the zipped app on macOS. None when the release has files of the port but not that one.
+    /// Windows, the zipped app on macOS. None when the release has files of ours but not that one.
     pub asset: Option<Asset>,
 }
 
@@ -40,8 +40,8 @@ pub fn verify(body: &[u8], signature: &[u8]) -> Result<(), &'static str> {
     key.verify(body, &signature, false).map_err(|_| UNSIGNED)
 }
 
-/// The version in a port file's name: "unisic-gpui-0.2.0-x86_64.AppImage" is "0.2.0",
-/// "unisic-gpui-0.2.0-rc1-windows-x86_64.zip" is "0.2.0-rc1", "unisic-gpui-0.2.0-macos-arm64.zip"
+/// The version in a release file's name: "Unisic-0.2.0-x86_64.AppImage" is "0.2.0",
+/// "Unisic-0.2.0-rc1-windows-x86_64.zip" is "0.2.0-rc1", "Unisic-0.2.0-macos-arm64.zip"
 /// is "0.2.0". None for any other name,
 /// and for one that could not be a plain file name.
 pub fn version_of(name: &str) -> Option<&str> {
@@ -83,7 +83,7 @@ fn release(obj: &Value, os: &str) -> Result<Option<Release>, &'static str> {
 
 /// The newest release that counts: an object (/releases/latest) or an array, newest
 /// first (/releases), where drafts never count and prereleases only on the beta
-/// channel. Ok(None): nothing of this port is published, which is "up to date".
+/// channel. Ok(None): nothing to install is published, which is "up to date".
 pub fn parse(body: &[u8], beta: bool, os: &str) -> Result<Option<Release>, &'static str> {
     match serde_json::from_slice::<Value>(body) {
         Ok(Value::Array(list)) => {
@@ -107,37 +107,37 @@ pub(crate) mod tests {
     const CPP_ONLY: &str = include_str!("testdata/cpp-only-release.json");
 
     fn with_asset(name: &str) -> String {
-        let extra = format!(
-            r#"{{"name":"{name}","size":7,"digest":"sha256:ABCDEF","browser_download_url":"https://github.com/unisic/unisic/releases/download/x/{name}"}},"#
-        );
-        CPP_ONLY.replacen("\"assets\": [", &format!("\"assets\": [{extra}"), 1)
+        format!(
+            r#"{{"tag_name":"v0.8.11","assets":[{{"name":"notes.txt"}},{{"name":"{name}","size":7,"digest":"sha256:ABCDEF","browser_download_url":"https://github.com/unisic/unisic/releases/download/x/{name}"}}]}}"#
+        )
     }
 
     #[test]
-    fn a_release_with_only_the_cpp_apps_files_is_no_update() {
+    fn a_release_of_the_cpp_version_is_an_older_one() {
         let files = serde_json::from_str::<Value>(CPP_ONLY).unwrap()["assets"].as_array().unwrap().len();
         assert_eq!(files, 10);
         assert!(CPP_ONLY.contains("Unisic-0.8.11-x86_64.AppImage") && CPP_ONLY.contains("Unisic-0.8.11-windows-x86_64-experimental.zip"));
         for os in ["linux", "windows", "macos"] {
-            assert_eq!(parse(CPP_ONLY.as_bytes(), false, os), Ok(None));
-            assert_eq!(parse(format!("[{CPP_ONLY}]").as_bytes(), true, os), Ok(None));
+            let found = parse(CPP_ONLY.as_bytes(), false, os).unwrap().unwrap();
+            assert_eq!((found.version.as_str(), found.asset.is_some()), ("0.8.11", os != "macos"));
+            assert!(!crate::version::is_newer(&found.version, crate::VERSION));
         }
     }
 
     #[test]
-    fn the_version_comes_from_the_ports_file_not_from_the_tag() {
-        let body = with_asset("unisic-gpui-0.2.0-x86_64.AppImage");
+    fn the_version_comes_from_the_file_not_from_the_tag() {
+        let body = with_asset("Unisic-0.2.0-x86_64.AppImage");
         let found = parse(body.as_bytes(), false, "linux").unwrap().unwrap();
         assert_eq!(found.version, "0.2.0");
         let asset = found.asset.unwrap();
-        assert_eq!((asset.name.as_str(), asset.size, asset.sha256.as_str()), ("unisic-gpui-0.2.0-x86_64.AppImage", 7, "abcdef"));
-        assert!(asset.url.ends_with("/unisic-gpui-0.2.0-x86_64.AppImage"));
+        assert_eq!((asset.name.as_str(), asset.size, asset.sha256.as_str()), ("Unisic-0.2.0-x86_64.AppImage", 7, "abcdef"));
+        assert!(asset.url.ends_with("/Unisic-0.2.0-x86_64.AppImage"));
         // The same release on Windows: it counts, with nothing to install in place.
         assert_eq!(parse(body.as_bytes(), false, "windows"), Ok(Some(Release { version: "0.2.0".into(), asset: None })));
-        let zip = with_asset("unisic-gpui-0.2.0-rc1-windows-x86_64-experimental.zip");
+        let zip = with_asset("Unisic-0.2.0-rc1-windows-x86_64-experimental.zip");
         let found = parse(zip.as_bytes(), false, "windows").unwrap().unwrap();
         assert_eq!((found.version.as_str(), found.asset.is_some()), ("0.2.0-rc1", true));
-        let app = with_asset("unisic-gpui-0.2.0-macos-arm64.zip");
+        let app = with_asset("Unisic-0.2.0-macos-arm64.zip");
         let found = parse(app.as_bytes(), false, "macos").unwrap().unwrap();
         assert_eq!((found.version.as_str(), found.asset.is_some()), ("0.2.0", true));
         assert_eq!(parse(app.as_bytes(), false, "linux").unwrap().unwrap().asset, None);
@@ -145,10 +145,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_list_skips_what_does_not_count() {
-        let port = |version: &str, flag: &str| {
-            format!(r#"{{"tag_name":"gpui-{version}","{flag}":true,"assets":[{{"name":"unisic-gpui-{version}-x86_64.AppImage","size":1,"browser_download_url":"https://x/y"}}]}}"#)
+        let release = |version: &str, flag: &str| {
+            format!(r#"{{"tag_name":"v{version}","{flag}":true,"assets":[{{"name":"Unisic-{version}-x86_64.AppImage","size":1,"browser_download_url":"https://x/y"}}]}}"#)
         };
-        let list = format!("[{},{},{CPP_ONLY},{}]", port("0.4.0", "draft"), port("0.3.0-rc1", "prerelease"), port("0.2.0", "immutable"));
+        let list = format!("[{},{},{},{CPP_ONLY}]", release("0.4.0", "draft"), release("0.3.0-rc1", "prerelease"), release("0.2.0", "immutable"));
         assert_eq!(parse(list.as_bytes(), false, "linux").unwrap().unwrap().version, "0.2.0");
         assert_eq!(parse(list.as_bytes(), true, "linux").unwrap().unwrap().version, "0.3.0-rc1");
         assert_eq!(parse(b"[]", true, "linux"), Ok(None));
@@ -169,16 +169,19 @@ pub(crate) mod tests {
     #[test]
     fn the_list_of_test_builds_names_a_stamped_file_for_each_platform() {
         let list = String::from_utf8(SIGNED.to_vec()).unwrap().replace("0.0.1-beta-202601010000", "0.9.0-beta-202612220100");
+        // Signed with the names the builds up to 0.9.0-beta had, which are nothing to install now.
+        assert_eq!(parse(list.as_bytes(), true, "linux"), Ok(None));
+        let list = list.replace("unisic-gpui-", ASSET_PREFIX);
         for (os, name) in [
-            ("linux", "unisic-gpui-0.9.0-beta-202612220100-x86_64.AppImage"),
-            ("windows", "unisic-gpui-0.9.0-beta-202612220100-windows-x86_64.zip"),
-            ("macos", "unisic-gpui-0.9.0-beta-202612220100-macos-arm64.zip"),
+            ("linux", "Unisic-0.9.0-beta-202612220100-x86_64.AppImage"),
+            ("windows", "Unisic-0.9.0-beta-202612220100-windows-x86_64.zip"),
+            ("macos", "Unisic-0.9.0-beta-202612220100-macos-arm64.zip"),
         ] {
             assert_eq!((version_of(name), is_install_asset(name, os)), (Some("0.9.0-beta-202612220100"), true));
             let found = parse(list.as_bytes(), true, os).unwrap().unwrap();
             assert_eq!((found.version.as_str(), found.asset.unwrap().name.as_str()), ("0.9.0-beta-202612220100", name));
         }
-        let setup = "unisic-gpui-0.9.0-beta-202612220100-windows-x86_64-setup.exe";
+        let setup = "Unisic-0.9.0-beta-202612220100-windows-x86_64-setup.exe";
         assert_eq!((version_of(setup), is_install_asset(setup, "windows")), (Some("0.9.0-beta-202612220100"), false));
     }
 
@@ -207,26 +210,26 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_a_plain_port_file_name_has_a_version() {
-        assert_eq!(version_of("unisic-gpui-0.2.0-x86_64.AppImage"), Some("0.2.0"));
-        assert_eq!(version_of("unisic-gpui-0.2.0-windows-x86_64.zip"), Some("0.2.0"));
+    fn only_a_plain_release_file_name_has_a_version() {
+        assert_eq!(version_of("Unisic-0.2.0-x86_64.AppImage"), Some("0.2.0"));
+        assert_eq!(version_of("Unisic-0.2.0-windows-x86_64.zip"), Some("0.2.0"));
         for name in [
-            "Unisic-0.8.11-x86_64.AppImage",
-            "unisic-0.8.11-x86_64.tar.gz",
-            "unisic-gpui-x86_64.AppImage",
-            "unisic-gpui-latest-x86_64.AppImage",
-            "unisic-gpui-0.2.0.tar.gz",
-            "unisic-gpui-0.2.0/../../x-x86_64.AppImage",
-            "unisic-gpui-0.2.0 -x86_64.AppImage",
+            "unisic-0.2.0-x86_64.AppImage",
+            "unisic-gpui-0.2.0-x86_64.AppImage",
+            "Unisic-x86_64.AppImage",
+            "Unisic-latest-x86_64.AppImage",
+            "Unisic-0.2.0.tar.gz",
+            "Unisic-0.2.0/../../x-x86_64.AppImage",
+            "Unisic-0.2.0 -x86_64.AppImage",
         ] {
             assert_eq!(version_of(name), None, "{name}");
         }
-        assert_eq!(version_of("unisic-gpui-0.2.0-macos-arm64.zip"), Some("0.2.0"));
-        assert!(is_install_asset("unisic-gpui-0.2.0-x86_64.AppImage", "linux"));
-        assert!(!is_install_asset("unisic-gpui-0.2.0-x86_64.AppImage.zsync", "linux"));
-        assert!(!is_install_asset("unisic-gpui-0.2.0-x86_64.AppImage", "windows"));
-        assert!(!is_install_asset("unisic-gpui-0.2.0-windows-x86_64-setup.exe", "windows"));
-        assert!(is_install_asset("unisic-gpui-0.2.0-macos-arm64.zip", "macos"));
-        assert!(!is_install_asset("Unisic-0.2.0-macos-arm64.zip", "macos"));
+        assert_eq!(version_of("Unisic-0.2.0-macos-arm64.zip"), Some("0.2.0"));
+        assert!(is_install_asset("Unisic-0.2.0-x86_64.AppImage", "linux"));
+        assert!(!is_install_asset("Unisic-0.2.0-x86_64.AppImage.zsync", "linux"));
+        assert!(!is_install_asset("Unisic-0.2.0-x86_64.AppImage", "windows"));
+        assert!(!is_install_asset("Unisic-0.2.0-windows-x86_64-setup.exe", "windows"));
+        assert!(is_install_asset("Unisic-0.2.0-macos-arm64.zip", "macos"));
+        assert!(!is_install_asset("unisic-0.2.0-macos-arm64.zip", "macos"));
     }
 }

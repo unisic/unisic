@@ -182,7 +182,7 @@ pub(super) fn start(command: &Command) -> Start {
         if let Some(code) = handoff() {
             return Start::Forwarded(code);
         }
-        eprintln!("unisic-gpui: single instance pipe {}: {error}", path());
+        eprintln!("unisic: single instance pipe {}: {error}", path());
         return Start::Primary(Guard(None, 0));
     }
     let (pipe, stop) = (pipe as usize, stop as usize);

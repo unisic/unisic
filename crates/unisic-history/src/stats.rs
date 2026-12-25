@@ -107,7 +107,7 @@ pub fn record(path: &Path, day: Date) -> io::Result<()> {
             let mut aside = path.as_os_str().to_owned();
             aside.push(format!(".broken-{}", jiff::Timestamp::now().as_second()));
             fs::rename(path, &aside)?;
-            eprintln!("unisic-gpui: unisic.stats unparseable, preserved as {}", Path::new(&aside).display());
+            eprintln!("unisic: unisic.stats unparseable, preserved as {}", Path::new(&aside).display());
             Map::new()
         }
     };
@@ -169,7 +169,7 @@ fn write(path: &Path, id: &str, days: &BTreeMap<String, i32>) -> io::Result<()> 
 /// fails the capture.
 pub fn count() {
     if let Err(e) = file_path().and_then(|path| record(&path, jiff::Zoned::now().date())) {
-        eprintln!("unisic-gpui: capture statistics: {e}");
+        eprintln!("unisic: capture statistics: {e}");
     }
 }
 
@@ -205,7 +205,7 @@ pub fn read(path: &Path, day: Date) -> Counts {
 /// captureStatsCheck, the Developer pane's "Screenshot statistics": counts into a scratch
 /// file, then reads `real` (the app's own file), which it never writes.
 pub fn check(real: &Path) -> String {
-    let dir = std::env::temp_dir().join(format!("unisic-gpui-stats-check-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("unisic-stats-check-{}", std::process::id()));
     if fs::create_dir_all(&dir).is_err() {
         return "SKIP (no scratch directory)".into();
     }
@@ -233,7 +233,7 @@ mod tests {
     use jiff::civil::date;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("unisic-gpui-stats-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("unisic-stats-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -365,7 +365,7 @@ mod tests {
         fs::write(&real, "{}").unwrap();
         assert_eq!(check(&real), format!("FAIL ({} does not parse)", real.display()));
         assert_eq!(fs::read(&real).unwrap(), b"{}");
-        assert!(!std::env::temp_dir().join(format!("unisic-gpui-stats-check-{}", std::process::id())).exists());
+        assert!(!std::env::temp_dir().join(format!("unisic-stats-check-{}", std::process::id())).exists());
         fs::remove_dir_all(dir).unwrap();
     }
 }

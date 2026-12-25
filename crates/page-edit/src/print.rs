@@ -257,7 +257,7 @@ fn print_blocking(image: &RgbaImage, title: &str) -> Result<(), String> {
     let token = results.get("token").and_then(|v| v.downcast_ref::<u32>().ok()).unwrap_or(0);
     let unprepared = || tr("Could not prepare the page for printing").to_string();
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let file = std::env::temp_dir().join(format!("unisic-gpui-print-{}-{}.pdf", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let file = std::env::temp_dir().join(format!("unisic-print-{}-{}.pdf", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     // A fresh read-only descriptor at offset 0, kept until the portal has read it.
     let done = std::fs::write(&file, pdf(image, &setup)).and_then(|()| std::fs::File::open(&file)).map_err(|_| unprepared()).and_then(|pdf| {
         use std::os::fd::AsFd;

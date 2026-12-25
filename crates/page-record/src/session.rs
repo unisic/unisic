@@ -466,7 +466,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
         cx.notify();
     });
     let open = async |place: region::Place, mode, reference, cx: &mut AsyncApp| {
-        border::open(place, mode, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic-gpui: recording frame: {e}")).ok()
+        border::open(place, mode, reference, session.clone(), cx).await.inspect_err(|e| eprintln!("unisic: recording frame: {e}")).ok()
     };
     // The frame around an area, a window on every screen it is on; the first has the badge.
     let surround = async |places: &[region::Place], cx: &mut AsyncApp| {
@@ -660,10 +660,10 @@ fn listed_windows() -> Vec<[i32; 4]> {
     Vec::new()
 }
 
-/// UNISIC_GPUI_RECORD_WINDOW_PID=<pid>: the Window source records that process's biggest
+/// UNISIC_RECORD_WINDOW_PID=<pid>: the Window source records that process's biggest
 /// window, not the active one, so a test can record a window of its own.
 fn dev_window_pids() -> Vec<u32> {
-    std::env::var("UNISIC_GPUI_RECORD_WINDOW_PID").ok().and_then(|v| v.trim().parse().ok()).into_iter().collect()
+    std::env::var("UNISIC_RECORD_WINDOW_PID").ok().and_then(|v| v.trim().parse().ok()).into_iter().collect()
 }
 
 /// A one-value channel between a callback and a task, without a futures dependency.

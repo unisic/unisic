@@ -21,7 +21,7 @@ fn defaults_are_the_originals() {
     assert_eq!(s.theme_name(), "unisic");
     assert_eq!(s.record_app_audio_apps(), Vec::<String>::new());
     assert!(s.discord_presence() && !s.discord_anonymous());
-    assert!(s.save_directory().ends_with("Unisic") || std::env::var_os("UNISIC_GPUI_PICTURES").is_some());
+    assert!(s.save_directory().ends_with("Unisic") || std::env::var_os("UNISIC_PICTURES").is_some());
     assert!(s.problem().is_none() && !s.dirty());
 }
 
@@ -113,12 +113,12 @@ fn child_reads() {
 #[test]
 fn a_fresh_process_reads_what_another_wrote() {
     // With only the data moved the config goes along, never to the user's own.
-    for (name, place) in [("UNISIC_GPUI_CONFIG", ""), ("UNISIC_GPUI_DATA", "config")] {
+    for (name, place) in [("UNISIC_CONFIG", ""), ("UNISIC_DATA", "config")] {
         let dir = temp(&format!("process-{name}"));
         for child in ["tests::child_writes", "tests::child_reads"] {
             let out = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", child, "--ignored"])
-                .env_remove("UNISIC_GPUI_CONFIG")
+                .env_remove("UNISIC_CONFIG")
                 .env(name, &dir)
                 .output()
                 .unwrap();

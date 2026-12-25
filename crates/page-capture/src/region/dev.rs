@@ -1,10 +1,10 @@
-//! Dev switches next to UNISIC_GPUI_REGION and UNISIC_GPUI_REGION_CANCEL (see dev_hooks):
+//! Dev switches next to UNISIC_REGION and UNISIC_REGION_CANCEL (see dev_hooks):
 //!
-//! UNISIC_GPUI_REGION_FAKE="WxH[,ms]" puts a generated W x H image in an ordinary window in
+//! UNISIC_REGION_FAKE="WxH[,ms]" puts a generated W x H image in an ordinary window in
 //! place of the frozen screens, so a shot of that window holds only our own pixels. The
 //! scripted confirm then waits `ms` (3000), and the overlay's cap follows it.
 //!
-//! UNISIC_GPUI_REGION_DRAW="rect #ff0000 4 10,10 200,120; pen 5,5 40,30; step 60,60; arrow"
+//! UNISIC_REGION_DRAW="rect #ff0000 4 10,10 200,120; pen 5,5 40,30; step 60,60; arrow"
 //! draws after the scripted selection and before its confirm: per entry a tool id, an
 //! optional colour and width, then points in the overlay's logical pixels. An entry with
 //! no points only picks the tool. `step` clicks a marker at each point; `step drag` presses
@@ -12,16 +12,16 @@
 //! for the entry's drag; a quoted text at the end of a `text` or `callout` entry is typed
 //! into it (\n for a line break, no semicolon) and committed; and `round` makes the spotlights ellipses and `box` the measures size boxes from there on.
 //!
-//! UNISIC_GPUI_REGION_PLAIN=<path> also saves the confirmed crop without its drawing.
+//! UNISIC_REGION_PLAIN=<path> also saves the confirmed crop without its drawing.
 
 use super::{Session, scale};
 use unisic_tools::{Tool, script::parse_draw};
 use gpui::Context;
 use unisic_capture::{CaptureError, Image, Monitor, Show};
 
-const DEV_FAKE: &str = "UNISIC_GPUI_REGION_FAKE";
-pub(super) const DEV_DRAW: &str = "UNISIC_GPUI_REGION_DRAW";
-const DEV_PLAIN: &str = "UNISIC_GPUI_REGION_PLAIN";
+const DEV_FAKE: &str = "UNISIC_REGION_FAKE";
+pub(super) const DEV_DRAW: &str = "UNISIC_REGION_DRAW";
+const DEV_PLAIN: &str = "UNISIC_REGION_PLAIN";
 
 /// The fake screen's size and how long it stays up.
 pub(super) fn fake() -> Option<((u32, u32), u64)> {

@@ -1,9 +1,9 @@
-# bash completion for unisic-gpui, after unisic/resources/completions/unisic.bash. The
-# options, and which of them take a value, are read from `unisic-gpui --help`, which
+# bash completion for unisic. The
+# options, and which of them take a value, are read from `unisic --help`, which
 # the binary answers before anything starts, so this file never lists them and can
 # never fall behind the real CLI. There are no subcommands, so an empty word lists
 # every option instead of the file names bash's generic --help completion offers.
-_unisic_gpui()
+_unisic()
 {
     local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]}
     # `=` splits words, so `--output=` arrives as `--output` `=` and the value.
@@ -29,4 +29,4 @@ _unisic_gpui()
         *) COMPREPLY=() ;;
     esac
 }
-complete -F _unisic_gpui unisic-gpui unisic
+complete -F _unisic unisic

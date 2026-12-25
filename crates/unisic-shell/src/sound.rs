@@ -133,7 +133,7 @@ pub fn play(id: &str, cx: &App) {
         return;
     }
     let Some(file) = file(id) else {
-        eprintln!("unisic-gpui: sound {id}: no such file in {}", dir().display());
+        eprintln!("unisic: sound {id}: no such file in {}", dir().display());
         return;
     };
     let volume = settings::int(cx, "soundVolume").clamp(0, 100);
@@ -170,7 +170,7 @@ fn play_with(file: &Path, volume: i32, id: &str, cx: &App) {
     match child {
         // Waited for off the UI thread, so no zombie is left behind.
         Ok(mut child) => cx.background_executor().spawn(async move { child.wait() }).detach(),
-        Err(e) => eprintln!("unisic-gpui: sound {id}: {}: {e}", player.display()),
+        Err(e) => eprintln!("unisic: sound {id}: {}: {e}", player.display()),
     }
 }
 
@@ -207,7 +207,7 @@ fn file(id: &str) -> Option<PathBuf> {
         let file = dir.join(format!("{id}.wav"));
         // Another size is a cue changed by an update.
         if fs::metadata(&file).map(|m| m.len()).ok() != Some(bytes.len() as u64) {
-            fs::create_dir_all(&dir).and_then(|()| fs::write(&file, bytes)).inspect_err(|e| eprintln!("unisic-gpui: {}: {e}", file.display())).ok()?;
+            fs::create_dir_all(&dir).and_then(|()| fs::write(&file, bytes)).inspect_err(|e| eprintln!("unisic: {}: {e}", file.display())).ok()?;
         }
         return Some(file);
     }
@@ -282,7 +282,7 @@ mod tests {
 
     #[test]
     fn a_custom_sound_is_copied_beside_the_others_and_only_wav_or_ogg_are_listed() {
-        let root = std::env::temp_dir().join(format!("unisic-gpui-sound-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("unisic-sound-test-{}", std::process::id()));
         let (from, dir) = (root.join("from"), root.join("sounds"));
         fs::create_dir_all(&from).unwrap();
         for name in ["My cue.WAV", "b.ogg", "notes.txt"] {

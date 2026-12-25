@@ -1,14 +1,14 @@
-.\" Manual page for unisic-gpui, after unisic/resources/unisic.1.in. The version in
+.\" Manual page for unisic. The version in
 .\" the header is checked against Cargo.toml by a test in src/cli.rs.
-.TH UNISIC-GPUI 1 "2026-12-18" "unisic-gpui 0.9.0-beta" "User Commands"
+.TH UNISIC 1 "2026-12-18" "unisic 0.9.0-beta" "User Commands"
 .SH NAME
-unisic-gpui \- capture, annotate, record and upload your screen on Wayland
+unisic \- capture, annotate, record and upload your screen on Wayland
 .SH SYNOPSIS
-.B unisic-gpui
+.B unisic
 .RI [ MODE ]
 .RI [ OPTIONS ]
 .SH DESCRIPTION
-.B unisic-gpui
+.B unisic
 is a rewrite of Unisic in Rust on GPUI. Unisic is a screenshot and
 screen\-recording tool for Linux and Windows, and macOS after them. On Linux it
 works through xdg\-desktop\-portal, PipeWire and, on KDE Plasma, KWin's own
@@ -18,7 +18,7 @@ or WebM, and push the result to the clipboard, to disk or to an upload
 destination of your own.
 .PP
 Run without arguments,
-.B unisic-gpui
+.B unisic
 opens its window. Run with a mode it takes that capture and, if an instance is
 already running, hands the request to it rather than starting a second one.
 There is exactly one instance per user.
@@ -79,10 +79,10 @@ Write the capture to
 instead of following the configured save rules. A single
 .B \-
 writes the image to standard output, which is what makes
-.B unisic-gpui
+.B unisic
 usable in a pipeline. Only valid together with a screenshot mode. Either form is
 a one\-shot:
-.B unisic-gpui
+.B unisic
 exits once the capture has been written, with status 1 if it could not be
 written or the selection was cancelled.
 .TP
@@ -192,49 +192,49 @@ which tries them in that order.
 .TP
 Take a region shot and write it to a file:
 .EX
-unisic\-gpui \-\-region \-\-output ~/shot.png
+unisic \-\-region \-\-output ~/shot.png
 .EE
 .TP
 Pipe a full\-screen capture into another program:
 .EX
-unisic\-gpui \-\-fullscreen \-\-output \- \-\-format jpg | xdg\-open /dev/stdin
+unisic \-\-fullscreen \-\-output \- \-\-format jpg | xdg\-open /dev/stdin
 .EE
 .TP
 Open a menu, then capture it three seconds later:
 .EX
-unisic\-gpui \-\-region \-\-delay 3
+unisic \-\-region \-\-delay 3
 .EE
 .TP
 Record ten seconds of a region as WebM:
 .EX
-unisic\-gpui \-\-record \-\-region \-\-output clip.webm \-\-duration 10
+unisic \-\-record \-\-region \-\-output clip.webm \-\-duration 10
 .EE
 .TP
 Move a configuration to another machine:
 .EX
-unisic\-gpui \-\-export\-settings unisic\-settings.json
+unisic \-\-export\-settings unisic\-settings.json
 .EE
 .SH FILES
 .TP
-.I ~/.config/unisic-gpui/settings.json
+.I ~/.config/unisic/settings.json
 All settings, hotkey bindings included. The application rewrites it, so edit it
-while unisic\-gpui is not running.
+while unisic is not running.
 .TP
-.I ~/.config/unisic-gpui/themes/
+.I ~/.config/unisic/themes/
 Custom colour themes. Any
 .I .json
 file dropped here appears in Settings.
 .TP
-.I ~/.local/share/app.unisic.UnisicGpui/destinations.json
+.I ~/.local/share/Unisic/unisic/destinations.json
 Upload destinations, in a ShareX\-like format. Files with the
 .I .sxcu
 extension can be imported from the Servers page.
 .TP
-.I ~/.local/share/app.unisic.UnisicGpui/history.json
+.I ~/.local/share/Unisic/unisic/history.json
 The capture history, with its thumbnails in
 .IR thumbs/ .
 .TP
-.I ~/.local/share/app.unisic.UnisicGpui/logs/unisic.log
+.I ~/.local/share/Unisic/unisic/logs/unisic.log
 The activity log of the current run, with the two runs before kept alongside it
 as
 .I unisic.log.1
@@ -244,18 +244,18 @@ Passwords, upload tokens and the home directory path are removed before anything
 is written. Nothing is ever sent anywhere.
 .SH ENVIRONMENT
 .TP
-.B UNISIC_GPUI_CONFIG
+.B UNISIC_CONFIG
 The folder that holds
 .I settings.json
 and
 .IR themes/ .
 .TP
-.B UNISIC_GPUI_LOG
+.B UNISIC_LOG
 Set to
 .B 0
 to keep the activity log in memory only and write no file.
 .TP
-.B UNISIC_GPUI_HOTKEYS
+.B UNISIC_HOTKEYS
 Set to
 .B portal
 to force the xdg\-desktop\-portal GlobalShortcuts backend, or

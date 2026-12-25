@@ -16,15 +16,15 @@ use zbus::{
     zvariant::{Fd, OwnedValue, Value},
 };
 
-/// The C++ app's menu entry.
-const ORIGINAL_ENTRY: &str = "app.unisic.Unisic.desktop";
+/// The menu entry of the builds up to 0.9.0-beta.
+const BETA_ENTRY: &str = "app.unisic.UnisicGpui.desktop";
 
 type Options<'a> = HashMap<&'static str, Value<'a>>;
 
 pub fn capture(bus: &Connection, target: &Target, show: Show) -> Result<Image, String> {
     // Asked for from our own window, it is the one under it unless ours may be in the shot.
     let other = match target {
-        Target::ActiveWindow if !show.own => window_to_capture().inspect_err(|e| eprintln!("unisic-gpui: KWin script: {e}")).ok().flatten(),
+        Target::ActiveWindow if !show.own => window_to_capture().inspect_err(|e| eprintln!("unisic: KWin script: {e}")).ok().flatten(),
         _ => None,
     };
     shoot(show, |options, fd| match (target, &other) {
@@ -141,9 +141,9 @@ fn ask_script_on(bus: Connection, kind: &str, script: impl FnOnce(&str) -> Strin
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let me = bus.unique_name().ok_or("no unique bus name")?.to_string();
     let pid = std::process::id();
-    let plugin = format!("unisic-gpui-{kind}-{pid}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let plugin = format!("unisic-{kind}-{pid}-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     let path = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("{plugin}.js"));
-    let answer = format!(r#"function (a) {{ callDBus("{me}", "/unisic", "app.unisic.UnisicGpui", "Answer", a); }}"#);
+    let answer = format!(r#"function (a) {{ callDBus("{me}", "/unisic", "app.unisic.Unisic", "Answer", a); }}"#);
     fs::write(&path, script(&format!("({answer})"))).map_err(|e| format!("{}: {e}", path.display()))?;
     let (answer, heard) = std::sync::mpsc::channel();
     let calls = zbus::blocking::MessageIterator::from(&bus);
@@ -187,7 +187,7 @@ pub fn keep_place(caption: &str) -> Result<(), String> {
         return Ok(());
     }
     let bus = Connection::session().map_err(|e| e.to_string())?;
-    let plugin = if cfg!(debug_assertions) { "unisic-gpui-place-dev" } else { "unisic-gpui-place" };
+    let plugin = if cfg!(debug_assertions) { "unisic-place-dev" } else { "unisic-place" };
     let path = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("{plugin}.js"));
     fs::write(&path, place_script(std::process::id(), caption)).map_err(|e| format!("{}: {e}", path.display()))?;
     let _ = bus.call_method(DEST, "/Scripting", SCRIPTING, "unloadScript", &(plugin,));
@@ -293,8 +293,8 @@ fn raw_to_image(raw: Vec<u8>, width: u32, height: u32, stride: usize, format: u3
 
 /// KWin serves ScreenShot2 only to a process whose /proc/<pid>/exe is the Exec of an
 /// installed .desktop file that lists the interface in X-KDE-DBUS-Restricted-Interfaces,
-/// looked up in KDE's service cache, and its screencast by X-KDE-Wayland-Interfaces. So this writes our own entry (app.unisic.UnisicGpui,
-/// never the C++ app's, UnisicGpuiDev for a debug build) and rebuilds the cache. The
+/// looked up in KDE's service cache, and its screencast by X-KDE-Wayland-Interfaces. So
+/// this writes our own entry (UnisicDev for a debug build) and rebuilds the cache. The
 /// entry's icon is installed beside it, else the taskbar shows a generic one for windows
 /// of our app id. Every other desktop gets it too, for that icon and the theme gallery's
 /// links. `launcher` is the program that outlives this process: an AppImage, not its mount.
@@ -311,8 +311,11 @@ pub fn ensure_desktop_file(launcher: &Path, replace: bool) -> io::Result<Option<
     }
     let dir = data.join("applications");
     let path = dir.join(format!("{DESKTOP_ID}.desktop"));
-    let installed = || dir.join(ORIGINAL_ENTRY).exists() || system_data_dirs().iter().any(|data| data.join("applications").join(ORIGINAL_ENTRY).exists());
+    let installed = || dir.join(BETA_ENTRY).exists() || system_data_dirs().iter().any(|data| data.join("applications").join(BETA_ENTRY).exists());
     let running = std::env::current_exe()?;
+    if replace {
+        let _ = fs::remove_file(dir.join("app.unisic.UnisicGpui.KWin.desktop"));
+    }
     let mut entries: Vec<_> = menu_entries(launcher, kde.then_some(&*running), replace && installed())
         .into_iter()
         .map(|(name, exe, shown)| (dir.join(name), desktop_file_text(&exe.to_string_lossy(), &icon.to_string_lossy(), shown)))
@@ -341,12 +344,12 @@ pub fn ensure_desktop_file(launcher: &Path, replace: bool) -> io::Result<Option<
 /// The entries to write: file name, the program it starts, whether menus show it. Ours
 /// starts `launcher`. KWin asks for the `running` binary, which for an AppImage sits in a
 /// mount that goes with the process: nothing that menus and pins start may name it, so it
-/// gets a hidden entry. With `replace` the C++ app's own entry starts this app too, for the
-/// pins it left, and hides the system's behind the user's folder.
+/// gets a hidden entry. With `replace` the beta's entry starts this app too, for the pins it
+/// left, and hides the system's behind the user's folder.
 fn menu_entries<'a>(launcher: &'a Path, running: Option<&'a Path>, replace: bool) -> Vec<(String, &'a Path, bool)> {
     let mut entries = vec![(format!("{DESKTOP_ID}.desktop"), launcher, true)];
     if replace {
-        entries.push((ORIGINAL_ENTRY.into(), launcher, false));
+        entries.push((BETA_ENTRY.into(), launcher, false));
     }
     if let Some(running) = running.filter(|running| *running != launcher) {
         entries.push((format!("{DESKTOP_ID}.KWin.desktop"), running, false));
@@ -469,7 +472,7 @@ mod tests {
         let (image, mount) = (Path::new("/a/u.AppImage"), Path::new("/tmp/.mount_u/usr/bin/u"));
         let kwin = (format!("{DESKTOP_ID}.KWin.desktop"), mount, false);
         let ours = (format!("{DESKTOP_ID}.desktop"), image, true);
-        assert_eq!(menu_entries(image, Some(mount), true), [ours.clone(), (ORIGINAL_ENTRY.into(), image, false), kwin]);
+        assert_eq!(menu_entries(image, Some(mount), true), [ours.clone(), (BETA_ENTRY.into(), image, false), kwin]);
         assert_eq!(menu_entries(image, Some(image), false), [ours.clone()]);
         assert_eq!(menu_entries(image, None, false), [ours]);
     }

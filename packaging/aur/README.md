@@ -7,7 +7,7 @@
 
 They conflict with each other and both provide `unisic`, so a helper swaps one for the other.
 Both install through `packaging/linux/install-files.sh`, the same script the AppImage and the
-RPM use, and add `/usr/share/unisic-gpui/install-channel` containing `aur`. The app reads it
+RPM use, and add `/usr/share/unisic/install-channel` containing `aur`. The app reads it
 (`crates/unisic-update/src/stage.rs`) and leaves updates to the AUR helper.
 
 An AUR package never enables a third-party repository, that is against the AUR's rules.

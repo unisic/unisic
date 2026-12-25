@@ -415,7 +415,7 @@ pub fn upload_blocking(job: &UploadJob, name: &str, format: &str, quality: u8) -
             Ok(())
         });
         if let Err(e) = stored {
-            eprintln!("unisic-gpui: capture history: {e}");
+            eprintln!("unisic: capture history: {e}");
         }
     }
     Ok(links)
@@ -646,7 +646,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-page-edit-upload-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        unsafe { std::env::set_var("UNISIC_GPUI_DATA", &dir) };
+        unsafe { std::env::set_var("UNISIC_DATA", &dir) };
         let mut uploads = unisic_upload::Uploads::open_default().unwrap();
         let local = serde_json::json!({ "name": "Local", "requestUrl": url, "fileFormName": "file", "urlPath": "$json:url$" });
         uploads.save_destination(serde_json::from_value(local).unwrap(), "").unwrap();

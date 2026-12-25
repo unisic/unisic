@@ -356,7 +356,7 @@ fn cover_for(found: &mut GameArt, dir: &Path, key: &str, wiki: bool, name: &str,
     match found.fetch(&get, dir, key, name) {
         Ok(Some(path)) => return Some(path),
         Ok(None) => {}
-        Err(e) => eprintln!("unisic-gpui: SteamGridDB picture for {name} failed: {e}"),
+        Err(e) => eprintln!("unisic: SteamGridDB picture for {name} failed: {e}"),
     }
     if art::cover_rank(current, dir) <= 1 {
         return None;
@@ -368,7 +368,7 @@ fn cover_for(found: &mut GameArt, dir: &Path, key: &str, wiki: bool, name: &str,
         match found.fetch_wikipedia(&get, dir, name) {
             Ok(Some(path)) => return Some(path),
             Ok(None) => {}
-            Err(e) => eprintln!("unisic-gpui: Wikipedia picture for {name} failed: {e}"),
+            Err(e) => eprintln!("unisic: Wikipedia picture for {name} failed: {e}"),
         }
     }
     if icon.is_empty() {

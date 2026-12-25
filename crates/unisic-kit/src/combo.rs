@@ -114,8 +114,8 @@ impl ComboState {
             typed: String::new(),
             opens: 0,
             filter: String::new(),
-            // UNISIC_GPUI_OPEN=<element id, e.g. video-quality or combo-1002003> opens that list once it is laid out.
-            dev_open: std::env::var("UNISIC_GPUI_OPEN").is_ok_and(|v| v == id.to_string()),
+            // UNISIC_OPEN=<element id, e.g. video-quality or combo-1002003> opens that list once it is laid out.
+            dev_open: std::env::var("UNISIC_OPEN").is_ok_and(|v| v == id.to_string()),
         }
     }
 }

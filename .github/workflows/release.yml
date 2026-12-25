@@ -204,6 +204,9 @@ jobs:
           pattern: unisic-*
           path: dist
           merge-multiple: true
+      # The openSUSE Build Service builds from this (packaging/obs/README.md).
+      - if: ${{ !contains(needs.check.outputs.version, '-') }}
+        run: packaging/obs/source.sh "$VERSION" dist
       - run: |
           bash scripts/gen-changelog.sh "$VERSION" > NOTES.md
           prerelease=()
@@ -219,6 +222,20 @@ jobs:
     with:
       version: ${{ needs.check.outputs.version }}
     secrets: inherit
+
+  # Debian, Ubuntu, openSUSE and Arch repositories: OBS fetches the archive this release has.
+  obs:
+    needs: [check, release]
+    if: ${{ needs.check.outputs.release == 'true' && !contains(needs.check.outputs.version, '-') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          OBS_TOKEN: ${{ secrets.OBS_TOKEN }}
+        run: |
+          [[ -n "$OBS_TOKEN" ]] || { echo "::error::the secret OBS_TOKEN is not set"; exit 1; }
+          curl -sS --fail-with-body --max-time 300 -X POST -H "Authorization: Token $OBS_TOKEN" \
+            "https://api.opensuse.org/trigger/runservice?project=home:unisic&package=unisic" \
+            | tee /dev/stderr | grep -q 'code="ok"'
 
   # The Store has one channel, so it gets stable versions only. Needs the secrets
   # MSSTORE_TENANT_ID, MSSTORE_CLIENT_ID, MSSTORE_CLIENT_SECRET (a Microsoft Entra app with the

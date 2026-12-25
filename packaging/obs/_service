@@ -1,0 +1,13 @@
+<services>
+  <!-- The only file kept in home:unisic/unisic. "latest" is the newest stable release, so the
+       archive must be on GitHub before this runs (release.yml does both in that order). -->
+  <service name="download_url">
+    <param name="protocol">https</param>
+    <param name="host">github.com</param>
+    <param name="path">/unisic/unisic/releases/latest/download/unisic-obs.tar.xz</param>
+  </service>
+  <service name="extract_file">
+    <param name="archive">unisic-obs.tar.xz</param>
+    <param name="files">*/unisic.spec */packaging/obs/PKGBUILD */packaging/obs/unisic.dsc */packaging/obs/debian.control */packaging/obs/debian.rules */packaging/obs/debian.changelog</param>
+  </service>
+</services>

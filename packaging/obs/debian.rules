@@ -9,9 +9,12 @@ export UNISIC_BUILD_NUMBER := $(shell dpkg-parsechangelog -SVersion)
 %:
 	dh $@
 
-# Cargo checks every file of a crate, and dh_clean takes *.orig, *.bak and *~ for leftovers.
+# Cargo checks every file of a crate: nothing may update config.guess in one or take its
+# *.orig, *.bak and *~ for leftovers.
 override_dh_clean:
 	dh_clean -Xvendor/ -Xrust/
+
+override_dh_update_autotools_config:
 
 override_dh_auto_build:
 	unset RUSTFLAGS; cargo build --release --frozen

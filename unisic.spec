@@ -105,7 +105,7 @@ packaging/linux/install-files.sh target/release/unisic %{buildroot}
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
-appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/*.xml
+appstream-util validate-relax --nonet %{buildroot}%{_datadir}/metainfo/*.xml
 
 %files
 %license %{_datadir}/licenses/unisic/
@@ -113,7 +113,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/*.xml
 %{_bindir}/unisic
 %{_datadir}/unisic/
 %{_datadir}/applications/app.unisic.Unisic.desktop
-%{_metainfodir}/app.unisic.Unisic.metainfo.xml
+%{_datadir}/metainfo/app.unisic.Unisic.metainfo.xml
 %{_datadir}/icons/hicolor/scalable/apps/app.unisic.Unisic.svg
 %{_mandir}/man1/unisic.1*
 %{_datadir}/bash-completion/completions/unisic

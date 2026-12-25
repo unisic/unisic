@@ -38,9 +38,10 @@ sed -i "s/^Version:.*/Version:        $VERSION/" unisic.spec
 sed -i "s/^Version:.*/Version: $VERSION-0/" packaging/obs/unisic.dsc
 sed -i "1s/(.*)/($VERSION-0)/" packaging/obs/debian.changelog
 # Arch's own Rust is new enough, so its recipe is the AUR's, without the word that leaves
-# updates to an AUR helper.
+# updates to an AUR helper. OBS does not pick between packages that provide the same name.
 sed -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^source=.*/source=('unisic-obs.tar.xz')/" -e "s/^sha256sums=.*/sha256sums=('SKIP')/" \
+    -e "s/^makedepends=('cargo'/makedepends=('rust' 'onnxruntime-cpu'/" \
     -e '/AUR helper when it finds/d' -e '/install-channel/d' packaging/aur/unisic/PKGBUILD > packaging/obs/PKGBUILD
-if grep -q install-channel packaging/obs/PKGBUILD; then echo "$0: the AUR recipe changed" >&2; exit 1; fi
+if grep -q install-channel packaging/obs/PKGBUILD || ! grep -q onnxruntime-cpu packaging/obs/PKGBUILD; then echo "$0: the AUR recipe changed" >&2; exit 1; fi
 
 tar c --sort=name --owner=0 --group=0 --numeric-owner -C "$WORK" "$NAME" | xz -T0 > "$OUT/unisic-obs.tar.xz"

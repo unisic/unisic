@@ -1,0 +1,34 @@
+Source: unisic
+Section: graphics
+Priority: optional
+Maintainer: Unisic maintainers <contact@unisic.app>
+Standards-Version: 4.7.0
+Homepage: https://github.com/unisic/unisic
+# The same list as in unisic.dsc, which OBS installs the packages from.
+Build-Depends: debhelper-compat (= 13), g++, pkg-config, clang, libclang-dev,
+ libpipewire-0.3-dev, libspa-0.2-dev, libwayland-dev, libxkbcommon-dev,
+ libxkbcommon-x11-dev, libx11-xcb-dev, libxcb1-dev, libfontconfig-dev,
+ libfreetype-dev
+
+# Loaded at run time or started as programs, so shlibs does not see them. ONNX Runtime is
+# named after its minor version: one name per release.
+Package: unisic
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, curl, ffmpeg, fontconfig,
+ hicolor-icon-theme, libegl1, libtesseract5, libvulkan1, libwayland-client0,
+ libwayland-egl1, pipewire, pipewire-bin, tesseract-ocr-eng, tesseract-ocr-osd,
+ tesseract-ocr-pol, wl-clipboard, xdg-desktop-portal, zip
+Recommends: libonnxruntime1.23 | libonnxruntime1.21, mesa-vulkan-drivers,
+ xdg-desktop-portal-kde | xdg-desktop-portal-gnome | xdg-desktop-portal-wlr |
+ xdg-desktop-portal-gtk
+Description: Screenshot tool and screen recorder for Wayland and X11
+ Unisic covers the whole workflow after you press the hotkey. Capture the full
+ screen, a region, a window or a scrolling page, and draw on the selection
+ before the shot is taken. Edit afterwards: blur, pixelate, numbered steps,
+ crop, background removal. Record a region, a window or the full screen as MP4
+ or WebM with sound, or as a GIF, and keep the last moments with instant
+ replay. Copy text out of any region (OCR), scan QR codes, and send the result
+ to the clipboard, disk or your own upload destination.
+ .
+ Works on Wayland and X11, with a fully silent native capture path on KDE
+ Plasma. No telemetry, no account.

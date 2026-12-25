@@ -1,0 +1,25 @@
+#!/usr/bin/make -f
+# The C code in the crates does not link with Ubuntu's -flto.
+export DEB_BUILD_MAINT_OPTIONS = optimize=-lto
+export PATH := $(CURDIR)/rust/bin:$(PATH)
+export CARGO_HOME := $(CURDIR)/debian/cargo-home
+# Shown in Settings; without it the app calls itself a dev build.
+export UNISIC_BUILD_NUMBER := $(shell dpkg-parsechangelog -SVersion)
+
+%:
+	dh $@
+
+# Cargo checks every file of a crate, and dh_clean takes *.orig, *.bak and *~ for leftovers.
+override_dh_clean:
+	dh_clean -Xvendor/ -Xrust/
+
+override_dh_auto_build:
+	unset RUSTFLAGS; cargo build --release --frozen
+
+override_dh_auto_install:
+	packaging/linux/install-files.sh target/release/unisic debian/unisic
+
+override_dh_auto_test:
+
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym

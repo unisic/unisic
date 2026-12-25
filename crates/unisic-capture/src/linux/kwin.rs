@@ -307,7 +307,7 @@ pub fn ensure_desktop_file(launcher: &Path, replace: bool) -> io::Result<Option<
     let logo = icon_svg(cfg!(debug_assertions));
     if !fs::read_to_string(&icon).is_ok_and(|old| old == logo) {
         fs::create_dir_all(&icons)?;
-        fs::write(&icon, logo)?;
+        write_anew(&icon, &logo)?;
     }
     let dir = data.join("applications");
     let path = dir.join(format!("{DESKTOP_ID}.desktop"));
@@ -339,6 +339,15 @@ pub fn ensure_desktop_file(launcher: &Path, replace: bool) -> io::Result<Option<
         return Err(io::Error::other(format!("{} {status}", rebuild.get_program().display())));
     }
     Ok(Some(path))
+}
+
+/// The C++ version leaves its icon read-only (QFile::copy out of its resources), which a
+/// plain write cannot replace.
+fn write_anew(path: &Path, text: &str) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => fs::write(path, text),
+    }
 }
 
 /// The entries to write: file name, the program it starts, whether menus show it. Ours
@@ -422,6 +431,18 @@ mod tests {
         assert_eq!(raw_to_image(vec![1, 2, 3, 0], 1, 1, 4, 4).unwrap().as_raw(), &[3, 2, 1, 255]);
         assert_eq!(raw_to_image(vec![1, 2, 3, 0], 1, 1, 4, 16).unwrap().as_raw(), &[1, 2, 3, 255]);
         assert!(raw_to_image(vec![0; 4], 1, 1, 4, 13).is_err());
+    }
+
+    #[test]
+    fn a_read_only_icon_is_replaced() {
+        let path = std::env::temp_dir().join(format!("unisic-icon-{}.svg", std::process::id()));
+        write_anew(&path, "old").unwrap();
+        let mut mode = fs::metadata(&path).unwrap().permissions();
+        mode.set_readonly(true);
+        fs::set_permissions(&path, mode).unwrap();
+        let replaced = write_anew(&path, "new").and_then(|()| fs::read_to_string(&path));
+        let _ = fs::remove_file(&path);
+        assert_eq!(replaced.unwrap(), "new");
     }
 
     #[test]

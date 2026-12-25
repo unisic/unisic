@@ -55,6 +55,8 @@ pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
         badge: badge.into(),
         video,
         thumb: e.thumb.as_deref().map(Into::into),
+        starred: e.favorite,
+        act: None,
     }
 }
 

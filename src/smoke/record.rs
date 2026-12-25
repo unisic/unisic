@@ -84,15 +84,15 @@ pub fn trim_cut(cx: &mut App) -> Task<String> {
             remove(&[&src, &copy]);
             return "FAIL (test clip)".into();
         }
-        let cut = |path: &Path, span, lossless| {
-            let export = trim::Export { path: path.into(), segments: vec![span], lossless, size: (160, 90), quality_percent, encoder: encoder.clone(), ..Default::default() };
+        let cut = |path: &Path, span: (f64, f64), lossless| {
+            let export = trim::Export { path: path.into(), clips: vec![trim::Clip { from: span.0, to: span.1, speed: 1. }], lossless, size: (160, 90), quality_percent, encoder: encoder.clone(), ..Default::default() };
             let out = export.output(&[]).ok()?;
             let seconds = export.run(&out, &|_| (), &AtomicBool::new(false)).ok().and_then(|()| duration(&out));
             remove(&[&out]);
             seconds
         };
         let (exact, lossless) = (cut(&src, (0.5, 1.5), false).unwrap_or(-1.), cut(&copy, (0., 1.), true).unwrap_or(-1.));
-        let strip = trim::filmstrip(&src, 3., 8, 48).is_ok();
+        let strip = trim::filmstrip(&src, 3., 8, 48, false).is_ok();
         let keys = trim::keyframes(&src).unwrap_or_default();
         let snapped = keys.len() >= 2 && trim::snap_start(&keys, 1.2, 3.) <= 1.2 + 0.001;
         remove(&[&src, &copy]);

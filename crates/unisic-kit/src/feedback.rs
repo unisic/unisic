@@ -57,22 +57,28 @@ pub fn show_toast(cx: &mut App, text: impl Into<SharedString>, important: bool) 
 
 /// The toast, for the window's root to draw over everything; None while there is none.
 pub fn toast_layer(window: &Window, cx: &App) -> Option<gpui::Deferred> {
-    let text = cx.try_global::<Toast>().map(|t| t.text.clone()).filter(|t| !t.is_empty())?;
-    let room = f32::from(window.viewport_size().width) - 80.;
+    Some(toast(toast_text(cx)?, None, SPACING_L, f32::from(window.viewport_size().width)))
+}
+
+/// A toast `bottom` px over the lower edge of a parent `width` px wide, with what can be done
+/// about it (a button) after the text.
+pub fn toast(text: SharedString, action: Option<gpui::AnyElement>, bottom: f32, width: f32) -> gpui::Deferred {
     // Deferred with the highest priority there is: over an open dialog and its menus too.
     let layer =
-        div().absolute().left_0().right_0().bottom(px(SPACING_L)).flex().justify_center().child(
+        div().absolute().left_0().right_0().bottom(px(bottom)).flex().justify_center().child(
             div()
                 .id("toast")
                 // Alert is AT-SPI's Notification, Main.qml's role for the toast.
                 .role(gpui::Role::Alert)
                 .aria_label(text.clone())
-                .max_w(px(room))
+                .max_w(px(width - 80.))
                 .min_h(px(46.))
                 .px(px(21.))
-                .py(px(11.))
+                .py(px(if action.is_some() { 5. } else { 11. }))
+                .when(action.is_some(), |d| d.occlude().pr(px(6.)))
                 .flex()
                 .items_center()
+                .gap(px(SPACING_M))
                 .rounded(px(23.))
                 .bg(rgb(SURFACE_HI))
                 .border_1()
@@ -83,9 +89,10 @@ pub fn toast_layer(window: &Window, cx: &App) -> Option<gpui::Deferred> {
                 .text_center()
                 .line_clamp(3)
                 // Without a box that may shrink, a long text runs past the window's edge.
-                .child(div().min_w_0().child(text)),
+                .child(div().min_w_0().child(text))
+                .children(action),
         );
-    Some(gpui::deferred(layer).with_priority(3))
+    gpui::deferred(layer).with_priority(3)
 }
 
 struct Tip(SharedString);

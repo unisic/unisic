@@ -27,11 +27,11 @@ One free app for Linux, Windows and macOS. No account, no telemetry.
 
 <img src="docs/screenshots/editor.webp" width="99%" alt="The editor: a hidden email address, a highlighted sentence, and an arrow pointing at a button" />
 
-**Record your screen** as a video or a GIF, with the computer's sound and your microphone. Cut out the boring parts afterwards, crop the picture and change the volume, without another program.
+**Record your screen** as a video or a GIF, with the computer's sound and your microphone. Afterwards, cut it into clips on a timeline: throw out the boring ones, put the rest in any order, and speed up or slow down each one. With **Fast lossless cut** on, the copy is ready almost at once and keeps the full quality; each clip then starts at the nearest earlier point where the video can be cut, and speeds, crops and colors need the slower save. Crop the picture and change the volume too, without another program.
 
-<img src="docs/screenshots/trim.webp" width="99%" alt="The trim window: a recording with its timeline, sound track, crop and color settings" />
+<img src="docs/screenshots/trim.webp" width="99%" alt="The trim window: a recording cut into three clips, one twice as fast and one at half speed, with its sound tracks and crop settings" />
 
-**Save what just happened.** Turn on instant replay and Unisic keeps the last moments of your screen. Something great happened in a game? Press a key and it becomes a clip.
+**Save what just happened.** Turn on instant replay and Unisic keeps the last moments of your screen. Something great happened in a game? Press a key and it becomes a clip. On the Clips page, point at a clip to copy, upload or delete it.
 
 **Copy text out of a picture**, or read a QR code. It works on your own computer, nothing is sent anywhere.
 
@@ -87,7 +87,7 @@ Coming from another app? **Settings > General > Import from another app** takes 
 | **Linux, X11** | Works in our tests, not yet tried much on real computers. |
 | **Linux, niri** | Works in our tests with the Noctalia shell, not yet tried on real computers. If buttons that choose a file say the dialog could not be opened, see [File dialogs on niri](docs/development.md#where-it-is-worse). |
 | **Linux, GNOME and other Wayland desktops** | Should work, but recording there has not been confirmed yet. |
-| **macOS** | Early. Tested on one virtual Mac only. |
+| **macOS** | Early. Tested on one virtual Mac only. The preview in the trim window has no sound yet; the saved video does. |
 
 This is where you can help: try it and tell us what broke. There is a form on the [test builds page](https://unisic.deandark.me/gpui/en.html) (no account needed), or write on [Discord](https://discord.gg/U2Eyw6xQBz) or in [GitHub issues](https://github.com/unisic/unisic/issues). Say which system you use, what you did and what happened.
 

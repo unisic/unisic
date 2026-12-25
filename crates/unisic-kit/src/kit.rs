@@ -1670,6 +1670,53 @@ pub struct Recent {
     pub badge: SharedString,
     pub video: bool,
     pub thumb: Option<Arc<Path>>,
+    /// Starred: Delete does nothing.
+    pub starred: bool,
+    /// What the buttons over the thumbnail do with the file; None for no buttons.
+    pub act: Option<RecentAct>,
+}
+
+/// A button over a RecentStrip thumbnail.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FileAct {
+    Copy,
+    Upload,
+    Delete,
+}
+
+pub type RecentAct = Rc<dyn Fn(FileAct, &Path, &mut App)>;
+
+/// The buttons at the bottom of a thumbnail, there while the pointer is on its tile. Not
+/// drawn otherwise, so a tap or a press never meets one it cannot see.
+fn file_buttons(file: &Arc<Path>, starred: bool, act: &RecentAct) -> impl IntoElement {
+    const BUTTON: f32 = 24.;
+    let button = |id: &'static str, icon: &'static str, tip: &'static str, does: FileAct| {
+        if does == FileAct::Delete && starred {
+            return icon_button_inert(id, icon, 14.).size(px(BUTTON)).into_any_element();
+        }
+        let (file, act) = (file.clone(), act.clone());
+        icon_button_tip(id, icon, 14., false, tip, (BUTTON, BUTTON))
+            .debug_selector(|| id.into())
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                act(does, &file, cx);
+            })
+            .into_any_element()
+    };
+    div()
+        .absolute()
+        .right(px(4.))
+        .bottom(px(4.))
+        .flex()
+        .rounded(px(RADIUS_M))
+        .bg(card_fill(rgb(SURFACE)))
+        .invisible()
+        .group_hover("recent", |s| s.visible())
+        // A press here, on a dimmed button too, neither opens the tile nor starts its drag.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(button("copy-file", "content-copy", tr("Copy file"), FileAct::Copy))
+        .child(button("upload-file", "upload-cloud", tr("Upload"), FileAct::Upload))
+        .child(button("delete-file", "edit-delete", tr("Delete (moves file to trash)"), FileAct::Delete))
 }
 
 /// A capture's thumbnail over its bordered box, as the QML Image there: cropped to fill
@@ -1944,7 +1991,8 @@ pub fn recent_strip_on(
                                             .child(it.badge.to_uppercase()),
                                     ),
                             )
-                        }),
+                        })
+                        .children(it.file.as_ref().zip(it.act.as_ref()).map(|(file, act)| file_buttons(file, it.starred, act))),
                 )
                 .child(
                     div()
@@ -2071,6 +2119,43 @@ mod tests {
             let t = SourceTile { title: "Region", sub: "".into(), hotkey: vec![], bindable: true, hotkey_search: self.search, sub_lines: 2, enabled: true };
             div().size_full().child(source_tile("region", t, |_| div(), 220., true, window).on_click(cx.listener(|this, _, _, _| this.started = true)))
         }
+    }
+
+    struct Strip(Rc<std::cell::RefCell<Vec<String>>>, bool);
+
+    impl Render for Strip {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (opened, acted) = (self.0.clone(), self.0.clone());
+            let act: RecentAct = Rc::new(move |act, file, _| acted.borrow_mut().push(format!("{act:?} {}", file.display())));
+            let item = Recent { file: Some(Path::new("a.mp4").into()), name: "a".into(), meta: "".into(), badge: "".into(), video: true, thumb: None, starred: self.1, act: Some(act) };
+            recent_strip_on("strip", "Clips", "Clips", "", &[item], 300., 200., 1.3, move |i, _, _| opened.borrow_mut().push(format!("open {i:?}")))
+        }
+    }
+
+    #[gpui::test]
+    fn a_button_over_a_thumbnail_does_not_open_it(cx: &mut gpui::TestAppContext) {
+        use gpui::Modifiers;
+        let said = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (view, cx) = cx.add_window_view(|_, _| Strip(said.clone(), false));
+        // Bounds come with the paint, which needs the pointer on the tile.
+        cx.simulate_mouse_move(gpui::point(px(30.), px(60.)), None, Modifiers::default());
+        cx.run_until_parked();
+        for (id, does) in [("copy-file", "Copy a.mp4"), ("upload-file", "Upload a.mp4"), ("delete-file", "Delete a.mp4")] {
+            let at = cx.debug_bounds(id).expect("drawn under the pointer").center();
+            cx.simulate_mouse_move(at, None, Modifiers::default());
+            cx.simulate_click(at, Modifiers::default());
+            assert_eq!(said.borrow_mut().drain(..).collect::<Vec<_>>(), [does]);
+        }
+        // A starred file's delete is dimmed: a press there does nothing at all.
+        let at = cx.debug_bounds("delete-file").expect("still drawn").center();
+        view.update(cx, |v, cx| {
+            v.1 = true;
+            cx.notify();
+        });
+        cx.simulate_click(at, Modifiers::default());
+        assert!(said.borrow().is_empty());
+        cx.simulate_click(gpui::point(px(30.), px(60.)), Modifiers::default());
+        assert_eq!(*said.borrow(), ["open Some(0)"]);
     }
 
     #[gpui::test]

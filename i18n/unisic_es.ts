@@ -15125,5 +15125,153 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
         <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
         <translation>Liquid Glass da un aspecto brillante a botones, interruptores y menús. La ventana sigue siendo opaca, porque este sistema no puede desenfocar lo que hay detrás.</translation>
     </message>
+    <message>
+        <source>Split</source>
+        <translation>Dividir</translation>
+    </message>
+    <message>
+        <source>%1 from a recording of %2</source>
+        <translation>%1 de una grabación de %2</translation>
+    </message>
+    <message>
+        <source>A clip this short cannot play that fast</source>
+        <translation>Un clip tan corto no puede ir tan rápido</translation>
+    </message>
+    <message>
+        <source>Can't save this edit: ffprobe could not read this file's audio tracks. Keep one clip at normal speed without fades, or check that ffprobe is installed</source>
+        <translation>No se puede guardar esta edición: ffprobe no pudo leer las pistas de audio de este archivo. Deja un solo clip a velocidad normal y sin fundidos, o comprueba que ffprobe está instalado</translation>
+    </message>
+    <message>
+        <source>Clip %1 of %2</source>
+        <translation>Clip %1 de %2</translation>
+    </message>
+    <message>
+        <source>Delete this clip</source>
+        <translation>Eliminar este clip</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead</source>
+        <translation>Quitar todo lo que hay después del cabezal</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead</source>
+        <translation>Quitar todo lo que hay antes del cabezal</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip</source>
+        <translation>Duplicar este clip</translation>
+    </message>
+    <message>
+        <source>From the recording</source>
+        <translation>De la grabación</translation>
+    </message>
+    <message>
+        <source>Jump to the end</source>
+        <translation>Ir al final</translation>
+    </message>
+    <message>
+        <source>Jump to the start</source>
+        <translation>Ir al principio</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>Duración</translation>
+    </message>
+    <message>
+        <source>Loop</source>
+        <translation>Repetir en bucle</translation>
+    </message>
+    <message>
+        <source>Move this clip earlier</source>
+        <translation>Mover este clip antes</translation>
+    </message>
+    <message>
+        <source>Move this clip later</source>
+        <translation>Mover este clip después</translation>
+    </message>
+    <message>
+        <source>Off: the video is re-encoded and starts on the exact frame.</source>
+        <translation>Desactivado: el vídeo se recodifica y empieza en el fotograma exacto.</translation>
+    </message>
+    <message>
+        <source>Play (Space, K)</source>
+        <translation>Reproducir (Espacio, K)</translation>
+    </message>
+    <message>
+        <source>Saved video</source>
+        <translation>Vídeo guardado</translation>
+    </message>
+    <message>
+        <source>Show the whole timeline (0)</source>
+        <translation>Mostrar toda la línea de tiempo (0)</translation>
+    </message>
+    <message>
+        <source>Slow this clip down</source>
+        <translation>Ralentizar este clip</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>Velocidad</translation>
+    </message>
+    <message>
+        <source>Speed this clip up</source>
+        <translation>Acelerar este clip</translation>
+    </message>
+    <message>
+        <source>This speed for every clip</source>
+        <translation>Esta velocidad para todos los clips</translation>
+    </message>
+    <message>
+        <source>Trim this clip after the playhead</source>
+        <translation>Recortar este clip después del cabezal</translation>
+    </message>
+    <message>
+        <source>Trim this clip up to the playhead</source>
+        <translation>Recortar este clip hasta el cabezal</translation>
+    </message>
+    <message>
+        <source>Delete this clip (Del)</source>
+        <translation>Eliminar este clip (Del)</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead (O)</source>
+        <translation>Quitar todo lo que hay después del cabezal (O)</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead (I)</source>
+        <translation>Quitar todo lo que hay antes del cabezal (I)</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip (D)</source>
+        <translation>Duplicar este clip (D)</translation>
+    </message>
+    <message>
+        <source>Loop (R)</source>
+        <translation>Repetir en bucle (R)</translation>
+    </message>
+    <message>
+        <source>Mute the preview</source>
+        <translation>Silenciar la vista previa</translation>
+    </message>
+    <message>
+        <source>Mute the preview (M)</source>
+        <translation>Silenciar la vista previa (M)</translation>
+    </message>
+    <message>
+        <source>Deleted %1 s</source>
+        <translation>%1 s eliminados</translation>
+    </message>
+    <message>
+        <source>Another speed, a frame or a size are re-encoded, so this is off.</source>
+        <translation>Otra velocidad, un encuadre o un tamaño se recodifican, así que esto está desactivado.</translation>
+    </message>
+    <message>
+        <source>On: saves in a moment without re-encoding. Every clip starts on a keyframe (ticks).</source>
+        <translation>Activado: guarda en un momento sin recodificar. Cada clip empieza en un fotograma clave (marcas).</translation>
+    </message>
+    <message>
+        <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
+        <translation>No hay ningún fotograma clave (marca) en una parte que has cortado, así que se recodifica al guardar.</translation>
+    </message>
 </context>
 </TS>

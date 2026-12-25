@@ -36,6 +36,8 @@ pub(crate) fn video_args(quality_percent: u32, hw: &str) -> Vec<String> {
     let tags = "setparams=range=tv:colorspace=smpte170m";
     let hardware = match hw {
         "nvenc" => Some((format!("{even},{tags}"), strings(&["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ll", "-zerolatency", "1", "-rc", "vbr", "-cq", &crf, "-b:v", "0", "-forced-idr", "1"]))),
+        // A recording's alone (WebM), so a better preset than the ring's.
+        "av1-nvenc" => Some((format!("{even},{tags}"), strings(&["-c:v", "av1_nvenc", "-preset", "p4", "-tune", "ll", "-zerolatency", "1", "-rc", "vbr", "-cq", &crf, "-b:v", "0", "-forced-idr", "1"]))),
         "amf" => Some((format!("{even},{tags}"), strings(&["-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "speed", "-rc", "cqp", "-qp_i", &crf, "-qp_p", &crf, "-bf", "0", "-async_depth", "1", "-forced_idr", "1"]))),
         "vaapi" => Some((format!("{even},format=nv12,{tags},hwupload"), strings(&["-vaapi_device", "/dev/dri/renderD128", "-c:v", "h264_vaapi", "-qp", &qp, "-bf", "0", "-async_depth", "1"]))),
         "qsv" => Some((format!("{even},format=nv12,{tags}"), strings(&["-c:v", "h264_qsv", "-preset", "veryfast", "-q:v", &qp, "-bf", "0", "-async_depth", "1", "-forced_idr", "1"]))),
@@ -62,12 +64,15 @@ pub(crate) fn video_args(quality_percent: u32, hw: &str) -> Vec<String> {
 /// A keyframe every 2 s; x264 alone would give one every 250 frames.
 pub(crate) const KEYFRAMES: [&str; 2] = ["-force_key_frames", "expr:gte(t,n_forced*2)"];
 
-/// Joins into the MP4 `out`: the picture as `video_args` encoded it, and the sound encoded,
-/// for the ring and a recording keep it as FLAC, which MP4 does not carry portably.
-pub(crate) fn copy_args(titles: &[Option<String>], out: &Path) -> Vec<String> {
+/// Joins into `out`, an MP4 or a WebM: the picture as `video_args` encoded it, and the sound
+/// encoded, for the ring and a recording keep it as FLAC, which neither carries portably.
+pub(crate) fn copy_args(webm: bool, titles: &[Option<String>], out: &Path) -> Vec<String> {
     let mut args = strings(&["-c:v", "copy", "-map", "0:v:0"]);
-    args.extend(audio::final_args(false, titles));
-    args.extend(strings(&["-movflags", "+faststart", &out.to_string_lossy()]));
+    args.extend(audio::final_args(webm, titles));
+    if !webm {
+        args.extend(strings(&["-movflags", "+faststart"]));
+    }
+    args.push(out.to_string_lossy().into_owned());
     args
 }
 
@@ -238,7 +243,7 @@ impl Ring {
             .find(|p| !p.exists())
             .expect("an unbounded range");
         let mut args = strings(&["-f", "concat", "-safe", "0", "-i", &list.to_string_lossy()]);
-        args.extend(copy_args(&self.tracks.finals(), &out));
+        args.extend(copy_args(false, &self.tracks.finals(), &out));
         let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &dir.join("export.log"))?;
         let ended = loop {
             if cancel.load(Relaxed) {

@@ -135,6 +135,7 @@ pub struct Options {
     /// An MP4 is encoded once, as the ring encodes: straight to H.264 while it records, and
     /// at the stop only the sound is encoded. Less than half the processor time and a ninth
     /// of the disk writes of the lossless intermediate, for a file that may be larger.
+    /// A WebM is always encoded once where AV1 NVENC works, whatever this says.
     pub encode_once: bool,
     pub stamp: Option<Stamp>,
     /// Settings::clipKeepSession, for an instant replay: the sessions folder. The ring
@@ -848,9 +849,10 @@ fn run(
     let path_str = |p: &Path| p.to_string_lossy().into_owned();
     // The first question of a run which hardware encoder works can take seconds: asked while
     // the source opens and counts down.
-    let once = (options.encode_once && output == Output::Mp4).then(|| {
+    let webm = output == Output::WebM;
+    let asked = (webm || options.encode_once && output == Output::Mp4).then(|| {
         let (choice, (answer, asked)) = (options.video_encoder.clone(), std::sync::mpsc::channel());
-        thread::spawn(move || answer.send(replay::hardware_encoder(&choice, (1920, 1080))));
+        thread::spawn(move || answer.send(if webm { ffmpeg::resolve_encoder(&choice, true, (1920, 1080)) } else { replay::hardware_encoder(&choice, (1920, 1080)) }));
         asked
     });
 
@@ -918,6 +920,14 @@ fn run(
     for fifo in &sound.slots {
         make_fifo(fifo)?;
     }
+    // The encoder that writes the file's own picture while it records, "" for x264; None
+    // records the lossless intermediate. No answer yet, or a frame the encoder does not take:
+    // software, not a recording that starts late. A WebM waits longer: the first answer of a
+    // run took 1.1 s beside a busy processor, and the lossless route stutters just there.
+    let once = asked.and_then(|asked| {
+        let hw = asked.recv_timeout(Duration::from_secs(if webm { 3 } else { 1 })).ok().filter(|id| ffmpeg::hw_fits(id, (width, height))).unwrap_or("");
+        (!webm || hw == "av1-nvenc").then_some(hw)
+    });
     // Two queued packets: each is a whole raw frame, and ffmpeg's default queue would hold a gigabyte at 4K.
     let mut args = strings(&["-f", "matroska", "-thread_queue_size", "2", "-i", "-"]);
     args.extend(sound.inputs.iter().cloned());
@@ -928,9 +938,7 @@ fn run(
         // Which one runs is the first question when a ring misbehaves.
         eprintln!("unisic-record: instant replay encodes with {}, {}", if hw.is_empty() { "software" } else { hw }, ceiling.map_or("no ceiling".into(), |c| format!("at most {c} kbit/s")));
         ffmpeg::with_ceiling(replay::video_args(options.video_quality_percent, hw), ceiling)
-    } else if let Some(asked) = &once {
-        // No answer yet, or a frame it does not take: software, not a recording that starts late.
-        let hw = asked.recv_timeout(Duration::from_secs(1)).ok().filter(|id| ffmpeg::hw_fits(id, (width, height))).unwrap_or("");
+    } else if let Some(hw) = once {
         eprintln!("unisic-record: encoding once, with {}", if hw.is_empty() { "software" } else { hw });
         let mut args = replay::video_args(options.video_quality_percent, hw);
         args.extend(strings(&replay::KEYFRAMES));
@@ -983,7 +991,7 @@ fn run(
     // The first recording of a run would try the hardware encoders only at its stop, and the
     // file would wait for them. Asked now, the answer is remembered by then.
     if !replay && output != Output::Gif && once.is_none() {
-        let (choice, webm) = (options.video_encoder.clone(), output == Output::WebM);
+        let choice = options.video_encoder.clone();
         thread::spawn(move || ffmpeg::resolve_encoder(&choice, webm, (width, height)));
     }
     let period = Duration::from_secs(1) / fps;
@@ -1216,10 +1224,9 @@ fn run(
         ]
     } else if once.is_some() && pauses.is_empty() {
         let mut args = strings(&["-i", &input]);
-        args.extend(replay::copy_args(&sound.tracks.finals(), path));
+        args.extend(replay::copy_args(webm, &sound.tracks.finals(), path));
         vec![args]
     } else {
-        let webm = output == Output::WebM;
         let build = |encoder: &str| {
             let mut args = strings(&["-i", &input]);
             args.extend(ffmpeg::video_args(webm, options.video_quality_percent, encoder));
@@ -1310,6 +1317,23 @@ mod tests {
 
         fn name(&self) -> &'static str {
             "noise"
+        }
+    }
+
+    /// One color, in a frame every hardware encoder takes.
+    #[cfg(target_os = "linux")]
+    struct Plain;
+
+    #[cfg(target_os = "linux")]
+    impl FrameSource for Plain {
+        fn latest(&mut self, frame: &mut Frame) -> Result<bool, String> {
+            (frame.width, frame.height, frame.format) = (320, 240, PixelFormat::Bgrx);
+            frame.data = [30, 90, 200, 0].repeat(320 * 240);
+            Ok(true)
+        }
+
+        fn name(&self) -> &'static str {
+            "plain"
         }
     }
 
@@ -1503,6 +1527,26 @@ mod tests {
             if ffmpeg::encoders().contains("libx264") {
                 let live = fs::read(&mp4).unwrap().windows(8).any(|w| w == b"subme=0 ");
                 assert_eq!(live, !pause, "{name}");
+            }
+        }
+
+        // A WebM is encoded once where AV1 NVENC works and the frame fits it, whatever
+        // `encode_once` says; Bars is under its minimum, and is converted at the stop.
+        #[cfg(target_os = "linux")]
+        for (name, wide) in [("small.webm", false), ("wide.webm", true)] {
+            let webm = dir.join(name);
+            let open = move || Ok(if wide { Box::new(Plain) as Box<dyn FrameSource> } else { Box::new(Bars(0)) });
+            let rec = Recorder::start(open, Output::WebM, webm.clone(), options.clone());
+            thread::sleep(Duration::from_millis(1500));
+            rec.stop();
+            let done = rec.finish().unwrap().unwrap();
+            let probe = trim::probe(&webm).unwrap();
+            assert!((probe.duration - done.duration.as_secs_f64()).abs() < 0.2, "{name}: {} s of {:?}", probe.duration, done.duration);
+            let av1 = fs::read(&webm).unwrap().windows(5).any(|w| w == b"V_AV1");
+            assert_eq!(av1, wide && ffmpeg::hw_works("av1-nvenc"), "{name}");
+            if wide {
+                let shown = poster(&webm, 0.).unwrap().get_pixel(160, 120).0;
+                assert!(shown.iter().zip([200u8, 90, 30]).all(|(got, sent)| got.abs_diff(sent) <= 6), "{shown:?}");
             }
         }
 

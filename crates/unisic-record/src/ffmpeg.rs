@@ -499,15 +499,15 @@ pub fn video_args(webm: bool, quality_percent: u32, encoder: &str) -> Vec<String
         strings(&["-vf", even])
     };
     let codec: Vec<&str> = if webm && encoder == "av1-nvenc" && hw_available("av1-nvenc") {
-        vec!["-c:v", "av1_nvenc", "-preset", "p4", "-cq", &crf, "-b:v", "0", "-pix_fmt", "yuv420p"]
+        vec!["-c:v", "av1_nvenc", "-preset", "p4", "-cq", &crf, "-b:v", "0", "-forced-idr", "1", "-pix_fmt", "yuv420p"]
     } else if vaapi {
         vec!["-c:v", "h264_vaapi", "-qp", &qp, "-movflags", "+faststart"]
     } else if !webm && encoder == "nvenc" && hw_available("nvenc") {
-        vec!["-c:v", "h264_nvenc", "-preset", "p4", "-cq", &crf, "-b:v", "0", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+        vec!["-c:v", "h264_nvenc", "-preset", "p4", "-cq", &crf, "-b:v", "0", "-forced-idr", "1", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     } else if !webm && encoder == "amf" && hw_works("amf") {
-        vec!["-c:v", "h264_amf", "-usage", "transcoding", "-quality", "balanced", "-rc", "cqp", "-qp_i", &qp, "-qp_p", &qp, "-qp_b", &qp, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+        vec!["-c:v", "h264_amf", "-usage", "transcoding", "-quality", "balanced", "-rc", "cqp", "-qp_i", &qp, "-qp_p", &qp, "-qp_b", &qp, "-forced_idr", "1", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     } else if !webm && encoder == "qsv" && hw_works("qsv") {
-        vec!["-c:v", "h264_qsv", "-preset", "medium", "-q:v", &qp, "-pix_fmt", "nv12", "-movflags", "+faststart"]
+        vec!["-c:v", "h264_qsv", "-preset", "medium", "-q:v", &qp, "-forced_idr", "1", "-pix_fmt", "nv12", "-movflags", "+faststart"]
     } else if webm {
         // realtime + cpu-used 5: the original measured a third of the time for no visible loss.
         vec!["-c:v", "libvpx-vp9", "-crf", &crf, "-b:v", "0", "-deadline", "realtime", "-cpu-used", "5", "-pix_fmt", "yuv420p", "-row-mt", "1"]
@@ -517,7 +517,9 @@ pub fn video_args(webm: bool, quality_percent: u32, encoder: &str) -> Vec<String
         // No GPL x264 in this ffmpeg: OpenH264 has no CRF, so a bitrate stands in.
         vec!["-c:v", "libopenh264", "-b:v", "8M", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     };
-    args.extend(codec.into_iter().map(str::to_string));
+    // The trim window seeks to a keyframe and copies from one: the encoders' own 250 frames
+    // are many seconds of both.
+    args.extend(codec.into_iter().chain(crate::replay::KEYFRAMES).map(str::to_string));
     args
 }
 

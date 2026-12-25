@@ -14709,5 +14709,153 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
         <translation>Liquid Glass 让按钮、开关和菜单带有光泽。窗口保持不透明，因为此系统无法模糊窗口后面的内容。</translation>
     </message>
+    <message>
+        <source>Split</source>
+        <translation>分割</translation>
+    </message>
+    <message>
+        <source>%1 from a recording of %2</source>
+        <translation>%1，录像全长 %2</translation>
+    </message>
+    <message>
+        <source>A clip this short cannot play that fast</source>
+        <translation>片段太短，无法以这个速度播放</translation>
+    </message>
+    <message>
+        <source>Can't save this edit: ffprobe could not read this file's audio tracks. Keep one clip at normal speed without fades, or check that ffprobe is installed</source>
+        <translation>无法保存此编辑：ffprobe 无法读取此文件的音轨。请只保留一个正常速度且没有淡入淡出的片段，或检查是否已安装 ffprobe</translation>
+    </message>
+    <message>
+        <source>Clip %1 of %2</source>
+        <translation>片段 %1/%2</translation>
+    </message>
+    <message>
+        <source>Delete this clip</source>
+        <translation>删除此片段</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead</source>
+        <translation>删除播放头之后的全部内容</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead</source>
+        <translation>删除播放头之前的全部内容</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip</source>
+        <translation>复制此片段</translation>
+    </message>
+    <message>
+        <source>From the recording</source>
+        <translation>在录像中的位置</translation>
+    </message>
+    <message>
+        <source>Jump to the end</source>
+        <translation>跳到结尾</translation>
+    </message>
+    <message>
+        <source>Jump to the start</source>
+        <translation>跳到开头</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>长度</translation>
+    </message>
+    <message>
+        <source>Loop</source>
+        <translation>循环播放</translation>
+    </message>
+    <message>
+        <source>Move this clip earlier</source>
+        <translation>将此片段前移</translation>
+    </message>
+    <message>
+        <source>Move this clip later</source>
+        <translation>将此片段后移</translation>
+    </message>
+    <message>
+        <source>Off: the video is re-encoded and starts on the exact frame.</source>
+        <translation>关闭：视频会重新编码，并从精确的帧开始。</translation>
+    </message>
+    <message>
+        <source>Play (Space, K)</source>
+        <translation>播放（空格、K）</translation>
+    </message>
+    <message>
+        <source>Saved video</source>
+        <translation>保存的视频</translation>
+    </message>
+    <message>
+        <source>Show the whole timeline (0)</source>
+        <translation>显示整个时间轴 (0)</translation>
+    </message>
+    <message>
+        <source>Slow this clip down</source>
+        <translation>减慢此片段</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>速度</translation>
+    </message>
+    <message>
+        <source>Speed this clip up</source>
+        <translation>加快此片段</translation>
+    </message>
+    <message>
+        <source>This speed for every clip</source>
+        <translation>所有片段都用此速度</translation>
+    </message>
+    <message>
+        <source>Trim this clip after the playhead</source>
+        <translation>裁掉此片段播放头之后的部分</translation>
+    </message>
+    <message>
+        <source>Trim this clip up to the playhead</source>
+        <translation>裁掉此片段播放头之前的部分</translation>
+    </message>
+    <message>
+        <source>Delete this clip (Del)</source>
+        <translation>删除此片段 (Del)</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead (O)</source>
+        <translation>删除播放头之后的全部内容 (O)</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead (I)</source>
+        <translation>删除播放头之前的全部内容 (I)</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip (D)</source>
+        <translation>复制此片段 (D)</translation>
+    </message>
+    <message>
+        <source>Loop (R)</source>
+        <translation>循环播放 (R)</translation>
+    </message>
+    <message>
+        <source>Mute the preview</source>
+        <translation>将预览静音</translation>
+    </message>
+    <message>
+        <source>Mute the preview (M)</source>
+        <translation>将预览静音 (M)</translation>
+    </message>
+    <message>
+        <source>Deleted %1 s</source>
+        <translation>已删除 %1 秒</translation>
+    </message>
+    <message>
+        <source>Another speed, a frame or a size are re-encoded, so this is off.</source>
+        <translation>其他速度、画面裁剪或尺寸都需要重新编码，因此此项已关闭。</translation>
+    </message>
+    <message>
+        <source>On: saves in a moment without re-encoding. Every clip starts on a keyframe (ticks).</source>
+        <translation>开：无需重新编码，片刻即可保存。每个片段都从关键帧开始（刻度位置）。</translation>
+    </message>
+    <message>
+        <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
+        <translation>剪掉的部分中没有关键帧（刻度），因此本次保存会重新编码。</translation>
+    </message>
 </context>
 </TS>

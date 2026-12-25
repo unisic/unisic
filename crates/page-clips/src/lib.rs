@@ -8,6 +8,7 @@ use gpui::{
     Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, transparent_black,
 };
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use unisic_history::filter::{Filter, game_thumbnail};
 
 // Listy combo z ClipsPage.qml.
@@ -223,15 +224,28 @@ impl Render for ClipsPage {
         let now = unisic_history::label::Zoned::now();
         let games = settings::get(cx).games();
         let playing = page_record::game::name(cx);
-        let (sessions, clips, thumbs) = {
+        let entries = self.history.clone();
+        // Clips are deleted and shared from here, without looking them up in the History.
+        let act: RecentAct = Rc::new(move |act, file, cx| match act {
+            FileAct::Copy => page_capture::files::copy_file(file.into(), cx),
+            FileAct::Upload => page_capture::upload::upload_file(file, cx),
+            FileAct::Delete => {
+                let entry = entries.read(cx).iter().find(|e| e.file == file).cloned();
+                page_capture::delete(entry.into_iter().collect(), entries.clone(), cx);
+            }
+        });
+        let keep_sessions = settings::flag(cx, "clipKeepSession");
+        let (sessions, clips, thumbs, no_sessions) = {
             let history = self.history.read(cx);
             let strip = |kind: &str| -> Vec<Recent> {
                 let filter = Filter { kind: kind.into(), game: self.game_filter.clone(), ..Filter::default() };
-                let tile = |e: &unisic_history::Entry| Recent { name: tile_name(&e.file).into(), ..recent_item(e, &now) };
+                let tile = |e: &unisic_history::Entry| Recent { name: tile_name(&e.file).into(), act: Some(act.clone()), ..recent_item(e, &now) };
                 history.iter().filter(|e| filter.accepts(e)).map(tile).collect()
             };
             let thumbs: Vec<Option<PathBuf>> = games.iter().map(|(name, ..)| game_thumbnail(history, &game_tag(name)).map(Path::to_path_buf)).collect();
-            (strip("session"), strip("replay"), thumbs)
+            // Whatever game is picked: with one picked the section stays and says it is empty.
+            let no_sessions = !keep_sessions && !history.iter().any(|e| e.category() == "session");
+            (strip("session"), strip("replay"), thumbs, no_sessions)
         };
         // A tile to the trim window through openPath's router (openToEdit); the link to History.
         let open = |items: &[Recent]| {
@@ -277,7 +291,7 @@ impl Render for ClipsPage {
             .collect();
 
         let [top1, top2] = self.strip_tops;
-        let sessions_empty = if settings::flag(cx, "clipKeepSession") {
+        let sessions_empty = if keep_sessions {
             tr("Every instant replay session is saved here when it stops. Click one to cut clips from it.")
         } else {
             tr("Turn on Keep the whole session to save every instant replay session here and cut clips from it later.")
@@ -321,7 +335,7 @@ impl Render for ClipsPage {
                     }))
                     .when(!none, |d| d.child(div().image_cache(retain_all("covers")).flex().gap(px(10.)).children(cards))),
             )
-            .child(recent_strip_on(
+            .children((!no_sessions).then(|| recent_strip_on(
                 "clipsSessionGrid",
                 tr("Recordings"),
                 tr("Session recordings"),
@@ -332,7 +346,7 @@ impl Render for ClipsPage {
                 (page_h - 2. * col_y - top1 - spacing) / 2.,
                 lh,
                 open_session,
-            ))
+            )))
             .child(recent_strip_on(
                 "clipsRecentGrid",
                 trc("ClipsPage", "Clips"),
@@ -356,7 +370,7 @@ impl Render for ClipsPage {
                     .min_w_0()
                     .h_full()
                     .overflow_y_scroll()
-                    .child(watch_tops(col, cx, [3, 4], |p: &mut Self| &mut p.strip_tops)),
+                    .child(watch_tops(col, cx, [3, if no_sessions { 3 } else { 4 }], |p: &mut Self| &mut p.strip_tops)),
             )
             .child(self.aside(window, cx, compact))
     }

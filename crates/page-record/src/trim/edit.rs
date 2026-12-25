@@ -1,10 +1,13 @@
-//! What the trim window edits: the selection, the cuts inside it, the frame and the track
-//! volumes. Plain data, so undo is a list of copies and the rules are tested without a window.
+//! What the trim window edits: the clips on the timeline, the frame and the track volumes.
+//! Plain data, so undo is a list of copies and the rules are tested without a window.
 
-use unisic_record::trim::{self, Look, Region};
+use unisic_record::trim::{self, Clip, Look, MAX_CLIPS, Region};
 
 /// A region narrower than this, in seconds, is dropped: nothing a hand can aim at.
 pub const MIN_REGION: f64 = 0.05;
+
+/// No clip plays shorter than this, in seconds of the saved file.
+pub const MIN_CLIP: f64 = 0.1;
 
 /// The aspect's id as `trim::crop_rect` takes it, in the order of the combo box.
 pub const ASPECTS: [(&str, &str); 5] = [("original", "As recorded"), ("16:9", "Landscape 16:9"), ("9:16", "Vertical 9:16"), ("1:1", "Square 1:1"), ("custom", "Custom")];
@@ -17,13 +20,9 @@ pub const SIZES: [(u32, &str); 4] = [(0, "As recorded"), (1080, "1080p"), (720, 
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edit {
-    pub start: f64,
-    pub end: f64,
-    /// Split points in seconds, ascending: they divide the selection into parts.
-    pub splits: Vec<f64>,
-    /// The dropped parts, each by the split it starts at, or -1 for the first: it stays
-    /// dropped while the in-point moves.
-    pub dropped: Vec<f64>,
+    /// What is saved, in the order it plays: each a stretch of the recording at its own speed.
+    /// Never empty, never longer than `MAX_CLIPS`.
+    pub clips: Vec<Clip>,
     pub aspect: usize,
     pub crop_pos: f64,
     /// The crop drawn by hand: x, y, width and height in px of the picture, none until the
@@ -37,80 +36,128 @@ pub struct Edit {
     pub gains: Vec<f64>,
     pub muted: Vec<bool>,
     /// Per track, the stretches played louder or quieter, apart and ascending. Tied to the
-    /// recording's time, not to the selection: moving the clip does not move them.
+    /// recording's time, not to the timeline: moving or splitting a clip does not move them.
     pub regions: Vec<Vec<Region>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Part {
-    pub start: f64,
-    pub end: f64,
-    pub key: f64,
-    pub kept: bool,
 }
 
 impl Edit {
     pub fn new(duration: f64) -> Self {
-        Self { start: 0., end: duration, splits: Vec::new(), dropped: Vec::new(), aspect: 0, crop_pos: 0.5, custom: None, short_side: 0, look: Look::default(), fades: (0., 0.), gains: Vec::new(), muted: Vec::new(), regions: Vec::new() }
+        Self { clips: vec![Clip { from: 0., to: duration, speed: 1. }], aspect: 0, crop_pos: 0.5, custom: None, short_side: 0, look: Look::default(), fades: (0., 0.), gains: Vec::new(), muted: Vec::new(), regions: Vec::new() }
     }
 
-    pub fn parts(&self) -> Vec<Part> {
-        let (mut out, mut from, mut key) = (Vec::new(), self.start, -1.);
-        let part = |start, end, key| Part { start, end, key, kept: !self.dropped.contains(&key) };
-        for &t in &self.splits {
-            // A split the in-point has passed still names the part the in-point sits in.
-            if t <= self.start + 0.05 {
-                key = t;
-            } else if t < self.end - 0.05 {
-                out.push(part(from, t, key));
-                (from, key) = (t, t);
+    /// Seconds the saved clip plays.
+    pub fn length(&self) -> f64 {
+        trim::length_of(&self.clips)
+    }
+
+    /// Where the clip `ix` starts on the timeline.
+    pub fn start_of(&self, ix: usize) -> f64 {
+        trim::length_of(&self.clips[..ix])
+    }
+
+    /// The clip playing at `at` seconds of the timeline and the second of the recording it
+    /// shows then. A cut belongs to the clip after it, the end to the last clip.
+    pub fn locate(&self, at: f64) -> (usize, f64) {
+        let (mut start, last) = (0., self.clips.len() - 1);
+        for (ix, clip) in self.clips.iter().enumerate() {
+            if ix == last || at < start + clip.length() - 1e-6 {
+                return (ix, (clip.from + (at - start).max(0.) * clip.speed).min(clip.to));
             }
+            start += clip.length();
         }
-        out.push(part(from, self.end, key));
-        out
+        unreachable!("an edit has a clip")
     }
 
-    pub fn kept(&self) -> Vec<Part> {
-        self.parts().into_iter().filter(|p| p.kept).collect()
+    /// The timeline second at which the clip `ix` shows `source` seconds of the recording.
+    pub fn place(&self, ix: usize, source: f64) -> f64 {
+        let clip = self.clips[ix];
+        self.start_of(ix) + (source.clamp(clip.from, clip.to) - clip.from) / clip.speed
     }
 
-    pub fn kept_length(&self) -> f64 {
-        self.kept().iter().map(|p| p.end - p.start).sum()
+    pub fn full(&self) -> bool {
+        self.clips.len() >= MAX_CLIPS
     }
 
-    pub fn part_at(&self, t: f64) -> Option<Part> {
-        self.parts().into_iter().find(|p| t >= p.start && t < p.end)
+    /// Whether `split` would cut at `at`: not next to a cut or an end, nor past `MAX_CLIPS`.
+    pub fn can_split(&self, at: f64) -> bool {
+        let ix = self.locate(at).0;
+        let into = at - self.start_of(ix);
+        !self.full() && into >= MIN_CLIP - 1e-6 && self.clips[ix].length() - into >= MIN_CLIP - 1e-6
     }
 
-    pub fn split_at(&mut self, t: f64) {
-        if t <= self.start + 0.1 || t >= self.end - 0.1 || self.splits.iter().any(|s| (s - t).abs() < 0.1) {
-            return;
+    /// Cuts the clip at `at` in two. Returns the second half's place.
+    pub fn split(&mut self, at: f64) -> Option<usize> {
+        if !self.can_split(at) {
+            return None;
         }
-        // Splitting a dropped part drops both halves.
-        if self.part_at(t).is_some_and(|p| !p.kept) {
-            self.dropped.push(t);
+        let (ix, source) = self.locate(at);
+        let clip = self.clips[ix];
+        self.clips[ix].to = source;
+        self.clips.insert(ix + 1, Clip { from: source, ..clip });
+        Some(ix + 1)
+    }
+
+    /// Takes the clip out; the ones after it close the gap. The last one left stays.
+    pub fn remove(&mut self, ix: usize) -> bool {
+        let gone = self.clips.len() > 1;
+        if gone {
+            self.clips.remove(ix);
         }
-        self.splits.push(t);
-        self.splits.sort_by(f64::total_cmp);
+        gone
     }
 
-    pub fn toggle_drop_at(&mut self, t: f64) {
-        let Some(part) = self.part_at(t.min(self.end - 0.001).max(self.start)) else { return };
-        if !part.kept {
-            self.dropped.retain(|k| *k != part.key);
-        } else if self.kept().len() > 1 {
-            // The clip cannot become empty.
-            self.dropped.push(part.key);
+    pub fn duplicate(&mut self, ix: usize) -> bool {
+        let room = !self.full();
+        if room {
+            self.clips.insert(ix + 1, self.clips[ix]);
+        }
+        room
+    }
+
+    /// Puts the clip `ix` into the gap before the clip `gap` (the count for the end). Returns
+    /// its new place.
+    pub fn reorder(&mut self, ix: usize, gap: usize) -> usize {
+        let to = if gap > ix { gap - 1 } else { gap };
+        let clip = self.clips.remove(ix);
+        self.clips.insert(to, clip);
+        to
+    }
+
+    /// Moves an edge of the clip `ix` to `source` seconds of the recording, as far as the
+    /// recording and `MIN_CLIP` let it.
+    pub fn trim(&mut self, ix: usize, end: bool, source: f64, duration: f64) {
+        let clip = &mut self.clips[ix];
+        let least = MIN_CLIP * clip.speed;
+        if end {
+            clip.to = source.min(duration).max(clip.from + least);
+        } else {
+            clip.from = source.max(0.).min(clip.to - least);
         }
     }
 
-    /// Where playback goes from `t` inside a dropped part: the next kept part's start.
-    pub fn next_kept_from(&self, t: f64) -> Option<f64> {
-        self.kept().iter().find(|p| p.end > t + 0.02).map(|p| t.max(p.start))
+    /// Whether the clip `ix` is still long enough to see at `speed`.
+    pub fn can_play_at(&self, ix: usize, speed: f64) -> bool {
+        Clip { speed, ..self.clips[ix] }.length() >= MIN_CLIP - 1e-6
     }
 
-    pub fn loop_start(&self) -> f64 {
-        self.kept().first().map_or(self.start, |p| p.start)
+    /// Keeps only what plays before `at`, or with `after` only what plays from it on. Nothing
+    /// happens where less than `MIN_CLIP` would stay.
+    pub fn keep_side(&mut self, at: f64, after: bool) -> bool {
+        let left = if after { self.length() - at } else { at };
+        if left < MIN_CLIP || left > self.length() - 1e-6 {
+            return false;
+        }
+        let (ix, source) = self.locate(at);
+        if after {
+            self.clips.drain(..ix);
+            self.clips[0].from = source;
+        } else {
+            self.clips.truncate(ix + 1);
+            self.clips[ix].to = source;
+        }
+        // A sliver beside a cut goes too.
+        self.clips.retain(|c| c.length() >= MIN_CLIP - 1e-6);
+        !self.clips.is_empty()
     }
 
     /// The crop's frame on a picture of `size`: what the preview shows and the handles move.
@@ -151,15 +198,6 @@ impl Edit {
     pub fn live_gains(&self) -> Vec<f64> {
         self.gains.iter().zip(&self.muted).map(|(gain, muted)| if *muted { -1. } else { *gain }).collect()
     }
-
-    /// Moves the selection of `before` so it starts at `start`, its cuts with it.
-    pub fn shift_from(&mut self, before: &Edit, start: f64, duration: f64) {
-        let shift = start - before.start;
-        self.start = start;
-        self.end = (start + before.end - before.start).min(duration);
-        self.splits = before.splits.iter().map(|t| t + shift).collect();
-        self.dropped = before.dropped.iter().map(|k| if before.splits.contains(k) { k + shift } else { *k }).collect();
-    }
 }
 
 /// The crop `rect` after the pointer has gone `by` px with its handle on the side `grab`
@@ -183,6 +221,21 @@ pub fn resized(rect: [u32; 4], grab: (i8, i8), by: (f64, f64), size: (u32, u32))
     let (x, w) = axis(rect[0], rect[2], side(grab.0), by.0, size.0);
     let (y, h) = axis(rect[1], rect[3], side(grab.1), by.1, size.1);
     [x, y, w, h]
+}
+
+/// `clips` as a stream copy can start them: each on the keyframe before it. A clip that goes
+/// on where the last one ended needs none, and one whose keyframe is behind the end of another
+/// clip stays: it would bring back what was cut out.
+pub fn snapped(clips: &[Clip], keys: &[f64], duration: f64) -> Vec<Clip> {
+    let mut out = clips.to_vec();
+    for (ix, clip) in out.iter_mut().enumerate() {
+        let key = trim::snap_start(keys, clip.from, duration);
+        let goes_on = ix > 0 && (clips[ix - 1].to - clip.from).abs() < 1e-6;
+        if !goes_on && key < clip.to && !clips.iter().any(|c| c.to <= clip.from + 1e-6 && c.to > key + 1e-6) {
+            clip.from = key;
+        }
+    }
+    out
 }
 
 /// Lays a region at `level` over `from..to` of `regions`: those it covers go, those it
@@ -211,6 +264,18 @@ pub fn paint(regions: &mut Vec<Region>, from: f64, to: f64, level: f64) -> usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn starts_go_to_keyframes_but_bring_nothing_back() {
+        let clip = |from, to| Clip { from, to, speed: 1. };
+        let at = |clips: &[Clip]| snapped(clips, &[0., 4., 8.], 10.).iter().map(|c| c.from).collect::<Vec<_>>();
+        assert_eq!(at(&[clip(1., 3.), clip(5., 9.)]), [0., 4.], "a keyframe in the gap");
+        assert_eq!(at(&[clip(0., 5.), clip(7., 9.)]), [0., 7.], "none in the gap");
+        assert_eq!(at(&[clip(0., 5.), clip(5., 9.)]), [0., 5.], "a split");
+        assert_eq!(at(&[clip(5., 6.), clip(5., 6.)]), [4., 4.], "a duplicate");
+        assert_eq!(at(&[clip(8.5, 9.), clip(0., 5.)]), [8., 0.], "in another order");
+        assert_eq!(at(&[clip(7., 9.), clip(0., 5.)]), [7., 0.], "nor where the cut part lies before a later clip");
+    }
 
     #[test]
     fn a_crop_drawn_by_hand_stays_in_the_picture() {
@@ -287,52 +352,67 @@ mod tests {
         assert_eq!(regions, [r(1.02, 8.99, 1.)]);
     }
 
-    fn spans(edit: &Edit) -> Vec<(f64, f64, bool)> {
-        edit.parts().iter().map(|p| (p.start, p.end, p.kept)).collect()
+    fn clip(from: f64, to: f64, speed: f64) -> Clip {
+        Clip { from, to, speed }
     }
 
     #[test]
-    fn splits_make_parts_and_a_part_can_be_dropped_but_not_the_last() {
-        let mut edit = Edit::new(10.);
-        edit.split_at(4.);
-        edit.split_at(4.05); // too near the first
-        edit.split_at(0.05); // too near the in-point
-        edit.split_at(7.);
-        assert_eq!(spans(&edit), [(0., 4., true), (4., 7., true), (7., 10., true)]);
-        edit.toggle_drop_at(5.);
-        edit.toggle_drop_at(0.);
-        assert_eq!(spans(&edit), [(0., 4., false), (4., 7., false), (7., 10., true)]);
-        edit.toggle_drop_at(9.);
-        assert_eq!(edit.kept().len(), 1, "the clip cannot become empty");
-        assert_eq!((edit.kept_length(), edit.loop_start(), edit.next_kept_from(1.), edit.next_kept_from(9.99)), (3., 7., Some(7.), None));
-        // Splitting a dropped part drops both halves; restoring one leaves the other.
-        edit.split_at(5.5);
-        assert_eq!(spans(&edit)[1..3], [(4., 5.5, false), (5.5, 7., false)]);
-        edit.toggle_drop_at(6.);
-        assert_eq!(spans(&edit)[1..3], [(4., 5.5, false), (5.5, 7., true)]);
+    fn the_timeline_and_the_recording_map_onto_each_other() {
+        let mut e = Edit::new(20.);
+        e.clips = vec![clip(10., 14., 2.), clip(0., 1., 0.5), clip(10., 12., 1.)];
+        assert_eq!((e.length(), e.start_of(1), e.start_of(2)), (6., 2., 4.));
+        assert_eq!([-1., 0., 1., 2., 3., 4., 6., 9.].map(|t| e.locate(t)), [(0, 10.), (0, 10.), (0, 12.), (1, 0.), (1, 0.5), (2, 10.), (2, 12.), (2, 12.)]);
+        // The same second of the recording twice: each clip has its own place for it.
+        assert_eq!((e.place(0, 12.), e.place(2, 12.), e.place(1, 9.)), (1., 6., 4.));
     }
 
     #[test]
-    fn a_dropped_part_stays_dropped_while_the_in_point_moves_past_a_split() {
-        let mut edit = Edit::new(10.);
-        edit.split_at(4.);
-        edit.toggle_drop_at(5.);
-        edit.start = 6.;
-        assert_eq!(spans(&edit), [(6., 10., false)]);
-        edit.start = 2.;
-        assert_eq!(spans(&edit), [(2., 4., true), (4., 10., false)]);
+    fn clips_split_move_repeat_and_go() {
+        let mut e = Edit::new(10.);
+        assert_eq!((e.split(0.05), e.split(9.95), e.split(4.), e.split(4.05), e.split(7.)), (None, None, Some(1), None, Some(2)));
+        assert_eq!(e.clips, [clip(0., 4., 1.), clip(4., 7., 1.), clip(7., 10., 1.)]);
+        assert_eq!(e.reorder(0, 3), 2);
+        assert_eq!(e.clips, [clip(4., 7., 1.), clip(7., 10., 1.), clip(0., 4., 1.)]);
+        assert_eq!((e.reorder(2, 0), e.reorder(1, 1), e.reorder(1, 2)), (0, 1, 1), "back, and twice where it was");
+        assert!(e.remove(1) && e.duplicate(0));
+        assert_eq!(e.clips, [clip(0., 4., 1.), clip(0., 4., 1.), clip(7., 10., 1.)]);
+        assert!(e.remove(0) && e.remove(0) && !e.remove(0), "the last one stays");
+        while e.duplicate(0) {}
+        assert_eq!((e.clips.len(), e.split(1.)), (MAX_CLIPS, None));
     }
 
     #[test]
-    fn moving_the_selection_takes_its_cuts_along() {
-        let mut edit = Edit::new(10.);
-        (edit.start, edit.end) = (1., 5.);
-        edit.split_at(3.);
-        edit.toggle_drop_at(4.);
-        let before = edit.clone();
-        edit.shift_from(&before, 4., 10.);
-        assert_eq!(spans(&edit), [(4., 6., true), (6., 8., false)]);
-        (edit.gains, edit.muted) = (vec![1., 0.5, 2.], vec![false, true, false]);
-        assert_eq!(edit.live_gains(), [1., -1., 2.]);
+    fn a_split_follows_the_speed_and_edges_stop_at_the_recording() {
+        let mut e = Edit::new(10.);
+        e.clips[0].speed = 2.;
+        e.split(2.);
+        assert_eq!(e.clips, [clip(0., 4., 2.), clip(4., 10., 2.)]);
+        e.trim(0, true, 99., 10.);
+        e.trim(1, false, -5., 10.);
+        assert_eq!(e.clips, [clip(0., 10., 2.), clip(0., 10., 2.)], "each reaches past the cut");
+        e.trim(0, true, -5., 10.);
+        e.trim(1, false, 99., 10.);
+        assert_eq!(e.clips, [clip(0., 0.2, 2.), clip(9.8, 10., 2.)], "never shorter than it takes to see");
+        assert!(e.can_play_at(0, 1.) && !e.can_play_at(0, 4.));
+    }
+
+    #[test]
+    fn one_side_of_the_playhead_goes() {
+        let mut e = Edit::new(10.);
+        e.split(4.);
+        e.clips[0].speed = 0.5;
+        assert_eq!(e.length(), 14.);
+        let whole = e.clone();
+        assert!(!e.keep_side(0., true) && !e.keep_side(14., false) && !e.keep_side(0.02, false));
+        assert_eq!(e, whole);
+        assert!(e.keep_side(2., true));
+        assert_eq!(e.clips, [clip(1., 4., 0.5), clip(4., 10., 1.)]);
+        assert!(e.keep_side(6., false));
+        assert_eq!(e.clips, [clip(1., 4., 0.5)]);
+        let mut e = whole;
+        assert!(e.keep_side(8.05, false));
+        assert_eq!(e.clips, [clip(0., 4., 0.5)], "the sliver after the cut goes with the rest");
+        (e.gains, e.muted) = (vec![1., 0.5, 2.], vec![false, true, false]);
+        assert_eq!(e.live_gains(), [1., -1., 2.]);
     }
 }

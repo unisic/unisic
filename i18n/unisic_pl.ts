@@ -15133,5 +15133,153 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
         <translation>Liquid Glass nadaje przyciskom, przełącznikom i menu połysk. Okno zostaje nieprzezroczyste, bo ten system nie potrafi rozmyć tego, co jest za nim.</translation>
     </message>
+    <message>
+        <source>Split</source>
+        <translation>Podziel</translation>
+    </message>
+    <message>
+        <source>%1 from a recording of %2</source>
+        <translation>%1 z nagrania o długości %2</translation>
+    </message>
+    <message>
+        <source>A clip this short cannot play that fast</source>
+        <translation>Tak krótki klip nie może grać tak szybko</translation>
+    </message>
+    <message>
+        <source>Can't save this edit: ffprobe could not read this file's audio tracks. Keep one clip at normal speed without fades, or check that ffprobe is installed</source>
+        <translation>Nie można zapisać tej edycji: ffprobe nie odczytał ścieżek dźwiękowych tego pliku. Zostaw jeden klip w normalnym tempie i bez przejść, albo sprawdź, czy ffprobe jest zainstalowany</translation>
+    </message>
+    <message>
+        <source>Clip %1 of %2</source>
+        <translation>Klip %1 z %2</translation>
+    </message>
+    <message>
+        <source>Delete this clip</source>
+        <translation>Usuń ten klip</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead</source>
+        <translation>Usuń wszystko za znacznikiem</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead</source>
+        <translation>Usuń wszystko przed znacznikiem</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip</source>
+        <translation>Powiel ten klip</translation>
+    </message>
+    <message>
+        <source>From the recording</source>
+        <translation>Miejsce w nagraniu</translation>
+    </message>
+    <message>
+        <source>Jump to the end</source>
+        <translation>Skocz na koniec</translation>
+    </message>
+    <message>
+        <source>Jump to the start</source>
+        <translation>Skocz na początek</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>Długość</translation>
+    </message>
+    <message>
+        <source>Loop</source>
+        <translation>Zapętl</translation>
+    </message>
+    <message>
+        <source>Move this clip earlier</source>
+        <translation>Przesuń ten klip wcześniej</translation>
+    </message>
+    <message>
+        <source>Move this clip later</source>
+        <translation>Przesuń ten klip później</translation>
+    </message>
+    <message>
+        <source>Off: the video is re-encoded and starts on the exact frame.</source>
+        <translation>Wyłączone: wideo jest kodowane od nowa i zaczyna się dokładnie od wybranej klatki.</translation>
+    </message>
+    <message>
+        <source>Play (Space, K)</source>
+        <translation>Odtwórz (Spacja, K)</translation>
+    </message>
+    <message>
+        <source>Saved video</source>
+        <translation>Zapisane wideo</translation>
+    </message>
+    <message>
+        <source>Show the whole timeline (0)</source>
+        <translation>Pokaż całą oś czasu (0)</translation>
+    </message>
+    <message>
+        <source>Slow this clip down</source>
+        <translation>Zwolnij ten klip</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>Prędkość</translation>
+    </message>
+    <message>
+        <source>Speed this clip up</source>
+        <translation>Przyspiesz ten klip</translation>
+    </message>
+    <message>
+        <source>This speed for every clip</source>
+        <translation>Ta prędkość dla wszystkich klipów</translation>
+    </message>
+    <message>
+        <source>Trim this clip after the playhead</source>
+        <translation>Przytnij ten klip za znacznikiem</translation>
+    </message>
+    <message>
+        <source>Trim this clip up to the playhead</source>
+        <translation>Przytnij ten klip do znacznika</translation>
+    </message>
+    <message>
+        <source>Delete this clip (Del)</source>
+        <translation>Usuń ten klip (Del)</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead (O)</source>
+        <translation>Usuń wszystko za znacznikiem (O)</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead (I)</source>
+        <translation>Usuń wszystko przed znacznikiem (I)</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip (D)</source>
+        <translation>Powiel ten klip (D)</translation>
+    </message>
+    <message>
+        <source>Loop (R)</source>
+        <translation>Zapętl (R)</translation>
+    </message>
+    <message>
+        <source>Mute the preview</source>
+        <translation>Wycisz podgląd</translation>
+    </message>
+    <message>
+        <source>Mute the preview (M)</source>
+        <translation>Wycisz podgląd (M)</translation>
+    </message>
+    <message>
+        <source>Deleted %1 s</source>
+        <translation>Usunięto %1 s</translation>
+    </message>
+    <message>
+        <source>Another speed, a frame or a size are re-encoded, so this is off.</source>
+        <translation>Inna prędkość, kadr lub rozmiar wymagają ponownego kodowania, więc ta opcja jest wyłączona.</translation>
+    </message>
+    <message>
+        <source>On: saves in a moment without re-encoding. Every clip starts on a keyframe (ticks).</source>
+        <translation>Włączone: zapis trwa chwilę, bez ponownego kodowania. Każdy klip zaczyna się od klatki kluczowej (kreski).</translation>
+    </message>
+    <message>
+        <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
+        <translation>W wyciętym fragmencie nie ma klatki kluczowej (kreski), więc ten zapis wymaga ponownego kodowania.</translation>
+    </message>
 </context>
 </TS>

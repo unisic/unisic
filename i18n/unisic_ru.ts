@@ -15133,5 +15133,153 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
         <translation>Liquid Glass придаёт кнопкам, переключателям и меню глянцевый вид. Окно остаётся непрозрачным, потому что эта система не умеет размывать то, что за ним.</translation>
     </message>
+    <message>
+        <source>Split</source>
+        <translation>Разделить</translation>
+    </message>
+    <message>
+        <source>%1 from a recording of %2</source>
+        <translation>%1 из записи длиной %2</translation>
+    </message>
+    <message>
+        <source>A clip this short cannot play that fast</source>
+        <translation>Такой короткий клип нельзя проиграть так быстро</translation>
+    </message>
+    <message>
+        <source>Can't save this edit: ffprobe could not read this file's audio tracks. Keep one clip at normal speed without fades, or check that ffprobe is installed</source>
+        <translation>Не удаётся сохранить этот монтаж: ffprobe не смог прочитать звуковые дорожки файла. Оставьте один клип с обычной скоростью и без затуханий или проверьте, установлен ли ffprobe</translation>
+    </message>
+    <message>
+        <source>Clip %1 of %2</source>
+        <translation>Клип %1 из %2</translation>
+    </message>
+    <message>
+        <source>Delete this clip</source>
+        <translation>Удалить этот клип</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead</source>
+        <translation>Убрать всё после курсора</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead</source>
+        <translation>Убрать всё до курсора</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip</source>
+        <translation>Дублировать этот клип</translation>
+    </message>
+    <message>
+        <source>From the recording</source>
+        <translation>Место в записи</translation>
+    </message>
+    <message>
+        <source>Jump to the end</source>
+        <translation>Перейти в конец</translation>
+    </message>
+    <message>
+        <source>Jump to the start</source>
+        <translation>Перейти в начало</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>Длина</translation>
+    </message>
+    <message>
+        <source>Loop</source>
+        <translation>Повторять</translation>
+    </message>
+    <message>
+        <source>Move this clip earlier</source>
+        <translation>Переместить этот клип раньше</translation>
+    </message>
+    <message>
+        <source>Move this clip later</source>
+        <translation>Переместить этот клип позже</translation>
+    </message>
+    <message>
+        <source>Off: the video is re-encoded and starts on the exact frame.</source>
+        <translation>Выключено: видео перекодируется и начинается точно с выбранного кадра.</translation>
+    </message>
+    <message>
+        <source>Play (Space, K)</source>
+        <translation>Воспроизвести (Пробел, K)</translation>
+    </message>
+    <message>
+        <source>Saved video</source>
+        <translation>Готовое видео</translation>
+    </message>
+    <message>
+        <source>Show the whole timeline (0)</source>
+        <translation>Показать всю шкалу времени (0)</translation>
+    </message>
+    <message>
+        <source>Slow this clip down</source>
+        <translation>Замедлить этот клип</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>Скорость</translation>
+    </message>
+    <message>
+        <source>Speed this clip up</source>
+        <translation>Ускорить этот клип</translation>
+    </message>
+    <message>
+        <source>This speed for every clip</source>
+        <translation>Эта скорость для всех клипов</translation>
+    </message>
+    <message>
+        <source>Trim this clip after the playhead</source>
+        <translation>Обрезать этот клип после курсора</translation>
+    </message>
+    <message>
+        <source>Trim this clip up to the playhead</source>
+        <translation>Обрезать этот клип до курсора</translation>
+    </message>
+    <message>
+        <source>Delete this clip (Del)</source>
+        <translation>Удалить этот клип (Del)</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead (O)</source>
+        <translation>Убрать всё после курсора (O)</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead (I)</source>
+        <translation>Убрать всё до курсора (I)</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip (D)</source>
+        <translation>Дублировать этот клип (D)</translation>
+    </message>
+    <message>
+        <source>Loop (R)</source>
+        <translation>Повторять (R)</translation>
+    </message>
+    <message>
+        <source>Mute the preview</source>
+        <translation>Выключить звук предпросмотра</translation>
+    </message>
+    <message>
+        <source>Mute the preview (M)</source>
+        <translation>Выключить звук предпросмотра (M)</translation>
+    </message>
+    <message>
+        <source>Deleted %1 s</source>
+        <translation>Удалено %1 с</translation>
+    </message>
+    <message>
+        <source>Another speed, a frame or a size are re-encoded, so this is off.</source>
+        <translation>Другая скорость, кадр или размер требуют перекодирования, поэтому это выключено.</translation>
+    </message>
+    <message>
+        <source>On: saves in a moment without re-encoding. Every clip starts on a keyframe (ticks).</source>
+        <translation>Включено: сохраняет сразу, без перекодирования. Каждый клип начинается с ключевого кадра (засечки).</translation>
+    </message>
+    <message>
+        <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
+        <translation>В вырезанном фрагменте нет ключевого кадра (засечки), поэтому запись перекодируется.</translation>
+    </message>
 </context>
 </TS>

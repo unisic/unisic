@@ -12559,7 +12559,7 @@ Gilt ab der nächsten Aufnahme.</translation>
         <location filename="../qml/TrimWindow.qml" line="1577"/>
         <location filename="../qml/TrimWindow.qml" line="1583"/>
         <source>Aspect</source>
-        <translation>Seitenverhältnis</translation>
+        <translation>Format</translation>
     </message>
     <message>
         <location filename="../qml/TrimWindow.qml" line="1581"/>
@@ -15124,6 +15124,154 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     <message>
         <source>Liquid Glass gives buttons, switches and menus a glossy look. The window stays solid, because this system cannot blur what is behind it.</source>
         <translation>Liquid Glass gibt Schaltflächen, Schaltern und Menüs einen glänzenden Look. Das Fenster bleibt undurchsichtig, weil dieses System den Hintergrund nicht weichzeichnen kann.</translation>
+    </message>
+    <message>
+        <source>Split</source>
+        <translation>Teilen</translation>
+    </message>
+    <message>
+        <source>%1 from a recording of %2</source>
+        <translation>%1 aus einer Aufnahme von %2</translation>
+    </message>
+    <message>
+        <source>A clip this short cannot play that fast</source>
+        <translation>Ein so kurzer Clip kann nicht so schnell laufen</translation>
+    </message>
+    <message>
+        <source>Can't save this edit: ffprobe could not read this file's audio tracks. Keep one clip at normal speed without fades, or check that ffprobe is installed</source>
+        <translation>Diese Bearbeitung kann nicht gespeichert werden: ffprobe konnte die Tonspuren dieser Datei nicht lesen. Behalte einen Clip in normaler Geschwindigkeit ohne Blenden, oder prüfe, ob ffprobe installiert ist</translation>
+    </message>
+    <message>
+        <source>Clip %1 of %2</source>
+        <translation>Clip %1 von %2</translation>
+    </message>
+    <message>
+        <source>Delete this clip</source>
+        <translation>Diesen Clip löschen</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead</source>
+        <translation>Alles nach dem Abspielkopf entfernen</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead</source>
+        <translation>Alles vor dem Abspielkopf entfernen</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip</source>
+        <translation>Diesen Clip duplizieren</translation>
+    </message>
+    <message>
+        <source>From the recording</source>
+        <translation>Aus der Aufnahme</translation>
+    </message>
+    <message>
+        <source>Jump to the end</source>
+        <translation>Zum Ende springen</translation>
+    </message>
+    <message>
+        <source>Jump to the start</source>
+        <translation>Zum Anfang springen</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>Länge</translation>
+    </message>
+    <message>
+        <source>Loop</source>
+        <translation>Schleife</translation>
+    </message>
+    <message>
+        <source>Move this clip earlier</source>
+        <translation>Diesen Clip nach vorn schieben</translation>
+    </message>
+    <message>
+        <source>Move this clip later</source>
+        <translation>Diesen Clip nach hinten schieben</translation>
+    </message>
+    <message>
+        <source>Off: the video is re-encoded and starts on the exact frame.</source>
+        <translation>Aus: Das Video wird neu kodiert und beginnt exakt auf dem gewählten Bild.</translation>
+    </message>
+    <message>
+        <source>Play (Space, K)</source>
+        <translation>Abspielen (Leertaste, K)</translation>
+    </message>
+    <message>
+        <source>Saved video</source>
+        <translation>Gespeichertes Video</translation>
+    </message>
+    <message>
+        <source>Show the whole timeline (0)</source>
+        <translation>Ganze Zeitleiste zeigen (0)</translation>
+    </message>
+    <message>
+        <source>Slow this clip down</source>
+        <translation>Diesen Clip verlangsamen</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>Geschwindigkeit</translation>
+    </message>
+    <message>
+        <source>Speed this clip up</source>
+        <translation>Diesen Clip beschleunigen</translation>
+    </message>
+    <message>
+        <source>This speed for every clip</source>
+        <translation>Diese Geschwindigkeit für alle Clips</translation>
+    </message>
+    <message>
+        <source>Trim this clip after the playhead</source>
+        <translation>Diesen Clip nach dem Abspielkopf kürzen</translation>
+    </message>
+    <message>
+        <source>Trim this clip up to the playhead</source>
+        <translation>Diesen Clip bis zum Abspielkopf kürzen</translation>
+    </message>
+    <message>
+        <source>Delete this clip (Del)</source>
+        <translation>Diesen Clip löschen (Del)</translation>
+    </message>
+    <message>
+        <source>Drop everything after the playhead (O)</source>
+        <translation>Alles nach dem Abspielkopf entfernen (O)</translation>
+    </message>
+    <message>
+        <source>Drop everything before the playhead (I)</source>
+        <translation>Alles vor dem Abspielkopf entfernen (I)</translation>
+    </message>
+    <message>
+        <source>Duplicate this clip (D)</source>
+        <translation>Diesen Clip duplizieren (D)</translation>
+    </message>
+    <message>
+        <source>Loop (R)</source>
+        <translation>Schleife (R)</translation>
+    </message>
+    <message>
+        <source>Mute the preview</source>
+        <translation>Vorschau stummschalten</translation>
+    </message>
+    <message>
+        <source>Mute the preview (M)</source>
+        <translation>Vorschau stummschalten (M)</translation>
+    </message>
+    <message>
+        <source>Deleted %1 s</source>
+        <translation>%1 s gelöscht</translation>
+    </message>
+    <message>
+        <source>Another speed, a frame or a size are re-encoded, so this is off.</source>
+        <translation>Eine andere Geschwindigkeit, ein Ausschnitt oder eine Größe werden neu kodiert, daher ist dies aus.</translation>
+    </message>
+    <message>
+        <source>On: saves in a moment without re-encoding. Every clip starts on a keyframe (ticks).</source>
+        <translation>An: speichert sofort, ohne neu zu kodieren. Jeder Clip beginnt auf einem Schlüsselbild (Striche).</translation>
+    </message>
+    <message>
+        <source>No keyframe (tick) in a part you cut out, so this save is re-encoded.</source>
+        <translation>Kein Schlüsselbild (Strich) in einem herausgeschnittenen Teil, daher wird neu kodiert.</translation>
     </message>
 </context>
 </TS>

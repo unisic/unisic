@@ -19,6 +19,9 @@ the newest version at the top.
 - Theme maker and community themes
 - Mode for weaker computers
 - Cropping, rotating, coloring and fading clips
+- Clip timeline with a speed for each clip
+- Lossless cut of several clips at once
+- Copying, uploading and deleting clips on the Clips page
 - Recording status on Discord
 - Shortcuts on a game controller
 - Shortcuts on mouse buttons
@@ -45,6 +48,7 @@ the newest version at the top.
 - Ctrl moves an area while it is being drawn
 - Selecting and bending marks in the editor
 - AMD and Intel encoders for MP4
+- Smoother WebM recordings on NVIDIA cards
 - A separate sound for each event
 - Smaller clips, saved sooner
 - Less processor and memory use in the background
@@ -68,6 +72,9 @@ the newest version at the top.
 - Kreator motywów i motywy społeczności
 - Tryb dla słabszych komputerów
 - Kadrowanie, obracanie, kolory i płynne przejścia klipów
+- Oś czasu z klipami, każdy z własną szybkością
+- Cięcie bezstratne kilku klipów naraz
+- Kopiowanie, wysyłanie i usuwanie klipów na stronie Klipy
 - Nagrywanie widoczne na Discordzie
 - Skróty na kontrolerze do gier
 - Skróty na przyciskach myszy
@@ -93,6 +100,7 @@ the newest version at the top.
 - Ctrl przesuwa obszar w trakcie zaznaczania
 - Zaznaczanie i wyginanie elementów w edytorze
 - Enkodery AMD i Intela dla MP4
+- Płynniejsze nagrania WebM na kartach NVIDIA
 - Osobny dźwięk dla każdego zdarzenia
 - Mniejsze klipy i szybszy zapis
 - Mniejsze zużycie procesora i pamięci w tle

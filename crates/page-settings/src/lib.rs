@@ -4043,14 +4043,21 @@ const CLIPS: &[Group] = &[
             .set(Bind::Flag("clipMarkClips")).shown("clipKeepSession").adv(),
             row(
                 "line-gamepad",
-                "Mark kills, deaths and rounds by itself",
-                "Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.",
+                "Mark kills, deaths, goals and rounds by itself",
+                "Counter-Strike 2, Dota 2, League of Legends, Rocket League and War Thunder report them to Unisic on this computer. Restart the game after turning this on. Dota 2 also needs -gamestateintegration in its launch options in Steam.",
                 Ctl::Switch(false),
             )
             .set(Bind::Flag("clipAutoMarks")).shown("clipKeepSession").adv(),
             row(
+                "line-text",
+                "Your name in War Thunder",
+                "As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.",
+                Ctl::Field("", "", 260.),
+            )
+            .set(Bind::Text("clipWarThunderName")).needs("clipAutoMarks").shown("clipKeepSession").adv(),
+            row(
                 "line-cut",
-                "Cut clips around kills too",
+                "Cut clips around kills and goals too",
                 "Kills within the same 30 seconds share one clip.",
                 Ctl::Switch(false),
             )

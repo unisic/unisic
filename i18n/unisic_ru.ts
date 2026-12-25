@@ -15338,32 +15338,44 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>Горячая клавиша: отмечает то, что только что произошло в сохраняемом сеансе. Требует «Сохранять весь сеанс».</translation>
     </message>
     <message>
-        <source>Mark kills, deaths and rounds by itself</source>
-        <translation>Самостоятельно отмечать убийства, смерти и раунды</translation>
+        <source>Mark kills, deaths, goals and rounds by itself</source>
+        <translation>Самостоятельно отмечать убийства, смерти, голы и раунды</translation>
     </message>
     <message>
-        <source>Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.</source>
-        <translation>Counter-Strike 2 и League of Legends сообщают о них Unisic на этом компьютере. После включения перезапустите Counter-Strike 2.</translation>
+        <source>Counter-Strike 2, Dota 2, League of Legends, Rocket League and War Thunder report them to Unisic on this computer. Restart the game after turning this on. Dota 2 also needs -gamestateintegration in its launch options in Steam.</source>
+        <translation>Counter-Strike 2, Dota 2, League of Legends, Rocket League и War Thunder сообщают о них Unisic на этом компьютере. После включения перезапустите игру. Для Dota 2 также нужен параметр запуска -gamestateintegration в Steam.</translation>
     </message>
     <message>
-        <source>Cut clips around kills too</source>
-        <translation>Вырезать клипы и вокруг убийств</translation>
+        <source>Cut clips around kills and goals too</source>
+        <translation>Вырезать клипы и вокруг убийств и голов</translation>
     </message>
     <message>
         <source>Kills within the same 30 seconds share one clip.</source>
         <translation>Убийства в пределах одних и тех же 30 секунд попадают в один клип.</translation>
     </message>
     <message>
-        <source>Counter-Strike 2 marks are off: another program uses port %1</source>
-        <translation>Метки Counter-Strike 2 отключены: порт %1 занят другой программой</translation>
+        <source>Counter-Strike 2 and Dota 2 marks are off: another program uses port %1</source>
+        <translation>Метки Counter-Strike 2 и Dota 2 отключены: порт %1 занят другой программой</translation>
     </message>
     <message>
-        <source>Could not set up Counter-Strike 2: %1</source>
-        <translation>Не удалось настроить Counter-Strike 2: %1</translation>
+        <source>Could not set up marks from a game: %1</source>
+        <translation>Не удалось настроить метки из игры: %1</translation>
     </message>
     <message>
-        <source>League of Legends marks need the curl program</source>
-        <translation>Для меток League of Legends нужна программа curl</translation>
+        <source>Marks from %1 need the curl program</source>
+        <translation>Для меток %1 нужна программа curl</translation>
+    </message>
+    <message>
+        <source>Goal</source>
+        <translation>Гол</translation>
+    </message>
+    <message>
+        <source>Your name in War Thunder</source>
+        <translation>Ваше имя в War Thunder</translation>
+    </message>
+    <message>
+        <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
+        <translation>Как в бою, без тега клана. War Thunder сообщает о действиях всех игроков, поэтому без имени ничего не отмечается.</translation>
     </message>
 </context>
 </TS>

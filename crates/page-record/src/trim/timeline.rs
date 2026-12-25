@@ -482,7 +482,7 @@ impl Trim {
             let x = self.x_of(at, window);
             let color = match mark.kind {
                 MarkKind::Mark => rgb(ACCENT),
-                MarkKind::Kill => rgb(SUCCESS),
+                MarkKind::Kill | MarkKind::Goal => rgb(SUCCESS),
                 MarkKind::Death => rgb(DANGER),
                 MarkKind::Round => rgb(TEXT_PRIMARY),
             };

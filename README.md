@@ -35,7 +35,15 @@ One free app for Linux, Windows and macOS. No account, no telemetry.
 
 **Mark the good moments.** With **Keep the whole session** on, a key or a controller button marks the moment while you play. When you stop, Unisic cuts a clip around every mark, 15 seconds each way, and the marks stand on the timeline of the recording in the trim window. Give the key in **Settings > Hotkeys**; it has none to begin with.
 
-Counter-Strike 2 and League of Legends can set marks by themselves: turn on **Mark kills, deaths and rounds by itself** in the clip settings, and Unisic marks your kills and deaths, and in Counter-Strike 2 the end of each round. **Cut clips around kills too** makes the clips for you. The games report this on your own computer, nothing is sent anywhere. This is new and has not been tried in a real match yet.
+Five games can set marks by themselves: turn on **Mark kills, deaths, goals and rounds by itself** in the clip settings and start the game again. **Cut clips around kills and goals too** makes the clips for you. The games report this on your own computer, nothing is sent anywhere. This is new and has not been tried in a real match yet.
+
+| Game | What is marked | What it needs |
+|---|---|---|
+| Counter-Strike 2 | your kills and deaths, the end of each round | nothing more |
+| Dota 2 | your kills and deaths | `-gamestateintegration` in its launch options in Steam |
+| League of Legends | your kills and deaths | nothing more |
+| Rocket League | goals of your team | the copy from Steam or Epic Games on Windows, from Steam on Linux |
+| War Thunder | your kills and deaths | your name in the game, typed in the clip settings |
 
 **Copy text out of a picture**, or read a QR code. It works on your own computer, nothing is sent anywhere.
 

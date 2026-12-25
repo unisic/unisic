@@ -328,17 +328,24 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   the clips' folder without encoding, overlapping ones as one clip. A session holds at most
   1000 marks.
 - **Marks set by the game** (`clipAutoMarks`, off at first; `clipKillClips` cuts clips around
-  the kills; `unisic_record::events`). Only interfaces the games offer are used. Counter-Strike
-  2 (Game State Integration): `gamestate_integration_unisic.cfg` is written into the game's cfg
-  folder in every Steam library, with a random token, and removed when the setting is turned
-  off; the game reads it when it starts and then posts its state to `127.0.0.1:24317`. League
-  of Legends (Live Client Data API): `https://127.0.0.1:2999` is asked through `curl` every 2 s
-  during a match, so a mark can be up to 2 s late. The code is the same on every system, but
-  neither game runs on all of them: Counter-Strike 2 has no macOS version, League of Legends no
-  Linux one. Both were tested with made-up reports, not with the games. Cost, only while a
-  session is kept with the setting on: two threads, ten looks a second at the local port (only
-  with Counter-Strike 2 installed) and one local connection attempt every 5 s; a request holds
-  at most 64 KB.
+  the kills and goals; `unisic_record::events`). Only interfaces the games offer are used. Counter-Strike
+  2 and Dota 2 (Game State Integration): `gamestate_integration_unisic.cfg` is written into the
+  game's cfg folder in every Steam library, with a random token, and removed when the setting is
+  turned off; the game reads it when it starts and then posts its state to `127.0.0.1:24317`.
+  Dota 2 does so only with `-gamestateintegration` in its launch options. League of Legends
+  (Live Client Data API, `https://127.0.0.1:2999`) and War Thunder (`http://127.0.0.1:8111/hudmsg`)
+  are asked through `curl` every 2 s during a match, so a mark can be up to 2 s late. War Thunder
+  sends the battle's messages as text in the game's language, so the player is found by
+  `clipWarThunderName` and the kill by a list of that game's words (`DOWNED`). Rocket League
+  (Stats API): `PacketSendRate` in `TAGame/Config/TAStatsAPI.ini`, or `DefaultStatsAPI.ini`
+  without it, goes from 0 to 3 and back to 0 when the setting is turned off; the game then sends
+  JSON on a local TCP port. It does not name the player, whose team is the one with its boost
+  told. The code is the same on every system, but not every game runs on all of them:
+  Counter-Strike 2 and Rocket League have no macOS version, League of Legends no Linux one. On
+  Linux only Steam's copy of Rocket League is found. All were tested with made-up reports, not
+  with the games. Cost, only while a session is kept with the setting on: up to four threads, ten
+  looks a second at the local port (only with Counter-Strike 2 or Dota 2 installed) and up to
+  three local connection attempts every 5 s; a request or a message holds at most 64 KB.
 - **Clips have a size limit.** The original encodes the ring at constant quality with no
   maximum. The port caps the bitrate by size, frame rate and the Video quality percent
   (at 50% and 60 fps 16 Mbit/s for 1080p and 25 for 1440p, half as much again for the

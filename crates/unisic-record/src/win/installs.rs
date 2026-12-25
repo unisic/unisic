@@ -25,8 +25,8 @@ use windows_registry::LOCAL_MACHINE;
 /// A game installed while we run is seen after this long.
 const REREAD: Duration = Duration::from_secs(300);
 
-/// Name and install folder (as game::path_key) of every game the launchers list.
-fn installed() -> Vec<(String, String)> {
+/// Name and install folder of every game the Epic Games launcher lists.
+pub fn epic() -> Vec<(String, String)> {
     let mut out = Vec::new();
     let program_data = std::env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into());
     if let Ok(dir) = std::fs::read_dir(format!("{program_data}\\Epic\\EpicGamesLauncher\\Data\\Manifests")) {
@@ -39,6 +39,12 @@ fn installed() -> Vec<(String, String)> {
             }
         }
     }
+    out
+}
+
+/// Name and install folder (as game::path_key) of every game the launchers list.
+fn installed() -> Vec<(String, String)> {
+    let mut out = epic();
     // A 64-bit process reads the 32-bit launchers' keys under WOW6432Node.
     for root in ["SOFTWARE\\WOW6432Node", "SOFTWARE"] {
         if let Ok(games) = LOCAL_MACHINE.open(format!("{root}\\GOG.com\\Games")) {

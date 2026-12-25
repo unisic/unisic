@@ -533,14 +533,14 @@ pub fn mark(cx: &mut App) {
 
 /// The marks that get a clip of their own when the session ends.
 fn mark_clips(cx: &App) -> Vec<MarkKind> {
-    let on = |name| settings::flag(cx, name);
     // Not clipAutoMarks: turned off, it ends a session whose kills are marked already.
-    [on("clipMarkClips").then_some(MarkKind::Mark), on("clipKillClips").then_some(MarkKind::Kill)].into_iter().flatten().collect()
+    [("clipMarkClips", MarkKind::Mark), ("clipKillClips", MarkKind::Kill), ("clipKillClips", MarkKind::Goal)].into_iter().filter(|(name, _)| settings::flag(cx, name)).map(|(_, kind)| kind).collect()
 }
 
-/// Counter-Strike 2 is told where to report, or no longer: it reads that only when it starts,
-/// so this does not wait for the ring.
+/// The games are told to report, or no longer: they read that only when they start, so this
+/// does not wait for the ring.
 pub fn follow_games(cx: &mut App) {
+    events::set_war_thunder_name(&settings::text(cx, "clipWarThunderName"));
     if !events::want(settings::flag(cx, "clipKeepSession") && settings::flag(cx, "clipAutoMarks")) {
         return;
     }
@@ -733,6 +733,7 @@ mod tests {
                 ("clipMarkClips", "false", false),
                 ("clipAutoMarks", "true", true),
                 ("clipKillClips", "true", false),
+                ("clipWarThunderName", "me", false),
                 ("clipSaveDirectory", "/c", false),
                 ("gifFps", "20", false),
             ] {

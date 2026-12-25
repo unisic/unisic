@@ -143,7 +143,7 @@ pub struct Options {
     /// Settings::clipKeepSession, for an instant replay: the sessions folder. The ring
     /// then holds the whole session and writes it there as one file when it stops.
     pub keep_session: Option<PathBuf>,
-    /// Settings::clipAutoMarks: the games' kills, deaths and rounds become marks in it.
+    /// Settings::clipAutoMarks: the games' kills, deaths, goals and rounds become marks in it.
     pub auto_marks: bool,
 }
 

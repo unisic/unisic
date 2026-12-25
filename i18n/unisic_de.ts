@@ -15329,32 +15329,44 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <translation>Tastenkürzel: markiert, was in der behaltenen Sitzung gerade passiert ist. Braucht „Ganze Sitzung behalten“.</translation>
     </message>
     <message>
-        <source>Mark kills, deaths and rounds by itself</source>
-        <translation>Kills, Tode und Runden von selbst markieren</translation>
+        <source>Mark kills, deaths, goals and rounds by itself</source>
+        <translation>Kills, Tode, Tore und Runden von selbst markieren</translation>
     </message>
     <message>
-        <source>Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.</source>
-        <translation>Counter-Strike 2 und League of Legends melden sie Unisic auf diesem Computer. Starten Sie Counter-Strike 2 nach dem Einschalten neu.</translation>
+        <source>Counter-Strike 2, Dota 2, League of Legends, Rocket League and War Thunder report them to Unisic on this computer. Restart the game after turning this on. Dota 2 also needs -gamestateintegration in its launch options in Steam.</source>
+        <translation>Counter-Strike 2, Dota 2, League of Legends, Rocket League und War Thunder melden sie Unisic auf diesem Computer. Starten Sie das Spiel nach dem Einschalten neu. Dota 2 braucht außerdem -gamestateintegration in seinen Startoptionen in Steam.</translation>
     </message>
     <message>
-        <source>Cut clips around kills too</source>
-        <translation>Auch um Kills Clips schneiden</translation>
+        <source>Cut clips around kills and goals too</source>
+        <translation>Auch um Kills und Tore Clips schneiden</translation>
     </message>
     <message>
         <source>Kills within the same 30 seconds share one clip.</source>
         <translation>Kills innerhalb derselben 30 Sekunden teilen sich einen Clip.</translation>
     </message>
     <message>
-        <source>Counter-Strike 2 marks are off: another program uses port %1</source>
-        <translation>Counter-Strike-2-Markierungen sind aus: Ein anderes Programm nutzt Port %1</translation>
+        <source>Counter-Strike 2 and Dota 2 marks are off: another program uses port %1</source>
+        <translation>Markierungen aus Counter-Strike 2 und Dota 2 sind aus: Ein anderes Programm nutzt Port %1</translation>
     </message>
     <message>
-        <source>Could not set up Counter-Strike 2: %1</source>
-        <translation>Counter-Strike 2 konnte nicht eingerichtet werden: %1</translation>
+        <source>Could not set up marks from a game: %1</source>
+        <translation>Markierungen aus einem Spiel konnten nicht eingerichtet werden: %1</translation>
     </message>
     <message>
-        <source>League of Legends marks need the curl program</source>
-        <translation>Für Markierungen aus League of Legends wird das Programm curl benötigt</translation>
+        <source>Marks from %1 need the curl program</source>
+        <translation>Für Markierungen aus %1 wird das Programm curl benötigt</translation>
+    </message>
+    <message>
+        <source>Goal</source>
+        <translation>Tor</translation>
+    </message>
+    <message>
+        <source>Your name in War Thunder</source>
+        <translation>Ihr Name in War Thunder</translation>
+    </message>
+    <message>
+        <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
+        <translation>Wie im Gefecht angezeigt, ohne Clan-Kürzel. War Thunder meldet, was alle tun, daher wird ohne den Namen nichts markiert.</translation>
     </message>
 </context>
 </TS>

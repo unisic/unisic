@@ -14912,32 +14912,44 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>快捷键：标记正在保留的会话中刚刚发生的事。需要开启“保留整个会话”。</translation>
     </message>
     <message>
-        <source>Mark kills, deaths and rounds by itself</source>
-        <translation>自动标记击杀、死亡和回合</translation>
+        <source>Mark kills, deaths, goals and rounds by itself</source>
+        <translation>自动标记击杀、死亡、进球和回合</translation>
     </message>
     <message>
-        <source>Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.</source>
-        <translation>《反恐精英 2》和《英雄联盟》会在本机上将其报告给 Unisic。开启后请重新启动《反恐精英 2》。</translation>
+        <source>Counter-Strike 2, Dota 2, League of Legends, Rocket League and War Thunder report them to Unisic on this computer. Restart the game after turning this on. Dota 2 also needs -gamestateintegration in its launch options in Steam.</source>
+        <translation>《反恐精英 2》《Dota 2》《英雄联盟》《火箭联盟》和《战争雷霆》会在本机上将其报告给 Unisic。开启后请重新启动游戏。《Dota 2》还需要在 Steam 的启动选项中加入 -gamestateintegration。</translation>
     </message>
     <message>
-        <source>Cut clips around kills too</source>
-        <translation>也围绕击杀剪出片段</translation>
+        <source>Cut clips around kills and goals too</source>
+        <translation>也围绕击杀和进球剪出片段</translation>
     </message>
     <message>
         <source>Kills within the same 30 seconds share one clip.</source>
         <translation>同一 30 秒内的击杀合为一个片段。</translation>
     </message>
     <message>
-        <source>Counter-Strike 2 marks are off: another program uses port %1</source>
-        <translation>《反恐精英 2》标记已停用：其他程序占用了端口 %1</translation>
+        <source>Counter-Strike 2 and Dota 2 marks are off: another program uses port %1</source>
+        <translation>《反恐精英 2》和《Dota 2》标记已停用：其他程序占用了端口 %1</translation>
     </message>
     <message>
-        <source>Could not set up Counter-Strike 2: %1</source>
-        <translation>无法设置《反恐精英 2》：%1</translation>
+        <source>Could not set up marks from a game: %1</source>
+        <translation>无法设置游戏标记：%1</translation>
     </message>
     <message>
-        <source>League of Legends marks need the curl program</source>
-        <translation>《英雄联盟》标记需要 curl 程序</translation>
+        <source>Marks from %1 need the curl program</source>
+        <translation>%1 标记需要 curl 程序</translation>
+    </message>
+    <message>
+        <source>Goal</source>
+        <translation>进球</translation>
+    </message>
+    <message>
+        <source>Your name in War Thunder</source>
+        <translation>您在《战争雷霆》中的名称</translation>
+    </message>
+    <message>
+        <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
+        <translation>与战斗中显示的一致，不含联队标签。《战争雷霆》会报告所有人的行动，因此不填名称就不会标记。</translation>
     </message>
 </context>
 </TS>

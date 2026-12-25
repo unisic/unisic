@@ -8,6 +8,16 @@ The section whose `##` heading matches the running version is shown, a dev build
 first one; within it, the `### English` / `### Polski` block for the toggled language. Keep
 the newest version at the top.
 
+## 0.9.0
+
+### English
+**New**
+- Automatic marks in Dota 2, Rocket League and War Thunder
+
+### Polski
+**Nowe**
+- Automatyczne znaczniki w Dota 2, Rocket League i War Thunder
+
 ## 0.9.0-beta
 
 ### English

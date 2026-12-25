@@ -15329,32 +15329,44 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
         <translation>Raccourci : marque ce qui vient de se passer dans la session conservée. Nécessite Garder toute la session.</translation>
     </message>
     <message>
-        <source>Mark kills, deaths and rounds by itself</source>
-        <translation>Marquer tout seul les éliminations, les morts et les manches</translation>
+        <source>Mark kills, deaths, goals and rounds by itself</source>
+        <translation>Marquer tout seul les éliminations, les morts, les buts et les manches</translation>
     </message>
     <message>
-        <source>Counter-Strike 2 and League of Legends report them to Unisic on this computer. Restart Counter-Strike 2 after turning this on.</source>
-        <translation>Counter-Strike 2 et League of Legends les signalent à Unisic sur cet ordinateur. Redémarrez Counter-Strike 2 après l’activation.</translation>
+        <source>Counter-Strike 2, Dota 2, League of Legends, Rocket League and War Thunder report them to Unisic on this computer. Restart the game after turning this on. Dota 2 also needs -gamestateintegration in its launch options in Steam.</source>
+        <translation>Counter-Strike 2, Dota 2, League of Legends, Rocket League et War Thunder les signalent à Unisic sur cet ordinateur. Redémarrez le jeu après l’activation. Dota 2 a aussi besoin de -gamestateintegration dans ses options de lancement Steam.</translation>
     </message>
     <message>
-        <source>Cut clips around kills too</source>
-        <translation>Découper aussi des clips autour des éliminations</translation>
+        <source>Cut clips around kills and goals too</source>
+        <translation>Découper aussi des clips autour des éliminations et des buts</translation>
     </message>
     <message>
         <source>Kills within the same 30 seconds share one clip.</source>
         <translation>Les éliminations dans les mêmes 30 secondes partagent un clip.</translation>
     </message>
     <message>
-        <source>Counter-Strike 2 marks are off: another program uses port %1</source>
-        <translation>Les repères de Counter-Strike 2 sont désactivés : un autre programme utilise le port %1</translation>
+        <source>Counter-Strike 2 and Dota 2 marks are off: another program uses port %1</source>
+        <translation>Les repères de Counter-Strike 2 et Dota 2 sont désactivés : un autre programme utilise le port %1</translation>
     </message>
     <message>
-        <source>Could not set up Counter-Strike 2: %1</source>
-        <translation>Impossible de configurer Counter-Strike 2 : %1</translation>
+        <source>Could not set up marks from a game: %1</source>
+        <translation>Impossible de configurer les repères d’un jeu : %1</translation>
     </message>
     <message>
-        <source>League of Legends marks need the curl program</source>
-        <translation>Les repères de League of Legends nécessitent le programme curl</translation>
+        <source>Marks from %1 need the curl program</source>
+        <translation>Les repères de %1 nécessitent le programme curl</translation>
+    </message>
+    <message>
+        <source>Goal</source>
+        <translation>But</translation>
+    </message>
+    <message>
+        <source>Your name in War Thunder</source>
+        <translation>Votre nom dans War Thunder</translation>
+    </message>
+    <message>
+        <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
+        <translation>Tel qu’il s’affiche en bataille, sans le tag du clan. War Thunder signale ce que fait chacun, donc sans le nom rien n’est marqué.</translation>
     </message>
 </context>
 </TS>

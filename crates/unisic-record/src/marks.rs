@@ -13,6 +13,8 @@ pub enum MarkKind {
     Kill,
     Death,
     Round,
+    /// By the player's own team.
+    Goal,
 }
 
 impl MarkKind {
@@ -23,11 +25,12 @@ impl MarkKind {
             MarkKind::Kill => "Kill",
             MarkKind::Death => "Death",
             MarkKind::Round => "End of the round",
+            MarkKind::Goal => "Goal",
         }
     }
 
     fn from_title(title: &str) -> Option<Self> {
-        [MarkKind::Mark, MarkKind::Kill, MarkKind::Death, MarkKind::Round].into_iter().find(|k| k.title() == title)
+        [MarkKind::Mark, MarkKind::Kill, MarkKind::Death, MarkKind::Round, MarkKind::Goal].into_iter().find(|k| k.title() == title)
     }
 }
 

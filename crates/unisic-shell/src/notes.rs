@@ -14,11 +14,16 @@ pub(crate) struct Notes {
     polish: bool,
 }
 
-/// AppContext::changelogVersion: a dev build runs the next release's code, so it shows
-/// the newest section; the file is newest first.
+/// AppContext::changelogVersion: a dev build runs code no release has yet, so it shows
+/// the first section, "Not in any release yet" while there is one.
 pub fn version() -> &'static str {
     let newest = CHANGELOG.lines().find_map(|l| l.trim().strip_prefix("## ")).map(str::trim);
     newest.filter(|_| cfg!(debug_assertions)).unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
+/// "v0.9.0", or the heading as it is when it names no version.
+fn chip(version: &str) -> String {
+    if version.starts_with(|c: char| c.is_ascii_digit()) { arg(tr("v%1"), &[&version]) } else { version.to_owned() }
 }
 
 /// App.patchNotesUnseen: this version's notes were not opened yet.
@@ -245,7 +250,7 @@ impl Render for Notes {
                     .text_size(px(FONT_S))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(ACCENT))
-                    .child(arg(tr("v%1"), &[&version()])),
+                    .child(chip(version())),
             )
             .child(div().flex_1())
             .child(
@@ -401,6 +406,7 @@ mod tests {
         assert_eq!(changelog(MD, "0.8.0", false), "- old");
         assert_eq!(changelog(MD, "0.8.0", true), "");
         assert_eq!(changelog(MD, "0.7.0", false), "");
+        assert_eq!((chip("0.9.0"), chip("Not in any release yet")), ("v0.9.0".into(), "Not in any release yet".into()));
         // The bundled file has notes in both languages for the version it shows.
         assert!(!changelog(CHANGELOG, version(), false).is_empty() && !changelog(CHANGELOG, version(), true).is_empty());
     }

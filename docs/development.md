@@ -140,7 +140,8 @@ manual run keeps them as artifacts of the run, as test builds stamped with the c
 `v<version>` tag yet is released to GitHub, and so it is from another branch by a manual run with
 `release` on (`gh workflow run release.yml -R unisic/unisic --ref rust -f release=true`), which
 takes only a version with a suffix. It comes out as a pre-release when it has a suffix such as
-`-beta`; `CHANGELOG.md` must have its notes. A stable version also goes to the
+`-beta`; `CHANGELOG.md` must have its notes: rename `## Not in any release yet` to the version,
+there and in the website's `content/changelog.md`. A stable version also goes to the
 Microsoft Store, the AUR, COPR and the openSUSE Build Service; a pre-release does not, and its Packit check fails on purpose.
 
 | Package | Built by |

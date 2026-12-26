@@ -7,7 +7,7 @@
 
 **Improved**
 - **From a test build to the release**: a test build now moves to a beta or a stable release as soon as that is newer than the build, and stays on the Test builds channel. Before, a beta counted as older than every test build of the same version. Works from the first build that has this change.
-- **Screen readers get more**: every button, switch, slider, list and text field has a name, sliders and lists say their value, and a text field gives its text and cursor. A password field never gives its text. Not tried with a screen reader yet, only by reading what the app hands to it on Linux.
+- **Screen readers get more**: the buttons, switches, sliders, lists and text fields have names, sliders and lists say their value, and a text field gives its text and cursor. A password field never gives its text. Not tried with a screen reader yet, only by reading what the app hands to it on Linux.
 
 **Fixed**
 - **A chosen application was recorded twice**: with the system sound and a chosen application both on, the application was in the mix twice, louder or hollow. It is there once now.
@@ -21,7 +21,7 @@
 
 **Ulepszone**
 - **Z wydania testowego na betę i wersję stabilną**: wydanie testowe przechodzi teraz na betę albo wersję stabilną, gdy tylko jest od niego nowsza, i zostaje w kanale wydań testowych. Wcześniej beta uchodziła za starszą od każdego wydania testowego tej samej wersji. Działa od pierwszego wydania z tą zmianą.
-- **Więcej dla czytników ekranu**: każdy przycisk, przełącznik, suwak, lista i pole tekstowe ma nazwę, suwaki i listy podają wartość, a pole tekstowe swój tekst i kursor. Pole hasła nigdy nie podaje tekstu. Jeszcze niesprawdzone z czytnikiem ekranu, tylko przez odczyt tego, co aplikacja mu przekazuje na Linuksie.
+- **Więcej dla czytników ekranu**: przyciski, przełączniki, suwaki, listy i pola tekstowe mają nazwy, suwaki i listy podają wartość, a pole tekstowe swój tekst i kursor. Pole hasła nigdy nie podaje tekstu. Jeszcze niesprawdzone z czytnikiem ekranu, tylko przez odczyt tego, co aplikacja mu przekazuje na Linuksie.
 
 **Naprawione**
 - **Wybrana aplikacja nagrywała się dwa razy**: przy włączonym dźwięku systemu i wybranej aplikacji była ona w miksie podwójnie, głośniejsza albo głucha. Teraz jest raz.

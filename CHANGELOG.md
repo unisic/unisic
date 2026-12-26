@@ -18,6 +18,12 @@ that heading to the version when it is released. Within a section, the `### Engl
 
 **Improved**
 - Test builds move on to a newer beta or stable release
+- More names and values for screen readers
+
+**Fixed**
+- A chosen application recorded twice next to the system sound
+- LT and RT of an Xbox controller in shortcuts on Linux
+- Sound in the trim preview on macOS
 
 ### Polski
 **Nowe**
@@ -26,6 +32,12 @@ that heading to the version when it is released. Within a section, the `### Engl
 
 **Ulepszone**
 - Wydania testowe przechodzą na nowszą betę albo wersję stabilną
+- Więcej nazw i wartości dla czytników ekranu
+
+**Naprawione**
+- Wybrana aplikacja nagrywana podwójnie obok dźwięku systemu
+- LT i RT pada Xbox w skrótach na Linuksie
+- Dźwięk w podglądzie przycinania na macOS
 
 ## 0.9.0-beta
 

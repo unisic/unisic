@@ -101,7 +101,7 @@ Coming from another app? **Settings > General > Import from another app** takes 
 | **Linux, X11** | Works in our tests, not yet tried much on real computers. |
 | **Linux, niri** | Works in our tests with the Noctalia shell, not yet tried on real computers. If buttons that choose a file say the dialog could not be opened, see [File dialogs on niri](docs/development.md#where-it-is-worse). |
 | **Linux, GNOME and other Wayland desktops** | Should work, but recording there has not been confirmed yet. |
-| **macOS** | Early. Tested on one virtual Mac only. The preview in the trim window has no sound yet; the saved video does. |
+| **macOS** | Early. Tested on one virtual Mac only. The sound of the preview in the trim window has not been heard on a Mac yet; the saved video has its sound. |
 
 This is where you can help: try it and tell us what broke. There is a form on the [test builds page](https://unisic.deandark.me/gpui/en.html) (no account needed), or write on [Discord](https://discord.gg/U2Eyw6xQBz) or in [GitHub issues](https://github.com/unisic/unisic/issues). Say which system you use, what you did and what happened.
 

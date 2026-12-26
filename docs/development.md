@@ -216,7 +216,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 | Errors and crashes | crash notice as a toast, log viewer to copy from | a system notification when the log gets an error that cost you something (a capture not saved, a recording or the replay that stopped, a damaged history), at most one in 10 minutes and none during a recording; a click opens the activity log, where "Report to us" copies a report and opens the form to paste it into. Nothing is sent by itself. The crash notice is a system notification too, also on a start hidden in the tray. On macOS a click on it does nothing, so the text says where the log is |
 | Translations | eight languages | the same eight, from the original's `.ts` files compiled into the binary; the system's language or the one picked in Settings, changed at once in every window and the tray menu, sticker names included. The texts only this port has are translated in the same files, in the context `Unisic`; the command line and the logs are English |
 | Themes | nine palettes, system bridge, community themes | the same palettes and `themes/*.json`; the five bundled themes are put in the folder once as files you can edit or delete, an empty folder gets a commented example, a file that does not load is named in Appearance, and on Linux a saved file or a new Plasma color scheme shows at once; a file can set every color key the original reads, the editor's `swatches` included; the Theme list shows them with the built-in ones, and a button on such an entry moves its file to the trash; Create theme (the port's own) builds one from its eight required colors with a live preview on every window and writes it as a new `.json` file, never over an existing one; themes other people made are listed on unisic.app/themes only (Browse themes opens it); its Install is a `unisic://theme/<id>` link, which shows that one theme from the gallery of `unisic/unisic-themes` and asks before writing it to the themes folder, through the running instance; the link is registered by the Windows installer, by the macOS bundle's `Info.plist` and, in a release build on Linux, by the desktop file the app writes on every desktop (outside KDE through `update-desktop-database`); the system theme reads KDE's kdeglobals only. See-through windows (Settings, Appearance): Off, Frosted glass, Liquid Glass (a clear pane with a light rim) or Custom (opacity and blur); cards and controls let the window through at a lower strength so they stay readable, while menus, dialogs and toasts stay solid. It needs a compositor that blurs: Windows, macOS, or on Linux a Wayland one with `ext-background-effect-v1` (COSMIC, where Frosted follows COSMIC's own setting, GNOME, Plasma 6.7) or KWin's blur; elsewhere the row is grayed out. The original has no glass |
-| Accessibility | roles, names, focus rings, full Tab chain | roles and names on kit controls, the dialogs and the toast; Tab and Shift+Tab walk every enabled button, switch, tile, link and field with the original's 2 px accent ring, Enter and Space press, a dialog keeps Tab inside; F11 turns the main window full screen and back (listed in the shortcuts sheet); not audited with a screen reader |
+| Accessibility | roles, names, focus rings, full Tab chain | roles, names, states and values on the controls of every page, the dialogs and the toast: a field says its name, text, cursor and selection (a password only that it is one), a slider its value and takes the reader's own steps; Tab and Shift+Tab walk every enabled button, switch, tile, link and field with the original's 2 px accent ring, Enter and Space press, a dialog keeps Tab inside; F11 turns the main window full screen and back (listed in the shortcuts sheet); checked on Linux by reading the AT-SPI tree of the main pages, not by listening to a screen reader; Narrator and VoiceOver not tried |
 | Packaging | deb, rpm, Arch, AppImage, Flatpak, Nix, Windows installer | a per-user NSIS installer for Windows (`packaging/windows/unisic.nsi`, built with `makensis` on any OS, takes the place of the original's per-user install, and comes with ffmpeg when `packaging/windows/ffmpeg.sh` ran before it); an ad hoc signed `Unisic.app` for Apple silicon as zip and dmg; an AppImage; a Microsoft Store MSIX. All come from one GitHub workflow (Packages and releases above). The AUR, COPR (Fedora) and openSUSE Build Service (Debian, Ubuntu, openSUSE, Arch) packages are written and wait for the first stable release. No Flatpak or Nix package yet |
 | Self-update | yes | written: automatic checks, the stable, beta or test channel, Check now, the AppImage swap, a restart by itself when idle and one question when in use (a notification whose click restarts; on macOS it points to the menu bar icon), a green arrow in the main window's header and on a row of the tray menu, and a green dot on the tray icon, for as long as a version is out or waits for a restart; every other copy, the rpm or deb package under /usr too, downloads the new version into its own data folder, checks it against the release's SHA-256 and starts it from there at the next launch, with no password, terminal or repository (a newer package installed later wins again, and a version that fails to come up three times in a row gives way to the installed one); on macOS the checked zip unpacks beside `Unisic.app` and trades places with it in one `renamex_np(RENAME_SWAP)`. Run against a local feed, against a local copy of GitHub's release list with one release of the port added (AppImage) and, as an AppImage and on Windows, against the test channel; no update to a release of the port on GitHub itself was run. AUR, Flatpak and Microsoft Store copies (one whose binary runs from `WindowsApps`) leave it to their updater; a debug build never updates itself |
 | Card, frame and pill without a layer shell (GNOME, X11) | an X11 helper process | the same: this binary with `--record-border-helper`, override-redirect windows through XWayland; run in a nested KWin, not on GNOME Shell. One helper takes 125 to 160 MB in a debug build |
@@ -423,9 +423,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
 - **Wayland recording is checked on KDE and niri only.** Every other Wayland desktop goes
   through the ScreenCast portal. That path was run on niri in a virtual machine, share
   dialog and its kept answer included, but never on GNOME Shell or a wlroots desktop.
-- **The trim preview has no sound on macOS.** It plays through pw-play or paplay on Linux and
-  WASAPI on Windows; nothing plays it on macOS yet, so the mute button does nothing there. The
-  saved copy has its sound.
+- **The sound of the trim preview on macOS was never heard.** It plays through an audio queue
+  there (pw-play or paplay on Linux, WASAPI on Windows), which is type-checked for macOS but
+  has not run on a Mac. The saved copy has its sound.
 - **Some of the original's settings are gone.** To make Settings shorter the port has
   no separate recording watermark (recordings use the screenshot one), no per-tool icon
   names (the icon style stays), no overlay toolbar icon size, mode indicator style,
@@ -448,8 +448,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   dialog instead.
 - **GPUI is younger than Qt.** Things Qt gives for free had to be worked around or are
   missing: no four-way move cursor (moving a mark shows the open hand), a hand-written
-  tray, no input-method support checked,
-  no accessibility tree comparable to Qt's AT-SPI bridge.
+  tray, no input-method support checked, and names for screen readers that every
+  control has to be given by hand, where Qt's bridge finds many by itself. A screen reader
+  gets a multi-line text as one run, without lines.
 - **Known limits of scrolling capture:** it follows a page up to about the view's
   height 30 times a second (measured on a 380 px view: exact at 9000 px/s, lost at
   12000 px/s), and a bar that pins itself in the very last frame stays in the picture,
@@ -484,9 +485,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   and detection have unit tests, and virtual pads were run on both. Recording
   a chord keeps listening while another window is active, since the Home button often
   raises one. The Xbox Series pad's Share button is seen on Linux only: XInput does not
-  report it. On Linux analog triggers (LT and RT on an
-  Xbox pad read by `xpad`) and older pads without the standard button codes are not
-  seen, and Steam may also act on the Home button.
+  report it. On Linux the analog triggers (LT and RT on an Xbox pad read by `xpad`) work as
+  buttons, checked with unit tests and not yet on a real pad; older pads without the standard
+  button codes are not seen, and Steam may also act on the Home button.
 - **A second codebase to keep in step, for now.** Every change to the C++ app's interface has
   to be copied here by hand. The C++ app will be removed once this port is judged fully ready.
 
@@ -624,10 +625,6 @@ Partly done or not proven:
   On macOS the last merges were only type-checked: the redrawn capture toolbar, the sound
   switches while picking an area, the editor's new selecting and snapping, and the title and
   start folder of the folder dialog were not run there.
-- **A chosen application is in the mix twice.** With the system's sound and a chosen
-  application both recorded, the first track holds that application from both, as in the C++
-  app: it sounds louder, or hollow when the two copies are a few milliseconds apart (measured
-  on Windows: a tone 16 dB quieter). The separate tracks are right.
 
 Plans, in order:
 

@@ -22,6 +22,7 @@ use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCRunningApplication, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamDelegate, SCStreamOutput, SCStreamOutputType, SCWindow,
 };
 use std::{
+    ffi::c_void,
     sync::{Arc, Mutex, mpsc},
     time::Duration,
 };
@@ -350,4 +351,165 @@ fn area(rect: [i32; 4], crop: bool) -> Result<(String, [i32; 4], [i32; 4], f64),
     let rects: Vec<[i32; 4]> = layout.iter().map(|(_, r, _)| *r).collect();
     let (at, part) = unisic_capture::window_crop(rect, &rects).ok_or("the area is on no screen")?;
     Ok((layout[at].0.clone(), rects[at], if crop { part } else { rect }, f64::from(layout[at].2)))
+}
+
+/// The trim preview's sound: interleaved f32 stereo written into an audio queue.
+pub struct Speaker {
+    queue: AudioQueueRef,
+    /// Buffers the queue has played, handed back by its callback.
+    free: mpsc::Receiver<AudioQueueBufferRef>,
+    /// The one being filled: only full ones are queued, as few are all the latency there is.
+    filling: Option<AudioQueueBufferRef>,
+    /// What the callback writes to: it outlives the queue, disposed of in `drop`.
+    _played: Box<mpsc::SyncSender<AudioQueueBufferRef>>,
+}
+
+type AudioQueueRef = *mut c_void;
+type AudioQueueBufferRef = *mut AudioQueueBuffer;
+
+/// The head of AudioToolbox's struct; what follows is only for packets of varying size.
+#[repr(C)]
+struct AudioQueueBuffer {
+    capacity: u32,
+    data: *mut c_void,
+    size: u32,
+}
+
+#[repr(C)]
+struct AudioStreamBasicDescription {
+    sample_rate: f64,
+    format_id: u32,
+    format_flags: u32,
+    bytes_per_packet: u32,
+    frames_per_packet: u32,
+    bytes_per_frame: u32,
+    channels_per_frame: u32,
+    bits_per_channel: u32,
+    reserved: u32,
+}
+
+#[link(name = "AudioToolbox", kind = "framework")]
+unsafe extern "C" {
+    fn AudioQueueNewOutput(
+        format: *const AudioStreamBasicDescription,
+        callback: unsafe extern "C" fn(*mut c_void, AudioQueueRef, AudioQueueBufferRef),
+        user: *mut c_void,
+        run_loop: *const c_void,
+        mode: *const c_void,
+        flags: u32,
+        queue: *mut AudioQueueRef,
+    ) -> i32;
+    fn AudioQueueAllocateBuffer(queue: AudioQueueRef, bytes: u32, buffer: *mut AudioQueueBufferRef) -> i32;
+    fn AudioQueueEnqueueBuffer(queue: AudioQueueRef, buffer: AudioQueueBufferRef, packets: u32, descriptions: *const c_void) -> i32;
+    fn AudioQueueStart(queue: AudioQueueRef, at: *const c_void) -> i32;
+    fn AudioQueueDispose(queue: AudioQueueRef, now: u8) -> i32;
+}
+
+/// On the queue's own thread: there is room for every buffer, so it never waits.
+unsafe extern "C" fn played(user: *mut c_void, _: AudioQueueRef, buffer: AudioQueueBufferRef) {
+    // SAFETY: `user` is the boxed sender, freed only once the queue is disposed of.
+    let _ = unsafe { &*user.cast::<mpsc::SyncSender<AudioQueueBufferRef>>() }.try_send(buffer);
+}
+
+impl Speaker {
+    const BUFFERS: usize = 5;
+
+    /// `latency` seconds of silence are queued first, so what is written is heard that
+    /// long after, from the first sample on.
+    pub fn open(rate: usize, latency: f64) -> Option<Self> {
+        const FRAME: u32 = 8;
+        let format = AudioStreamBasicDescription {
+            sample_rate: rate as f64,
+            format_id: u32::from_be_bytes(*b"lpcm"),
+            // kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked
+            format_flags: 1 | 8,
+            bytes_per_packet: FRAME,
+            frames_per_packet: 1,
+            bytes_per_frame: FRAME,
+            channels_per_frame: 2,
+            bits_per_channel: 32,
+            reserved: 0,
+        };
+        let (tx, free) = mpsc::sync_channel(Self::BUFFERS);
+        let tx = Box::new(tx);
+        let mut queue = std::ptr::null_mut();
+        // SAFETY: plain pointers to values that live through the call; without a run loop
+        // the callback runs on the queue's own thread.
+        let made = unsafe { AudioQueueNewOutput(&format, played, (&raw const *tx).cast_mut().cast(), std::ptr::null(), std::ptr::null(), 0, &mut queue) };
+        if made != 0 {
+            return None;
+        }
+        let speaker = Self { queue, free, filling: None, _played: tx };
+        let bytes = (rate as f64 * latency / Self::BUFFERS as f64) as u32 * FRAME;
+        for _ in 0..Self::BUFFERS {
+            let mut buffer = std::ptr::null_mut();
+            // SAFETY: the queue is alive and owns the buffer, `bytes` long.
+            unsafe {
+                if AudioQueueAllocateBuffer(queue, bytes, &mut buffer) != 0 {
+                    return None;
+                }
+                (*buffer).data.write_bytes(0, bytes as usize);
+                (*buffer).size = bytes;
+                if AudioQueueEnqueueBuffer(queue, buffer, 0, std::ptr::null()) != 0 {
+                    return None;
+                }
+            }
+        }
+        // SAFETY: a null time starts it now.
+        (unsafe { AudioQueueStart(queue, std::ptr::null()) } == 0).then_some(speaker)
+    }
+
+    /// Waits for room; false once the queue takes no more sound.
+    pub fn write(&mut self, mut pcm: &[u8]) -> bool {
+        while !pcm.is_empty() {
+            let buffer = match self.filling.take() {
+                Some(buffer) => buffer,
+                None => {
+                    let Ok(buffer) = self.free.recv_timeout(Duration::from_secs(1)) else { return false };
+                    // SAFETY: a buffer handed back is ours until it is queued again.
+                    unsafe { (*buffer).size = 0 };
+                    buffer
+                }
+            };
+            // SAFETY: as above, and `part` fits what is left of it.
+            unsafe {
+                let (filled, room) = ((*buffer).size, (*buffer).capacity - (*buffer).size);
+                let (part, rest) = pcm.split_at(pcm.len().min(room as usize));
+                (*buffer).data.cast::<u8>().add(filled as usize).copy_from_nonoverlapping(part.as_ptr(), part.len());
+                (*buffer).size += part.len() as u32;
+                pcm = rest;
+                if (*buffer).size < (*buffer).capacity {
+                    self.filling = Some(buffer);
+                } else if AudioQueueEnqueueBuffer(self.queue, buffer, 0, std::ptr::null()) != 0 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+impl Drop for Speaker {
+    fn drop(&mut self) {
+        // SAFETY: stops at once and frees the buffers; the callback does not run after it.
+        unsafe { AudioQueueDispose(self.queue, 1) };
+    }
+}
+
+#[cfg(test)]
+mod speaker_tests {
+    use super::*;
+
+    // Needs a sound device: `cargo test -p unisic-record --lib speaker -- --ignored`.
+    #[test]
+    #[ignore = "plays on the default output"]
+    fn the_speaker_takes_sound_at_the_pace_it_plays() {
+        let mut speaker = Speaker::open(48_000, 0.1).expect("a speaker");
+        let start = std::time::Instant::now();
+        // Half a second of a quiet tone, in the preview's chunks.
+        let tone: Vec<u8> = (0..24_000).flat_map(|i| [(i as f32 * 0.0576).sin() * 0.05; 2]).flat_map(f32::to_le_bytes).collect();
+        assert!(tone.chunks(1024 * 8).all(|part| speaker.write(part)));
+        let took = start.elapsed().as_secs_f64();
+        assert!((0.3..0.8).contains(&took), "half a second of sound took {took} s");
+    }
 }

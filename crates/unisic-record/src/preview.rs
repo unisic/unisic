@@ -1,6 +1,6 @@
 //! The trim window's picture and sound: frames of a recording decoded by an ffmpeg child,
 //! one at a seek or a paced run of the timeline's clips while playing, and while playing its
-//! tracks at their gains, mixed here and played by pw-play (or paplay), by WASAPI on Windows.
+//! tracks at their gains, mixed here and played by pw-play (or paplay), by WASAPI on Windows, by an audio queue on macOS.
 
 use crate::trim::{self, Clip, Fades, Look, Region};
 use crate::ffmpeg;
@@ -65,7 +65,7 @@ const RATE: usize = 48_000;
 /// Output frames mixed at a time; a gain change ramps over one of them.
 const CHUNK: usize = 1024;
 /// How far behind the written sound the speaker is (pw-play's default latency, the
-/// WASAPI buffer on Windows).
+/// WASAPI buffer on Windows, the queued buffers on macOS).
 const SINK_LATENCY: f64 = 0.1;
 
 /// VideoPreview's _voicedTracks: with a known mix, or once a track is edited, every track
@@ -186,15 +186,15 @@ fn mix(input: &[f32], from: &[f32], to: &[f32]) -> Vec<f32> {
     out
 }
 
-/// Where the mixed sound goes: pw-play, else PulseAudio's paplay; WASAPI on Windows.
-#[cfg(not(windows))]
+/// Where the mixed sound goes: pw-play, else PulseAudio's paplay; WASAPI on Windows, an audio queue on macOS.
+#[cfg(not(any(windows, target_os = "macos")))]
 struct Speaker {
     /// Killed when dropped, so what it still buffers is not heard.
     _child: ffmpeg::Child,
     stdin: std::process::ChildStdin,
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl Speaker {
     fn open(log: &Path) -> Option<Self> {
         let rate = RATE.to_string();
@@ -207,6 +207,20 @@ impl Speaker {
 
     fn write(&mut self, pcm: &[u8]) -> bool {
         std::io::Write::write_all(&mut self.stdin, pcm).is_ok()
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct Speaker(crate::mac::Speaker);
+
+#[cfg(target_os = "macos")]
+impl Speaker {
+    fn open(_: &Path) -> Option<Self> {
+        crate::mac::Speaker::open(RATE, SINK_LATENCY).map(Self)
+    }
+
+    fn write(&mut self, pcm: &[u8]) -> bool {
+        self.0.write(pcm)
     }
 }
 

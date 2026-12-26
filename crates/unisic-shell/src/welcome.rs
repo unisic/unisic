@@ -347,8 +347,8 @@ fn setting(id: &'static str, icon: &'static str, label: &'static str, detail: im
 
 /// A picker under its name, sharing a line with its neighbors. The name sits at the top and
 /// the picker at the bottom, so the pickers line up when one name takes two lines.
-fn field(label: &'static str, control: impl IntoElement) -> Div {
-    div().flex_1().min_w_0().flex().flex_col().justify_between().gap(px(8.)).child(field_label(label)).child(control)
+fn field(label: &'static str, control: impl StatefulInteractiveElement + IntoElement) -> Div {
+    div().flex_1().min_w_0().flex().flex_col().justify_between().gap(px(8.)).child(field_label(label)).child(control.aria_label(label))
 }
 
 fn picker(id: &'static str, label: &'static str, options: &'static [&'static str], at: usize, set: fn(&mut Prefs) -> &mut usize) -> Div {

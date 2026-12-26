@@ -1716,7 +1716,7 @@ impl SettingsPage {
                         d.child(div().flex_1().text_size(px(FONT_M)).text_color(rgb(TEXT_PRIMARY)).child(t(r.label)))
                     })
                     // Without a label the control has the row, as the template field's width: parent.width.
-                    .children(self.control(key, *c, r.bind, true, window, cx).map(|c| {
+                    .children(self.control(key, *c, r.bind, true, t(r.label), window, cx).map(|c| {
                         mark(div().when(r.label.is_empty(), |d| d.flex_1()).child(c), r.bind.setting().unwrap_or(r.label).to_owned())
                     }))
                     .into_any_element();
@@ -1743,7 +1743,7 @@ impl SettingsPage {
                     .items_center()
                     .gap(px(SPACING_S))
                     .child(div().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(t(r.label)))
-                    .child(self.combo(key, options, at, r.bind, cx).w(px(w)))
+                    .child(self.combo(key, options, at, r.bind, cx).w(px(w)).aria_label(t(r.label)))
                     .into_any_element();
             }
             _ => {}
@@ -1849,7 +1849,7 @@ impl SettingsPage {
                 .when(!on, |d| d.opacity(0.5))
                 .child(icon(r.icon, 18.))
         });
-        let ctl = self.control(key, r.ctl, r.bind, live, window, cx).map(|c| {
+        let ctl = self.control(key, r.ctl, r.bind, live, t(r.label), window, cx).map(|c| {
             let d = mark(div().flex_none().child(c), r.bind.setting().unwrap_or(r.label).to_owned());
             if !on {
                 disabled(d, 0.5)
@@ -2103,7 +2103,7 @@ impl SettingsPage {
                 format!("maker.color.{i}"),
             )
         }));
-        let name = text_field("maker-name", m.name.clone(), t("My theme"), "").w(px(260.)).h(px(34.)).on_change({
+        let name = text_field("maker-name", m.name.clone(), t("My theme"), "").aria_label(t("Name")).w(px(260.)).h(px(34.)).on_change({
             let page = cx.entity().downgrade();
             move |text, _, cx| {
                 page.update(cx, |this, _| {
@@ -2273,6 +2273,8 @@ impl SettingsPage {
                 div().child(
                     div()
                         .id(("picker-swatch", i))
+                        .role(gpui::Role::Button)
+                        .aria_label(format!("#{c:06X}"))
                         .size(px(22.))
                         .rounded(px(RADIUS_S))
                         .bg(rgb(c))
@@ -2457,6 +2459,10 @@ impl SettingsPage {
                     .child(
                         div()
                             .id(("tray", id))
+                            .role(gpui::Role::CheckBox)
+                            .aria_label(trc("AppContext", label))
+                            .aria_toggled(if shown { gpui::Toggled::True } else { gpui::Toggled::False })
+                            .aria_disabled(locked)
                             .h(px(34.))
                             .px(px(SPACING_M))
                             .flex()
@@ -2487,6 +2493,7 @@ impl SettingsPage {
                                     }
                                     unisic_shell::set_options(options, cx);
                                 })
+                                .tab_stop(1., RADIUS_S - 1.)
                             }),
                     )
             }))
@@ -2759,6 +2766,8 @@ impl SettingsPage {
                 div().child(
                     div()
                         .id(("var-chip", i))
+                        .role(gpui::Role::Button)
+                        .aria_label(trc("FilenameTemplate", label))
                         .h(px(28.))
                         .px(px(12.))
                         .flex()
@@ -2823,7 +2832,9 @@ impl SettingsPage {
             })
     }
 
-    fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    // `name` is the row's label: what a screen reader calls a control without words of its own.
+    #[allow(clippy::too_many_arguments)]
+    fn control(&self, key: usize, ctl: Ctl, bind: Bind, live: bool, name: &'static str, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let s = settings::get(cx);
         Some(match ctl {
             Ctl::None | Ctl::Watermark | Ctl::AppAudio | Ctl::Tools | Ctl::Pad => return None,
@@ -2842,7 +2853,7 @@ impl SettingsPage {
                 });
                 // Nie na tym systemie: przelacznik zostaje, wylaczony.
                 let can = options.is_some() && (matches!(opt, ShellOpt::CloseToTray) || autostart::SUPPORTED);
-                let sw = switch(("switch", key), checked).when(live && can, |d| {
+                let sw = switch(("switch", key), checked).aria_label(name).aria_disabled(!(live && can)).when(live && can, |d| {
                     d.on_click(move |_, _, cx| {
                         let mut options = cx.global::<Shell>().options.clone();
                         match opt {
@@ -2861,6 +2872,8 @@ impl SettingsPage {
                     _ => default != self.flipped.contains(&key),
                 };
                 switch(("switch", key), checked)
+                    .aria_label(name)
+                    .aria_disabled(!live)
                     .when(live, |d| {
                         d.on_click(cx.listener(move |this, _, _, cx| {
                             match bind {
@@ -2877,7 +2890,7 @@ impl SettingsPage {
                     })
                     .into_any_element()
             }
-            Ctl::Combo(options, at, w) => self.combo(key, options, at, bind, cx).inert(!live).w(px(w)).into_any_element(),
+            Ctl::Combo(options, at, w) => self.combo(key, options, at, bind, cx).inert(!live).w(px(w)).aria_label(name).into_any_element(),
             Ctl::Cap(what) => {
                 let has = dev::capable(what);
                 div().text_size(px(FONT_L)).text_color(if has { rgb(ACCENT) } else { TEXT_TERTIARY.rgba() }).child(if has { "✓" } else { "-" }).into_any_element()
@@ -3019,10 +3032,12 @@ impl SettingsPage {
                 .children(names.iter().enumerate().map(|(i, n)| disabled(icon_button(("icon-button", key * 10 + i), n, 15., false).size(px(34.)), 0.4)))
                 .into_any_element(),
             Ctl::Slider(ratio, w) => {
-                let Bind::Level(n) = bind else { return Some(slider(("slider", key), ratio).w(px(w)).into_any_element()) };
+                let Bind::Level(n) = bind else { return Some(slider(("slider", key), ratio).w(px(w)).named(name, (0., 100.), 1.).inert(!live).into_any_element()) };
                 let (lo, hi) = range(n);
                 slider(("slider", key), (int(s, n) - lo) as f32 / (hi - lo) as f32)
                     .w(px(w))
+                    .named(name, (lo as f32, hi as f32), 1.)
+                    .inert(!live)
                     .on_change(move |r, _, cx| set(cx, n, lo + (r * (hi - lo) as f32).round() as i32))
                     .into_any_element()
             }
@@ -3034,6 +3049,7 @@ impl SettingsPage {
                 .child(
                     self.field(("path", key), shown, path_placeholder(bind, placeholder, s), bind, cx)
                         .masked(bind.setting() == Some("steamGridDbKey"))
+                        .aria_label(name)
                         .w_full()
                         .flex_1(),
                 )
@@ -3055,31 +3071,31 @@ impl SettingsPage {
                 }))
                 .into_any_element(),
             Ctl::Field(shown, placeholder, w) => {
-                let field = self.field(("field", key), shown, t(placeholder), bind, cx).inert(!live).map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() });
+                let field = self.field(("field", key), shown, t(placeholder), bind, cx).inert(!live).when(!name.is_empty(), |d| d.aria_label(name)).map(|d| if w > 0. { d.w(px(w)) } else { d.w_full() });
                 if !matches!(bind, Bind::Text("filenameTemplate")) {
                     return Some(field.into_any_element());
                 }
                 div().relative().w_full().child(field).children(self.var_bar(window, cx)).into_any_element()
             }
-            Ctl::Keys(_) if bind.setting().is_some() => return self.control(key, Ctl::Combo(REPLAY_LENGTHS, 0, 130.), bind, live, window, cx),
+            Ctl::Keys(_) if bind.setting().is_some() => return self.control(key, Ctl::Combo(REPLAY_LENGTHS, 0, 130.), bind, live, name, window, cx),
             // The setting belongs to the first of the two; a sound row's buttons act on it.
             Ctl::Pair(a, b) => div()
                 .flex()
                 .items_center()
                 .gap(px(SPACING_S))
-                .children(self.control(key, *a, bind, live, window, cx))
-                .children(self.control(key + PAIR_SECOND, *b, if matches!(bind, Bind::Sound(_)) { bind } else { Bind::None }, live, window, cx))
+                .children(self.control(key, *a, bind, live, name, window, cx))
+                .children(self.control(key + PAIR_SECOND, *b, if matches!(bind, Bind::Sound(_)) { bind } else { Bind::None }, live, name, window, cx))
                 .into_any_element(),
             Ctl::Task(dest) => {
                 // taskPresetCard.usesUpload.
                 let task = bind.setting().map(|n| text(s, n)).unwrap_or_default();
                 let uploads = task == "default" || task == "all" || task.contains("upload");
-                let to = mark(div().child(self.combo(key + PAIR_SECOND, TASK_DEST, 0, Bind::Dest(dest), cx).inert(!(uploads && live)).w(px(150.))), dest.to_owned());
+                let to = mark(div().child(self.combo(key + PAIR_SECOND, TASK_DEST, 0, Bind::Dest(dest), cx).inert(!(uploads && live)).w(px(150.)).aria_label(name)), dest.to_owned());
                 div()
                     .flex()
                     .items_center()
                     .gap(px(SPACING_S))
-                    .child(self.combo(key, TASK, 0, bind, cx).inert(!live).w(px(150.)))
+                    .child(self.combo(key, TASK, 0, bind, cx).inert(!live).w(px(150.)).aria_label(name))
                     .child(if uploads && live { to } else { disabled(to, 0.5) })
                     .into_any_element()
             }

@@ -1496,6 +1496,7 @@ impl Trim {
             let _ = me.update(cx, |this, _| this.name = text.to_string());
         });
         let aspect = combo_box("aspect", &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1", "Custom"], self.edit.aspect)
+            .aria_label(tr("Aspect"))
             .label(|_, l| tr(l))
             .w(px(COMBO_W))
             .on_select(cx.listener(|this, &ix: &usize, _, cx| {
@@ -1506,33 +1507,31 @@ impl Trim {
                 }
                 cx.notify();
             }));
-        let sizes = combo_box("size", &["As recorded", "1080p", "720p", "480p"], self.edit.short_side).label(|_, l| tr(l)).w(px(COMBO_W)).on_select(cx.listener(|this, &ix: &usize, _, cx| {
+        let sizes = combo_box("size", &["As recorded", "1080p", "720p", "480p"], self.edit.short_side).aria_label(trc("TrimWindow", "Size")).label(|_, l| tr(l)).w(px(COMBO_W)).on_select(cx.listener(|this, &ix: &usize, _, cx| {
             this.edit.short_side = ix;
             cx.notify();
         }));
         // The kit's slider reports its share on a press and on every step of a drag.
-        // The box around it carries the name, as the capture preview's opacity slider. The
-        // slider insets its track by half a thumb: the margins put the track's ends, `w` apart,
-        // in line with the rows around it.
-        let slide = |id: (&'static str, usize), name: String, ratio: f64, w: f32, set: fn(&mut Self, usize, f64), cx: &mut Context<Self>| {
+        // The slider insets its track by half a thumb: the margins put the track's ends, `w`
+        // apart, in line with the rows around it. `range` and `step` are its unit's.
+        let slide = |id: (&'static str, usize), name: String, (range, step): ((f32, f32), f32), ratio: f64, w: f32, set: fn(&mut Self, usize, f64), cx: &mut Context<Self>| {
             let (this, i) = (cx.weak_entity(), id.1);
-            let slider = kit::slider(id, ratio as f32).w(px(w + 22.)).on_change(move |ratio, _, cx| {
+            kit::slider(id, ratio as f32).w(px(w + 22.)).mx(px(-11.)).named(name, range, step).on_change(move |ratio, _, cx| {
                 let _ = this.update(cx, |this, cx| {
                     set(this, i, f64::from(ratio));
                     cx.notify();
                 });
-            });
-            div().id((id.0, i + 1000)).mx(px(-11.)).role(gpui::Role::Slider).aria_label(name).aria_numeric_value(ratio).child(slider)
+            })
         };
         let has_size = self.probe.width > 0;
         let across = self.crop().is_some_and(|[_, _, cw, _]| cw < self.size().0);
         let frame = if across { tr("Frame position, left to right") } else { tr("Frame position, top to bottom") };
-        let position = slide(("crop-pos", 0), frame.into(), self.edit.crop_pos, COMBO_W, |this, _, ratio| this.edit.crop_pos = (ratio * 100.).round() / 100., cx);
+        let position = slide(("crop-pos", 0), frame.into(), ((0., 100.), 1.), self.edit.crop_pos, COMBO_W, |this, _, ratio| this.edit.crop_pos = (ratio * 100.).round() / 100., cx);
         // A crop drawn by hand is moved in the picture: it has two axes, not one.
         let custom = self.edit.custom.filter(|_| self.edit.aspect == CUSTOM);
         let position = match custom {
             Some([x, y, ..]) => kit::inspector_row(trc("TrimWindow", "Position"), "", kit::txt(12.).font_family(FONT_MONO).child(format!("{x}, {y}"))),
-            None => kit::inspector_row(trc("TrimWindow", "Position"), "", position),
+            None => kit::inspector_row(trc("TrimWindow", "Position"), "", position.inert(self.crop().is_none())),
         };
         let cropped = custom.or(self.crop()).map_or(String::new(), |[_, _, w, h]| format!("{} × {}", w & !1, h & !1));
         let turns = div()
@@ -1543,7 +1542,7 @@ impl Trim {
             .child(self.tool("object-flip-horizontal", 16., (30., 30.), tr("Flip horizontally"), has_size, false, cx, |t, _, _| t.edit.flip(false, t.size())))
             .child(self.tool("object-flip-vertical", 16., (30., 30.), tr("Flip vertically"), has_size, false, cx, |t, _, _| t.edit.flip(true, t.size())));
         // A slider under its name and value.
-        let labeled = |name: &'static str, slider: gpui::Stateful<gpui::Div>, value: String| {
+        let labeled = |name: &'static str, slider: kit::Slider, value: String| {
             let value = kit::txt(12.).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(value);
             div().w_full().flex().flex_col().child(kit::inspector_row(name, "", value)).child(slider).into_any_element()
         };
@@ -1555,6 +1554,7 @@ impl Trim {
                 let slider = slide(
                     ("look", i),
                     name.into(),
+                    ((-100., 100.), 5.),
                     f64::from(value + 100) / 200.,
                     ROW_W,
                     |this, i, ratio| {
@@ -1586,6 +1586,7 @@ impl Trim {
                 let slider = slide(
                     ("fade", i),
                     name.into(),
+                    ((0., FADE_MAX as f32), 0.1),
                     value / FADE_MAX,
                     ROW_W,
                     |this, i, ratio| {
@@ -1618,13 +1619,14 @@ impl Trim {
         let can_copy = !self.gif && plain;
         let switch = if can_copy {
             kit::mini_switch("lossless", on)
+                .aria_label(tr("Fast lossless cut"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set_lossless(!on, cx);
                     cx.notify();
                 }))
                 .into_any_element()
         } else {
-            kit::mini_switch_inert("lossless", on).into_any_element()
+            kit::mini_switch_inert("lossless", on).aria_label(tr("Fast lossless cut")).into_any_element()
         };
         let lossless = kit::inspector_row_full(tr("Fast lossless cut"), lossless_sub, switch);
         let tracks = self.tracks();
@@ -1650,6 +1652,7 @@ impl Trim {
                 let slider = slide(
                     ("gain", i),
                     arg(tr("Volume of %1"), &[&track.label]),
+                    ((0., 200.), 5.),
                     gain / 2.,
                     GAIN_W,
                     |this, i, ratio| {
@@ -1663,12 +1666,13 @@ impl Trim {
                 let value = kit::txt(12.).w(px(40.)).flex().justify_end().font_family(FONT_MONO).text_color(TEXT_SECONDARY);
                 let value = value.child(if kept { format!("{}%", (gain * 100.).round()) } else { trc("TrimWindow", "off").to_string() });
                 let row = div().w_full().flex().items_center().gap(px(8.));
-                let row = if kept { row.child(slider).child(value) } else { row.child(kit::disabled(div().child(slider), 0.5)).child(value) };
+                let row = if kept { row.child(slider).child(value) } else { row.child(kit::disabled(div().child(slider.inert(true)), 0.5)).child(value) };
                 let part = self.selected.filter(|s| s.0 == i).and_then(|(_, index)| self.edit.regions.get(i)?.get(index).copied());
                 let part = part.map(|r| {
                     let level = slide(
                         ("part", i),
                         arg(tr("Level of this part of %1"), &[&track.label]),
+                    ((0., 200.), 5.),
                         r.level / 2.,
                         GAIN_W - 34.,
                         |this, _, ratio| {

@@ -549,7 +549,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
     let fader = |id: &'static str, name: &'static str, value: u8, lead: Vec<Item>, action: fn(f32) -> Action| {
         let (percent, act, mut items) = (percent(value), act.clone(), lead);
         let w = bar.max_width.max(FLOOR) - items.iter().map(|item| item.1 + 8.).sum::<f32>();
-        let slider = slider(id, percent / 100.).w(px(w)).on_change(move |ratio, window, cx| act(action((ratio * 100.).round()), window, cx));
+        let slider = slider(id, percent / 100.).w(px(w)).named(name, (0., 100.), 1.).on_change(move |ratio, window, cx| act(action((ratio * 100.).round()), window, cx));
         items.push((slider.into_any_element(), w, 30.));
         Built { items, title: Some((name, Some(arg(tr("%1%"), &[&percent])), None)) }
     };
@@ -682,7 +682,7 @@ fn build(cell: Cell, state: &Drawing, props: &[Prop], bar: &Bar, act: &Act) -> B
             let top = state.width.max(24.);
             let w = bar.max_width.max(FLOOR);
             let act = act.clone();
-            let slider = slider("stroke-width", (state.width - 1.) / (top - 1.)).w(px(w)).on_change(move |ratio, window, cx| act(Action::Width((1. + ratio * (top - 1.)).round()), window, cx));
+            let slider = slider("stroke-width", (state.width - 1.) / (top - 1.)).w(px(w)).named(tr("Width"), (1., top), 1.).on_change(move |ratio, window, cx| act(Action::Width((1. + ratio * (top - 1.)).round()), window, cx));
             Built { items: vec![(slider.into_any_element(), w, 30.)], title: Some((tr("Width"), Some(arg(tr("%1 px"), &[&state.width])), None)) }
         }
         Cell::ArrowSegments | Cell::PillStroke => {

@@ -7,13 +7,14 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    Action, App, BorderStyle, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, DispatchPhase, Div, Element,
+    Action, App, BorderStyle, Role, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, DispatchPhase, Div, Element,
     ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle, GlobalElementId, Hsla, InspectorElementId,
     InteractiveElement, Interactivity, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, RenderOnce, ShapedLine, SharedString, Stateful, StatefulInteractiveElement, Style,
     StyleRefinement, Styled, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point,
     prelude::*, px, quad, relative, size,
 };
+use gpui::accesskit::{Node, TextPosition, TextSelection};
 use std::{ops::Range, rc::Rc, time::Instant};
 use unicode_segmentation::UnicodeSegmentation;
 use unisic_i18n::tr;
@@ -739,11 +740,13 @@ pub fn text_field(
     icon_name: &'static str,
 ) -> TextField {
     let id = id.into();
+    let placeholder = placeholder.into();
     TextField {
-        base: div().id(id.clone()).w(px(260.)).h(px(40.)),
+        // Read by the text it shows while empty, unless the caller names it.
+        base: div().id(id.clone()).w(px(260.)).h(px(40.)).when(!placeholder.is_empty(), |d| d.aria_label(placeholder.clone())),
         id,
         value: value.into(),
-        placeholder: placeholder.into(),
+        placeholder,
         icon: icon_name,
         pills: None,
         input: None,
@@ -842,6 +845,25 @@ impl InteractiveElement for TextField {
 
 impl StatefulInteractiveElement for TextField {}
 
+/// `text` as the run of characters a screen reader walks, and the character at a byte of it.
+fn text_run(text: &str) -> (Node, impl Fn(usize) -> usize + use<>) {
+    // The lengths are bytes: a longer cluster (a letter under a heap of marks) is read by chars.
+    let starts: Vec<usize> = if text.graphemes(true).all(|g| g.len() <= 255) {
+        text.grapheme_indices(true).map(|(at, _)| at).collect()
+    } else {
+        text.char_indices().map(|(at, _)| at).collect()
+    };
+    let lengths: Vec<u8> = starts.iter().zip(starts.iter().skip(1).chain([&text.len()])).map(|(a, b)| (b - a) as u8).collect();
+    let blank = |k: usize| text[starts[k]..].starts_with(char::is_whitespace);
+    // AccessKit counts these in a byte too, so the words past character 255 have no start.
+    let words: Vec<u8> = (0..starts.len().min(256)).filter(|&k| k > 0 && blank(k - 1) && !blank(k)).map(|k| k as u8).collect();
+    let mut run = Node::new(Role::TextRun);
+    run.set_value(text);
+    run.set_character_lengths(lengths);
+    run.set_word_starts(words);
+    (run, move |byte| starts.partition_point(|&at| at < byte))
+}
+
 fn act<A: Action>(
     input: &Entity<TextInput>,
     window: &Window,
@@ -911,6 +933,13 @@ impl RenderOnce for TextField {
             (i.edit.text.is_empty(), border, lit && i.caret_on)
         });
 
+        // What a screen reader reads: the line as drawn, so bullets for a password, with the
+        // caret and the selection. Made only while one listens.
+        let spoken = window.is_a11y_active().then(|| {
+            let i = input.read(cx);
+            let (from, to) = (i.shown_ix(i.edit.sel.start), i.shown_ix(i.edit.sel.end));
+            (i.shown(), if i.edit.reversed { (to, from) } else { (from, to) })
+        });
         let line = Line {
             input: input.clone(),
             caret,
@@ -930,6 +959,24 @@ impl RenderOnce for TextField {
         });
         let content = div().flex_1().min_w_0().relative().text_color(rgb(TEXT_PRIMARY)).children(placeholder).child(line);
         let base = base
+            .role(match (masked, header) {
+                (true, _) => Role::PasswordInput,
+                (_, true) => Role::SearchInput,
+                _ => Role::TextInput,
+            })
+            .aria_disabled(inert)
+            .when_some(spoken, |d, (text, (anchor, caret))| {
+                d.a11y_synthetic_children(move |tree| {
+                    let id = tree.synthetic_node_id("line");
+                    let (run, at) = text_run(&text);
+                    let position = |ix| TextPosition { node: id, character_index: at(ix) };
+                    tree.parent_node().set_text_selection(TextSelection { anchor: position(anchor), focus: position(caret) });
+                    if read_only {
+                        tree.parent_node().set_read_only();
+                    }
+                    tree.push_child(id, run);
+                })
+            })
             .key_context(CONTEXT)
             .track_focus(&focus.clone().tab_stop(!inert))
             .cursor(CursorStyle::IBeam)
@@ -1017,6 +1064,19 @@ mod tests {
 
     fn at(text: &str, caret: usize) -> Edit {
         Edit { text: text.into(), sel: caret..caret, reversed: false }
+    }
+
+    #[test]
+    fn a_text_run_counts_characters_and_words() {
+        // The last "e" carries a mark of its own: two chars, one character to walk over.
+        let text = "za\u{17c} dome\u{301}";
+        let (run, at) = text_run(text);
+        assert_eq!(run.character_lengths(), [1, 1, 2, 1, 1, 1, 1, 3]);
+        assert_eq!(run.word_starts(), [4]);
+        assert_eq!((at(0), at(4), at(text.len())), (0, 3, 8));
+        let marks = format!("e{}", "\u{301}".repeat(200));
+        assert_eq!(text_run(&marks).0.character_lengths().iter().map(|&l| l as usize).sum::<usize>(), marks.len());
+        assert_eq!(text_run("").1(0), 0);
     }
 
     #[test]

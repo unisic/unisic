@@ -11,11 +11,11 @@ pub use crate::{
 pub use crate::anim::AnimateExt;
 use crate::theme::*;
 use gpui::{
-    App, BoxShadow, Context, DispatchPhase, Div, ElementId, FocusHandle, FontWeight, HitboxBehavior, Img, MouseButton,
+    AccessibleAction, App, BoxShadow, Context, DispatchPhase, Div, ElementId, FocusHandle, FontWeight, HitboxBehavior, Img, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, RenderImage, Rgba, Role, SharedString, Stateful, Svg, TextRun,
     Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, svg,
 };
-use gpui::{AnyImageCache, Entity, ImageCache, ImageCacheError, ImageCacheItem, ImageCacheProvider, Resource};
+use gpui::{accesskit::ActionData, AnyImageCache, Entity, ImageCache, ImageCacheError, ImageCacheItem, ImageCacheProvider, Resource};
 use std::collections::HashMap;
 use std::{path::Path, rc::Rc, sync::Arc};
 use unisic_i18n::tr;
@@ -327,6 +327,7 @@ pub fn button(
     div()
         .id(id.clone())
         .role(Role::Button)
+        .when(!label.is_empty(), |d| d.aria_label(label.clone()))
         .h(px(if compact { 34. } else { 42. }))
         // An even line box: an odd one (13 px at phi is 21) puts the label's top on a half
         // pixel, which layout rounds down, a pixel below center. It fits inside the border of
@@ -725,7 +726,26 @@ pub fn slider(id: impl Into<ElementId>, ratio: f32) -> Slider {
         base: div().id(id).relative().w(px(220.)).h(px(30.)).flex_none().cursor_pointer(),
         ratio: ratio.clamp(0., 1.),
         on_change: None,
+        range: (0., 100.),
+        step: 1.,
+        inert: false,
+        focus: None,
     }
+}
+
+/// USlider's keys, in the slider's own unit: a step, ten for Page Up and Down, the ends
+/// for Home and End.
+fn slider_key(value: f32, key: &str, (lo, hi): (f32, f32), step: f32) -> Option<f32> {
+    let to = match key {
+        "left" | "down" => value - step,
+        "right" | "up" => value + step,
+        "pageup" => value + 10. * step,
+        "pagedown" => value - 10. * step,
+        "home" => lo,
+        "end" => hi,
+        _ => return None,
+    };
+    Some(to.clamp(lo, hi.max(lo)))
 }
 
 #[derive(IntoElement)]
@@ -734,9 +754,33 @@ pub struct Slider {
     base: Stateful<Div>,
     ratio: f32,
     on_change: Option<Rc<dyn Fn(f32, &mut Window, &mut App)>>,
+    range: (f32, f32),
+    step: f32,
+    inert: bool,
+    focus: Option<FocusHandle>,
 }
 
 impl Slider {
+    /// What a screen reader calls it, the values at its ends and what one arrow key adds;
+    /// 0 to 100 by 1 without it. The share stays 0 to 1 for the owner.
+    pub fn named(mut self, name: impl Into<SharedString>, range: (f32, f32), step: f32) -> Self {
+        self.base = self.base.aria_label(name);
+        (self.range, self.step) = (range, step);
+        self
+    }
+
+    /// Off the Tab chain, for a slider under `disabled()`: its layer stops the pointer only.
+    pub fn inert(mut self, inert: bool) -> Self {
+        self.inert = inert;
+        self
+    }
+
+    /// Takes the keyboard through `focus`, which the owner keeps, so it can move it here.
+    pub fn focus_handle(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
+        self
+    }
+
     /// Called with the share, 0 to 1, on a press and on every step of a drag. The
     /// owner passes the share back as `ratio` on its next render.
     pub fn on_change(mut self, f: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
@@ -751,8 +795,8 @@ impl Styled for Slider {
     }
 }
 
-#[derive(Default)]
 struct SliderState {
+    focus: FocusHandle,
     held: bool,
     // Where the pointer last put it: shown while held, so the handle does not wait
     // for the owner's round trip, and afterwards when nobody listens.
@@ -766,28 +810,72 @@ fn slider_ratio(x: f32, left: f32, width: f32) -> f32 {
 
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Slider { id, base, ratio, on_change } = self;
+        let Slider { id, base, ratio, on_change, range, step, inert, focus } = self;
         // Keyed by the slider's own id: two sliders under one parent each keep their own drag.
-        let state = window.use_keyed_state(id, cx, |_, _| SliderState::default());
+        let state = window.use_keyed_state(id, cx, |_, cx| SliderState { focus: cx.focus_handle(), held: false, ratio: None });
         let (held, own) = (state.read(cx).held, state.read(cx).ratio);
+        let focus = focus.unwrap_or_else(|| state.read(cx).focus.clone()).tab_stop(!inert);
         let ratio = if held || on_change.is_none() { own.unwrap_or(ratio) } else { ratio };
+        let put: Rc<dyn Fn(f32, bool, &mut Window, &mut App)> = {
+            let state = state.clone();
+            Rc::new(move |r, held, window, cx| {
+                state.update(cx, |s, cx| {
+                    (s.held, s.ratio) = (held, Some(r));
+                    cx.notify();
+                });
+                if let Some(f) = &on_change {
+                    f(r, window, cx);
+                }
+            })
+        };
+        let (lo, hi) = range;
+        let value = lo + ratio * (hi - lo);
+        let set = {
+            let put = put.clone();
+            move |to: f32, window: &mut Window, cx: &mut App| put(if hi > lo { ((to - lo) / (hi - lo)).clamp(0., 1.) } else { 0. }, false, window, cx)
+        };
+        let nudge = |by: f32| {
+            let set = set.clone();
+            move |_: Option<&ActionData>, window: &mut Window, cx: &mut App| set(value + by, window, cx)
+        };
+        let (typed, told) = (set.clone(), set.clone());
+        let base = base
+            .role(Role::Slider)
+            .aria_numeric_value(f64::from(value))
+            .aria_min_numeric_value(f64::from(lo))
+            .aria_max_numeric_value(f64::from(hi))
+            .aria_numeric_value_step(f64::from(step))
+            .aria_disabled(inert)
+            .track_focus(&focus)
+            // As `tab_stop`: a press leaves the keyboard where it is, but for a text field.
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                crate::input::leave_text_field(window, cx);
+            })
+            .when(!inert, |d| {
+                d.on_key_down(move |e: &KeyDownEvent, window, cx| {
+                    if !e.keystroke.modifiers.modified()
+                        && let Some(to) = slider_key(value, &e.keystroke.key, range, step)
+                    {
+                        cx.stop_propagation();
+                        typed(to, window, cx);
+                    }
+                })
+                .on_a11y_action(AccessibleAction::Increment, nudge(step))
+                .on_a11y_action(AccessibleAction::Decrement, nudge(-step))
+                .on_a11y_action(AccessibleAction::SetValue, move |data, window, cx| {
+                    if let Some(ActionData::NumericValue(to)) = data {
+                        told(*to as f32, window, cx);
+                    }
+                })
+            });
         // The pointer is followed from the window, not from the slider's own
         // listeners, so a drag keeps going when it leaves the 30 px strip.
         let pointer = canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
             move |bounds, hitbox, window, _| {
-                let put = {
-                    let (state, on_change) = (state.clone(), on_change.clone());
-                    move |x: Pixels, held: bool, window: &mut Window, cx: &mut App| {
-                        let r = slider_ratio(f32::from(x), f32::from(bounds.left()), f32::from(bounds.size.width));
-                        state.update(cx, |s, cx| {
-                            *s = SliderState { held, ratio: Some(r) };
-                            cx.notify();
-                        });
-                        if let Some(f) = &on_change {
-                            f(r, window, cx);
-                        }
-                    }
+                let put = move |x: Pixels, held: bool, window: &mut Window, cx: &mut App| {
+                    put(slider_ratio(f32::from(x), f32::from(bounds.left()), f32::from(bounds.size.width)), held, window, cx)
                 };
                 let down = put.clone();
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
@@ -845,6 +933,7 @@ impl RenderOnce for Slider {
                 )),
         )
         .child(pointer)
+        .when(focus.is_focused(window), |d| d.child(crate::anim::focus_ring(-3., RADIUS_S)))
     }
 }
 
@@ -914,6 +1003,7 @@ pub fn shortcut_list(
                 .rounded(px(RADIUS_M))
                 .cursor_pointer()
                 .role(Role::Button)
+                .aria_label(label.clone())
                 .aria_description(name)
                 .text_size(px(FONT_S + 1.))
                 .text_color(rgb(ACCENT))
@@ -948,6 +1038,9 @@ pub fn segmented(
         let on_pick = on_pick.clone();
         div()
             .id(ix)
+            .role(Role::RadioButton)
+            .aria_label(label.clone().into())
+            .aria_toggled(toggled(on))
             .flex_1()
             .min_w_0()
             .h_full()
@@ -962,9 +1055,11 @@ pub fn segmented(
             .child(div().truncate().child(label.clone().into()))
             .on_click(move |_, window, cx| on_pick(&ix, window, cx))
             .hover_fade(|d| d.text_color(rgb(TEXT_PRIMARY)))
+            .tab_stop(-1., RADIUS_M - 4.)
     }));
     div()
         .id(id.clone())
+        .role(Role::RadioGroup)
         .flex_none()
         .h(px(36.))
         .p(px(3.))
@@ -1331,6 +1426,7 @@ pub fn page_title(text: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(text.clone())
         .role(Role::Heading)
+        .aria_label(text.clone())
         .truncate()
         .text_size(px(26.))
         .font_weight(FontWeight::SEMIBOLD)
@@ -1341,9 +1437,11 @@ pub fn page_title(text: impl Into<SharedString>) -> Stateful<Div> {
 /// Link: accent text; the 4 px padding cancelled by the margin is MouseArea's
 /// -4 margin, a larger hit area.
 pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Animated<Stateful<Div>> {
+    let text = text.into();
     div()
         .id(id)
         .role(Role::Link)
+        .aria_label(text.clone())
         .flex_none()
         .p(px(4.))
         .m(px(-4.))
@@ -1352,7 +1450,7 @@ pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Animated
         .text_color(rgb(ACCENT))
         .hover_fade(|s| s.text_color(rgb(ACCENT_LIGHTER)))
         .cursor_pointer()
-        .child(text.into())
+        .child(text)
         // 3 px outside the text, which is 4 px in.
         .tab_stop(1., 3.)
 }
@@ -2213,6 +2311,43 @@ mod tests {
             cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
         }
         assert_eq!(view.read_with(cx, |v, _| v.0.clone()), ["source", "action"]);
+    }
+
+    // A slider, a password and a list in one window, as a screen reader meets them.
+    struct Spoken(f32);
+
+    impl Render for Spoken {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let set = cx.listener(|this: &mut Self, &ratio: &f32, _, cx| {
+                this.0 = ratio;
+                cx.notify();
+            });
+            div()
+                .size_full()
+                .child(super::slider("volume", self.0).w(px(200.)).named("Volume", (0., 200.), 5.).on_change(move |r, w, cx| set(&r, w, cx)))
+                .child(super::slider("off", 0.).w(px(200.)).named("Off", (0., 1.), 1.).inert(true))
+                .child(crate::input::text_field("key", "hunter2", "API key", "").masked(true))
+                .child(crate::input::text_field("name", "za\u{17c} dom", "Name", ""))
+                .child(crate::combo::combo_box("codec", &["H.264", "AV1"], 1).aria_label("Codec"))
+        }
+    }
+
+    #[gpui::test]
+    fn a_screen_reader_gets_names_and_values_but_no_password(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, _| Spoken(0.5));
+        cx.simulate_accessibility_activation();
+        cx.run_until_parked();
+        let tree = cx.update(|window, _| window.debug_a11y_tree_json()).expect("a tree");
+        for part in ["Volume", "Codec", "AV1", "API key", "PasswordInput", "TextRun", "za\u{17c} dom"] {
+            assert!(tree.contains(part), "{part} is missing in {tree}");
+        }
+        assert!(!tree.contains("hunter2"), "the password is read out: {tree}");
+        // Tab lands on the slider that works, and the arrows move it by its own step.
+        cx.update(|window, cx| window.focus_next(cx));
+        for (key, ratio) in [("right", 0.525), ("home", 0.), ("left", 0.), ("end", 1.)] {
+            cx.simulate_keystrokes(key);
+            assert!((view.read_with(cx, |v, _| v.0) - ratio).abs() < 1e-4, "{key}");
+        }
     }
 
     struct Narrow;

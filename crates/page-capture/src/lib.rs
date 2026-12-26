@@ -1210,6 +1210,9 @@ impl Render for CapturePage {
             .child(
                 div()
                     .id("repeat-region")
+                    .role(gpui::Role::Button)
+                    .aria_label(tr("Repeat last region"))
+                    .aria_disabled(region_size.is_none())
                     .h(px(38.))
                     .flex()
                     .items_center()
@@ -1231,6 +1234,7 @@ impl Render for CapturePage {
                         let none = region_size.is_none();
                         move |s| if none { s } else { s.bg(control_fill(rgb(SURFACE_TOP))) }
                     })
+                    .when(region_size.is_some(), |d| d.tab_stop(1., 7.))
                     .child(icon("line-repeat", 16.).text_color(rgb(ACCENT)))
                     .child(field_label(tr("Repeat last region")).flex_1().min_w_0().truncate())
                     .children(region_size.map(|s| txt(11.).font_family(FONT_MONO).text_color(TEXT_SECONDARY).child(s))),

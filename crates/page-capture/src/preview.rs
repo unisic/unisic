@@ -227,20 +227,6 @@ fn screen_at(at: Point<Pixels>, screens: &[(String, [i32; 4])]) -> Option<usize>
     screens.iter().position(|(_, [sx, sy, w, h])| x >= *sx as f32 && y >= *sy as f32 && x < (sx + w) as f32 && y < (sy + h) as f32)
 }
 
-/// USlider's keys at a step of 0.01: ten steps for Page Up and Down, the ends for Home and End.
-fn opacity_key(opacity: f32, key: &str) -> Option<f32> {
-    let to = match key {
-        "left" | "down" => opacity - 0.01,
-        "right" | "up" => opacity + 0.01,
-        "pageup" => opacity + 0.1,
-        "pagedown" => opacity - 0.1,
-        "home" => OPACITY.0,
-        "end" => OPACITY.1,
-        _ => return None,
-    };
-    Some((to.clamp(OPACITY.0, OPACITY.1) * 100.).round() / 100.)
-}
-
 /// App.previewFromHistory: `file` in a floating preview of its own. A recording plays there,
 /// one at a time.
 pub fn open(file: &Path, cx: &mut App) {
@@ -644,9 +630,6 @@ impl Render for Preview {
         });
         let opacity = div()
             .id("opacity-box")
-            .relative()
-            .aria_label(tr("Preview opacity"))
-            .track_focus(&self.focus)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -654,17 +637,13 @@ impl Render for Preview {
                     window.focus(&this.focus, cx);
                 }),
             )
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if !e.keystroke.modifiers.modified()
-                    && let Some(to) = opacity_key(this.s.opacity, &e.keystroke.key)
-                {
-                    cx.stop_propagation();
-                    this.s.opacity = to;
-                    cx.notify();
-                }
-            }))
-            .child(slider("opacity", ratio).w(px(110.)).on_change(move |r, window, cx| slid(&r, window, cx)))
-            .when(self.focus.is_focused(window), |d| d.child(div().absolute().inset(px(-3.)).rounded(px(RADIUS_S)).border_2().border_color(rgb(ACCENT))));
+            .child(
+                slider("opacity", ratio)
+                    .w(px(110.))
+                    .named(tr("Preview opacity"), (OPACITY.0 * 100., OPACITY.1 * 100.), 1.)
+                    .focus_handle(&self.focus)
+                    .on_change(move |r, window, cx| slid(&r, window, cx)),
+            );
         let bar = div()
             .id("bar")
             .role(gpui::Role::TitleBar)
@@ -826,7 +805,7 @@ fn video_controls(video: &Entity<Video>, cx: &App) -> impl IntoElement + use<> {
         .when(v.playing, |d| d.invisible().group_hover("card", |s| s.visible()))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(icon_button_tip("play-pause", icon, 16., false, tr("Play (Space, K)"), (30., 30.)).on_click(move |_, _, cx| played.update(cx, |v, cx| v.play_pause(cx))))
-        .child(slider("place", (v.at / v.duration.max(0.1)) as f32).flex_1().w_auto().min_w_0().on_change(move |ratio, _, cx| {
+        .child(slider("place", (v.at / v.duration.max(0.1)) as f32).flex_1().w_auto().min_w_0().named(tr("Playhead"), (0., v.duration as f32), 1.).on_change(move |ratio, _, cx| {
             sought.update(cx, |v, cx| v.go(ratio as f64 * v.duration, Duration::from_millis(100), cx));
         }))
         .children(v.muted.map(|off| {
@@ -837,7 +816,7 @@ fn video_controls(video: &Entity<Video>, cx: &App) -> impl IntoElement + use<> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Preview, SHARE, VIDEO_SHARE, card_size, clamp_card, close_videos, first_place, grip_size, opacity_key, open, screen_at, show_qr};
+    use super::{Preview, SHARE, VIDEO_SHARE, card_size, clamp_card, close_videos, first_place, grip_size, open, screen_at, show_qr};
     use gpui::{Bounds, point, px, size};
 
     #[gpui::test]
@@ -929,8 +908,6 @@ mod tests {
         let screens = [("DP-2".to_string(), [0, 0, 1280, 800]), ("DP-3".to_string(), [1280, 0, 2560, 1440])];
         assert_eq!(screen_at(point(px(1300.), px(900.)), &screens), Some(1));
         assert_eq!(screen_at(point(px(100.), px(900.)), &screens), None);
-        assert_eq!(opacity_key(0.25, "pagedown"), Some(0.2));
-        assert_eq!(opacity_key(0.5, "a"), None);
     }
 
     #[test]

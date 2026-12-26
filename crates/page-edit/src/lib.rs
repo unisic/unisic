@@ -76,7 +76,7 @@ impl EditPage {
         });
         let layout = settings::word_at(LAYOUT_IDS, &settings::text(cx, "editorLayout"));
         let value_row = |id: &'static str, label: &'static str, options: &'static [&'static str], name: &'static str| {
-            inspector_row(label, "", settings::value_combo(id, cx, name, options).w(px(104.)))
+            inspector_row(label, "", settings::value_combo(id, cx, name, options).w(px(104.)).aria_label(label))
         };
         let switch = |id: &'static str, label: &'static str, about: &'static str, name: &'static str| {
             inspector_row(
@@ -102,6 +102,7 @@ impl EditPage {
                                 section_label(tr("Editor defaults"))
                                     .id("defaultsHeading")
                                     .role(Role::Heading)
+                                    .aria_label(tr("Editor defaults"))
                                     .flex_1()
                                     .min_w_0(),
                             )
@@ -118,7 +119,7 @@ impl EditPage {
                             .label(|_, name| tr(name))
                             .on_select(|&ix: &usize, _, cx| settings::set(cx, "editorLayout", LAYOUT_IDS[ix]))
                             .w(px(150.))
-                            .aria_label(format!("{}: {}", tr("Layout"), tr(LAYOUTS[layout]))),
+                            .aria_label(tr("Layout")),
                     ))
                     .child(inspector_row(
                         tr("Line color"),

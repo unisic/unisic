@@ -212,6 +212,9 @@ impl Render for Notes {
         let lang = |code: &'static str, polish: bool, selected: bool| {
             div()
                 .id(code)
+                .role(gpui::Role::RadioButton)
+                .aria_label(if polish { "Polski" } else { "English" })
+                .aria_toggled(if selected { gpui::Toggled::True } else { gpui::Toggled::False })
                 .w(px(40.))
                 .h(px(22.))
                 .flex()

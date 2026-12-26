@@ -712,7 +712,7 @@ impl Trim {
     pub(super) fn clip_rows(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let clip = self.edit.clips[self.current()];
         let mono = |text: String| kit::txt(12.).font_family(FONT_MONO).child(text);
-        let speed = combo_box("speed", SPEED_NAMES, self.speed()).w(px(100.)).on_select(cx.listener(|this, &ix: &usize, _, cx| {
+        let speed = combo_box("speed", SPEED_NAMES, self.speed()).aria_label(tr("Speed")).w(px(100.)).on_select(cx.listener(|this, &ix: &usize, _, cx| {
             this.set_speed(ix, false, cx);
             cx.notify();
         }));

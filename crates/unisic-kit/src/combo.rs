@@ -421,6 +421,13 @@ impl RenderOnce for ComboBox {
         let spinner = on_custom.is_some();
         let base = base
             .track_focus(&focus.clone().tab_stop(!inert))
+            .aria_expanded(open)
+            .aria_disabled(inert)
+            .aria_value(text.clone())
+            // AT-SPI has no place for a text value on a list box: there it is described.
+            .when(cfg!(target_os = "linux"), |d| {
+                d.aria_description(tip.iter().fold(text.clone(), |value, tip| format!("{value}. {tip}").into()))
+            })
             // A face paints its own fill: a second one under it would add up to solid.
             .when(face.is_none(), |d| crate::kit::glass_fill(d, control_fill(mix(rgb(SURFACE_HI), lit(), hover))))
             .border_color(match &face {
@@ -435,7 +442,7 @@ impl RenderOnce for ComboBox {
             })
             // A click opens the list without taking focus (QML: activeFocusOnTab);
             // the list takes the keys while it is up.
-            .when_some(tip, |d, t| d.aria_description(t.clone()).when(!open, |d| d.tooltip(crate::feedback::tip(t))))
+            .when_some(tip, |d, t| d.when(!cfg!(target_os = "linux"), |d| d.aria_description(t.clone())).when(!open, |d| d.tooltip(crate::feedback::tip(t))))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(move |_, window, cx| {
                 let open = !field_state.read(cx).open;

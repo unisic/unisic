@@ -531,11 +531,11 @@ impl ServersPage {
         let viewport = &self.sheet_scroll;
         // QML's VarField: the variables in the text are drawn as pills, and the focused
         // one offers them as chips.
-        let var_field = |k: usize, pills: Pills, placeholder: &'static str, set: fn(&mut Draft) -> &mut String| {
+        let var_field = |k: usize, name: &'static str, pills: Pills, placeholder: &'static str, set: fn(&mut Draft) -> &mut String| {
             mark(div(), ids[k])
                 .relative()
                 .w_full()
-                .child(token_field((ids[k], sheet), "", pills, placeholder, "").over(&inputs[k]).w_full().on_change(typed(&page, set)))
+                .child(token_field((ids[k], sheet), "", pills, placeholder, "").over(&inputs[k]).w_full().aria_label(name).on_change(typed(&page, set)))
                 .when(focused == Some(k), |d| d.child(var_bar(&inputs[k], vars[k], viewport)))
         };
         let note = |text: &'static str| div().text_size(px(FONT_S)).text_color(TEXT_TERTIARY).child(text);
@@ -553,11 +553,11 @@ impl ServersPage {
             .gap(px(SPACING_M))
             .children(self.test_banner())
             // The caret lands here, so the sheet is usable from the keyboard as it opens.
-            .child(labeled(tr("Name"), "", field("name", &s.name, tr("e.g. my-server"), |d| &mut d.name).autofocus()))
+            .child(labeled(tr("Name"), "", field("name", &s.name, tr("e.g. my-server"), |d| &mut d.name).aria_label(tr("Name")).autofocus()))
             .child(labeled(
                 tr("Type"),
                 tr("http for web APIs and public hosts, curl for FTP/SFTP and S3."),
-                combo_box("type", &["http", "curl"], s.curl as usize).on_select(pick(|d, ix| d.curl = ix == 1)).w_full(),
+                combo_box("type", &["http", "curl"], s.curl as usize).aria_label(tr("Type")).on_select(pick(|d, ix| d.curl = ix == 1)).w_full(),
             ))
             .child(labeled(
                 tr("Request URL"),
@@ -568,6 +568,7 @@ impl ServersPage {
                 },
                 var_field(
                     0,
+                    tr("Request URL"),
                     file_runs,
                     if s.curl {
                         tr("sftp://host/path/  or  https://host/upload/%file%")
@@ -578,27 +579,27 @@ impl ServersPage {
                 ),
             ))
             .when(http, |d| {
-                d.child(labeled(tr("Request body"), "", combo_box("body", BODY, s.body).label(|_, o| tr(o)).on_select(pick(|d, ix| d.body = ix)).w_full()))
+                d.child(labeled(tr("Request body"), "", combo_box("body", BODY, s.body).aria_label(tr("Request body")).label(|_, o| tr(o)).on_select(pick(|d, ix| d.body = ix)).w_full()))
             })
             .when(multipart, |d| {
-                d.child(labeled(tr("File form field name"), "", field("form-name", &s.form_name, "file", |d| &mut d.form_name)))
+                d.child(labeled(tr("File form field name"), "", field("form-name", &s.form_name, "file", |d| &mut d.form_name).aria_label(tr("File form field name"))))
             })
             .when(http && s.body == 1, |d| {
                 d.child(labeled(
                     tr("JSON body"),
                     tr("$base64$ is the file itself, $filename$ its name, $mime$ its type."),
-                    var_field(1, data_runs, r#"e.g. {"image":"$base64$","name":"$filename$"}"#, |d| &mut d.data),
+                    var_field(1, tr("JSON body"), data_runs, r#"e.g. {"image":"$base64$","name":"$filename$"}"#, |d| &mut d.data),
                 ))
             })
             .when(multipart && !vgy_me, |d| {
                 d.child(labeled(
                     tr("Extra form fields (JSON)"),
                     "",
-                    field("args", &s.args, r#"e.g. {"reqtype":"fileupload"}"#, |d| &mut d.args),
+                    field("args", &s.args, r#"e.g. {"reqtype":"fileupload"}"#, |d| &mut d.args).aria_label(tr("Extra form fields (JSON)")),
                 ))
             })
             .when(multipart && vgy_me, |d| {
-                d.child(labeled(tr("vgy.me user key"), "", field("user-key", &s.user_key, tr("e.g. your-user-key"), |d| &mut d.user_key)))
+                d.child(labeled(tr("vgy.me user key"), "", field("user-key", &s.user_key, tr("e.g. your-user-key"), |d| &mut d.user_key).aria_label(tr("vgy.me user key"))))
                     .child(note(
                         tr("User key from https://vgy.me/account/details#userkeys. Required because vgy.me does not allow anonymous uploads."),
                     ))
@@ -610,10 +611,10 @@ impl ServersPage {
                 } else {
                     ""
                 },
-                var_field(2, var_runs, tr("$text$, $json:files[0].url$ or $regex:…$"), |d| &mut d.url_path),
+                var_field(2, tr("URL extractor"), var_runs, tr("$text$, $json:files[0].url$ or $regex:…$"), |d| &mut d.url_path),
             ))
             .when(imgur, |d| {
-                d.child(labeled(tr("Imgur Client-ID"), "", field("client-id", &s.client_id, tr("e.g. 1a2b3c4d5e6f7g8"), |d| &mut d.client_id)))
+                d.child(labeled(tr("Imgur Client-ID"), "", field("client-id", &s.client_id, tr("e.g. 1a2b3c4d5e6f7g8"), |d| &mut d.client_id).aria_label(tr("Imgur Client-ID"))))
                     .child(note(
                         tr("Unisic ships no Client-ID: it identifies the application, so a shared one would put every user on one daily cap. Register a free application at https://api.imgur.com/oauth2/addclient - pick “Anonymous usage without user authorization” - and paste its Client-ID here. Uploads stay anonymous; they never appear in your Imgur gallery."),
                     ))
@@ -622,20 +623,20 @@ impl ServersPage {
                 d.child(labeled(
                     tr("Headers (JSON)"),
                     "",
-                    field("headers", &s.headers, r#"e.g. {"Authorization":"Bearer x"}"#, |d| &mut d.headers),
+                    field("headers", &s.headers, r#"e.g. {"Authorization":"Bearer x"}"#, |d| &mut d.headers).aria_label(tr("Headers (JSON)")),
                 ))
             })
             .when(s.curl, |d| {
-                d.child(labeled(tr("Credentials"), "", field("user", &s.user, tr("user:password (curl -u)"), |d| &mut d.user)))
+                d.child(labeled(tr("Credentials"), "", field("user", &s.user, tr("user:password (curl -u)"), |d| &mut d.user).aria_label(tr("Credentials"))))
                     .child(labeled(
                         tr("S3 region (optional)"),
                         tr("Set for Amazon S3 or an S3-compatible store (Cloudflare R2: auto, MinIO: us-east-1): the upload is then signed with Credentials as access-key:secret-key, the request URL is the bucket address ending in /%file%, and the link is the object's address unless a public URL base is set. A public object needs the store's own policy or an x-amz-acl header."),
-                        field("s3-region", &s.s3_region, tr("e.g. eu-central-1"), |d| &mut d.s3_region),
+                        field("s3-region", &s.s3_region, tr("e.g. eu-central-1"), |d| &mut d.s3_region).aria_label(tr("S3 region (optional)")),
                     ))
                     .child(labeled(
                         tr("Public URL base (optional)"),
                         tr("Where the uploaded file is reachable from. With neither this nor a URL extractor, a curl upload succeeds but no link can be copied."),
-                        field("public-base", &s.public_base, tr("https://host/dir/"), |d| &mut d.public_base),
+                        field("public-base", &s.public_base, tr("https://host/dir/"), |d| &mut d.public_base).aria_label(tr("Public URL base (optional)")),
                     ))
             });
 

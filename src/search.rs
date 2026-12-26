@@ -134,6 +134,10 @@ pub fn row(ix: usize, title: String, sub: &'static str, icon: &'static str, thum
     };
     div()
         .id(("result", ix))
+        .role(gpui::Role::ListItem)
+        .aria_label(title.clone())
+        .aria_description(sub)
+        .aria_selected(lit)
         .h(px(40.))
         .flex_none()
         .flex()

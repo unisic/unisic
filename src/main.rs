@@ -278,6 +278,8 @@ impl Unisic {
             .child(
                 div()
                     .id("version")
+                    .role(gpui::Role::Button)
+                    .aria_label(unisic_i18n::arg(tr("What's new in Unisic %1"), &[&env!("CARGO_PKG_VERSION")]))
                     .occlude()
                     .px(px(6.))
                     .py(px(2.))
@@ -316,12 +318,12 @@ impl Unisic {
             .when(unisic_kit::chrome::own_buttons(window), |d| {
                 d.child(div().w(px(SPACING_S)))
                     // macOS cannot minimize a window it has over the whole screen.
-                    .when(!window.is_simple_fullscreen(), |d| d.child(window_button("minus", 14.).on_click(|_, window, _| window.minimize_window())))
-                    .child(window_button("window", 13.).on_click(|_, window, _| match unisic_kit::chrome::full_screen(window) {
+                    .when(!window.is_simple_fullscreen(), |d| d.child(window_button("minus", 14., tr("Minimize")).on_click(|_, window, _| window.minimize_window())))
+                    .child(window_button("window", 13., trc("EditorWindow", "Maximize")).on_click(|_, window, _| match unisic_kit::chrome::full_screen(window) {
                         true => unisic_kit::chrome::leave_full_screen(window),
                         false => window.zoom_window(),
                     }))
-                    .child(window_button("close", 14.).on_click(|_, window, cx| {
+                    .child(window_button("close", 14., tr("Close")).on_click(|_, window, cx| {
                         if may_close(cx) {
                             window.remove_window();
                         }
@@ -409,6 +411,8 @@ fn patch_hint() -> impl IntoElement {
         .with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::FRAC_PI_2)));
     div()
         .id("patch-hint")
+        .role(gpui::Role::Button)
+        .aria_label(tr("See patch notes"))
         .flex()
         .items_center()
         .gap(px(2.))
@@ -431,8 +435,8 @@ fn pulse(t: f32) -> f32 {
     if t >= 1. { 1. } else { 1. - 0.6 * fall }
 }
 
-fn window_button(icon: &'static str, icon_size: f32) -> kit::Animated<Stateful<Div>> {
-    kit::icon_button(icon, icon, icon_size, false).occlude().h(px(30.))
+fn window_button(icon: &'static str, icon_size: f32, name: &'static str) -> kit::Animated<Stateful<Div>> {
+    kit::icon_button(icon, icon, icon_size, false).aria_label(name).occlude().h(px(30.))
 }
 
 /// The green arrow of an update, there while the tray's entry is, and the same click.

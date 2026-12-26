@@ -66,7 +66,7 @@ impl ClipsPage {
                 .label(|_, o| option(o))
                 .inert(id == "style" && !settings::flag(cx, "clipIndicator"))
                 .on_select(move |&ix: &usize, _, cx| settings::set(cx, name, ids[ix]))
-                .aria_label(arg(tr("%1: %2"), &[&label, &option(options[at])]))
+                .aria_label(label)
         };
         let combo_row = |id, label, options, name, ids, w: f32| inspector_row(label, "", combo(id, label, options, name, ids).w(px(w)));
         let switch = |id: &'static str, label: &'static str, name: &'static str| {
@@ -82,11 +82,11 @@ impl ClipsPage {
             .aria_label(tr("Clip options"))
             .child(
                 inspector_section(compact, true)
-                    .child(section_label(tr("Instant replay")).id("replayHeading").role(Role::Heading))
+                    .child(section_label(tr("Instant replay")).id("replayHeading").role(Role::Heading).aria_label(tr("Instant replay")))
                     .child(inspector_row(
                         tr("Clip length"),
                         "",
-                        settings::value_combo("length", cx, "instantReplaySeconds", LENGTHS).w(px(104.)),
+                        settings::value_combo("length", cx, "instantReplaySeconds", LENGTHS).w(px(104.)).aria_label(tr("Clip length")),
                     ))
                     .child(combo_row(
                         "source",
@@ -133,7 +133,7 @@ impl ClipsPage {
                         combo_box("size", SIZES, size)
                             .label(|_, o| option(o))
                             .on_select(|&ix: &usize, _, cx| settings::set(cx, "clipShortSide", SIZE_IDS[ix]))
-                            .aria_label(arg(tr("%1: %2"), &[&tr("Default clip size"), &option(SIZES[size])]))
+                            .aria_label(tr("Default clip size"))
                             .w(px(combo_w(SIZES, 130.))),
                     ))
                     .child(button("allClipSettings", tr("All clip settings"), "", Variant::Tonal, true).w_full().on_click(|_, window, cx| open_settings("Clips", "", window, cx))),

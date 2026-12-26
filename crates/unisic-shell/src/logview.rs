@@ -131,6 +131,9 @@ impl Render for LogView {
             .child(
                 div()
                     .id("log-problems")
+                    .role(gpui::Role::Button)
+                    .aria_label(tr("Warnings and errors"))
+                    .aria_toggled(if on { gpui::Toggled::True } else { gpui::Toggled::False })
                     .h(px(28.))
                     .px(px(12.))
                     .flex()
@@ -149,6 +152,7 @@ impl Render for LogView {
                         this.problems_only = !this.problems_only;
                         cx.notify();
                     }))
+                    .tab_stop(1., 13.)
                     .child(tr("Warnings and errors")),
             )
             // As wide as "500 of 500", so the field does not move while the count changes.

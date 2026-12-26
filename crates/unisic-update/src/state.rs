@@ -14,7 +14,7 @@ use unisic_kit::settings;
 
 use crate::feed::{self, Asset, Release};
 use crate::stage::{self, Install};
-use crate::{VERSION, fetch, version};
+use crate::{DATED, VERSION, fetch, version};
 
 /// Newest first, with drafts and, on the stable channel, prereleases among them. The
 /// original asks for /releases/latest; the newest release with a file to install is
@@ -116,7 +116,7 @@ pub fn init(install: Install, handler: impl Fn(&Event, &mut App) + 'static, cx: 
     // there), and never by a dev build, whose data folder is a release install's.
     if !install.dev
         && std::env::var_os(stage::STAGED).is_none()
-        && let Some(stale) = stage::clean_stale(&install.staging, VERSION, &install.exe)
+        && let Some(stale) = stage::clean_stale(&install.staging, DATED, &install.exe)
     {
         unisic_log::info(&format!("Removed stale staged update {stale} (running {VERSION})"));
     }
@@ -236,7 +236,17 @@ fn newest(list: Result<Option<Release>, String>, github: Result<Option<Release>,
         Ok(Some(build)) => &build.version,
         _ => current,
     };
-    if public.asset.is_some() && version::is_newer(&public.version, than) { Ok(Some(public)) } else { list }
+    if public.asset.is_some() && version::is_newer(&public.dated(), than) { Ok(Some(public)) } else { list }
+}
+
+/// `release` as this copy sees it (`own` and `dated` are its VERSION and DATED). The date
+/// joins the version only where it alone makes the release newer: a beta over a test build
+/// made before it. The release this copy is a build of is never one to install.
+fn offered(mut release: Release, own: &str, dated: &str) -> Release {
+    if release.version != own && !version::is_newer(&release.version, dated) && version::is_newer(&release.dated(), dated) {
+        release.version = release.dated();
+    }
+    release
 }
 
 /// Asks the feed. `manual` is the user's own check, or a test's: it announces nothing
@@ -258,12 +268,13 @@ pub fn check(manual: bool, done: impl FnOnce(&Checked, &mut App) + 'static, cx: 
     let found = cx.background_spawn(async move {
         let github = |url: &str| read_reply(fetch::get(url, Some("application/vnd.github+json"), FEED_LIMIT), beta || test, false);
         let list = |url: &str| read_reply(signed(url), true, true);
-        match own {
+        let found = match own {
             Some(url) if test => list(&url),
             Some(url) => github(&url),
-            None if test => newest(list(TEST_FEED_URL), github(FEED_URL), VERSION),
+            None if test => newest(list(TEST_FEED_URL), github(FEED_URL), DATED),
             None => github(FEED_URL),
-        }
+        };
+        found.map(|release| release.map(|release| offered(release, VERSION, DATED)))
     });
     cx.spawn(async move |cx| {
         let found = found.await;
@@ -302,7 +313,7 @@ fn checked(found: Result<Option<Release>, String>, manual: bool, done: impl FnOn
                     return;
                 }
                 if let Some(release) = release {
-                    result.update_available = version::is_newer(&release.version, VERSION);
+                    result.update_available = version::is_newer(&release.version, DATED);
                     result.latest_version = release.version.clone();
                     up.latest = release.version;
                     up.asset = release.asset;
@@ -395,6 +406,11 @@ pub fn download_and_install(cx: &mut App) {
                 }
             });
             if installed {
+                // The default channel of a test build is not that of the release it may
+                // have become: a tester stays where they were.
+                if !unisic_log::BUILD.is_empty() {
+                    settings::update(cx, |s| s.pin("updateChannel"));
+                }
                 emit(Event::Installed(version), cx);
             }
         });
@@ -525,7 +541,7 @@ mod tests {
     fn on_the_test_channel_a_public_release_wins_only_when_newer_and_installable() {
         let offer = |version: &str, installable: bool| {
             let asset = installable.then(|| Asset { name: "x".into(), url: "https://x".into(), size: 1, sha256: "0".repeat(64) });
-            Ok(Some(Release { version: version.into(), asset }))
+            Ok(Some(Release { version: version.into(), asset, ..Default::default() }))
         };
         let (build, current) = ("0.9.0-beta-202612230037", "0.9.0-beta-202612220000");
         let list = || offer(build, true);
@@ -537,11 +553,36 @@ mod tests {
         assert_eq!(version(newest(list(), gone(), current)), build);
         assert_eq!(version(newest(list(), Ok(None), current)), build);
         // The same version in both: the signed one.
-        assert_eq!(newest(list(), Ok(Some(Release { version: build.into(), asset: Some(Asset { name: "y".into(), url: "https://y".into(), size: 1, sha256: "0".repeat(64) }) })), current), list());
+        assert_eq!(newest(list(), Ok(Some(Release { version: build.into(), stamp: String::new(), asset: Some(Asset { name: "y".into(), url: "https://y".into(), size: 1, sha256: "0".repeat(64) }) })), current), list());
         assert_eq!(version(newest(gone(), offer("0.9.0", true), current)), "0.9.0");
         assert_eq!(newest(gone(), offer("0.8.9", true), current), gone());
         assert_eq!(newest(gone(), gone(), current), gone());
         assert_eq!(version(newest(Ok(None), offer("0.9.0", true), current)), "0.9.0");
+    }
+
+    #[test]
+    fn a_beta_replaces_the_test_builds_made_before_it_and_is_replaced_by_later_ones() {
+        let asset = || Some(Asset { name: "x".into(), url: "https://x".into(), size: 1, sha256: "0".repeat(64) });
+        let release = |version: &str, stamp: &str| Release { version: version.into(), stamp: stamp.into(), asset: asset() };
+        let (old, beta, late) = ("0.9.0-beta-202612251437", "0.9.0-beta-202612251859", "0.9.0-beta-202612260116");
+        // What a copy that is `own`, compared as `dated`, is offered; None is "up to date".
+        let ask = |list: &str, public: Release, own: &str, dated: &str| {
+            let found = offered(newest(Ok(Some(release(list, ""))), Ok(Some(public)), dated).unwrap().unwrap(), own, dated);
+            version::is_newer(&found.version, dated).then_some(found.version)
+        };
+        let public = || release("0.9.0-beta", "202612251859");
+        assert_eq!(ask(old, public(), old, old).as_deref(), Some(beta));
+        assert_eq!(ask(late, public(), old, old).as_deref(), Some(late));
+        assert_eq!(ask(late, public(), late, late), None);
+        // The beta itself: no way back to an older build, nor to itself, on to a later one.
+        assert_eq!(ask(old, public(), "0.9.0-beta", beta), None);
+        assert_eq!(ask(late, public(), "0.9.0-beta", beta).as_deref(), Some(late));
+        // A build of the same version by hand has no date.
+        assert_eq!(ask("0.8.9-beta-202601010000", public(), "0.9.0-beta", "0.9.0-beta"), None);
+        // A version that is higher by itself is named as it was released.
+        assert_eq!(ask(late, release("0.9.0-beta2", "202701010000"), late, late).as_deref(), Some("0.9.0-beta2"));
+        assert_eq!(ask(late, release("0.9.0", "202701010000"), late, late).as_deref(), Some("0.9.0"));
+        assert_eq!(ask(late, release("0.9.0", "202701010000"), "0.9.0-beta", beta).as_deref(), Some("0.9.0"));
     }
 
     #[gpui::test]

@@ -17,7 +17,7 @@ pub use state::*;
 use std::path::PathBuf;
 
 /// What this copy compares a feed with; a test build's carries its stamp.
-pub use unisic_log::VERSION;
+pub use unisic_log::{DATED, VERSION};
 
 /// A dev tree never swaps or stages itself: a newer public release would take over
 /// every local run. It also shares its data folder with a release install.

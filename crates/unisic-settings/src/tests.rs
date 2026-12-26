@@ -320,3 +320,13 @@ fn an_old_setup_is_adopted_as_the_original_does() {
     assert_eq!(fs::read_to_string(&conf).unwrap(), "[General]\nshowWelcome=true\n");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_pinned_setting_is_in_the_file_even_at_its_default() {
+    let path = temp("pin").join("unisic.conf");
+    let mut s = Settings::open(&path);
+    let channel = s.update_channel();
+    assert!(!s.set_update_channel(&channel) && s.pin("updateChannel") && !s.pin("updateChannel") && !s.pin("nothing"));
+    s.save().unwrap();
+    assert!(fs::read_to_string(&path).unwrap().contains(&format!("channel={channel}")));
+}

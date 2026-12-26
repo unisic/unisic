@@ -24,6 +24,9 @@ use std::{
 
 /// The version this copy reports, with the stamp of a test build in it (build.rs).
 pub const VERSION: &str = env!("UNISIC_VERSION");
+/// VERSION for the updater to compare: a released prerelease has the time of its commit in
+/// it, as a test build has, to tell the test builds before it from those after it.
+pub const DATED: &str = env!("UNISIC_VERSION_DATED");
 /// The stamp alone (UNISIC_BUILD), "" for any other build.
 pub const BUILD: &str = env!("UNISIC_BUILD_STAMP");
 

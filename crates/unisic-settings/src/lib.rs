@@ -378,6 +378,16 @@ impl Settings {
         true
     }
 
+    /// Stores the value in force, so that a build with another default keeps it.
+    pub fn pin(&mut self, name: &str) -> bool {
+        if self.values.contains_key(name) {
+            return false;
+        }
+        let Some(v) = self.get(name) else { return false };
+        self.values.insert(name.to_owned(), v);
+        self.changed.insert(name.to_owned())
+    }
+
     /// Writes the file, through a temporary one so a crash leaves the old file whole.
     /// As QSettings::sync does, only what was set here goes over what the file holds:
     /// another process may have written it since (the original app, `--import-settings`

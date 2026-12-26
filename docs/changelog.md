@@ -5,10 +5,16 @@
 - **Automatic marks in Dota 2, Rocket League and War Thunder**: the clip settings now mark your kills and deaths in Dota 2 and War Thunder and your team's goals in Rocket League, next to Counter-Strike 2 and League of Legends. Dota 2 needs `-gamestateintegration` in its launch options in Steam, War Thunder your name in the game typed in the clip settings. Not tried in a real match yet.
 - **Clips in a small window on top**: picture in picture for clips and recordings, opened from the Clips page or the History menu. It plays in a loop with play, seek and mute and stays above the other windows. On GNOME with Wayland it is an ordinary window.
 
+**Improved**
+- **From a test build to the release**: a test build now moves to a beta or a stable release as soon as that is newer than the build, and stays on the Test builds channel. Before, a beta counted as older than every test build of the same version. Works from the first build that has this change.
+
 ### Polski
 **Nowe**
 - **Automatyczne znaczniki w Dota 2, Rocket League i War Thunder**: ustawienia klipów oznaczają teraz także Twoje zabójstwa i śmierci w Dota 2 i War Thunder oraz gole Twojej drużyny w Rocket League, obok Counter-Strike 2 i League of Legends. Dota 2 wymaga `-gamestateintegration` w opcjach uruchamiania na Steamie, a War Thunder Twojej nazwy z gry wpisanej w ustawieniach klipów. Jeszcze niesprawdzone w prawdziwym meczu.
 - **Klipy w małym okienku na wierzchu**: obraz w obrazie dla klipów i nagrań, otwierany ze strony Klipy albo z menu w Historii. Odtwarza w pętli, ma pauzę, przewijanie i wyciszenie i zostaje nad innymi oknami. W GNOME na Waylandzie to zwykłe okno.
+
+**Ulepszone**
+- **Z wydania testowego na betę i wersję stabilną**: wydanie testowe przechodzi teraz na betę albo wersję stabilną, gdy tylko jest od niego nowsza, i zostaje w kanale wydań testowych. Wcześniej beta uchodziła za starszą od każdego wydania testowego tej samej wersji. Działa od pierwszego wydania z tą zmianą.
 
 ## 0.9.0-beta
 

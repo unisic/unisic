@@ -5,6 +5,8 @@
 
 use serde_json::Value;
 
+use crate::version;
+
 /// Every release file starts with this, as the C++ version's did: its updater looks for
 /// these names and installs this app through them.
 pub const ASSET_PREFIX: &str = "Unisic-";
@@ -18,12 +20,29 @@ pub struct Asset {
     pub sha256: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Release {
     pub version: String,
+    /// GitHub's created_at, which is the time of the tagged commit, as a build stamp;
+    /// "" where the feed has none.
+    pub stamp: String,
     /// The file this platform installs from: the AppImage on Linux, the portable zip on
     /// Windows, the zipped app on macOS. None when the release has files of ours but not that one.
     pub asset: Option<Asset>,
+}
+
+impl Release {
+    /// The version to compare with a test build's: a prerelease counts as the build of its
+    /// commit, so "0.9.0-beta" supersedes the test builds made before it.
+    pub fn dated(&self) -> String {
+        if self.stamp.is_empty() || !self.version.contains('-') { self.version.clone() } else { format!("{}-{}", self.version, self.stamp) }
+    }
+}
+
+/// "2026-12-25T18:59:51Z" is "202612251859"; "" for anything else.
+fn stamp(created: &str) -> String {
+    let digits: String = created.chars().filter(char::is_ascii_digit).collect();
+    if digits.len() == 14 && created.ends_with('Z') { digits[..12].to_owned() } else { String::new() }
 }
 
 pub const MALFORMED: &str = "malformed release feed";
@@ -78,21 +97,24 @@ fn release(obj: &Value, os: &str) -> Result<Option<Release>, &'static str> {
     let Some(version) = install.or_else(|| assets.iter().find(|a| version_of(&a.name).is_some())).and_then(|a| version_of(&a.name)) else {
         return Ok(None);
     };
-    Ok(Some(Release { version: version.to_owned(), asset: install.cloned() }))
+    Ok(Some(Release { version: version.to_owned(), stamp: stamp(obj["created_at"].as_str().unwrap_or_default()), asset: install.cloned() }))
 }
 
-/// The newest release that counts: an object (/releases/latest) or an array, newest
-/// first (/releases), where drafts never count and prereleases only on the beta
-/// channel. Ok(None): nothing to install is published, which is "up to date".
+/// The release with the highest version that counts: an object (/releases/latest) or an
+/// array (/releases), where drafts never count and prereleases only on the beta channel. A
+/// later fix of an older version is higher in GitHub's list and hides nothing. Ok(None): nothing to install is published, which is "up to date".
 pub fn parse(body: &[u8], beta: bool, os: &str) -> Result<Option<Release>, &'static str> {
     match serde_json::from_slice::<Value>(body) {
         Ok(Value::Array(list)) => {
+            let mut newest: Option<Release> = None;
             for obj in list.iter().filter(|r| r["draft"] != true && (beta || r["prerelease"] != true)) {
-                if let Some(found) = release(obj, os)? {
-                    return Ok(Some(found));
+                if let Some(found) = release(obj, os)?
+                    && newest.as_ref().is_none_or(|best| version::is_newer(&found.version, &best.version))
+                {
+                    newest = Some(found);
                 }
             }
-            Ok(None)
+            Ok(newest)
         }
         Ok(obj @ Value::Object(_)) => release(&obj, os),
         _ => Err(MALFORMED),
@@ -133,7 +155,7 @@ pub(crate) mod tests {
         assert_eq!((asset.name.as_str(), asset.size, asset.sha256.as_str()), ("Unisic-0.2.0-x86_64.AppImage", 7, "abcdef"));
         assert!(asset.url.ends_with("/Unisic-0.2.0-x86_64.AppImage"));
         // The same release on Windows: it counts, with nothing to install in place.
-        assert_eq!(parse(body.as_bytes(), false, "windows"), Ok(Some(Release { version: "0.2.0".into(), asset: None })));
+        assert_eq!(parse(body.as_bytes(), false, "windows"), Ok(Some(Release { version: "0.2.0".into(), ..Default::default() })));
         let zip = with_asset("Unisic-0.2.0-rc1-windows-x86_64-experimental.zip");
         let found = parse(zip.as_bytes(), false, "windows").unwrap().unwrap();
         assert_eq!((found.version.as_str(), found.asset.is_some()), ("0.2.0-rc1", true));
@@ -148,10 +170,27 @@ pub(crate) mod tests {
         let release = |version: &str, flag: &str| {
             format!(r#"{{"tag_name":"v{version}","{flag}":true,"assets":[{{"name":"Unisic-{version}-x86_64.AppImage","size":1,"browser_download_url":"https://x/y"}}]}}"#)
         };
-        let list = format!("[{},{},{},{CPP_ONLY}]", release("0.4.0", "draft"), release("0.3.0-rc1", "prerelease"), release("0.2.0", "immutable"));
-        assert_eq!(parse(list.as_bytes(), false, "linux").unwrap().unwrap().version, "0.2.0");
-        assert_eq!(parse(list.as_bytes(), true, "linux").unwrap().unwrap().version, "0.3.0-rc1");
+        let list = format!("[{},{},{},{CPP_ONLY}]", release("1.4.0", "draft"), release("1.3.0-rc1", "prerelease"), release("1.2.0", "immutable"));
+        assert_eq!(parse(list.as_bytes(), false, "linux").unwrap().unwrap().version, "1.2.0");
+        assert_eq!(parse(list.as_bytes(), true, "linux").unwrap().unwrap().version, "1.3.0-rc1");
         assert_eq!(parse(b"[]", true, "linux"), Ok(None));
+        // 0.2.1 came out after the prerelease of 0.3.0, so GitHub names it first.
+        let list = format!("[{},{},{}]", release("0.2.1", "immutable"), release("0.3.0-beta", "prerelease"), release("0.2.0", "immutable"));
+        assert_eq!(parse(list.as_bytes(), true, "linux").unwrap().unwrap().version, "0.3.0-beta");
+        assert_eq!(parse(list.as_bytes(), false, "linux").unwrap().unwrap().version, "0.2.1");
+    }
+
+    #[test]
+    fn a_prerelease_is_dated_by_its_commit_and_a_final_release_never() {
+        let dated = |version: &str, created: &str| {
+            let body = with_asset(&format!("Unisic-{version}-x86_64.AppImage")).replacen('{', &format!(r#"{{"created_at":"{created}","#), 1);
+            parse(body.as_bytes(), true, "linux").unwrap().unwrap().dated()
+        };
+        assert_eq!(dated("0.9.0-beta", "2026-12-25T18:59:51Z"), "0.9.0-beta-202612251859");
+        assert_eq!(dated("0.9.0", "2026-12-25T18:59:51Z"), "0.9.0");
+        for odd in ["", "2026-12-25", "2026-12-25T18:59:51+01:00"] {
+            assert_eq!(dated("0.9.0-beta", odd), "0.9.0-beta");
+        }
     }
 
     #[test]

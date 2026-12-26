@@ -16,10 +16,16 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Automatic marks in Dota 2, Rocket League and War Thunder
 - Clips in a small window on top (picture in picture)
 
+**Improved**
+- Test builds move on to a newer beta or stable release
+
 ### Polski
 **Nowe**
 - Automatyczne znaczniki w Dota 2, Rocket League i War Thunder
 - Klipy w małym okienku na wierzchu (obraz w obrazie)
+
+**Ulepszone**
+- Wydania testowe przechodzą na nowszą betę albo wersję stabilną
 
 ## 0.9.0-beta
 

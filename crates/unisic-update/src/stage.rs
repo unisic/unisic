@@ -396,7 +396,7 @@ pub fn exec_staged() {
     if install.kind == Kind::System {
         // Only a start of the app itself is one to come up; a flag's run ends by design.
         let app = std::env::args_os().skip(1).all(|arg| arg == "--tray-only");
-        bootstrap(&install.staging, crate::VERSION, &install.restart_exe(), app);
+        bootstrap(&install.staging, crate::DATED, &install.restart_exe(), app);
     }
 }
 
@@ -940,6 +940,11 @@ pub(crate) mod tests {
         assert_eq!(staged_target(&staging, "0.1.0"), Some(exe.clone()));
         assert_eq!(staged_target(&staging, "0.2.0"), None);
         assert_eq!(staged_target(&staging, "0.3.0"), None);
+        // A beta staged over the test build made before it, and over itself.
+        write_pointer(&staging, "0.9.0-beta-202612251859", &exe, &exe).unwrap();
+        assert_eq!(staged_target(&staging, "0.9.0-beta-202612251437"), Some(exe.clone()));
+        assert_eq!(staged_target(&staging, "0.9.0-beta-202612251859"), None);
+        write_pointer(&staging, "0.2.0", &exe, &exe).unwrap();
 
         fs::set_permissions(&exe, fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(staged_target(&staging, "0.1.0"), None);

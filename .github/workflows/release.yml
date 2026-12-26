@@ -34,6 +34,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       stamp: ${{ steps.v.outputs.stamp }}
+      time: ${{ steps.v.outputs.time }}
       build: ${{ steps.v.outputs.build }}
       release: ${{ steps.v.outputs.release }}
     steps:
@@ -46,6 +47,8 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           [[ -n "$version" ]]
+          # UTC, as GitHub dates a release: the updater compares the two.
+          time=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M)
           build=true release=false stamp=
           if [[ "$RELEASE" == true && "$GITHUB_REF" != refs/heads/main && "$version" != *-* ]]; then
             echo "::error::$version is a stable version, only main releases those."
@@ -61,10 +64,10 @@ jobs:
               bash scripts/gen-changelog.sh "$version" >/dev/null
             fi
           else
-            stamp=$(git log -1 --format=%cd --date=format:%Y%m%d%H%M)
+            stamp=$time
             version+=-$stamp
           fi
-          printf '%s\n' "version=$version" "stamp=$stamp" "build=$build" "release=$release" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "version=$version" "stamp=$stamp" "time=$time" "build=$build" "release=$release" >> "$GITHUB_OUTPUT"
 
   linux:
     needs: check
@@ -82,6 +85,7 @@ jobs:
       - run: cargo build --release --locked
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
+          UNISIC_COMMIT_TIME: ${{ needs.check.outputs.time }}
           UNISIC_BUILD_NUMBER: ${{ needs.check.outputs.stamp || github.run_number }}
       - run: packaging/linux/build-appimage.sh target/release/unisic "$VERSION" dist
         env:
@@ -103,6 +107,7 @@ jobs:
       - run: cargo build --release --locked
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
+          UNISIC_COMMIT_TIME: ${{ needs.check.outputs.time }}
           UNISIC_BUILD_NUMBER: ${{ needs.check.outputs.stamp || github.run_number }}
       - run: packaging/macos/build-app.sh target/release/unisic "$VERSION" dist
         env:
@@ -127,6 +132,7 @@ jobs:
       - run: cargo build --release --locked
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
+          UNISIC_COMMIT_TIME: ${{ needs.check.outputs.time }}
           UNISIC_BUILD_NUMBER: ${{ needs.check.outputs.stamp || github.run_number }}
       - run: packaging/windows/bundle.sh target/release/unisic.exe stage/bin
       - name: Zip and installer

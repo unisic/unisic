@@ -141,7 +141,9 @@ manual run keeps them as artifacts of the run, as test builds stamped with the c
 `release` on (`gh workflow run release.yml -R unisic/unisic --ref rust -f release=true`), which
 takes only a version with a suffix. It comes out as a pre-release when it has a suffix such as
 `-beta`; `CHANGELOG.md` must have its notes: rename `## Not in any release yet` to the version,
-there and in the website's `content/changelog.md`. A stable version also goes to the
+there and in `docs/changelog.md`, the full text that the website copies to unisic.app/changelog/
+(`gh workflow run follow-changelog.yml -R unisic/unisic-website` brings it there at once; the
+format is in that repository's README). A stable version also goes to the
 Microsoft Store, the AUR, COPR and the openSUSE Build Service; a pre-release does not, and its Packit check fails on purpose.
 
 | Package | Built by |

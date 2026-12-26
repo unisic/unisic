@@ -3,7 +3,7 @@
 Shown in-app when the version label is clicked (Settings > General > Current version),
 and the text of the GitHub release (scripts/gen-changelog.sh). Names of the main changes
 only, one a line; Fixed takes only bugs the last release had. The full text goes to
-content/changelog.md in the website repository, which unisic.app/changelog/ shows.
+docs/changelog.md, which the website copies to unisic.app/changelog/.
 The section whose `##` heading matches the running version is shown, a dev build shows the
 first one. What no release has yet stands on top under `## Not in any release yet`; rename
 that heading to the version when it is released. Within a section, the `### English` /

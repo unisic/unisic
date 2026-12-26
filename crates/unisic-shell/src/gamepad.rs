@@ -60,6 +60,14 @@ const BTN_DPAD_UP: u16 = 0x220;
 const BTN_DPAD_DOWN: u16 = 0x221;
 const BTN_DPAD_LEFT: u16 = 0x222;
 const BTN_DPAD_RIGHT: u16 = 0x223;
+const BTN_TL2: u16 = 0x138;
+const BTN_TR2: u16 = 0x139;
+const ABS_Z: u16 = 2;
+const ABS_RX: u16 = 3;
+const ABS_RY: u16 = 4;
+const ABS_RZ: u16 = 5;
+const ABS_GAS: u16 = 9;
+const ABS_BRAKE: u16 = 10;
 const KEY_LEFTCTRL: u16 = 29;
 const BTN_MIDDLE: u16 = 0x112;
 const BTN_SIDE: u16 = 0x113;
@@ -81,8 +89,8 @@ const BUTTONS: [(&str, u16); 18] = [
     ("Share", 167),
     ("LB", 0x136),
     ("RB", 0x137),
-    ("LT", 0x138),
-    ("RT", 0x139),
+    ("LT", BTN_TL2),
+    ("RT", BTN_TR2),
     ("A", BTN_SOUTH),
     ("B", 0x131),
     ("X", 0x133),
@@ -122,7 +130,8 @@ fn overlap(chords: &[(Action, u32)], action: Action, chord: u32) -> Option<(Acti
 
 /// One input_event as the buttons it touches and which of those are now down; None for
 /// what no chord holds and for key repeats. A hat d-pad moves two buttons at once.
-fn decode(record: &[u8]) -> Option<(u32, u32)> {
+/// `triggers` are the pad's analog ones, which press and let go at a level.
+fn decode(record: &[u8], triggers: &mut [Trigger]) -> Option<(u32, u32)> {
     let kind = u16::from_ne_bytes([record[16], record[17]]);
     let code = u16::from_ne_bytes([record[18], record[19]]);
     let value = i32::from_ne_bytes(record[20..24].try_into().ok()?);
@@ -134,8 +143,45 @@ fn decode(record: &[u8]) -> Option<(u32, u32)> {
         (EV_KEY, _) if value != 2 => bit(code).map(|b| (b, if value == 1 { b } else { 0 })),
         (EV_ABS, ABS_HAT0X) => hat(BTN_DPAD_LEFT, BTN_DPAD_RIGHT),
         (EV_ABS, ABS_HAT0Y) => hat(BTN_DPAD_UP, BTN_DPAD_DOWN),
+        (EV_ABS, _) => triggers.iter_mut().find(|t| t.axis == code)?.moved(value),
         _ => None,
     }
+}
+
+/// A trigger the kernel reports as an axis only, as xpad does for the Xbox pads.
+#[derive(Debug, PartialEq)]
+struct Trigger {
+    axis: u16,
+    button: u32,
+    /// Pressed from the first level on, let go of below the second: a finger resting at one
+    /// level would press it over and over.
+    press: i32,
+    release: i32,
+    down: bool,
+}
+
+impl Trigger {
+    /// None for a range that cannot be a trigger's: one at rest is at its minimum, 0.
+    fn new(axis: u16, button: u16, min: i32, max: i32) -> Option<Self> {
+        // XINPUT_GAMEPAD_TRIGGER_THRESHOLD, 30 of 255, as on Windows.
+        let level = |of: i64| (i64::from(max) * of / 255) as i32;
+        (min == 0 && max >= 255).then_some(Self { axis, button: bit(button)?, press: level(30), release: level(20), down: false })
+    }
+
+    fn moved(&mut self, value: i32) -> Option<(u32, u32)> {
+        let down = value >= if self.down { self.release } else { self.press };
+        (down != std::mem::replace(&mut self.down, down)).then_some((self.button, if down { self.button } else { 0 }))
+    }
+}
+
+/// The axes that are a pad's LT and RT, by what else it has; None when the triggers are
+/// buttons too. Z and RZ are the right stick on a pad without RX and RY.
+fn trigger_axes(has_key: impl Fn(u16) -> bool, has_axis: impl Fn(u16) -> bool) -> Option<[u16; 2]> {
+    if has_axis(ABS_GAS) && has_axis(ABS_BRAKE) {
+        return Some([ABS_BRAKE, ABS_GAS]);
+    }
+    let buttons = has_key(BTN_TL2) || has_key(BTN_TR2);
+    (!buttons && [ABS_Z, ABS_RZ, ABS_RX, ABS_RY].into_iter().all(has_axis)).then_some([ABS_Z, ABS_RZ])
 }
 
 /// The mouse button an input_event presses, in gpui's reading of the side buttons.
@@ -872,6 +918,7 @@ mod reader {
         name: String,
         file: File,
         held: u32,
+        triggers: Vec<Trigger>,
     }
 
     /// The mice and the keyboards, open while a mouse button is bound.
@@ -944,7 +991,10 @@ mod reader {
                 for i in (0..pads).rev() {
                     let revents = fds[i + 2].revents;
                     let mut touched = Vec::new();
-                    let gone = revents != 0 && gone(revents, &mut self.pads[i].file, &mut buf, |record| touched.extend(decode(record)));
+                    let gone = revents != 0 && {
+                        let Pad { file, triggers, .. } = &mut self.pads[i];
+                        gone(revents, file, &mut buf, |record| touched.extend(decode(record, triggers)))
+                    };
                     touched.into_iter().for_each(|touched| self.input(i, touched, wish));
                     if gone {
                         self.pads.remove(i);
@@ -1014,8 +1064,11 @@ mod reader {
                 let name = std::fs::read_to_string(sys.join("name")).map_or_else(|_| node.clone(), |n| n.trim().to_owned());
                 match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(entry.path()) {
                     Ok(file) if pad => {
-                        quiet(&file);
-                        self.pads.push(Pad { node, name, file, held: 0 });
+                        let axes = std::fs::read_to_string(sys.join("capabilities/abs")).unwrap_or_default();
+                        let triggers = trigger_axes(|key| has_key(&caps, key), |axis| has_key(&axes, axis))
+                            .map_or_else(Vec::new, |axes| axes.into_iter().zip([BTN_TL2, BTN_TR2]).filter_map(|(axis, button)| trigger(&file, axis, button)).collect());
+                        quiet(&file, &triggers);
+                        self.pads.push(Pad { node, name, file, held: 0, triggers });
                     }
                     Ok(file) => {
                         if only_mouse_buttons(&file) {
@@ -1062,11 +1115,21 @@ mod reader {
         unsafe { libc::ioctl(file.as_raw_fd(), 0x4010_4593, &mask) == 0 }
     }
 
-    /// Keeps the sticks, the analog triggers and the scan codes away: a moved stick does
-    /// not wake the thread. Only the hat d-pad stays.
-    fn quiet(file: &File) {
-        let hats: u64 = 1 << ABS_HAT0X | 1 << ABS_HAT0Y;
-        mask(file, EV_ABS, &hats.to_ne_bytes());
+    /// An axis of the pad as a trigger, with its range (EVIOCGABS).
+    fn trigger(file: &File, axis: u16, button: u16) -> Option<Trigger> {
+        // struct input_absinfo: value, minimum, maximum, fuzz, flat, resolution.
+        let mut info = [0i32; 6];
+        // EVIOCGABS(axis) = _IOR('E', 0x40 + axis, struct input_absinfo).
+        // SAFETY: the ioctl fills the 24 bytes its number names.
+        let read = unsafe { libc::ioctl(file.as_raw_fd(), 0x8018_4540 + libc::c_ulong::from(axis), info.as_mut_ptr()) };
+        (read >= 0).then(|| Trigger::new(axis, button, info[1], info[2]))?
+    }
+
+    /// Keeps the sticks and the scan codes away: a moved stick does not wake the thread.
+    /// Only the hat d-pad and the triggers without a button stay.
+    fn quiet(file: &File, triggers: &[Trigger]) {
+        let axes = triggers.iter().fold(1u64 << ABS_HAT0X | 1 << ABS_HAT0Y, |axes, t| axes | 1 << t.axis);
+        mask(file, EV_ABS, &axes.to_ne_bytes());
         mask(file, EV_MSC, &[]);
     }
 
@@ -1120,22 +1183,41 @@ mod tests {
 
     #[test]
     fn events_decode_to_buttons_and_the_rest_is_dropped() {
+        let plain = |record: &[u8]| decode(record, &mut []);
         let (home, a) = (button(0x13c), button(BTN_SOUTH));
         assert_eq!(record(EV_KEY, BTN_SOUTH, 1).len(), RECORD);
-        assert_eq!(decode(&record(EV_KEY, BTN_SOUTH, 1)), Some((a, a)));
-        assert_eq!(decode(&record(EV_KEY, BTN_SOUTH, 0)), Some((a, 0)));
-        assert_eq!(decode(&record(EV_KEY, 0x13c, 1)), Some((home, home)));
-        assert_eq!(decode(&record(EV_KEY, BTN_SOUTH, 2)), None, "auto-repeat");
-        assert_eq!(decode(&record(EV_KEY, 30, 1)), None, "a keyboard key");
-        assert_eq!(decode(&record(EV_ABS, 0, 300)), None, "a stick");
-        assert_eq!(decode(&record(0, 0, 0)), None, "SYN_REPORT");
+        assert_eq!(plain(&record(EV_KEY, BTN_SOUTH, 1)), Some((a, a)));
+        assert_eq!(plain(&record(EV_KEY, BTN_SOUTH, 0)), Some((a, 0)));
+        assert_eq!(plain(&record(EV_KEY, 0x13c, 1)), Some((home, home)));
+        assert_eq!(plain(&record(EV_KEY, BTN_SOUTH, 2)), None, "auto-repeat");
+        assert_eq!(plain(&record(EV_KEY, 30, 1)), None, "a keyboard key");
+        assert_eq!(plain(&record(EV_ABS, 0, 300)), None, "a stick");
+        assert_eq!(plain(&record(0, 0, 0)), None, "SYN_REPORT");
         let (left, right) = (button(BTN_DPAD_LEFT), button(BTN_DPAD_RIGHT));
-        assert_eq!(decode(&record(EV_ABS, ABS_HAT0X, -1)), Some((left | right, left)));
-        assert_eq!(decode(&record(EV_ABS, ABS_HAT0X, 1)), Some((left | right, right)));
-        assert_eq!(decode(&record(EV_ABS, ABS_HAT0X, 0)), Some((left | right, 0)));
+        assert_eq!(plain(&record(EV_ABS, ABS_HAT0X, -1)), Some((left | right, left)));
+        assert_eq!(plain(&record(EV_ABS, ABS_HAT0X, 1)), Some((left | right, right)));
+        assert_eq!(plain(&record(EV_ABS, ABS_HAT0X, 0)), Some((left | right, 0)));
         let (up, down) = (button(BTN_DPAD_UP), button(BTN_DPAD_DOWN));
-        assert_eq!(decode(&record(EV_ABS, ABS_HAT0Y, -1)), Some((up | down, up)));
-        assert_eq!(decode(&record(EV_KEY, BTN_DPAD_DOWN, 1)), Some((down, down)), "a d-pad of buttons");
+        assert_eq!(plain(&record(EV_ABS, ABS_HAT0Y, -1)), Some((up | down, up)));
+        assert_eq!(plain(&record(EV_KEY, BTN_DPAD_DOWN, 1)), Some((down, down)), "a d-pad of buttons");
+    }
+
+    // hid-sony's and xpad's axes, a Bluetooth Xbox pad's, a cheap pad's right stick on Z and RZ.
+    #[test]
+    fn an_analog_trigger_is_a_button_with_a_level() {
+        let axes = |keys: &'static [u16], axes: &'static [u16]| trigger_axes(|k| keys.contains(&k), |a| axes.contains(&a));
+        assert_eq!(axes(&[BTN_TL2, BTN_TR2], &[0, 1, 2, 3, 4, 5]), None);
+        assert_eq!(axes(&[], &[0, 1, 2, 3, 4, 5]), Some([ABS_Z, ABS_RZ]));
+        assert_eq!(axes(&[BTN_TL2, BTN_TR2], &[0, 1, 2, 5, ABS_GAS, ABS_BRAKE]), Some([ABS_BRAKE, ABS_GAS]));
+        assert_eq!(axes(&[], &[0, 1, 2, 5]), None);
+
+        assert_eq!(Trigger::new(ABS_Z, BTN_TL2, -32768, 32767), None, "a stick");
+        let (lt, rt) = (button(BTN_TL2), button(BTN_TR2));
+        let mut triggers = [Trigger::new(ABS_Z, BTN_TL2, 0, 255).unwrap(), Trigger::new(ABS_RZ, BTN_TR2, 0, 1023).unwrap()];
+        let mut moved = |axis, value| decode(&record(EV_ABS, axis, value), &mut triggers);
+        assert_eq!([10, 29, 30, 200, 25, 20, 19, 25].map(|v| moved(ABS_Z, v)), [None, None, Some((lt, lt)), None, None, None, Some((lt, 0)), None]);
+        assert_eq!([100, 1023, 0].map(|v| moved(ABS_RZ, v)), [None, Some((rt, rt)), Some((rt, 0))]);
+        assert_eq!(moved(ABS_RX, 32767), None, "a stick");
     }
 
     #[test]

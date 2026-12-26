@@ -320,6 +320,19 @@ pub fn output_monitors(nodes: &[Value]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The application slots of a recording, and whether they go to whichever application plays.
+/// Ticked applications have a slot each; otherwise, with the system sound on separate tracks,
+/// every application that plays gets one. The system sound already holds every application:
+/// beside it a slot is a track of its own and never part of the mix, so one track needs none.
+fn app_slots(audio: &Audio, supported: bool) -> (usize, bool) {
+    match () {
+        _ if !supported || audio.system && !audio.separate_tracks => (0, false),
+        _ if !audio.apps.is_empty() => (audio.apps.len().min(MAX_APP_SLOTS), false),
+        _ if audio.system => (MAX_APP_SLOTS, true),
+        _ => (0, false),
+    }
+}
+
 /// The ffmpeg input options of the system sound and the microphone alone, as a
 /// recording opens them.
 pub fn capture_input(audio: &Audio) -> Vec<String> {
@@ -334,15 +347,7 @@ pub(crate) fn plan(audio: &Audio, monitors: &[(String, String)], app_tracks: boo
     let mut plan = Plan::default();
     let push = |to: &mut Vec<String>, args: &[&str]| to.extend(args.iter().map(|a| a.to_string()));
     let mut inputs: Vec<Input> = Vec::new();
-    // Ticked applications have a slot each. Otherwise, with the system sound on separate
-    // tracks, every application that plays gets one: the device monitors make the mix,
-    // the slots the stems.
-    let (slots, by_app) = match () {
-        _ if !app_tracks => (0, false),
-        _ if !audio.apps.is_empty() => (audio.apps.len().min(MAX_APP_SLOTS), false),
-        _ if audio.system && audio.separate_tracks => (MAX_APP_SLOTS, true),
-        _ => (0, false),
-    };
+    let (slots, by_app) = app_slots(audio, app_tracks);
     // macOS: the system sound is one slot, which ScreenCaptureKit fills (lib.rs).
     let system_slot = audio.system && cfg!(target_os = "macos");
     let slots = slots + usize::from(system_slot);
@@ -369,7 +374,7 @@ pub(crate) fn plan(audio: &Audio, monitors: &[(String, String)], app_tracks: boo
             Input { index: inputs.len() + 1, title: tr("System audio").into(), fifo: true, gain: gain(audio.system_volume), mix: true, stem: true }
         } else {
             let gain = if by_app { gain(audio.system_volume) } else { None };
-            Input { index: inputs.len() + 1, title: String::new(), fifo: true, gain, mix: !by_app, stem: true }
+            Input { index: inputs.len() + 1, title: String::new(), fifo: true, gain, mix: !audio.system, stem: true }
         };
         inputs.push(input);
     }
@@ -397,18 +402,10 @@ pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool, problems: &Arc<Mutex<
         inputs.push(Input { index: inputs.len() + 1, title, fifo: false, gain, mix, stem });
         captures.push(capture);
     };
-    // As on Linux: ticked applications have a slot each; otherwise, with the system sound
-    // on separate tracks, every application that plays gets one. The system sound keeps a
-    // track of its own too: a slot nothing was heard on is dropped, and a game whose
-    // stream process loopback misses would be in the mix only. The slots never end before
-    // the recording does, so they are plain inputs, not FIFOs.
-    let supported = crate::win::audio::process_loopback_supported();
-    let (slots, by_app) = match () {
-        _ if !supported => (0, false),
-        _ if !audio.apps.is_empty() => (audio.apps.len().min(MAX_APP_SLOTS), false),
-        _ if audio.system && audio.separate_tracks => (MAX_APP_SLOTS, true),
-        _ => (0, false),
-    };
+    // The system sound keeps a track of its own beside the slots: a slot nothing was heard
+    // on is dropped, and a game whose stream process loopback misses would be in the mix
+    // only. The slots never end before the recording does, so they are plain inputs, not FIFOs.
+    let (slots, by_app) = app_slots(audio, crate::win::audio::process_loopback_supported());
     if audio.system {
         add(Capture::open(Sound::System, "")?, tr("System audio").into(), gain(audio.system_volume), true, true);
         // An application can play to another output than the default one.
@@ -424,7 +421,7 @@ pub(crate) fn open_plan(audio: &Audio, shortest_buf: bool, problems: &Arc<Mutex<
         add(Capture::open(Sound::Microphone, &audio.mic_source)?, tr("Microphone").into(), gain(audio.mic_volume), true, true);
     }
     for _ in 0..slots {
-        add(Capture::open(Sound::Application, "")?, String::new(), if by_app { gain(audio.system_volume) } else { None }, !by_app, true);
+        add(Capture::open(Sound::Application, "")?, String::new(), if by_app { gain(audio.system_volume) } else { None }, !audio.system, true);
     }
     plan.tracks.labels = Arc::new(Mutex::new(vec![String::new(); slots]));
     let plan = lay(plan, inputs, audio.separate_tracks, shortest_buf);
@@ -668,12 +665,16 @@ mod tests {
         assert!(!apps.output.contains(&"-shortest".to_string()));
         assert!(plan(&Audio { apps: vec!["mpv".into()], ..Default::default() }, &[], false, dir, true).slots.is_empty());
 
-        // Separate tracks with ticked applications: the mix first, the slots padded, in it
-        // and named in the final encode.
+        // The system sound holds a ticked application already: one track takes it from there.
+        let once = plan(&Audio { system: true, apps: vec!["mpv".into()], ..Default::default() }, &two_outputs()[..1], true, dir, true);
+        assert_eq!((once.inputs, once.output, once.slots.len()), (system.inputs, system.output, 0));
+
+        // Separate tracks with ticked applications: the mix first, of the system sound alone,
+        // the slots padded and named in the final encode.
         let stems = plan(&Audio { system: true, apps: vec!["mpv".into()], separate_tracks: true, ..Default::default() }, &two_outputs()[..1], true, dir, true);
         assert_eq!(stems.tracks.titles, ["Mix", "System audio", ""]);
         assert_eq!(stems.tracks.first_slot, Some(2));
-        assert_eq!(stems.filters, ["[2:a]apad,asplit=2[m2][s2]", "[1:a][m2]amix=inputs=2:duration=longest:normalize=0[mix]"]);
+        assert_eq!(stems.filters, ["[2:a]apad[s2]", "[1:a]amix=inputs=1:duration=longest:normalize=0[mix]"]);
         assert_eq!(stems.output.join(" "), "-map [mix] -metadata:s:a:0 title=Mix -map 1:a -metadata:s:a:1 title=System audio -map [s2] -c:a flac -shortest -shortest_buf_duration 0.1");
     }
 

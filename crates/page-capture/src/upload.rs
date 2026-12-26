@@ -265,6 +265,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-page-capture-upload-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        let _folder = crate::DATA_FOLDER.lock().unwrap_or_else(|e| e.into_inner());
         unsafe { std::env::set_var("UNISIC_DATA", &dir) };
         let dest = |name: &str, url: String| -> unisic_upload::Destination {
             serde_json::from_value(serde_json::json!({ "name": name, "requestUrl": url, "fileFormName": "file", "urlPath": "$json:url$" })).unwrap()

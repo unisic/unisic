@@ -135,6 +135,7 @@ mod tests {
         let file = dir.join("shot.png");
         std::fs::write(&file, "picture").unwrap();
         // A wrong guard would trash the file and tidy the History of this data folder.
+        let _folder = crate::DATA_FOLDER.lock().unwrap_or_else(|e| e.into_inner());
         unsafe { std::env::set_var("UNISIC_DATA", &dir) };
         cx.update(|cx| {
             settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));

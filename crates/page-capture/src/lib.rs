@@ -12,6 +12,10 @@ pub mod scroll;
 pub mod through;
 mod selection;
 
+/// Held by the tests that point `UNISIC_DATA`, one for the process, at a folder of their own.
+#[cfg(test)]
+static DATA_FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 use unisic_capture::{Image, Show, Target};
 use unisic_history::{Entry, label};
 use unisic_i18n::{arg, tr, trc};

@@ -160,7 +160,7 @@ fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: 
     let quality = settings::get(cx).image_quality().clamp(1, 100) as u8;
     // A picture with no file goes up as a capture would: in the save format unless an
     // upload format is set.
-    let unsaved = upload_format(cx).or(Some((unisic_after::template::extension_for(&settings::get(cx).image_format()), quality)));
+    let unsaved = upload_format(cx).or(Some((unisic_after::template::save_format(&settings::get(cx).image_format()), quality)));
     let format = if file.is_some() { upload_format(cx) } else { unsaved };
     let job = Arc::new(Job::default());
     let quiet_cancel = watched.is_some();

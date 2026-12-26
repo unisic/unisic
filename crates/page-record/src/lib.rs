@@ -175,7 +175,6 @@ const FPS: [&str; 4] = ["15 FPS", "30 FPS", "45 FPS", "60 FPS"];
 // The UComboBox and UValueCombo lists of RecordPage.qml.
 const GIF_QUALITY: &[&str] = &["Fast / small", "Balanced", "Best"];
 const GIF_MAX: &[&str] = &["No limit", "5 s", "10 s", "15 s", "30 s", "60 s", "120 s", "300 s", "600 s"];
-const VIDEO_QUALITY: &[&str] = &["25%", "40%", "50%", "60%", "75%", "90%", "100%"];
 const VIDEO_MAX: &[&str] = &["No limit", "10 s", "30 s", "60 s", "120 s", "300 s", "600 s", "1800 s", "3600 s"];
 
 const GIF_TIPS: [&str; 3] = [
@@ -749,7 +748,7 @@ impl Render for RecordPage {
                 .child(inspector_row(
                     tr("Quality"),
                     tr("Higher is sharper and bigger. 50% is the balanced default."),
-                    settings::value_combo("video-quality", cx, "videoQualityPercent", VIDEO_QUALITY)
+                    settings::value_combo("video-quality", cx, "videoQualityPercent", settings::VIDEO_QUALITY)
                         .w(px(104.)).aria_label(tr("Quality")),
                 ))
                 .child(inspector_row(

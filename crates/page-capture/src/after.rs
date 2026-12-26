@@ -255,7 +255,7 @@ fn save_file(image: &Image, options: &Options, stem: &str, chosen: Option<&Path>
         if options.date_subfolders {
             dir.push(Zoned::now().strftime("%Y-%m").to_string());
         }
-        let named = match png.filter(|_| template::extension_for(&options.format) == "png") {
+        let named = match png.filter(|_| template::save_format(&options.format) == "png") {
             Some(png) => encode_once(image, png)
                 .map_err(std::io::Error::other)
                 .and_then(|png| save::write_named(&png, &dir, stem, "png"))

@@ -27,7 +27,7 @@ One free app for Linux, Windows and macOS. No account, no telemetry.
 
 <img src="docs/screenshots/editor.webp" width="99%" alt="The editor: a hidden email address, a highlighted sentence, and an arrow pointing at a button" />
 
-**Record your screen** as a video or a GIF, with the computer's sound and your microphone. Afterwards, cut it into clips on a timeline: throw out the boring ones, put the rest in any order, and speed up or slow down each one. With **Fast lossless cut** on, the copy is ready almost at once and keeps the full quality; each clip then starts at the nearest earlier point where the video can be cut, and speeds, crops and colors need the slower save. Crop the picture and change the volume too, without another program.
+**Record your screen** as a video or a GIF, with the computer's sound and your microphone. Afterwards, cut it into clips on a timeline: throw out the boring ones, put the rest in any order, and speed up or slow down each one. With **Fast lossless cut** on, the copy is ready almost at once and keeps the full quality; each clip then starts at the nearest earlier point where the video can be cut, and speeds, crops and colors need the slower save. Crop the picture and change the volume too, without another program. Need a smaller file to send? Pick a **Compression** level before saving; the image editor has one too.
 
 <img src="docs/screenshots/trim.webp" width="99%" alt="The trim window: a recording cut into three clips, one twice as fast and one at half speed, with its sound tracks and crop settings" />
 

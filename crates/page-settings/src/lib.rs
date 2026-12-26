@@ -3872,8 +3872,8 @@ const RECORDING: &[Group] = &[
             row(
                 "line-gauge",
                 "Video quality",
-                "Higher keeps small text sharper and makes a bigger file. 50% suits most recordings.",
-                Ctl::Combo(VIDEO_QUALITY, 2, 120.),
+                "Higher keeps small text sharper and makes a bigger file. 50% suits most recordings, 5% makes the smallest files.",
+                Ctl::Combo(unisic_kit::settings::VIDEO_QUALITY, 4, 120.),
             )
             .more().set(Bind::Value("videoQualityPercent")).adv(),
             row(
@@ -4256,14 +4256,14 @@ const AFTER_CAPTURE: &[Group] = &[
                 "line-image",
                 "Image format",
                 "File format for saved captures: PNG, JPEG, WebP or GIF.",
-                Ctl::Combo(FORMAT, 0, 150.),
+                Ctl::Combo(FORMAT_NAMES, 0, 180.),
             )
             .more().set(Bind::Ids("imageFormat", FORMAT)),
             row(
                 "line-gauge",
                 "Quality (JPEG/WebP/GIF): 90",
-                "Lower makes smaller files with a worse picture. PNG always keeps full quality.",
-                Ctl::Slider((90. - 10.) / 90., 200.),
+                "Lower makes smaller files with a worse picture. PNG keeps full quality, except with 256 colors.",
+                Ctl::Slider((90. - 1.) / 99., 200.),
             )
             .more().set(Bind::Level("imageQuality")).shown("imageFormat!=png|uploadFormat=jpg|uploadFormat=webp|uploadFormat=gif"),
             row("line-text", "File name", "", Ctl::Field("Unisic_%date%_%time%", "", 420.)).more().set(Bind::Text("filenameTemplate")).adv(),
@@ -4730,7 +4730,6 @@ const STAMP_SIZE: &[&str] = &["25%", "50%", "75%", "100%", "125%", "150%", "200%
 const OCR: &[&str] = if cfg!(any(windows, target_os = "macos")) { &["PaddleOCR"] } else { &["PaddleOCR", "Tesseract"] };
 const LANGUAGE: &[&str] = &["System", "English", "Polski", "Español", "Italiano", "Français", "Русский", "Deutsch", "简体中文"];
 const CHANNEL: &[&str] = &["Stable", "Beta", "Test builds"];
-const VIDEO_QUALITY: &[&str] = &["25%", "40%", "50%", "60%", "75%", "90%", "100%"];
 // Above every row key, so a field's id after an import is no other field's.
 const IMPORT_IDS: usize = 1_000_000_000;
 // The MP4 encoders. AMD's and Intel's go through VAAPI on Linux and by their own names on
@@ -4796,7 +4795,8 @@ const TOOLS: &[(&str, &str)] = &[
     ("Sticker", "sticker"),
 ];
 const SOUND_BUTTONS: &Ctl = &Ctl::Icons(&["play", "list-add"]);
-const FORMAT: &[&str] = &["png", "jpg", "webp", "gif"];
+const FORMAT: &[&str] = &["png", "png8", "jpg", "webp", "gif"];
+const FORMAT_NAMES: &[&str] = &["PNG", "PNG, 256 colors", "JPEG", "WebP", "GIF"];
 const UPLOAD_FORMAT: &[&str] = &["Same as the saved file", "PNG", "JPEG", "WebP", "GIF"];
 const CARD: &[&str] = &["Casual", "Compact", "Small", "Minimal", "Thumbnail"];
 const CLICK_OPENS: &[&str] = &["Editor", "System app", "Floating preview"];

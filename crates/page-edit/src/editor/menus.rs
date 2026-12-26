@@ -8,13 +8,15 @@ use gpui::{Anchor, AnyElement, Context, CursorStyle, Div, FontWeight, Keystroke,
 use std::time::Instant;
 use unisic_annotate::Arrange;
 use unisic_i18n::{arg, tr, trc, trn};
-use unisic_kit::{kit::*, theme::*};
+use unisic_kit::{kit::*, settings::COMPRESSION, theme::*};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum MenuKind {
     /// The split button's dropdown.
     Save,
     More,
+    /// The levels, in place of the menu with the save rows.
+    Compression,
     Arrange,
     /// A right click on a mark (editorShapeMenu).
     Shape,
@@ -60,6 +62,7 @@ fn save_items(ffmpeg: bool) -> Vec<Item> {
         item(tr("Save as JPEG"), save, "", false, Command::SaveFormat("jpg")),
         item(tr("Save as WebP"), save, "", false, Command::SaveFormat("webp")),
         Item { enabled: ffmpeg, ..item(tr("Save as GIF"), save, if ffmpeg { "" } else { tr("Needs ffmpeg") }, false, Command::SaveFormat("gif")) },
+        item(tr("Compression"), "transform-scale", "", true, Command::Menu(MenuKind::Compression)),
     ]
 }
 
@@ -98,6 +101,7 @@ fn items_with(kind: MenuKind, floating: bool, selected: usize, ffmpeg: bool) -> 
             ]);
             all
         }
+        MenuKind::Compression => COMPRESSION.iter().enumerate().map(|(level, name)| item(trc("Compression", name), "", "", false, Command::Compress(level))).collect(),
         MenuKind::Arrange => arrange(false).collect(),
         MenuKind::Shape => {
             let mut all = vec![item(tr("Duplicate"), "", "Ctrl+D", false, Command::Duplicate)];
@@ -180,6 +184,8 @@ impl Editor {
         for row in &mut all {
             match row.command {
                 Command::Unturn => row.enabled = turned,
+                Command::Menu(MenuKind::Compression) => row.hint = trc("Compression", COMPRESSION[self.level]),
+                Command::Compress(level) if level == self.level => row.icon = "checkmark",
                 Command::Trash => row.enabled = self.named_file().is_some(),
                 _ => {}
             }
@@ -416,7 +422,7 @@ mod tests {
 
     #[test]
     fn gif_is_greyed_out_without_ffmpeg() {
-        let gif = |ffmpeg| items_with(MenuKind::Save, false, 0, ffmpeg).pop().map(|i| (i.hint, i.enabled));
+        let gif = |ffmpeg| items_with(MenuKind::Save, false, 0, ffmpeg).into_iter().find(|i| i.command == Command::SaveFormat("gif")).map(|i| (i.hint, i.enabled));
         assert_eq!((gif(true), gif(false)), (Some(("", true)), Some(("Needs ffmpeg", false))));
     }
 
@@ -446,8 +452,8 @@ mod tests {
         assert_eq!(more[7].1, "Ctrl+P");
         // Floating has no split button: its rows lead the More menu, and Select text gets a divider.
         let floating = labels(MenuKind::More, true, 0);
-        assert_eq!(floating[..5], labels(MenuKind::Save, false, 0)[..]);
-        assert_eq!((floating.len(), &floating[5]), (14, &("Select text…".to_string(), "", true)));
+        assert_eq!(floating[..6], labels(MenuKind::Save, false, 0)[..]);
+        assert_eq!((floating.len(), &floating[6]), (15, &("Select text…".to_string(), "", true)));
         let save = labels(MenuKind::Save, false, 0);
         assert_eq!(save[0], ("Save as…".to_string(), "Ctrl+Shift+S", false));
         assert_eq!(save[1], ("Save as PNG".to_string(), "Default", true));

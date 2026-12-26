@@ -7315,7 +7315,7 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
     </message>
     <message>
         <source>PNG is lossless and largest; JPEG and WebP are smaller with adjustable quality. The format also applies to uploads and to the clipboard-encoded image where relevant.</source>
-        <translation type="vanished">Le PNG est sans perte et le plus volumineux ; JPEG et WebP sont plus légers avec une qualité réglable. Le format s’applique aussi aux téléversements et à l’image encodée dans le presse-papiers le cas échéant.</translation>
+        <translation type="vanished">Le PNG est sans perte et le plus volumineux. PNG en 256 couleurs pèse environ la moitié : bien pour les fenêtres et le texte, visible sur les photos et les dégradés, et il nécessite ffmpeg. JPEG et WebP sont plus légers avec une qualité réglable. Le format s’applique aussi aux téléversements et à l’image encodée dans le presse-papiers le cas échéant.</translation>
     </message>
     <message>
         <source>Quality (JPEG/WebP): %1</source>
@@ -7323,8 +7323,8 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3590"/>
-        <source>Lower makes smaller files with a worse picture. PNG always keeps full quality.</source>
-        <translation>Plus basse, elle donne des fichiers plus légers et une image moins bonne. Le PNG garde toujours toute la qualité.</translation>
+        <source>Lower makes smaller files with a worse picture. PNG keeps full quality, except with 256 colors.</source>
+        <translation>Plus basse, elle donne des fichiers plus légers et une image moins bonne. Le PNG garde toute la qualité, sauf en 256 couleurs.</translation>
     </message>
     <message>
         <source>Higher means better fidelity and larger files. PNG ignores this setting because it is always lossless.</source>
@@ -9657,8 +9657,8 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3579"/>
-        <source>PNG is lossless and largest; JPEG and WebP are smaller with adjustable quality. GIF makes every capture a single-frame GIF, needs ffmpeg, and is limited to 256 colors - pick it for a site that takes nothing else. The format also applies to uploads and to the clipboard-encoded image where relevant.</source>
-        <translation>PNG est sans perte et le plus volumineux ; JPEG et WebP sont plus petits avec une qualité réglable. GIF transforme chaque capture en GIF d&apos;une seule image, nécessite ffmpeg et se limite à 256 couleurs : choisissez-le pour un site qui n&apos;accepte rien d&apos;autre. Le format s&apos;applique aussi aux envois et à l&apos;image encodée du presse-papiers, le cas échéant.</translation>
+        <source>PNG is lossless and largest. PNG with 256 colors is about half the size: fine for windows and text, visible in photos and gradients, and it needs ffmpeg. JPEG and WebP are smaller with adjustable quality. GIF makes every capture a single-frame GIF, needs ffmpeg, and is limited to 256 colors - pick it for a site that takes nothing else. The format also applies to uploads and to the clipboard-encoded image where relevant.</source>
+        <translation>PNG est sans perte et le plus volumineux. PNG en 256 couleurs pèse environ la moitié : bien pour les fenêtres et le texte, visible sur les photos et les dégradés, et il nécessite ffmpeg. JPEG et WebP sont plus petits avec une qualité réglable. GIF transforme chaque capture en GIF d&apos;une seule image, nécessite ffmpeg et se limite à 256 couleurs : choisissez-le pour un site qui n&apos;accepte rien d&apos;autre. Le format s&apos;applique aussi aux envois et à l&apos;image encodée du presse-papiers, le cas échéant.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3588"/>
@@ -9667,8 +9667,8 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3591"/>
-        <source>Higher means better fidelity and larger files. PNG ignores this setting because it is always lossless. For GIF it buys palette entries instead: 64 colors below 40, 128 below 75, the full 256 above.</source>
-        <translation>Plus haut signifie une meilleure fidélité et des fichiers plus gros. PNG ignore ce réglage car il est toujours sans perte. Pour le GIF, cela achète des entrées de palette : 64 couleurs en dessous de 40, 128 en dessous de 75, les 256 complètes au-dessus.</translation>
+        <source>Higher means better fidelity and larger files. Plain PNG ignores this setting because it is always lossless. For GIF and PNG with 256 colors it buys palette entries instead: 32 colors below 20, 64 below 40, 128 below 75, the full 256 above.</source>
+        <translation>Plus haut signifie une meilleure fidélité et des fichiers plus gros. Le PNG normal ignore ce réglage car il est toujours sans perte. Pour le GIF et le PNG en 256 couleurs, il fixe le nombre de couleurs : 32 en dessous de 20, 64 en dessous de 40, 128 en dessous de 75, les 256 au-dessus.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3706"/>
@@ -10763,13 +10763,13 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2221"/>
-        <source>Higher keeps small text sharper and makes a bigger file. 50% suits most recordings.</source>
-        <translation>Plus haute, elle garde les petits textes nets et alourdit le fichier. 50% convient à la plupart des enregistrements.</translation>
+        <source>Higher keeps small text sharper and makes a bigger file. 50% suits most recordings, 5% makes the smallest files.</source>
+        <translation>Plus haute, elle garde les petits textes nets et alourdit le fichier. 50% convient à la plupart des enregistrements, 5% donne les fichiers les plus légers.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2222"/>
-        <source>100% is mathematically lossless and very large, 50% is the balanced default, and below 25% small text starts to smear. The percent is turned into an encoder CRF, so the same number means the same picture on every codec here.</source>
-        <translation>100 % est mathématiquement sans perte et très volumineux, 50 % est la valeur équilibrée par défaut, et en dessous de 25 % le petit texte commence à baver. Le pourcentage est converti en CRF de l&apos;encodeur, donc le même nombre donne la même image avec tous les codecs proposés ici.</translation>
+        <source>100% is mathematically lossless and very large, 50% is the balanced default, below 25% small text starts to smear, and 5% is for clips that must be as small as possible. The percent is turned into an encoder CRF, so the same number means the same picture on every codec here.</source>
+        <translation>100 % est mathématiquement sans perte et très volumineux, 50 % est la valeur équilibrée par défaut, en dessous de 25 % le petit texte commence à baver, et 5 % sert aux clips qui doivent être les plus légers possible. Le pourcentage est converti en CRF de l&apos;encodeur, donc le même nombre donne la même image avec tous les codecs proposés ici.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2362"/>
@@ -15371,6 +15371,53 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
     <message>
         <source>Play in a small window (picture in picture)</source>
         <translation>Lire dans une petite fenêtre (image dans l&apos;image)</translation>
+    </message>
+    <message>
+        <source>Compression</source>
+        <translation>Compression</translation>
+    </message>
+    <message>
+        <source>Smaller file, lower quality.</source>
+        <translation>Fichier plus léger, qualité moindre.</translation>
+    </message>
+    <message>
+        <source>Compression re-encodes the video, so this is off.</source>
+        <translation>La compression réencode la vidéo, cette option est donc désactivée.</translation>
+    </message>
+    <message>
+        <source>PNG, 256 colors</source>
+        <translation>PNG, 256 couleurs</translation>
+    </message>
+    <message>
+        <source>Soft transparent edges need every color. Saved as a full PNG</source>
+        <translation>Les bords transparents adoucis ont besoin de toutes les couleurs. Enregistré en PNG complet</translation>
+    </message>
+    <message>
+        <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
+        <translation>PNG en 256 couleurs nécessite ffmpeg. Enregistré en PNG complet</translation>
+    </message>
+</context>
+<context>
+    <name>Compression</name>
+    <message>
+        <source>None</source>
+        <translation>Aucune</translation>
+    </message>
+    <message>
+        <source>Low</source>
+        <translation>Faible</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Moyenne</translation>
+    </message>
+    <message>
+        <source>High</source>
+        <translation>Forte</translation>
+    </message>
+    <message>
+        <source>Highest</source>
+        <translation>Maximale</translation>
     </message>
 </context>
 </TS>

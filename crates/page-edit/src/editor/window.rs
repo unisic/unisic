@@ -77,6 +77,8 @@ pub enum Command {
     SaveAs,
     /// saveAs(format): a new file of that type where captures go.
     SaveFormat(&'static str),
+    /// How much smaller the saves and uploads of this window get, an index into `COMPRESSION`.
+    Compress(usize),
     Copy,
     /// Ctrl+Enter: copy, then close.
     CopyAndClose,
@@ -226,6 +228,10 @@ pub struct Editor {
     pub(super) focus: FocusHandle,
     /// A background removal this window started is running.
     pub(super) removing: bool,
+    /// The compression level, from 0 for none.
+    pub(super) level: usize,
+    /// Saves still being encoded.
+    pub(super) saves: u32,
     /// The file's name being edited in place of the title, and the watch that takes it
     /// when the field loses the keyboard.
     pub(super) renaming: Option<(Entity<TextInput>, Subscription)>,
@@ -310,6 +316,8 @@ impl Editor {
             vignette: vignette(rgb(PRIMARY), rgb(BACKGROUND_DEEP)),
             focus,
             removing: false,
+            level: 0,
+            saves: 0,
             renaming: None,
         }
     }
@@ -480,7 +488,7 @@ impl Editor {
             return self.session.status.clone().into();
         }
         let (w, h) = ops::size(&self.marks);
-        format!("{w} × {h} px · {} · {}", trn("%n shape(s)", self.marks.items().len() as i64), unisic_kit::settings::text(cx, "imageFormat").to_uppercase()).into()
+        format!("{w} × {h} px · {} · {}", trn("%n shape(s)", self.marks.items().len() as i64), template::extension_for(&unisic_kit::settings::text(cx, "imageFormat")).to_uppercase()).into()
     }
 
     /// commitPendingText: a text still being typed becomes a mark before anything exports,
@@ -600,6 +608,7 @@ impl Editor {
                 self.save_as(cx)
             }
             Command::SaveFormat(ext) => self.save_format(ext, cx),
+            Command::Compress(level) => self.level = level,
             Command::Copy => self.copy(cx),
             Command::CopyAndClose => {
                 self.copy(cx);
@@ -735,8 +744,9 @@ impl Editor {
                 let job = self.session.begin_upload(image, file);
                 // As an unsaved capture goes: the upload format, else the save format.
                 let s = unisic_kit::settings::get(cx);
-                let format = unisic_after::template::upload_format(&s.upload_format()).unwrap_or(unisic_after::template::extension_for(&s.image_format()));
-                let (name, quality) = (s.next_file_name(), s.image_quality().clamp(1, 100) as u8);
+                let format = template::upload_format(&s.upload_format()).unwrap_or(template::save_format(&s.image_format()));
+                let (format, quality) = at_level(self.level, format, s.image_quality().clamp(1, 100) as u8);
+                let name = s.next_file_name();
                 cx.spawn(async move |this, cx| {
                     let edits = job.edits;
                     let result = cx.background_spawn(async move { session::upload_blocking(&job, &name, format, quality) }).await;
@@ -949,6 +959,10 @@ impl Editor {
     /// Whether the window may go; with work nothing ever took out it asks first. After one
     /// save, copy or upload it never asks again, as in the original.
     pub fn may_close(&mut self) -> bool {
+        // A second at most, and closing now would lose the word of a save that failed.
+        if self.saves > 0 {
+            return false;
+        }
         self.commit_text();
         if self.marks.touched() && !self.exported && self.dialog != Some(Dialog::Discard) {
             self.dialog = Some(Dialog::Discard);
@@ -957,20 +971,66 @@ impl Editor {
         true
     }
 
+    /// Encodes with `work`, then tells `done`: at once without compression, and off the
+    /// window's thread with it, which takes ffmpeg a moment. An edit made meanwhile is not in
+    /// the file, so the picture then counts as unsaved.
+    fn encode<T: Send + 'static>(&mut self, cx: &mut Context<Self>, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static) {
+        if self.level == 0 {
+            let result = work();
+            return done(self, result, cx);
+        }
+        self.say(tr("Saving…"));
+        self.saves += 1;
+        self.session.sync(&self.marks);
+        let edits = self.session.edits;
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { work() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.saves -= 1;
+                this.session.sync(&this.marks);
+                let before = (this.exported, this.clean);
+                done(this, result, cx);
+                if this.session.edits != edits {
+                    (this.exported, this.clean) = before;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The quality a compression level gives a file that is written over or named by hand.
+    fn quality(&self) -> Option<u8> {
+        self.level.checked_sub(1).map(|l| LEVELS[l])
+    }
+
     /// Save: over the file the picture came from, or as a new capture where captures go.
     pub(super) fn save(&mut self, cx: &mut Context<Self>) {
+        // Two at once would race for the same file.
+        if self.saves > 0 {
+            return;
+        }
         let image = self.composited();
-        let options = save_options(cx);
-        let result = match self.path.clone() {
-            None => self.new_capture(&image, &options, cx),
-            // A file this build cannot write (it only reads it) leaves as a PNG beside it.
-            Some(path) => {
-                let to = if ops::format_for(&path).is_some() { path } else { path.with_extension("png") };
-                ops::save(&image, &to).map(|()| to)
-            }
+        let (options, quality, path) = (self.capture_options(None, cx), self.quality(), self.path.clone());
+        let opens = path.is_none() && options.open_after_save;
+        let work = move || {
+            let result = match path {
+                None => new_capture(&image, &options),
+                // A file this build cannot write (it only reads it) leaves as a PNG beside it.
+                Some(path) => {
+                    let to = if ops::format_for(&path).is_some() { path } else { path.with_extension("png") };
+                    ops::save(&image, &to, quality).map(|note| save::Saved { path: to, note })
+                }
+            };
+            (image, result)
         };
+        self.encode(cx, work, move |this, (image, result), cx| this.save_done(image, result, opens, cx));
+    }
+
+    fn save_done(&mut self, image: RgbaImage, result: std::io::Result<save::Saved>, opens: bool, cx: &mut Context<Self>) {
         match result {
-            Ok(to) => {
+            Ok(saved) => {
+                let to = self.saved_file(saved, opens, cx);
                 let name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 let overwrote = self.path.as_ref() == Some(&to);
                 let beside = self.overwrites() && !overwrote;
@@ -1003,36 +1063,46 @@ impl Editor {
 
     /// saveAs(format): a new capture in `ext`.
     fn save_format(&mut self, ext: &'static str, cx: &mut Context<Self>) {
+        if self.saves > 0 {
+            return;
+        }
         let image = self.composited();
-        let options = unisic_after::Options { format: ext.into(), ..save_options(cx) };
-        match self.new_capture(&image, &options, cx) {
-            Ok(to) => {
+        let options = self.capture_options(Some(ext), cx);
+        let opens = options.open_after_save;
+        let work = move || {
+            let result = new_capture(&image, &options);
+            (image, result)
+        };
+        self.encode(cx, work, move |this, (image, result), cx| match result {
+            Ok(saved) => {
+                let to = this.saved_file(saved, opens, cx);
                 // The whole picture goes on the clipboard too, a GIF as the GIF it saved;
                 // the status keeps the saved name.
                 // Without ffmpeg the GIF came out a PNG: the file's own type decides.
                 let gif = to.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
                 to_clipboard(&image, gif.then(|| to.clone()), cx);
-                self.clip.clear();
-                self.saved_to(to, image, cx);
+                this.clip.clear();
+                this.saved_to(to, image, cx);
             }
-            Err(_) => self.say(tr("Save failed")),
-        }
+            Err(_) => this.say(tr("Save failed")),
+        });
     }
 
-    /// saveImageAuto: `image` where captures go, under the file name template's name.
-    fn new_capture(&mut self, image: &RgbaImage, options: &unisic_after::Options, cx: &mut Context<Self>) -> std::io::Result<PathBuf> {
-        let saved = save::save_auto(image, options, unisic_capture::default_folder().as_deref(), &jiff::Zoned::now())?;
-        Ok(self.saved_file(saved, options, cx))
+    /// `save_options` in the format `ext`, or the one in the settings, at this window's level.
+    fn capture_options(&self, ext: Option<&str>, cx: &App) -> unisic_after::Options {
+        let options = save_options(cx);
+        let (format, quality) = at_level(self.level, template::save_format(ext.unwrap_or(&options.format)), options.quality);
+        unisic_after::Options { format: format.into(), quality, ..options }
     }
 
     /// The end of saveImageTo: the encoder's fallback as a toast, and the file opened
     /// when openAfterSave is on.
-    fn saved_file(&mut self, saved: save::Saved, options: &unisic_after::Options, cx: &mut Context<Self>) -> PathBuf {
+    fn saved_file(&mut self, saved: save::Saved, opens: bool, cx: &mut Context<Self>) -> PathBuf {
         let path = saved.path;
         if let Some(text) = saved.note {
             self.apply(session::After { toast: Some(text), ..Default::default() }, cx);
         }
-        if options.open_after_save {
+        if opens {
             cx.open_with_system(&path);
         }
         path
@@ -1048,26 +1118,33 @@ impl Editor {
         let image = self.composited();
         // A name without a type the encoder knows is a PNG.
         let typed = ops::format_for(&to).is_some();
-        let exact = if typed { ops::save(&image, &to) } else { Err(std::io::ErrorKind::Unsupported.into()) };
-        match exact {
-            Ok(()) => self.saved_to(to, image, cx),
-            // saveImageExact: a PNG of that name instead, beside any file already there, as
-            // the dialog only asked about the name it was given.
-            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
-                let name = if typed { to.file_stem() } else { to.file_name() };
-                let (dir, stem) = (to.parent().unwrap_or(std::path::Path::new(".")), name.unwrap_or_default().to_string_lossy());
-                match unisic_after::save::save_named(&image, dir, &stem, "png", 90) {
-                    Ok(saved) => {
-                        if typed {
-                            self.apply(session::gif_needs_ffmpeg(false), cx);
-                        }
-                        self.saved_to(saved.path, image, cx);
-                    }
-                    Err(_) => self.say(tr("Save failed")),
+        let quality = self.quality();
+        let work = move || {
+            let exact = if typed { ops::save(&image, &to, quality) } else { Err(std::io::ErrorKind::Unsupported.into()) };
+            let result = match exact {
+                Ok(note) => Ok((save::Saved { path: to, note }, false)),
+                // saveImageExact: a PNG of that name instead, beside any file already there, as
+                // the dialog only asked about the name it was given.
+                Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                    let name = if typed { to.file_stem() } else { to.file_name() };
+                    let (dir, stem) = (to.parent().unwrap_or(std::path::Path::new(".")), name.unwrap_or_default().to_string_lossy());
+                    let format = if quality.is_some() { "png8" } else { "png" };
+                    save::save_named(&image, dir, &stem, format, quality.unwrap_or(90)).map(|saved| (saved, typed))
                 }
+                Err(e) => Err(e),
+            };
+            (image, result)
+        };
+        self.encode(cx, work, |this, (image, result), cx| match result {
+            Ok((saved, gif_became_png)) => {
+                if gif_became_png {
+                    this.apply(session::gif_needs_ffmpeg(false), cx);
+                }
+                let to = this.saved_file(saved, false, cx);
+                this.saved_to(to, image, cx);
             }
-            Err(_) => self.say(tr("Save failed")),
-        }
+            Err(_) => this.say(tr("Save failed")),
+        });
         cx.notify();
     }
 
@@ -1245,6 +1322,24 @@ impl Editor {
             self.space = true;
         }
     }
+}
+
+/// The quality of each compression level past none. A palette's sizes step down at the same
+/// places, see `save::encode`.
+const LEVELS: [u8; 4] = [75, 50, 30, 10];
+
+/// `format` and `quality` at a compression level: a PNG goes down to a palette, and nothing
+/// gets a better quality than the settings give it.
+fn at_level(level: usize, format: &'static str, quality: u8) -> (&'static str, u8) {
+    match level.checked_sub(1) {
+        Some(l) => (if format == "png" { "png8" } else { format }, LEVELS[l].min(quality)),
+        None => (format, quality),
+    }
+}
+
+/// saveImageAuto: `image` where captures go, under the file name template's name. Blocking.
+fn new_capture(image: &RgbaImage, options: &unisic_after::Options) -> std::io::Result<save::Saved> {
+    save::save_auto(image, options, unisic_capture::default_folder().as_deref(), &jiff::Zoned::now())
 }
 
 /// What a save follows, read now: the saving part of `page_capture::options`, which
@@ -1500,9 +1595,9 @@ mod tests {
         let (view, cx) = cx.add_window_view(|window, cx| Editor::new(picture.clone(), Some(opened.clone()), window, cx));
         view.update(cx, |e, cx| {
             let options = save_options(cx);
-            assert_eq!(e.new_capture(&picture, &options, cx).unwrap(), dir.join("shots/shot_7.jpg"));
+            assert_eq!(new_capture(&picture, &options).unwrap().path, dir.join("shots/shot_7.jpg"));
             // A clash gets -1; the counter is the capture's to raise, not a save's.
-            assert_eq!(e.new_capture(&picture, &options, cx).unwrap(), dir.join("shots/shot_7-1.jpg"));
+            assert_eq!(new_capture(&picture, &options).unwrap().path, dir.join("shots/shot_7-1.jpg"));
             assert_eq!(settings::int(cx, "filenameCounter"), 7);
             // Save goes over the opened file, every time.
             e.save(cx);
@@ -1517,6 +1612,19 @@ mod tests {
             // The name it did ask about is replaced.
             e.save_to(dir.join("taken.png"), cx);
             assert_ne!(std::fs::read(dir.join("taken.png")).unwrap(), b"old");
+        });
+        // A compressed save runs beside the window: it stays open for it, and an edit made
+        // meanwhile is still unsaved.
+        view.update(cx, |e, cx| {
+            e.level = 4;
+            e.save(cx);
+            assert!(e.saves == 1 && !e.may_close());
+            ops::replace_flattened(&mut e.marks, picture.clone());
+        });
+        cx.run_until_parked();
+        view.update(cx, |e, _| {
+            assert!(e.saves == 0 && e.session.status == "Saved (overwrote opened.png)" && e.edited(), "{}", e.session.status);
+            assert_eq!([at_level(0, "png", 90), at_level(4, "png", 90), at_level(1, "jpg", 40)], [("png", 90), ("png8", 10), ("jpg", 40)]);
         });
         // The history writes are background tasks: done before the folder goes.
         cx.run_until_parked();

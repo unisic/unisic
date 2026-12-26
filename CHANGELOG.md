@@ -15,6 +15,8 @@ that heading to the version when it is released. Within a section, the `### Engl
 **New**
 - Automatic marks in Dota 2, Rocket League and War Thunder
 - Clips in a small window on top (picture in picture)
+- Compression in the editor and the trim window
+- Smaller files from Settings: video from 5%, PNG with 256 colors
 
 **Improved**
 - Test builds move on to a newer beta or stable release
@@ -30,6 +32,8 @@ that heading to the version when it is released. Within a section, the `### Engl
 **Nowe**
 - Automatyczne znaczniki w Dota 2, Rocket League i War Thunder
 - Klipy w małym okienku na wierzchu (obraz w obrazie)
+- Kompresja w edytorze i w oknie przycinania
+- Mniejsze pliki z ustawień: wideo od 5%, PNG z 256 kolorami
 
 **Ulepszone**
 - Wydania testowe przechodzą na nowszą betę albo wersję stabilną

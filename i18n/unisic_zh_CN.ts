@@ -7044,8 +7044,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location line="+14"/>
-        <source>Lower makes smaller files with a worse picture. PNG always keeps full quality.</source>
-        <translation>数值越低，文件越小，画质越差。PNG 始终保持完整画质。</translation>
+        <source>Lower makes smaller files with a worse picture. PNG keeps full quality, except with 256 colors.</source>
+        <translation>数值越低，文件越小，画质越差。PNG 保持完整画质，256 色除外。</translation>
     </message>
     <message>
         <location line="+67"/>
@@ -9309,8 +9309,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>PNG is lossless and largest; JPEG and WebP are smaller with adjustable quality. GIF makes every capture a single-frame GIF, needs ffmpeg, and is limited to 256 colors - pick it for a site that takes nothing else. The format also applies to uploads and to the clipboard-encoded image where relevant.</source>
-        <translation>PNG 无损，体积也最大；JPEG 和 WebP 更小，质量可调。GIF 会把每张截图变成单帧 GIF，需要 ffmpeg，并且限制为 256 色：只有在网站不接受其他格式时才选它。该格式也适用于上传，并在相关时适用于写入剪贴板的图像。</translation>
+        <source>PNG is lossless and largest. PNG with 256 colors is about half the size: fine for windows and text, visible in photos and gradients, and it needs ffmpeg. JPEG and WebP are smaller with adjustable quality. GIF makes every capture a single-frame GIF, needs ffmpeg, and is limited to 256 colors - pick it for a site that takes nothing else. The format also applies to uploads and to the clipboard-encoded image where relevant.</source>
+        <translation>PNG 无损，体积也最大。256 色 PNG 大约只有一半大小：适合窗口和文字，在照片和渐变中能看出差别，并且需要 ffmpeg。JPEG 和 WebP 更小，质量可调。GIF 会把每张截图变成单帧 GIF，需要 ffmpeg，并且限制为 256 色：只有在网站不接受其他格式时才选它。该格式也适用于上传，并在相关时适用于写入剪贴板的图像。</translation>
     </message>
     <message>
         <location line="+9"/>
@@ -9319,8 +9319,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+3"/>
-        <source>Higher means better fidelity and larger files. PNG ignores this setting because it is always lossless. For GIF it buys palette entries instead: 64 colors below 40, 128 below 75, the full 256 above.</source>
-        <translation>数值越高，保真度越好，文件也越大。PNG 始终无损，会忽略这个设置。对 GIF 来说，这个值换来的是调色板颜色数：低于 40 用 64 色，低于 75 用 128 色，再高就是完整的 256 色。</translation>
+        <source>Higher means better fidelity and larger files. Plain PNG ignores this setting because it is always lossless. For GIF and PNG with 256 colors it buys palette entries instead: 32 colors below 20, 64 below 40, 128 below 75, the full 256 above.</source>
+        <translation>数值越高，保真度越好，文件也越大。普通 PNG 始终无损，会忽略这个设置。对 GIF 和 256 色 PNG 来说，它决定颜色数：低于 20 用 32 色，低于 40 用 64 色，低于 75 用 128 色，再高就是完整的 256 色。</translation>
     </message>
     <message>
         <location line="+147"/>
@@ -10274,13 +10274,13 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>Higher keeps small text sharper and makes a bigger file. 50% suits most recordings.</source>
-        <translation>数值越高，小字越清晰，文件也越大。50% 适合大多数录制。</translation>
+        <source>Higher keeps small text sharper and makes a bigger file. 50% suits most recordings, 5% makes the smallest files.</source>
+        <translation>数值越高，小字越清晰，文件也越大。50% 适合大多数录制，5% 的文件最小。</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>100% is mathematically lossless and very large, 50% is the balanced default, and below 25% small text starts to smear. The percent is turned into an encoder CRF, so the same number means the same picture on every codec here.</source>
-        <translation>100% 在数学上无损，文件也非常大；50% 是均衡的默认值；低于 25% 时小字会开始发糊。百分比会换算成编码器的 CRF，所以在这里的每种编码器上，同一个数字代表同样的画面。</translation>
+        <source>100% is mathematically lossless and very large, 50% is the balanced default, below 25% small text starts to smear, and 5% is for clips that must be as small as possible. The percent is turned into an encoder CRF, so the same number means the same picture on every codec here.</source>
+        <translation>100% 在数学上无损，文件也非常大；50% 是均衡的默认值；低于 25% 时小字会开始发糊；5% 适合必须尽可能小的片段。百分比会换算成编码器的 CRF，所以在这里的每种编码器上，同一个数字代表同样的画面。</translation>
     </message>
     <message>
         <location line="+442"/>
@@ -14954,6 +14954,53 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     <message>
         <source>Play in a small window (picture in picture)</source>
         <translation>在小窗口中播放（画中画）</translation>
+    </message>
+    <message>
+        <source>Compression</source>
+        <translation>压缩</translation>
+    </message>
+    <message>
+        <source>Smaller file, lower quality.</source>
+        <translation>文件更小，质量更低。</translation>
+    </message>
+    <message>
+        <source>Compression re-encodes the video, so this is off.</source>
+        <translation>压缩会重新编码视频，因此此项已关闭。</translation>
+    </message>
+    <message>
+        <source>PNG, 256 colors</source>
+        <translation>PNG，256 色</translation>
+    </message>
+    <message>
+        <source>Soft transparent edges need every color. Saved as a full PNG</source>
+        <translation>柔和的透明边缘需要全部颜色。已保存为完整 PNG</translation>
+    </message>
+    <message>
+        <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
+        <translation>256 色 PNG 需要 ffmpeg。已保存为完整 PNG</translation>
+    </message>
+</context>
+<context>
+    <name>Compression</name>
+    <message>
+        <source>None</source>
+        <translation>无</translation>
+    </message>
+    <message>
+        <source>Low</source>
+        <translation>低</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>中</translation>
+    </message>
+    <message>
+        <source>High</source>
+        <translation>高</translation>
+    </message>
+    <message>
+        <source>Highest</source>
+        <translation>最高</translation>
     </message>
 </context>
 </TS>

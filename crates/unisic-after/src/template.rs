@@ -61,6 +61,12 @@ pub fn extension_for(format: &str) -> &'static str {
     }
 }
 
+/// The image format setting as `save::encode` takes it: an extension, or "png8" for a PNG
+/// of at most 256 colors.
+pub fn save_format(format: &str) -> &'static str {
+    if format.eq_ignore_ascii_case("png8") { "png8" } else { extension_for(format) }
+}
+
 /// AppContext::uploadImageFormat: the upload format setting as an extension; None for
 /// "" and "same", which send the save format.
 pub fn upload_format(setting: &str) -> Option<&'static str> {

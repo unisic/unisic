@@ -29,6 +29,8 @@ pub struct Edit {
     /// first one. Kept while another aspect is on, and made even only by `crop`.
     pub custom: Option<[u32; 4]>,
     pub short_side: usize,
+    /// How much smaller the file gets, an index into `COMPRESSION`.
+    pub level: usize,
     pub look: Look,
     /// Seconds of the saved clip its start and its end fade over.
     pub fades: (f64, f64),
@@ -42,7 +44,7 @@ pub struct Edit {
 
 impl Edit {
     pub fn new(duration: f64) -> Self {
-        Self { clips: vec![Clip { from: 0., to: duration, speed: 1. }], aspect: 0, crop_pos: 0.5, custom: None, short_side: 0, look: Look::default(), fades: (0., 0.), gains: Vec::new(), muted: Vec::new(), regions: Vec::new() }
+        Self { clips: vec![Clip { from: 0., to: duration, speed: 1. }], aspect: 0, crop_pos: 0.5, custom: None, short_side: 0, level: 0, look: Look::default(), fades: (0., 0.), gains: Vec::new(), muted: Vec::new(), regions: Vec::new() }
     }
 
     /// Seconds the saved clip plays.

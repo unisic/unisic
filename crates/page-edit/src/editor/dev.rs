@@ -11,7 +11,8 @@
 //! `undo`, `redo`, `layout panels|top|bottom|floating`, `save` (as Ctrl+S: a file being
 //! edited then asks, and `key enter` answers), `saveas <file>`, `format png|jpg|webp|gif` (Save as that type), `copy`, `paste`,
 //! `colors [fill]` (opens the colour popup), `hsv h,s,v`, `alpha 0..1`, `key <keystroke>` (`ctrl-shift-s`,
-//! `escape`, `a`), `menu save|more|arrange|shape` (opens that menu), `close`, `back`,
+//! `escape`, `a`), `compress <0-4>` (the compression level),
+//! `menu save|more|compression|arrange|shape` (opens that menu), `close`, `back`,
 //! `pastetext <words>` (as Ctrl+V with that text on the clipboard), `quick <name>` (the
 //! quick row's chip, `pointer` or an emoji) and `library [pick <n>|group <n>|query <words>]`
 //! (opens the sticker library, or acts in it).
@@ -82,7 +83,7 @@ pub fn run(spec: &str, cx: &mut App) -> Result<(), String> {
                     // Recognition takes seconds; two minutes is a hung model.
                     for _ in 0..2400 {
                         cx.background_executor().timer(Duration::from_millis(50)).await;
-                        if !window.update(cx, |editor, _, _| editor.session.ocr_busy || editor.session.uploading() || editor.removing).unwrap_or(false) {
+                        if !window.update(cx, |editor, _, _| editor.session.ocr_busy || editor.session.uploading() || editor.removing || editor.saves > 0).unwrap_or(false) {
                             break;
                         }
                     }
@@ -175,6 +176,7 @@ impl Editor {
                 let ext = ["png", "jpg", "webp", "gif"].into_iter().find(|e| e == ext).ok_or("png, jpg, webp or gif")?;
                 self.command(Command::SaveFormat(ext), window, cx)
             }
+            ("compress", [level]) => self.command(Command::Compress(level.parse().ok().filter(|l| *l < unisic_kit::settings::COMPRESSION.len()).ok_or("0 to 4")?), window, cx),
             ("copy", []) => self.command(Command::Copy, window, cx),
             ("paste", []) => self.command(Command::Paste, window, cx),
             ("colors", []) => self.act(Action::MoreColors, cx),
@@ -190,9 +192,10 @@ impl Editor {
                 let kind = match *kind {
                     "save" => MenuKind::Save,
                     "more" => MenuKind::More,
+                    "compression" => MenuKind::Compression,
                     "arrange" => MenuKind::Arrange,
                     "shape" => MenuKind::Shape,
-                    _ => return Err("save, more, arrange or shape".into()),
+                    _ => return Err("save, more, compression, arrange or shape".into()),
                 };
                 self.command(Command::Menu(kind), window, cx);
             }

@@ -46,7 +46,7 @@ settings! {
     str region_task_destination set_region_task_destination "regionTaskDestination" "tasks/regionDestination" = "";
     str window_task_destination set_window_task_destination "windowTaskDestination" "tasks/windowDestination" = "";
     str image_format set_image_format "imageFormat" "image/format" = "png";
-    int image_quality set_image_quality "imageQuality" "image/quality" = 90, 10..=100;
+    int image_quality set_image_quality "imageQuality" "image/quality" = 90, 1..=100;
     bool convert_incoming set_convert_incoming "convertIncoming" "image/convertIncoming" = false;
     bool auto_convert_large set_auto_convert_large "autoConvertLarge" "image/autoConvertLarge" = false;
     int auto_convert_over_mb set_auto_convert_over_mb "autoConvertOverMb" "image/autoConvertOverMb" = 5, 1..=50;

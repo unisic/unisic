@@ -21,13 +21,43 @@ pub struct Probe {
     pub height: u32,
 }
 
+/// What an export takes at a compression level.
+struct Level {
+    percent: u32,
+    /// The most of the file's own bitrate.
+    share: f64,
+    /// VP9 has this alone: held under a bitrate, a level came out larger than the one before.
+    vp9_crf: u32,
+    /// kbit/s of a sound track, which in a clip with several is half the file.
+    sound: u32,
+    gif_colors: u32,
+}
+
+/// The levels from 1 on. Level 0 is the recording's quality.
+const LEVELS: [Level; 4] = [
+    Level { percent: 40, share: 0.8, vp9_crf: 34, sound: 128, gif_colors: 128 },
+    Level { percent: 25, share: 0.55, vp9_crf: 44, sound: 96, gif_colors: 64 },
+    Level { percent: 15, share: 0.35, vp9_crf: 52, sound: 80, gif_colors: 32 },
+    Level { percent: 5, share: 0.2, vp9_crf: 60, sound: 64, gif_colors: 16 },
+];
+
+/// The quality of an export at `level`, never above the one recordings have.
+pub fn level_quality(level: usize, recording: u32) -> u32 {
+    level.checked_sub(1).map_or(recording, |l| LEVELS[l].percent.min(recording))
+}
+
 impl Probe {
     /// The most an export of `path` may take: a clip's ceiling, or what the file itself
     /// takes when that is more, as a recording can. An export never grows a clip back.
-    pub fn ceiling_kbps(&self, path: &Path, quality_percent: u32) -> Option<u32> {
-        let ceiling = ffmpeg::ceiling_kbps((self.width, self.height), 1. / self.frame_duration.max(1. / 240.), quality_percent)?;
+    /// A compression level takes a share of the file's own rate instead.
+    pub fn ceiling_kbps(&self, path: &Path, quality_percent: u32, level: usize) -> Option<u32> {
+        let ceiling = ffmpeg::ceiling_kbps((self.width, self.height), 1. / self.frame_duration.max(1. / 240.), quality_percent);
         let own = fs::metadata(path).map_or(0., |m| m.len() as f64 * 8. / 1000. / self.duration.max(0.1));
-        Some(ceiling.max(own as u32))
+        match level.checked_sub(1) {
+            None => ceiling.map(|c| c.max(own as u32)),
+            Some(l) if own > 0. => Some(((own * LEVELS[l].share) as u32).min(ceiling.unwrap_or(u32::MAX)).max(100)),
+            Some(_) => ceiling,
+        }
     }
 }
 
@@ -664,6 +694,8 @@ pub struct Export {
     /// The most the picture may take, from `Probe::ceiling_kbps`.
     pub max_kbps: Option<u32>,
     pub gif_quality: u32,
+    /// 0 = the recording's quality, then the levels of `level_quality`, each smaller.
+    pub level: usize,
     /// Settings::videoEncoder, resolved as for a recording: "auto" takes hardware that works.
     pub encoder: String,
 }
@@ -699,7 +731,7 @@ impl Export {
     fn copies(&self) -> bool {
         let reframed = self.look.around(&video_tail(self.look.size(self.size), self.crop, self.short_side).0) != EVEN_CROP;
         let clips = joined(&self.clips);
-        self.lossless && !reframed && !is_gif(&self.path) && clips.iter().all(|c| tempo(c.speed).is_none()) && Fades::new(length_of(&clips), self.fades).filter("fade").is_empty()
+        self.lossless && self.level == 0 && !reframed && !is_gif(&self.path) && clips.iter().all(|c| tempo(c.speed).is_none()) && Fades::new(length_of(&clips), self.fades).filter("fade").is_empty()
     }
 
     /// The clips as a list for ffmpeg's concat demuxer, which joins them without decoding.
@@ -738,10 +770,12 @@ impl Export {
             let palette = scratch.to_string_lossy().into_owned();
             let stats = if self.gif_quality >= 2 { "diff" } else { "full" };
             let dither = ["bayer:bayer_scale=3", "bayer:bayer_scale=5", "sierra2_4a"][self.gif_quality.min(2) as usize];
+            // Without dithering the few colors left lie in runs, which is what a GIF packs.
+            let (colors, dither) = self.level.checked_sub(1).map_or((256, dither), |l| (LEVELS[l].gif_colors, if l == 0 { "bayer:bayer_scale=5" } else { "none" }));
             let palette_input = clips.len();
             let step = |args: &[&str]| inputs.iter().cloned().chain(strings(args)).collect();
             return vec![
-                step(&["-filter_complex", &format!("{range};[v]palettegen=stats_mode={stats}[p]"), "-map", "[p]", &palette]),
+                step(&["-filter_complex", &format!("{range};[v]palettegen=max_colors={colors}:stats_mode={stats}[p]"), "-map", "[p]", &palette]),
                 step(&["-i", &palette, "-filter_complex", &format!("{range};[v][{palette_input}:v]paletteuse=dither={dither}:diff_mode=rectangle[g]"), "-map", "[g]", &output]),
             ];
         }
@@ -805,8 +839,11 @@ impl Export {
             tail.push_str(",format=nv12,hwupload");
         }
         // Past its own filter arguments: the tail above is this export's filter. A WebM has no
-        // ceiling, as when it is recorded.
-        let codec = ffmpeg::with_ceiling(ffmpeg::video_args(webm, self.quality_percent, encoder), self.max_kbps.filter(|_| !webm)).split_off(if vaapi { 4 } else { 2 });
+        // ceiling, as when it is recorded, unless a level is to make it smaller.
+        let level = self.level.checked_sub(1).map(|l| &LEVELS[l]);
+        let codec = ffmpeg::video_args(webm, self.quality_percent, encoder);
+        let vp9 = codec.iter().any(|a| a == "libvpx-vp9");
+        let codec = ffmpeg::with_ceiling(codec, self.max_kbps.filter(|_| !webm || (level.is_some() && !vp9))).split_off(if vaapi { 4 } else { 2 });
         if !graph {
             args.extend(strings(&["-vf", &tail]));
             args.extend(codec);
@@ -820,6 +857,15 @@ impl Export {
             if !audio.is_empty() {
                 args.extend(audio);
                 args.extend(strings(audio::encoder_args(webm)));
+            }
+        }
+        if let Some(level) = level {
+            for i in 1..args.len() {
+                match args[i - 1].as_str() {
+                    "-b:a" => args[i] = format!("{}k", level.sound),
+                    "-crf" if vp9 => args[i] = args[i].parse().map_or(level.vp9_crf, |crf: u32| crf.max(level.vp9_crf)).to_string(),
+                    _ => (),
+                }
             }
         }
         args.push(output);
@@ -1125,6 +1171,32 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn each_compression_level_exports_a_smaller_file_than_the_last() {
+        assert_eq!([level_quality(0, 70), level_quality(1, 70), level_quality(1, 20)], [70, 40, 20]);
+        for ext in ["mp4", "webm", "gif"] {
+            let Some(source) = sample(ext, false) else { return eprintln!("no ffmpeg, skipped") };
+            if ext == "gif" {
+                // More colors than the test card has, or fewer of them change nothing.
+                let args = ["-f", "lavfi", "-i", "mandelbrot=size=320x240:rate=15", "-t", "2", &source.0.to_string_lossy()];
+                run(&strings(&args), 0., &|_| (), &AtomicBool::new(false)).unwrap();
+            }
+            let sizes: Vec<_> = (0..=LEVELS.len())
+                .map(|level| {
+                    let (out, _) = export(&source, |e| {
+                        (e.level, e.lossless, e.encoder) = (level, true, "software".into());
+                        e.quality_percent = level_quality(level, 60);
+                        e.max_kbps = probe(&source.0).unwrap().ceiling_kbps(&source.0, e.quality_percent, level);
+                        assert_eq!(e.copies(), level == 0 && ext != "gif");
+                    });
+                    fs::metadata(&out.0).unwrap().len()
+                })
+                .collect();
+            // From level 1: level 0 is a copy here.
+            assert!(sizes[1..].windows(2).all(|w| w[1] < w[0]) && sizes[1] < sizes[0], "{ext} {sizes:?}");
         }
     }
 

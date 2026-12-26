@@ -55,6 +55,8 @@ fn setters_clamp_and_report_change() {
     assert!(s.set_image_quality(500));
     assert_eq!(s.image_quality(), 100);
     assert!(!s.set_image_quality(100));
+    assert!(s.set_image_quality(0));
+    assert_eq!(s.image_quality(), 1);
     assert!(s.set_external_action_timeout_sec(1));
     assert_eq!(s.external_action_timeout_sec(), EXTERNAL_ACTION_TIMEOUT_MIN_SEC);
     assert!(!s.set("noSuchSetting", true.into()));

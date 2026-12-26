@@ -245,6 +245,13 @@ pub fn keys_of(hotkey: &str) -> Vec<String> {
     body.split('+').filter(|k| !k.is_empty()).map(str::to_owned).chain(plus.then(|| "+".to_owned())).collect()
 }
 
+/// How much smaller a saved cut or picture gets, in the trimmer and the editor.
+/// Shown through `trc("Compression", ..)`.
+pub const COMPRESSION: &[&str] = &["None", "Low", "Medium", "High", "Highest"];
+
+/// The presets of videoQualityPercent.
+pub const VIDEO_QUALITY: &[&str] = &["5%", "15%", "25%", "40%", "50%", "60%", "75%", "90%", "100%"];
+
 /// A UValueCombo over the whole-number setting `name`: the presets (as "30 s", the
 /// last one names the suffix; a first one without a number, as "No limit", is 0), the value itself in the field, and Custom for the rest.
 pub fn value_combo(id: impl Into<gpui::ElementId>, cx: &App, name: &'static str, presets: &'static [&'static str]) -> crate::combo::ComboBox {

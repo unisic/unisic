@@ -477,10 +477,10 @@ impl Trim {
         if self.edit.fades == (0., 0.) { Fades::default() } else { Fades::new(self.edit.length(), self.edit.fades) }
     }
 
-    /// A stream copy cannot change a speed, crop, scale, turn, color or fade.
+    /// A stream copy cannot change a speed, crop, scale, turn, color, fade or size.
     fn plain_cut(&self) -> bool {
         let short = SIZES[self.edit.short_side].0;
-        self.edit.clips.iter().all(|c| c.speed == 1.) && self.edit.look == Look::default() && self.edit.fades == (0., 0.) && self.crop().is_none() && (short == 0 || self.probe.width.min(self.probe.height) <= short)
+        self.edit.clips.iter().all(|c| c.speed == 1.) && self.edit.look == Look::default() && self.edit.fades == (0., 0.) && self.edit.level == 0 && self.crop().is_none() && (short == 0 || self.probe.width.min(self.probe.height) <= short)
     }
 
     fn keys(&self) -> Option<&[f64]> {
@@ -688,7 +688,8 @@ impl Trim {
             return unisic_kit::feedback::show_toast(cx, tr("Can't save this edit: ffprobe could not read this file's audio tracks. Keep one clip at normal speed without fades, or check that ffprobe is installed"), true);
         }
         let tracks = self.tracks();
-        let quality_percent = settings::int(cx, "videoQualityPercent").max(0) as u32;
+        let level = self.edit.level;
+        let quality_percent = trim::level_quality(level, settings::int(cx, "videoQualityPercent").max(0) as u32);
         let export = Export {
             path: self.path.clone(),
             clips,
@@ -705,8 +706,9 @@ impl Trim {
             short_side: SIZES[self.edit.short_side].0,
             name: self.name.trim().to_string(),
             quality_percent,
-            max_kbps: self.probe.ceiling_kbps(&self.path, quality_percent),
+            max_kbps: self.probe.ceiling_kbps(&self.path, quality_percent, level),
             gif_quality: unisic_kit::low_spec::effective(cx, "gifQuality").max(0) as u32,
+            level,
             encoder: settings::text(cx, "videoEncoder"),
         };
         let output = {
@@ -943,6 +945,7 @@ impl Trim {
             "zoom" => self.zoom_around(self.playhead, number),
             "aspect" => self.edit.aspect = (number as usize).min(ASPECTS.len() - 1),
             "size" => self.edit.short_side = (number as usize).min(SIZES.len() - 1),
+            "compress" => self.edit.level = (number as usize).min(settings::COMPRESSION.len() - 1),
             "crop" => self.edit.crop_pos = number.clamp(0., 1.),
             // frame:x:y:width:height
             "frame" => {
@@ -1523,6 +1526,15 @@ impl Trim {
                 });
             })
         };
+        let compression = combo_box("compression", settings::COMPRESSION, self.edit.level)
+            .aria_label(tr("Compression"))
+            .label(|_, l| trc("Compression", l))
+            .w(px(COMBO_W))
+            .on_select(cx.listener(|this, &ix: &usize, _, cx| {
+                this.edit.level = ix;
+                cx.notify();
+            }));
+        let compression = kit::inspector_row_full(tr("Compression"), tr("Smaller file, lower quality."), compression);
         let has_size = self.probe.width > 0;
         let across = self.crop().is_some_and(|[_, _, cw, _]| cw < self.size().0);
         let frame = if across { tr("Frame position, left to right") } else { tr("Frame position, top to bottom") };
@@ -1603,6 +1615,8 @@ impl Trim {
             tr("A GIF is always re-rendered, so the cut lands on the exact frame.")
         } else if look != Look::default() || self.edit.fades != (0., 0.) {
             tr("Fades, a turned picture and changed colors are re-encoded, so this is off.")
+        } else if self.edit.level > 0 {
+            tr("Compression re-encodes the video, so this is off.")
         } else if !plain {
             tr("Another speed, a frame or a size are re-encoded, so this is off.")
         } else if !self.lossless {
@@ -1726,7 +1740,7 @@ impl Trim {
             .child(head)
             .child(section(tr("Clip"), self.clip_rows(cx)))
             // Up here, or the lossless switch is below the fold of a window of the default size.
-            .child(section(trc("TrimWindow", "Saving"), vec![name.into_any_element(), if can_copy { lossless.into_any_element() } else { kit::disabled(lossless, 0.5).into_any_element() }]))
+            .child(section(trc("TrimWindow", "Saving"), vec![name.into_any_element(), compression.into_any_element(), if can_copy { lossless.into_any_element() } else { kit::disabled(lossless, 0.5).into_any_element() }]))
             .child(section(
                 tr("Frame"),
                 vec![
@@ -2056,6 +2070,9 @@ mod tests {
         }
         for text in ASPECTS.iter().map(|a| a.1).chain([SIZES[0].1]) {
             assert!(unisic_i18n::known("", "", text) && !unisic_i18n::needs_context(text), "{text}");
+        }
+        for text in settings::COMPRESSION {
+            assert!(unisic_i18n::known("Compression", "", text), "{text}");
         }
     }
 

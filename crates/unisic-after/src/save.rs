@@ -56,6 +56,14 @@ pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encode
             Some(bytes) => return Ok(Encoded { bytes, ext: "gif", note }),
             None => note = Some(tr("GIF needs ffmpeg. Saved as PNG").into()),
         },
+        // The palette keeps one see-through entry, so soft edges would turn jagged.
+        _ if template::save_format(format) == "png8" => match image.pixels().any(|p| !matches!(p.0[3], 0 | 255)) {
+            true => note = Some(tr("Soft transparent edges need every color. Saved as a full PNG").into()),
+            false => match png8(image, quality) {
+                Some(bytes) => return Ok(Encoded { bytes, ext: "png", note }),
+                None => note = Some(tr("PNG with 256 colors needs ffmpeg. Saved as a full PNG").into()),
+            },
+        },
         _ => {}
     }
     bytes.clear();
@@ -128,18 +136,29 @@ pub fn ffmpeg_available() -> bool {
 }
 
 /// FfmpegUtil::encodeStillGif: PNG on ffmpeg's stdin, GIF back on its stdout, so no
-/// temp file is left behind. A GIF has no quality scale: the setting buys palette
-/// entries, and only the full palette pays for error diffusion, which LZW packs badly.
+/// temp file is left behind.
 fn still_gif(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
+    let out = through_ffmpeg(image, &["-vf", &palette(quality), "-frames:v", "1", "-f", "gif"])?;
+    out.starts_with(b"GIF8").then_some(out)
+}
+
+/// A PNG of at most 256 colors.
+fn png8(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
+    let out = through_ffmpeg(image, &["-vf", &palette(quality), "-frames:v", "1", "-c:v", "png", "-f", "image2pipe"])?;
+    out.starts_with(b"\x89PNG").then_some(out)
+}
+
+/// A palette has no quality scale: the setting buys its entries, and only the full
+/// palette pays for error diffusion, which packs badly.
+fn palette(quality: u8) -> String {
     let (colors, dither) = match quality.clamp(1, 100) {
-        ..40 => (64, "none"),
+        ..20 => (32, "none"),
+        20..40 => (64, "none"),
         40..75 => (128, "bayer:bayer_scale=5"),
         _ => (256, "sierra2_4a"),
     };
     // alpha_threshold keeps GIF's one transparent entry; without it transparency turns black.
-    let graph = format!("split[a][b];[a]palettegen=max_colors={colors}[p];[b][p]paletteuse=dither={dither}:alpha_threshold=128");
-    let out = through_ffmpeg(image, &["-vf", &graph, "-frames:v", "1", "-f", "gif"])?;
-    out.starts_with(b"GIF8").then_some(out)
+    format!("split[a][b];[a]palettegen=max_colors={colors}[p];[b][p]paletteuse=dither={dither}:alpha_threshold=128")
 }
 
 /// A lossy WebP at `quality` (1 to 99), alpha kept, by ffmpeg's libwebp encoder.
@@ -426,6 +445,16 @@ mod tests {
             assert!(gif.bytes.starts_with(b"GIF8"));
         } else {
             assert_eq!((gif.ext, gif.note.as_deref()), ("png", Some("GIF needs ffmpeg. Saved as PNG")));
+        }
+        // A palette holds clear pixels but no half clear ones, which stay a full PNG.
+        let mut half = opaque();
+        half.put_pixel(3, 3, Rgba([10, 20, 30, 128]));
+        for (picture, whole) in [(&opaque(), false), (&clear, false), (&half, true)] {
+            let png = encode(picture, "png8", 90).unwrap();
+            assert_eq!((png.ext, png.note.is_some()), ("png", whole || !ffmpeg_available()));
+            let back = image::load_from_memory(&png.bytes).unwrap().to_rgba8();
+            assert!(back.pixels().zip(picture.pixels()).all(|(a, b)| a.0[3] == b.0[3]));
+            assert!(!png.note.is_some() || back == *picture);
         }
         let long = encode(&RgbaImage::new(1, 16384), "webp", 90).unwrap();
         assert_eq!((long.ext, long.note.is_some()), ("png", true));

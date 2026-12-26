@@ -472,12 +472,13 @@ impl Editor {
                 .child(div().w(px(1.)).h_full().bg(line))
                 .child(self.on(more, Command::Menu(MenuKind::Save), cx))
                 .children(self.menu_view(MenuKind::Save, false, cx))
+                .children(self.menu_view(MenuKind::Compression, false, cx))
                 .into_any_element()
         };
         let upload = button("editorUpload", self.upload_label(), if floating { "line-upload" } else { "line-send" }, Variant::Filled, true).h(px(h)).rounded(px(radius));
         let upload = if self.session.uploading() { disabled(upload, 0.4).into_any_element() } else { self.on(upload, Command::Session(SessionCommand::Upload), cx).into_any_element() };
         let more = icon_button("editorMore", "view-more", 16., false).w(px(size.0)).h(px(h)).rounded(px(radius)).aria_label(tr("More"));
-        let more = div().relative().child(self.on(more, Command::Menu(MenuKind::More), cx)).children(self.menu_view(MenuKind::More, false, cx));
+        let more = div().relative().child(self.on(more, Command::Menu(MenuKind::More), cx)).children(self.menu_view(MenuKind::More, false, cx)).children(floating.then(|| self.menu_view(MenuKind::Compression, false, cx)).flatten());
         let actions = div().id("editorActionRow").role(Role::Group).aria_label(tr("Editor actions")).flex().items_center().gap(px(gap)).child(copy).child(save).child(upload).child(more);
         let window_button = |name: &'static str, glyph: f32, label: &'static str, command, cx: &mut Context<Self>| {
             let b = icon_button(name, name, glyph, false).aria_label(label);

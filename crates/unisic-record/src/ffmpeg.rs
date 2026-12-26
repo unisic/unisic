@@ -299,6 +299,12 @@ pub fn crf_from_percent(percent: u32) -> u32 {
     40 - (percent.min(100) * 40 + 50) / 100
 }
 
+/// OpenH264 has no constant quality: 8 Mbit/s at the default one, double for every 6 CRF
+/// steps, as an encoder would spend it.
+fn openh264_kbps(quality_percent: u32) -> u32 {
+    (8000. * 2f64.powf((20. - f64::from(crf_from_percent(quality_percent))) / 6.)).clamp(500., 50_000.) as u32
+}
+
 /// The most a clip may take, in kbit/s. Constant quality alone gives a game whatever it
 /// asks for: 150 to 190 MB for 30 s at 1440p. 16 Mbit/s for 1080p60 at the default quality,
 /// less than proportional to the pixels a second, and double for every 6 CRF steps, as an
@@ -313,9 +319,10 @@ pub fn ceiling_kbps((w, h): (u32, u32), fps: f64, quality_percent: u32) -> Optio
 /// quality; the others ignore a maximum beside a fixed quantizer, so they get a variable
 /// bitrate that never goes finer than that quantizer: a still screen stays as small as it was.
 fn capped(args: &[String], kbps: u32) -> Vec<String> {
-    // Its bitrate is fixed, and under this ceiling already.
+    // It has a bitrate alone, so that is what comes down.
     if args.iter().any(|a| a == "libopenh264") {
-        return args.to_vec();
+        let lower = |rate: &String| rate.strip_suffix('k').and_then(|k| k.parse().ok()).map_or(kbps, |k: u32| k.min(kbps));
+        return args.iter().enumerate().map(|(i, a)| if i > 0 && args[i - 1] == "-b:v" { format!("{}k", lower(a)) } else { a.clone() }).collect();
     }
     let (mut out, mut floor) = (Vec::new(), None);
     for pair in args.chunks(2) {
@@ -491,6 +498,7 @@ pub fn video_args(webm: bool, quality_percent: u32, encoder: &str) -> Vec<String
     let crf = crf_from_percent(quality_percent).to_string();
     let qp = crf_from_percent(quality_percent).clamp(1, 40).to_string();
     // 4:2:0 needs even sides; a region is whatever the user dragged.
+    let openh264 = format!("{}k", openh264_kbps(quality_percent));
     let even = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
     let vaapi = !webm && encoder == "vaapi" && hw_available("vaapi");
     let mut args = if vaapi {
@@ -515,7 +523,7 @@ pub fn video_args(webm: bool, quality_percent: u32, encoder: &str) -> Vec<String
         vec!["-c:v", "libx264", "-preset", "veryfast", "-crf", &crf, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     } else {
         // No GPL x264 in this ffmpeg: OpenH264 has no CRF, so a bitrate stands in.
-        vec!["-c:v", "libopenh264", "-b:v", "8M", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+        vec!["-c:v", "libopenh264", "-b:v", &openh264, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     };
     // The trim window seeks to a keyframe and copies from one: the encoders' own 250 frames
     // are many seconds of both.
@@ -625,6 +633,7 @@ mod tests {
             let args = crate::replay::video_args(50, hw);
             let joined = capped(&args, 9000).join(" ");
             if joined.contains("libopenh264") {
+                assert!(joined.contains("-b:v 8000k") && capped(&args, 5000).join(" ").contains("-b:v 5000k"), "{joined}");
                 continue;
             }
             assert!(joined.ends_with("-maxrate 9000k -bufsize 18000k"), "{joined}");

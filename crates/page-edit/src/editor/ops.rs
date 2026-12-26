@@ -241,14 +241,28 @@ pub fn format_for(path: &Path) -> Option<image::ImageFormat> {
     image::ImageFormat::from_path(path).ok().filter(|f| f.writing_enabled())
 }
 
+/// A PNG or a WebP at a compression level's quality. None where it stays lossless: no level,
+/// or a WebP that ffmpeg could not make, as the file has to keep its type.
+fn compressed(image: &RgbaImage, format: image::ImageFormat, quality: Option<u8>) -> io::Result<Option<unisic_after::save::Encoded>> {
+    let (id, ext) = match format {
+        image::ImageFormat::Png => ("png8", "png"),
+        image::ImageFormat::WebP => ("webp", "webp"),
+        _ => return Ok(None),
+    };
+    let Some(quality) = quality else { return Ok(None) };
+    Ok(Some(unisic_after::save::encode(image, id, quality)?).filter(|e| e.ext == ext))
+}
+
 /// Encodes `image` for `path`'s extension. In memory first, so a failed encode leaves the
 /// file that was there. A GIF is ffmpeg's, as in the original; without ffmpeg the error is
-/// `Unsupported` and nothing is written.
-pub fn save(image: &RgbaImage, path: &Path) -> io::Result<()> {
+/// `Unsupported` and nothing is written. `quality` is a compression level's: none keeps
+/// PNG and WebP lossless. Returns what the user should know about the file, if anything.
+pub fn save(image: &RgbaImage, path: &Path, quality: Option<u8>) -> io::Result<Option<String>> {
     let format = format_for(path).ok_or_else(|| io::Error::other("no encoder for this file type"))?;
     let mut bytes = io::Cursor::new(Vec::new());
+    let mut note = None;
     if format == image::ImageFormat::Gif {
-        let gif = unisic_after::save::encode(image, "gif", 90)?;
+        let gif = unisic_after::save::encode(image, "gif", quality.unwrap_or(90))?;
         if gif.ext != "gif" {
             return Err(io::Error::new(io::ErrorKind::Unsupported, "GIF needs ffmpeg"));
         }
@@ -260,7 +274,9 @@ pub fn save(image: &RgbaImage, path: &Path) -> io::Result<()> {
             let a = from[3] as u32;
             to.0 = [0, 1, 2].map(|c| ((from[c] as u32 * a + 255 * (255 - a) + 127) / 255) as u8);
         }
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90).encode_image(&flat).map_err(io::Error::other)?;
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality.unwrap_or(90)).encode_image(&flat).map_err(io::Error::other)?;
+    } else if let Some(small) = compressed(image, format, quality)? {
+        (bytes, note) = (io::Cursor::new(small.bytes), small.note);
     } else {
         image.write_to(&mut bytes, format).map_err(io::Error::other)?;
     }
@@ -273,7 +289,7 @@ pub fn save(image: &RgbaImage, path: &Path) -> io::Result<()> {
     if written.is_err() {
         let _ = std::fs::remove_file(&part);
     }
-    written
+    written.map(|()| note)
 }
 
 #[cfg(test)]
@@ -394,16 +410,29 @@ mod tests {
         let image = RgbaImage::from_fn(16, 8, |x, _| Rgba([x as u8 * 16, 100, 200, 255]));
         for ext in ["png", "webp", "bmp", "tiff"] {
             let path = dir.join(format!("a.{ext}"));
-            save(&image, &path).unwrap();
+            save(&image, &path, None).unwrap();
             assert!(is_image(&path) && load(&path).unwrap() == image, "{ext}");
         }
         // ffmpeg's palette may move a colour; tests/gif.rs has the case without ffmpeg.
         if unisic_after::save::ffmpeg_available() {
-            save(&image, &dir.join("a.gif")).unwrap();
+            save(&image, &dir.join("a.gif"), None).unwrap();
             assert_eq!(load(&dir.join("a.gif")).unwrap().dimensions(), (16, 8));
         }
+        // At a compression level every type keeps its name and gets smaller, step by step.
+        let busy = RgbaImage::from_fn(256, 192, |x, y| Rgba([x as u8, (y as u8).wrapping_mul(x as u8), (x * 7 % 251) as u8, 255]));
+        for ext in ["png", "jpg", "webp"] {
+            let path = dir.join(format!("busy.{ext}"));
+            let mut sizes = vec![];
+            for quality in [None, Some(75), Some(50), Some(30), Some(10)] {
+                save(&busy, &path, quality).unwrap();
+                assert!(is_image(&path), "{ext}");
+                sizes.push(std::fs::metadata(&path).unwrap().len());
+            }
+            let steps = if ext == "jpg" || unisic_after::save::ffmpeg_available() { 5 } else { 1 };
+            assert!(sizes[..steps].windows(2).all(|w| w[1] < w[0]), "{ext} {sizes:?}");
+        }
         let jpg = dir.join("a.jpg");
-        save(&image, &jpg).unwrap();
+        save(&image, &jpg, None).unwrap();
         assert_eq!(load(&jpg).unwrap().dimensions(), (16, 8));
         // Named for the wrong format: the bytes decide.
         let liar = dir.join("b.png");
@@ -412,7 +441,7 @@ mod tests {
         let text = dir.join("c.png");
         std::fs::write(&text, "not a picture").unwrap();
         assert!(!is_image(&text) && load(&text).is_err());
-        assert!(save(&image, &dir.join("a.avif")).is_err() && !dir.join("a.avif").exists());
+        assert!(save(&image, &dir.join("a.avif"), None).is_err() && !dir.join("a.avif").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

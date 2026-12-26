@@ -9,7 +9,7 @@ fn a_gif_is_ffmpegs_and_refused_without_it() {
     std::fs::create_dir_all(&dir).unwrap();
     let image = RgbaImage::from_fn(16, 8, |x, _| Rgba([x as u8 * 16, 100, 200, 255]));
     if unisic_after::save::ffmpeg_available() {
-        ops::save(&image, &dir.join("a.gif")).unwrap();
+        ops::save(&image, &dir.join("a.gif"), None).unwrap();
         assert!(
             std::fs::read(dir.join("a.gif"))
                 .unwrap()
@@ -18,13 +18,13 @@ fn a_gif_is_ffmpegs_and_refused_without_it() {
     }
     // SAFETY: the only test in this binary.
     unsafe { std::env::set_var("PATH", "") };
-    let err = ops::save(&image, &dir.join("b.gif")).unwrap_err();
+    let err = ops::save(&image, &dir.join("b.gif"), None).unwrap_err();
     assert_eq!(
         (err.kind(), err.to_string().as_str()),
         (std::io::ErrorKind::Unsupported, "GIF needs ffmpeg")
     );
     assert!(!dir.join("b.gif").exists());
     // Other formats need no program.
-    ops::save(&image, &dir.join("b.png")).unwrap();
+    ops::save(&image, &dir.join("b.png"), None).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }

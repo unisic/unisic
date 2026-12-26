@@ -98,7 +98,7 @@ pub fn start(send: Send, cx: &mut App) {
     let job = Arc::new(Job::default());
     uploads.items.insert(send.key.clone(), Upload::Running(job.clone()));
     let wanted = template::upload_format(&settings::text(cx, "uploadFormat"));
-    let format = wanted.unwrap_or_else(|| template::extension_for(&settings::text(cx, "imageFormat")));
+    let format = wanted.unwrap_or_else(|| template::save_format(&settings::text(cx, "imageFormat")));
     let quality = settings::int(cx, "imageQuality").clamp(1, 100) as u8;
     let Send { key, image, entry, server, only, trash } = send;
     let (path, picked) = (key.clone(), server.clone());

@@ -53,7 +53,7 @@ pub(crate) fn video_args(quality_percent: u32, hw: &str) -> Vec<String> {
         // zerolatency: no frame reordering or lookahead, which deadlock against -shortest at the start.
         strings(&["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", &crf])
     } else if ffmpeg::has_encoder("libopenh264") {
-        strings(&["-c:v", "libopenh264", "-b:v", "6M"])
+        strings(&["-c:v", "libopenh264", "-b:v", "6000k"])
     } else {
         strings(&["-c:v", "mpeg4", "-q:v", "3"])
     });

@@ -224,6 +224,10 @@ impl Speaker {
     }
 }
 
+/// Seconds before a cut that the next clip's picture decoder starts. A waiting one holds
+/// about 340 MB for a 1440p H.264 file.
+const AHEAD: f64 = 3.;
+
 pub struct Player {
     path: PathBuf,
     /// The frames' size before any turn.
@@ -372,8 +376,9 @@ impl Player {
     }
 
     /// Plays `clips` one after another from second `at` of them, until their end, `pause` or,
-    /// when `looping`, only `pause`. The next clip's decoders start with the clip before it,
-    /// so a cut costs no wait: two for the picture and two for the sound at the most.
+    /// when `looping`, only `pause`. The next clip's decoders start `AHEAD` of the cut (the
+    /// sound's with the clip before it), so a cut costs no wait: two for the picture and two for
+    /// the sound at the most.
     pub fn play(&self, clips: &[Clip], at: f64, looping: bool) {
         let warm = self.shared.warm.lock().unwrap().take();
         self.pause();
@@ -529,9 +534,13 @@ impl Player {
             };
             let (mut next, mut played) = (open(), 0.);
             'clips: while let Some((mut reader, clip, at)) = next.take() {
-                next = open();
+                let mut ahead = false;
                 for n in 0u64.. {
                     let offset = n as f64 / rate;
+                    if !ahead && offset >= clip.length() - AHEAD {
+                        ahead = true;
+                        next = open();
+                    }
                     if offset >= clip.length() - 0.001 {
                         break;
                     }
@@ -553,6 +562,10 @@ impl Player {
                         break 'clips;
                     }
                     shared.show(Frame { at: at + offset, size, data });
+                }
+                // The file ended before the clip did.
+                if !ahead {
+                    next = open();
                 }
                 played += clip.length();
             }

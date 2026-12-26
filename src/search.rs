@@ -108,8 +108,7 @@ pub fn run(run: Run, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// A capture's row run: images in the floating preview, recordings in the system's
-/// player, and an upload whose file is gone copies its link, as History does.
+/// A capture's row run: what a click on it opens anywhere else, and an upload whose file is gone copies its link, as History does.
 pub fn open(e: &Entry, cx: &mut App) {
     if e.file.as_os_str().is_empty() {
         if !e.url.is_empty() {
@@ -118,7 +117,7 @@ pub fn open(e: &Entry, cx: &mut App) {
         }
         return;
     }
-    open_capture(&e.file, e.kind == "image", cx)
+    open_capture(&e.file, cx)
 }
 
 /// One 40 px result row. Not a tab stop: the caret stays in the field.

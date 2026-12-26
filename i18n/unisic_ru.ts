@@ -4234,8 +4234,8 @@
         <translation>Щелчок по снимку открывает</translation>
     </message>
     <message>
-        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
-        <translation>На карточке, в истории и среди последних снимков. Запись открывается в окне обрезки или, вместо плавающего просмотра, в системном проигрывателе.</translation>
+        <source>On the card, in History and among the recent captures. The editor of a recording is the trim window, and the floating preview plays it.</source>
+        <translation>На карточке, в истории и среди последних снимков. Редактор записи: окно обрезки, а плавающий просмотр её воспроизводит.</translation>
     </message>
     <message>
         <source>System app</source>
@@ -15376,6 +15376,10 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     <message>
         <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
         <translation>Как в бою, без тега клана. War Thunder сообщает о действиях всех игроков, поэтому без имени ничего не отмечается.</translation>
+    </message>
+    <message>
+        <source>Play in a small window (picture in picture)</source>
+        <translation>Воспроизвести в маленьком окне (картинка в картинке)</translation>
     </message>
 </context>
 </TS>

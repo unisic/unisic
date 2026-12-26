@@ -3969,8 +3969,8 @@
         <translation>点击截图时打开</translation>
     </message>
     <message>
-        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
-        <translation>适用于卡片、历史记录和最近截图。录像会进入剪辑窗口，或在浮动预览的位置改用系统播放器。</translation>
+        <source>On the card, in History and among the recent captures. The editor of a recording is the trim window, and the floating preview plays it.</source>
+        <translation>适用于卡片、历史记录和最近截图。录像的编辑器是剪辑窗口，浮动预览则会播放它。</translation>
     </message>
     <message>
         <source>System app</source>
@@ -14950,6 +14950,10 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     <message>
         <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
         <translation>与战斗中显示的一致，不含联队标签。《战争雷霆》会报告所有人的行动，因此不填名称就不会标记。</translation>
+    </message>
+    <message>
+        <source>Play in a small window (picture in picture)</source>
+        <translation>在小窗口中播放（画中画）</translation>
     </message>
 </context>
 </TS>

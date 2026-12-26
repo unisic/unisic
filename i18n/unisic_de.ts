@@ -4229,8 +4229,8 @@
         <translation>Ein Klick auf eine Aufnahme öffnet</translation>
     </message>
     <message>
-        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
-        <translation>Auf der Karte, im Verlauf und bei den letzten Aufnahmen. Eine Aufzeichnung geht ins Zuschneidefenster oder, statt in die schwebende Vorschau, in den Player des Systems.</translation>
+        <source>On the card, in History and among the recent captures. The editor of a recording is the trim window, and the floating preview plays it.</source>
+        <translation>Auf der Karte, im Verlauf und bei den letzten Aufnahmen. Der Editor einer Aufzeichnung ist das Zuschneidefenster, und die schwebende Vorschau spielt sie ab.</translation>
     </message>
     <message>
         <source>System app</source>
@@ -15367,6 +15367,10 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     <message>
         <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
         <translation>Wie im Gefecht angezeigt, ohne Clan-Kürzel. War Thunder meldet, was alle tun, daher wird ohne den Namen nichts markiert.</translation>
+    </message>
+    <message>
+        <source>Play in a small window (picture in picture)</source>
+        <translation>In einem kleinen Fenster abspielen (Bild im Bild)</translation>
     </message>
 </context>
 </TS>

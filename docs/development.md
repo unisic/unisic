@@ -293,9 +293,17 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   (0.4 s if pressed earlier). It costs about 300 MB for 1440p AV1 and no CPU while it
   waits, and it is ended by a move of the playhead, a pause and a window that loses focus.
 - **Copy, upload and delete on the clips themselves.** On the Clips page the pointer over a tile
-  shows the three buttons (`Recent::act`); a starred clip cannot be deleted there either. The
+  shows them as buttons (`Recent::act`); a starred clip cannot be deleted there either. The
   same from the keyboard is in History. The Recordings strip is left out while Keep the whole
   session is off and no session is saved.
+- **Clips in a small window on top (picture in picture).** The floating preview also plays
+  recordings and GIFs, in a loop, with play, seek and mute: from a button on the Clips page,
+  the History menu, or a click when Settings opens captures in the floating preview. One
+  recording plays at a time; deleting its file closes it. It opens at the top right and stays
+  above other windows on layer-shell Wayland desktops, X11, Windows and macOS. GNOME on
+  Wayland gives an app no say in either, so there it is an ordinary window. The picture is
+  decoded at 1280x720 at most, by one `ffmpeg` (about 380 MB for a 1440p H.264 clip, a second
+  one for the last 3 s of each round). Seen on KWin and on Cinnamon X11 only.
 - **A crop drawn by hand in the trim window.** The original crops to 16:9, 9:16 or 1:1. The
   port also has a Custom frame, dragged by its corners and edges or moved whole.
 - **Rotation, mirroring, colors and fades in the trim window.** Quarter turns, both flips,

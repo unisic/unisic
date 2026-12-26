@@ -13,10 +13,12 @@ the newest version at the top.
 ### English
 **New**
 - Automatic marks in Dota 2, Rocket League and War Thunder
+- Clips in a small window on top (picture in picture)
 
 ### Polski
 **Nowe**
 - Automatyczne znaczniki w Dota 2, Rocket League i War Thunder
+- Klipy w małym okienku na wierzchu (obraz w obrazie)
 
 ## 0.9.0-beta
 

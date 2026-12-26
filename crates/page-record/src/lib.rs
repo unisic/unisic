@@ -704,7 +704,7 @@ impl Render for RecordPage {
                 page_h - 2. * 20. - self.strip_top[0],
                 qt_line(window),
                 move |item, window, cx| match item {
-                    Some(i) if !files[i].as_os_str().is_empty() => page_capture::open_capture(&files[i], false, cx),
+                    Some(i) if !files[i].as_os_str().is_empty() => page_capture::open_capture(&files[i], cx),
                     Some(_) => {}
                     None => open_history(window, cx),
                 },

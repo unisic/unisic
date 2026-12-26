@@ -4229,8 +4229,8 @@
         <translation>Un clic su una cattura apre</translation>
     </message>
     <message>
-        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
-        <translation>Sulla scheda, nella cronologia e tra le catture recenti. Una registrazione va nella finestra di taglio o, al posto dell&apos;anteprima mobile, nel lettore del sistema.</translation>
+        <source>On the card, in History and among the recent captures. The editor of a recording is the trim window, and the floating preview plays it.</source>
+        <translation>Sulla scheda, nella cronologia e tra le catture recenti. L&apos;editor di una registrazione è la finestra di taglio, e l&apos;anteprima mobile la riproduce.</translation>
     </message>
     <message>
         <source>System app</source>
@@ -15367,6 +15367,10 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
     <message>
         <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
         <translation>Come appare in battaglia, senza il tag del clan. War Thunder comunica ciò che fanno tutti, quindi senza il nome non viene segnato nulla.</translation>
+    </message>
+    <message>
+        <source>Play in a small window (picture in picture)</source>
+        <translation>Riproduci in una piccola finestra (picture in picture)</translation>
     </message>
 </context>
 </TS>

@@ -4234,8 +4234,8 @@
         <translation>Kliknięcie zrzutu otwiera</translation>
     </message>
     <message>
-        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
-        <translation>Na karcie, w Historii i wśród ostatnich zrzutów. Nagranie trafia do okna przycinania albo, zamiast pływającego podglądu, do odtwarzacza systemu.</translation>
+        <source>On the card, in History and among the recent captures. The editor of a recording is the trim window, and the floating preview plays it.</source>
+        <translation>Na karcie, w Historii i wśród ostatnich zrzutów. Edytorem nagrania jest okno przycinania, a pływający podgląd je odtwarza.</translation>
     </message>
     <message>
         <source>System app</source>
@@ -15376,6 +15376,10 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     <message>
         <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
         <translation>Tak jak widać ją w bitwie, bez skrótu klanu. War Thunder zgłasza, co robią wszyscy, więc bez nazwy nic nie zostanie zaznaczone.</translation>
+    </message>
+    <message>
+        <source>Play in a small window (picture in picture)</source>
+        <translation>Odtwarzaj w małym oknie (obraz w obrazie)</translation>
     </message>
 </context>
 </TS>

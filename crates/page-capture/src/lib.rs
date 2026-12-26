@@ -234,6 +234,8 @@ pub fn recapture(screen: &str, rect: [i32; 4], show: Show) -> Result<Image, Stri
 /// Deletes history entries: out of the store, the files to the trash, then out of `history`.
 pub fn delete(entries: Vec<Entry>, history: Entity<Vec<Entry>>, cx: &mut App) {
     let ids: Vec<_> = entries.iter().map(Entry::id).collect();
+    // One that plays would hold the file on Windows and end at its next round elsewhere.
+    preview::close_videos(|_, file| entries.iter().any(|e| e.file == file), cx);
     let gone = cx.background_spawn(async move { unisic_history::delete(&ids) });
     cx.spawn(async move |cx| match gone.await {
         Ok(gone) => history.update(cx, |list, cx| {
@@ -889,13 +891,11 @@ const STEPS: [(&str, &str, bool); 5] = [
 pub use page_edit::recent_item;
 
 /// A click on a saved capture (a History tile, a recent one, the desktop notification):
-/// clickOpens. The editor takes a recording to the trim window; the floating preview,
-/// which shows only stills, sends it to the system's player.
-pub fn open_capture(file: &Path, image: bool, cx: &mut App) {
+/// clickOpens. The editor takes a recording to the trim window.
+pub fn open_capture(file: &Path, cx: &mut App) {
     match settings::text(cx, "clickOpens").as_str() {
         "system" => cx.open_with_system(file),
-        "preview" if image => preview::open(file, cx),
-        "preview" => cx.open_with_system(file),
+        "preview" => preview::open(file, cx),
         _ => page_edit::open::open_path(file.into(), cx),
     }
 }
@@ -1057,7 +1057,7 @@ impl Render for CapturePage {
         let history = self.history.read(cx);
         let now = label::Zoned::now();
         let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now)).collect();
-        let opens: Vec<_> = history.iter().map(|e| (e.file.clone(), e.kind == "image")).collect();
+        let opens: Vec<_> = history.iter().map(|e| e.file.clone()).collect();
         let col_y = if compact { 20. } else { 28. };
         let col = div()
             .flex()
@@ -1076,7 +1076,7 @@ impl Render for CapturePage {
                 page_h - 2. * col_y - self.strip_top[0],
                 qt_line(window),
                 move |item, window, cx| match item.map(|i| &opens[i]) {
-                    Some((file, image)) if !file.as_os_str().is_empty() => open_capture(file, *image, cx),
+                    Some(file) if !file.as_os_str().is_empty() => open_capture(file, cx),
                     Some(_) => {}
                     None => show_page("History", window, cx),
                 },

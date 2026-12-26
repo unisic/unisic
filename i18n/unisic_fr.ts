@@ -4229,8 +4229,8 @@
         <translation>Un clic sur une capture ouvre</translation>
     </message>
     <message>
-        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
-        <translation>Sur la carte, dans l&apos;historique et parmi les captures récentes. Un enregistrement va dans la fenêtre de découpe ou, au lieu de l&apos;aperçu flottant, dans le lecteur du système.</translation>
+        <source>On the card, in History and among the recent captures. The editor of a recording is the trim window, and the floating preview plays it.</source>
+        <translation>Sur la carte, dans l&apos;historique et parmi les captures récentes. L&apos;éditeur d&apos;un enregistrement est la fenêtre de découpe, et l&apos;aperçu flottant le lit.</translation>
     </message>
     <message>
         <source>System app</source>
@@ -15367,6 +15367,10 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
     <message>
         <source>As a battle shows it, without the clan tag. War Thunder reports what everyone does, so without the name nothing is marked.</source>
         <translation>Tel qu’il s’affiche en bataille, sans le tag du clan. War Thunder signale ce que fait chacun, donc sans le nom rien n’est marqué.</translation>
+    </message>
+    <message>
+        <source>Play in a small window (picture in picture)</source>
+        <translation>Lire dans une petite fenêtre (image dans l&apos;image)</translation>
     </message>
 </context>
 </TS>

@@ -1,6 +1,7 @@
 // The floating preview, after unisic/qml/PreviewWindow.qml and src/PreviewController.cpp:
 // one capture on a card with a bar to move it by, the actions that make sense for a file,
-// and an opacity slider.
+// and an opacity slider. A recording plays in it (picture in picture), which the original's
+// preview cannot do.
 //
 // Where the compositor has layer shell the window is a surface over the whole screen
 // under the pointer, on the overlay layer while pinned (above fullscreen windows) and the
@@ -9,17 +10,22 @@
 
 use crate::{after, files};
 use gpui::{
-    App, AppContext, Bounds, Context, CursorStyle, DispatchPhase, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ObjectFit, Pixels, Point, ResizeEdge, Size, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    AnyWindowHandle, App, AppContext, Bounds, Context, CursorStyle, DispatchPhase, Entity, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ObjectFit, Pixels, Point, RenderImage, ResizeEdge, Size, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
     WindowHandle, WindowKind, WindowOptions, canvas, div, img, point, prelude::*, px, size,
 };
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use unisic_capture::image;
 use unisic_i18n::{arg, tr};
 use unisic_kit::{
     feedback::{show_toast, tip},
     kit::*,
     theme::*,
 };
+use unisic_record::preview::Player;
+use unisic_record::trim::{self, Clip, Probe};
 
 const TITLE: &str = "Unisic Preview";
 const BAR: f32 = 40.;
@@ -28,6 +34,10 @@ const MIN_W: f32 = 380.;
 const MIN_W_BARE: f32 = 280.;
 const MIN_H: f32 = 160.;
 const OPACITY: (f32, f32) = (0.2, 1.0);
+/// The most of the screen a card opens with: a picture, and the width of a recording, which
+/// plays beside other work.
+const SHARE: f32 = 0.7;
+const VIDEO_SHARE: f32 = 0.3;
 
 /// What a preview window shows, carried over when the card moves to a new surface.
 #[derive(Clone)]
@@ -39,8 +49,110 @@ struct State {
     pinned: bool,
     /// The file is a scratch copy made for this window (openPreview's), gone with it.
     temp: bool,
+    /// The recording that plays; None for a picture. Shared, so it plays on over a move to
+    /// another surface.
+    video: Option<Entity<Video>>,
     /// None when the card is the window.
     layer: Option<Layered>,
+}
+
+/// A recording playing in a loop until its last window is gone.
+struct Video {
+    player: Player,
+    duration: f64,
+    /// The second on screen.
+    at: f64,
+    picture: Option<Arc<RenderImage>>,
+    playing: bool,
+    /// None for a GIF, which has no sound.
+    muted: Option<bool>,
+    /// Takes the frames while there are any to come.
+    frames: Task<()>,
+}
+
+impl Video {
+    fn new(file: &Path, probe: &Probe, cx: &mut Context<Self>) -> Self {
+        let player = Player::new(file, (probe.width, probe.height), probe.frame_duration, (1280, 720));
+        let muted = (!trim::is_gif(file)).then_some(false);
+        let mut this = Self { player, duration: probe.duration, at: 0., picture: None, playing: true, muted, frames: Task::ready(()) };
+        this.go(0., Duration::ZERO, cx);
+        this
+    }
+
+    /// Goes on from second `at`, or shows it when paused, once no newer call came for `rest`:
+    /// a drag along the slider starts one decoder, not one a step.
+    fn go(&mut self, at: f64, rest: Duration, cx: &mut Context<Self>) {
+        self.at = at.clamp(0., (self.duration - 0.1).max(0.));
+        self.player.pause();
+        cx.notify();
+        self.frames = cx.spawn(async move |this, cx| {
+            if !rest.is_zero() {
+                cx.background_executor().timer(rest).await;
+            }
+            let started = this.update(cx, |v, _| {
+                v.player.take();
+                if v.playing { v.player.play(&[Clip { from: 0., to: v.duration, speed: 1. }], v.at, true) } else { v.player.seek(v.at, v.at) }
+            });
+            if started.is_err() {
+                return;
+            }
+            loop {
+                let Ok(frame) = this.read_with(cx, |v, _| v.player.frame_ready()) else { return };
+                let timer = cx.background_executor().timer(Duration::from_millis(100));
+                // The timer finds the end of a file that stopped decoding. gpui's test
+                // scheduler forbids a wake from the decoder's thread.
+                let (mut frame, mut timer) = (std::pin::pin!(frame), std::pin::pin!(timer));
+                std::future::poll_fn(|cx| if !cfg!(test) && frame.as_mut().poll(cx).is_ready() { std::task::Poll::Ready(()) } else { timer.as_mut().poll(cx) }).await;
+                if !this.update(cx, |v, cx| v.tick(cx)).unwrap_or(false) {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Shows the newest frame. False once no more come.
+    fn tick(&mut self, cx: &mut Context<Self>) -> bool {
+        let coming = self.player.playing() || self.player.seeking();
+        if let Some(frame) = self.player.take()
+            && let Some(picture) = image::RgbaImage::from_raw(frame.size.0, frame.size.1, frame.data)
+        {
+            self.at = frame.at;
+            if let Some(old) = self.picture.replace(Arc::new(RenderImage::new([image::Frame::new(picture)]))) {
+                cx.drop_image(old, None);
+            }
+            cx.notify();
+        }
+        if !coming && self.playing {
+            self.playing = false;
+            cx.notify();
+        }
+        coming
+    }
+
+    fn play_pause(&mut self, cx: &mut Context<Self>) {
+        self.playing ^= true;
+        self.go(self.at, Duration::ZERO, cx);
+    }
+
+    fn mute(&mut self, cx: &mut Context<Self>) {
+        if let Some(muted) = &mut self.muted {
+            *muted ^= true;
+            self.player.set_muted(*muted);
+            cx.notify();
+        }
+    }
+
+    /// The trim window's keys. False for any other.
+    fn key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        match key {
+            "space" | "k" => self.play_pause(cx),
+            "m" => self.mute(cx),
+            "left" => self.go(self.at - 5., Duration::from_millis(100), cx),
+            "right" => self.go(self.at + 5., Duration::from_millis(100), cx),
+            _ => return false,
+        }
+        true
+    }
 }
 
 /// The card inside a layer surface that covers one screen.
@@ -81,10 +193,11 @@ impl Drop for Preview {
     }
 }
 
-/// cardW and cardH: the picture at its own size, or shrunk to 70% of the screen, under the bar.
-fn card_size(image: (u32, u32), screen: (f32, f32), min_w: f32) -> (f32, f32) {
+/// cardW and cardH: the picture at its own size, or shrunk to `share` of the screen's width
+/// and 70% of its height, under the bar.
+fn card_size(image: (u32, u32), screen: (f32, f32), min_w: f32, share: f32) -> (f32, f32) {
     let (w, h) = (image.0.max(1) as f32, image.1.max(1) as f32);
-    let fit = 1f32.min(screen.0 * 0.7 / w).min((screen.1 * 0.7 - BAR) / h);
+    let fit = 1f32.min(screen.0 * share / w).min((screen.1 * SHARE - BAR) / h);
     (min_w.max((w * fit).round()), (h * fit).round() + BAR)
 }
 
@@ -128,7 +241,8 @@ fn opacity_key(opacity: f32, key: &str) -> Option<f32> {
     Some((to.clamp(OPACITY.0, OPACITY.1) * 100.).round() / 100.)
 }
 
-/// App.previewFromHistory: `file` in a floating preview of its own.
+/// App.previewFromHistory: `file` in a floating preview of its own. A recording plays there,
+/// one at a time.
 pub fn open(file: &Path, cx: &mut App) {
     open_with(file, true, cx)
 }
@@ -158,23 +272,49 @@ pub(crate) fn shows(file: &Path, cx: &App) -> bool {
     cx.windows().into_iter().filter_map(|w| w.downcast::<Preview>()).any(|w| w.read(cx).is_ok_and(|p| p.s.file == file))
 }
 
+/// Closes the previews playing a recording that `which` picks.
+pub(crate) fn close_videos(which: impl Fn(AnyWindowHandle, &Path) -> bool, cx: &mut App) {
+    for window in cx.windows().into_iter().filter_map(|w| w.downcast::<Preview>()) {
+        if window.read(cx).is_ok_and(|p| p.s.video.is_some() && which(window.into(), &p.s.file)) {
+            let _ = window.update(cx, |_, window, _| window.remove_window());
+        }
+    }
+}
+
+/// What `file` holds: its size in px and, for a recording, the rest of what plays it.
+fn look_into(file: &Path) -> Result<((u32, u32), Option<Probe>), String> {
+    use page_edit::open::{Kind, editable_kind};
+    if editable_kind(file) == Some(Kind::Video) {
+        let probe = trim::probe(file)?;
+        return Ok(((probe.width, probe.height), Some(probe)));
+    }
+    let size = image::image_dimensions(file).map_err(|_| arg(tr("Can't open %1 for preview"), &[&files::file_name(file)]))?;
+    Ok((size, None))
+}
+
 fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
     let min_w = if actions { MIN_W } else { MIN_W_BARE };
     let file = file.to_path_buf();
     let probe = file.clone();
-    let dimensions = cx.background_spawn(async move { unisic_capture::image::image_dimensions(&probe) });
+    let found = cx.background_spawn(async move { look_into(&probe) });
     // Wayland round trips: the screen under the pointer is the one it opens on.
     let screens = cx.background_spawn(async { (unisic_capture::screen_layout(), unisic_capture::pointer_screen()) });
     cx.spawn(async move |cx| {
-        let Ok(dimensions) = dimensions.await else {
-            cx.update(|cx| show_toast(cx, arg(tr("Can't open %1 for preview"), &[&files::file_name(&file)]), true));
-            if temp {
-                let _ = std::fs::remove_file(&file);
+        let (dimensions, probe) = match found.await {
+            Ok(found) => found,
+            Err(why) => {
+                cx.update(|cx| show_toast(cx, why, true));
+                if temp {
+                    let _ = std::fs::remove_file(&file);
+                }
+                return;
             }
-            return;
         };
         let (screens, pointer) = screens.await;
-        let state = State { file, actions, opacity: 1., pinned: true, temp, layer: None };
+        let share = if probe.is_some() { VIDEO_SHARE } else { SHARE };
+        let video = probe.map(|probe| cx.new(|cx| Video::new(&file, &probe, cx)));
+        let playing = video.is_some();
+        let state = State { file, actions, opacity: 1., pinned: true, temp, video, layer: None };
         let under = pointer.as_ref().and_then(|(name, ..)| screens.iter().position(|(n, ..)| n == name));
         if let Some(i) = under.filter(|_| cx.update(|cx| cx.compositor_name()) == "Wayland") {
             let [.., w, h] = screens[i].1;
@@ -182,7 +322,7 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
             let layered = Layered {
                 screens: screens.iter().map(|(name, rect, _)| (name.clone(), *rect)).collect(),
                 screen: i,
-                card: first_place(card_size(dimensions, screen, min_w), screen),
+                card: first_place(card_size(dimensions, screen, min_w, share), screen),
                 min_w,
                 aspect: dimensions.0.max(1) as f32 / dimensions.1.max(1) as f32,
                 grab: None,
@@ -192,23 +332,28 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
             };
             let state = State { layer: Some(layered), ..state.clone() };
             let opened = cx.update(|cx| layer_options(state.layer.as_ref()?, true, cx).map(|options| open_card(state, options, cx)));
-            match opened {
-                Some(opened) => match opened.await {
-                    Ok(_) => return,
+            if let Some(opened) = opened {
+                match opened.await {
+                    Ok(card) => return cx.update(|cx| only_video(card, cx)),
                     Err(e) => eprintln!("unisic: no layer shell for the preview ({e}), it opens as a window"),
-                },
-                None => {}
+                }
             }
         }
-        let opened = cx.update(|cx| {
+        let (opened, place) = cx.update(|cx| {
             let display = pointer.as_ref().and_then(|(name, rect, _)| crate::region::display_for(name, *rect, &cx.displays())).or_else(|| cx.primary_display());
             let screen = match &pointer {
                 Some((_, [.., w, h], _)) => (*w as f32, *h as f32),
                 None => display.as_ref().map_or((1920., 1080.), |d| (d.bounds().size.width.into(), d.bounds().size.height.into())),
             };
-            let (w, h) = card_size(dimensions, screen, min_w);
+            let card = card_size(dimensions, screen, min_w, share);
+            let mut bounds = Bounds::centered(display.as_ref().map(|d| d.id()), size(px(card.0), px(card.1)), cx);
+            // Where a layer surface puts it. A Wayland window has no say in that.
+            if let Some(on) = display.filter(|_| playing).map(|d| d.visible_bounds()) {
+                bounds = first_place(card, (on.size.width.into(), on.size.height.into()));
+                bounds.origin += on.origin;
+            }
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display.map(|d| d.id()), size(px(w), px(h)), cx))),
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(min_w), px(MIN_H))),
                 kind: WindowKind::Normal,
                 window_decorations: Some(WindowDecorations::Client),
@@ -217,16 +362,33 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
                 titlebar: None,
                 ..Default::default()
             };
-            open_card(state, options, cx)
+            // An X11 window manager centers a new window whatever place it asks for.
+            let place = (playing && cx.compositor_name() == "X11").then_some(bounds);
+            (open_card(state, options, cx), place)
         });
         match opened.await {
             Ok(card) => {
-                card.update(cx, |_, window, cx| keep_above(true, window, cx)).ok();
+                card.update(cx, |_, window, cx| {
+                    keep_above(true, window, cx);
+                    if let Some(place) = place {
+                        window.set_bounds(place, None);
+                    }
+                })
+                .ok();
+                cx.update(|cx| only_video(card, cx));
             }
             Err(e) => eprintln!("unisic: preview: {e}"),
         }
     })
     .detach();
+}
+
+/// Closes the recording that played before the one `card` just opened with.
+fn only_video(card: WindowHandle<Preview>, cx: &mut App) {
+    // A later one may have closed this one already.
+    if card.read(cx).is_ok_and(|p| p.s.video.is_some()) {
+        close_videos(|window, _| window != card.into(), cx);
+    }
 }
 
 fn open_card(s: State, options: WindowOptions, cx: &mut App) -> Task<gpui::Result<WindowHandle<Preview>>> {
@@ -235,6 +397,9 @@ fn open_card(s: State, options: WindowOptions, cx: &mut App) -> Task<gpui::Resul
         cx.new(|cx| {
             let keys = cx.focus_handle();
             window.focus(&keys, cx);
+            if let Some(video) = &s.video {
+                cx.observe(video, |_, _, cx| cx.notify()).detach();
+            }
             Preview { s, press: None, focus: cx.focus_handle().tab_stop(true), keys }
         })
     })
@@ -434,6 +599,8 @@ impl Render for Preview {
         // A press on a control is not a press on the bar.
         let own_press = |d: gpui::Stateful<gpui::Div>| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let file = self.s.file.clone();
+        let video = self.s.video.clone();
+        let still = video.is_none();
         let actions = div()
             .flex()
             .gap(px(4.))
@@ -443,17 +610,19 @@ impl Render for Preview {
                     window.remove_window();
                 }
             })))
-            .child(own_press(button("copy", "edit-copy", tr("Copy image"), true)).on_click(cx.listener(|this, _, _, cx| files::copy_image(this.s.file.clone(), cx))))
+            .child(own_press(button("copy", "edit-copy", if still { tr("Copy image") } else { tr("Copy file") }, true)).on_click(cx.listener(move |this, _, _, cx| {
+                if still { files::copy_image(this.s.file.clone(), cx) } else { files::copy_file(this.s.file.clone(), cx) }
+            })))
             .child(own_press(button("upload", "upload-cloud", tr("Upload"), after::UPLOAD_FILE.is_some())).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(upload) = after::UPLOAD_FILE {
                     upload(&this.s.file, cx);
                 }
             })))
-            .child(own_press(button("ocr", "ocr", tr("Copy text (OCR)"), after::OCR_FILE.is_some())).on_click(cx.listener(|this, _, _, cx| {
+            .children(still.then(|| own_press(button("ocr", "ocr", tr("Copy text (OCR)"), after::OCR_FILE.is_some())).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(ocr) = after::OCR_FILE {
                     ocr(&this.s.file, cx);
                 }
-            })))
+            }))))
             .child(own_press(button("folder", "folder-open", tr("Show in folder"), true)).on_click(cx.listener(|this, _, _, cx| cx.reveal_path(&this.s.file))));
         let pin = div()
             .id("pin-box")
@@ -556,6 +725,7 @@ impl Render for Preview {
                 .size_full(),
             );
         let card = div()
+            .group("card")
             .relative()
             .flex()
             .flex_col()
@@ -571,10 +741,20 @@ impl Render for Preview {
             // Not the app-wide asset cache, which would keep every previewed file at full size.
             .image_cache(drawn_only("preview"))
             .child({
-                let picture = div().id("picture").flex_1().min_h_0().w_full().child(img(file.clone()).size_full().object_fit(ObjectFit::Contain));
+                let picture = div().id("picture").flex_1().min_h_0().w_full();
+                let picture = match &video {
+                    None => picture.child(img(file.clone()).size_full().object_fit(ObjectFit::Contain)),
+                    Some(video) => {
+                        let played = video.clone();
+                        picture
+                            .children(video.read(cx).picture.clone().map(|p| img(p).size_full().object_fit(ObjectFit::Contain)))
+                            .on_click(move |_, _, cx| played.update(cx, |v, cx| v.play_pause(cx)))
+                    }
+                };
                 // A layer surface spans the screen: a drag never leaves it to become a file drag.
-                if self.s.layer.is_none() { drag_out(picture, file.as_path().into(), Some(file.as_path().into())) } else { picture }
+                if self.s.layer.is_none() { drag_out(picture, file.as_path().into(), still.then(|| file.as_path().into())) } else { picture }
             })
+            .children(video.as_ref().map(|video| video_controls(video, cx)))
             .child(grip);
         let card = match &self.s.layer {
             Some(l) => card.absolute().left(l.card.origin.x).top(l.card.origin.y).w(l.card.size.width).h(l.card.size.height),
@@ -612,6 +792,10 @@ impl Render for Preview {
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "tab" {
                     window.focus(&this.focus, cx);
+                } else if let Some(video) = this.s.video.clone().filter(|_| !e.keystroke.modifiers.modified())
+                    && video.update(cx, |v, cx| v.key(&e.keystroke.key, cx))
+                {
+                    cx.stop_propagation();
                 }
             }))
             .child(card)
@@ -619,9 +803,41 @@ impl Render for Preview {
     }
 }
 
+/// Play, the place in the recording and the sound, over the bottom of the picture while the
+/// pointer is on the card or the recording is paused.
+fn video_controls(video: &Entity<Video>, cx: &App) -> impl IntoElement + use<> {
+    let v = video.read(cx);
+    let (played, sought, muted) = (video.clone(), video.clone(), video.clone());
+    let icon = if v.playing { "pause" } else { "play" };
+    div()
+        .id("video-controls")
+        .absolute()
+        .left(px(8.))
+        // Clear of the grip.
+        .right(px(26.))
+        .bottom(px(8.))
+        .h(px(36.))
+        .px(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .rounded(px(RADIUS_M))
+        .bg(rgb(SURFACE))
+        .when(v.playing, |d| d.invisible().group_hover("card", |s| s.visible()))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(icon_button_tip("play-pause", icon, 16., false, tr("Play (Space, K)"), (30., 30.)).on_click(move |_, _, cx| played.update(cx, |v, cx| v.play_pause(cx))))
+        .child(slider("place", (v.at / v.duration.max(0.1)) as f32).flex_1().w_auto().min_w_0().on_change(move |ratio, _, cx| {
+            sought.update(cx, |v, cx| v.go(ratio as f64 * v.duration, Duration::from_millis(100), cx));
+        }))
+        .children(v.muted.map(|off| {
+            let icon = if off { "line-volume-off" } else { "line-volume" };
+            icon_button_tip("mute", icon, 16., off, tr("Mute the preview (M)"), (30., 30.)).on_click(move |_, _, cx| muted.update(cx, |v, cx| v.mute(cx)))
+        }))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Preview, card_size, clamp_card, first_place, grip_size, opacity_key, screen_at, show_qr};
+    use super::{Preview, SHARE, VIDEO_SHARE, card_size, clamp_card, close_videos, first_place, grip_size, opacity_key, open, screen_at, show_qr};
     use gpui::{Bounds, point, px, size};
 
     #[gpui::test]
@@ -650,6 +866,53 @@ mod tests {
         assert!(!file.exists());
     }
 
+    #[gpui::test]
+    fn a_recording_plays_alone_in_its_preview(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-pip-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (one, two) = (dir.join("one.mp4"), dir.join("two.mp4"));
+        let made = std::process::Command::new("ffmpeg").args(["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=20"]).arg(&one).status();
+        if !made.is_ok_and(|s| s.success()) || std::fs::copy(&one, &two).is_err() {
+            return eprintln!("no ffmpeg, skipped");
+        }
+        cx.executor().allow_parking();
+        let settle = |cx: &mut gpui::TestAppContext, done: &dyn Fn(&mut gpui::TestAppContext) -> bool| {
+            for _ in 0..200 {
+                cx.executor().advance_clock(std::time::Duration::from_millis(150));
+                cx.run_until_parked();
+                if done(cx) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            panic!("not in 5 s");
+        };
+        let shown = |cx: &mut gpui::TestAppContext| cx.update(|cx| cx.windows().into_iter().filter_map(|w| w.downcast::<Preview>()).collect::<Vec<_>>());
+        cx.update(|cx| open(&one, cx));
+        settle(cx, &|cx| shown(cx).len() == 1);
+        let window = shown(cx)[0];
+        let video = window.read_with(cx, |p, _| p.s.video.clone().unwrap()).unwrap();
+        settle(cx, &|cx| video.read_with(cx, |v, _| v.picture.is_some() && v.at > 0.));
+        // Paused, a key moves it by 5 s and the frame there is shown.
+        cx.simulate_keystrokes(window.into(), "space");
+        let at = video.read_with(cx, |v, _| (!v.playing && !v.player.playing()).then_some(v.at)).expect("paused");
+        cx.simulate_keystrokes(window.into(), "right m");
+        settle(cx, &|cx| video.read_with(cx, |v, _| (v.at - at - 5.).abs() < 0.05 && !v.player.seeking()));
+        assert_eq!(video.read_with(cx, |v, _| v.muted), Some(true));
+        // The next recording takes its place, and a deleted one closes.
+        let gone = video.downgrade();
+        drop(video);
+        cx.update(|cx| open(&two, cx));
+        settle(cx, &|cx| shown(cx).len() == 1 && shown(cx)[0] != window);
+        assert!(gone.upgrade().is_none(), "the player went with its window");
+        cx.update(|cx| close_videos(|_, file| file == one, cx));
+        assert_eq!(shown(cx).len(), 1);
+        cx.update(|cx| close_videos(|_, file| file == two, cx));
+        cx.run_until_parked();
+        assert!(shown(cx).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_layered_card_starts_top_right_and_keeps_the_pictures_shape() {
         let screen = size(px(1280.), px(800.));
@@ -673,10 +936,13 @@ mod tests {
     #[test]
     fn the_card_fits_the_picture_or_seven_tenths_of_the_screen() {
         // Small pictures keep their size but never go under the bar's buttons.
-        assert_eq!(card_size((640, 400), (1920., 1080.), 380.), (640., 440.));
-        assert_eq!(card_size((100, 50), (1920., 1080.), 380.), (380., 90.));
+        assert_eq!(card_size((640, 400), (1920., 1080.), 380., SHARE), (640., 440.));
+        assert_eq!(card_size((100, 50), (1920., 1080.), 380., SHARE), (380., 90.));
         // 3840x2160 on 1920x1080: the width allows 0.35, the height (756 - 40) / 2160.
-        let (w, h) = card_size((3840, 2160), (1920., 1080.), 380.);
+        let (w, h) = card_size((3840, 2160), (1920., 1080.), 380., SHARE);
         assert_eq!((w, h), ((3840f32 * 716. / 2160.).round(), 716. + 40.));
+        // A recording takes 0.3 of the width, a tall one no more than the height allows.
+        assert_eq!(card_size((2560, 1440), (1920., 1080.), 380., VIDEO_SHARE), (576., 364.));
+        assert_eq!(card_size((1080, 1920), (1920., 1080.), 380., VIDEO_SHARE), (403., 756.));
     }
 }

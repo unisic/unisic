@@ -4229,8 +4229,8 @@
         <translation>Clicking a capture opens</translation>
     </message>
     <message>
-        <source>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</source>
-        <translation>On the card, in History and among the recent captures. A recording goes to the trim window, or to the system&apos;s player in place of the floating preview.</translation>
+        <source>On the card, in History and among the recent captures. The editor of a recording is the trim window, and the floating preview plays it.</source>
+        <translation>On the card, in History and among the recent captures. The editor of a recording is the trim window, and the floating preview plays it.</translation>
     </message>
     <message>
         <source>System app</source>

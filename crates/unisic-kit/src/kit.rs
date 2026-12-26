@@ -1679,6 +1679,8 @@ pub struct Recent {
 /// A button over a RecentStrip thumbnail.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FileAct {
+    /// Plays it in a small window on top.
+    Float,
     Copy,
     Upload,
     Delete,
@@ -1714,6 +1716,7 @@ fn file_buttons(file: &Arc<Path>, starred: bool, act: &RecentAct) -> impl IntoEl
         .group_hover("recent", |s| s.visible())
         // A press here, on a dimmed button too, neither opens the tile nor starts its drag.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(button("float-file", "window-pin", tr("Play in a small window (picture in picture)"), FileAct::Float))
         .child(button("copy-file", "content-copy", tr("Copy file"), FileAct::Copy))
         .child(button("upload-file", "upload-cloud", tr("Upload"), FileAct::Upload))
         .child(button("delete-file", "edit-delete", tr("Delete (moves file to trash)"), FileAct::Delete))
@@ -2140,7 +2143,7 @@ mod tests {
         // Bounds come with the paint, which needs the pointer on the tile.
         cx.simulate_mouse_move(gpui::point(px(30.), px(60.)), None, Modifiers::default());
         cx.run_until_parked();
-        for (id, does) in [("copy-file", "Copy a.mp4"), ("upload-file", "Upload a.mp4"), ("delete-file", "Delete a.mp4")] {
+        for (id, does) in [("float-file", "Float a.mp4"), ("copy-file", "Copy a.mp4"), ("upload-file", "Upload a.mp4"), ("delete-file", "Delete a.mp4")] {
             let at = cx.debug_bounds(id).expect("drawn under the pointer").center();
             cx.simulate_mouse_move(at, None, Modifiers::default());
             cx.simulate_click(at, Modifiers::default());

@@ -529,7 +529,7 @@ pub fn notify(mut capture: Capture, history: Entity<Vec<Entry>>, options: &Optio
             if capture.save(&history, cx)
                 && let Some(file) = &capture.file
             {
-                crate::open_capture(file, capture.entry.as_ref().is_none_or(|e| e.kind == "image"), cx);
+                crate::open_capture(file, cx);
             }
         }
         "copy" => {
@@ -733,11 +733,11 @@ impl Card {
                 }
                 false
             }
-            "system" | "preview" => {
+            opens @ ("system" | "preview") => {
                 if self.capture.save(&self.history, cx)
                     && let Some(file) = &self.capture.file
                 {
-                    cx.open_with_system(file);
+                    if opens == "preview" { crate::preview::open(file, cx) } else { cx.open_with_system(file) }
                 }
                 false
             }
@@ -1112,8 +1112,7 @@ impl Render for Card {
         let own_press = |d: gpui::Div| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let secondary: gpui::Hsla = TEXT_SECONDARY.into();
         let still = self.kind() == "image";
-        // A recording has no floating preview: a click sends it elsewhere (see `open`).
-        let previews = still && unisic_kit::settings::text(cx, "clickOpens") == "preview";
+        let previews = unisic_kit::settings::text(cx, "clickOpens") == "preview";
         let opens = still || self.capture.file.is_some() || self.remote.is_some();
         let picture = |radius: f32| img(self.thumb.clone()).size_full().rounded(px(radius)).object_fit(ObjectFit::Cover);
         // DragThumb: a click opens what clickOpens names, a drag past the card's edge

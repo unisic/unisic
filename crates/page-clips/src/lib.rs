@@ -227,6 +227,7 @@ impl Render for ClipsPage {
         let entries = self.history.clone();
         // Clips are deleted and shared from here, without looking them up in the History.
         let act: RecentAct = Rc::new(move |act, file, cx| match act {
+            FileAct::Float => page_capture::preview::open(file, cx),
             FileAct::Copy => page_capture::files::copy_file(file.into(), cx),
             FileAct::Upload => page_capture::upload::upload_file(file, cx),
             FileAct::Delete => {

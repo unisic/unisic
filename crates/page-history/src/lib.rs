@@ -1138,7 +1138,7 @@ fn saved(e: &Capture) -> bool {
 
 fn activate(e: &Capture, cx: &mut App) {
     if saved(e) {
-        page_capture::open_capture(&e.file, e.kind == "image", cx);
+        page_capture::open_capture(&e.file, cx);
     }
 }
 
@@ -1191,6 +1191,9 @@ fn menu_items(e: &Capture) -> Vec<MenuItem> {
             push(&arg(tr("Convert to %1"), &[&name]), "document-save", !needs, if needs { tr("Needs ffmpeg") } else { "" }, first, Act::Convert(code));
             first = false;
         }
+    }
+    if saved(e) && !image {
+        push(tr("Play in a small window (picture in picture)"), "window-pin", true, "", false, Act::Pin);
     }
     let delete = if e.favorite { tr("Starred. Unstar to allow deleting") } else { tr("Delete (moves file to trash)") };
     push(delete, "edit-delete", !e.favorite, "", true, Act::Delete);

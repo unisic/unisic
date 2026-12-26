@@ -31,7 +31,7 @@ One free app for Linux, Windows and macOS. No account, no telemetry.
 
 <img src="docs/screenshots/trim.webp" width="99%" alt="The trim window: a recording cut into three clips, one twice as fast and one at half speed, with its sound tracks and crop settings" />
 
-**Save what just happened.** Turn on instant replay and Unisic keeps the last moments of your screen. Something great happened in a game? Press a key and it becomes a clip. On the Clips page, point at a clip to copy, upload or delete it.
+**Save what just happened.** Turn on instant replay and Unisic keeps the last moments of your screen. Something great happened in a game? Press a key and it becomes a clip. On the Clips page, point at a clip to copy, upload or delete it, or to play it in a small window that stays on top of the others (on GNOME with Wayland it is an ordinary window).
 
 **Mark the good moments.** With **Keep the whole session** on, a key or a controller button marks the moment while you play. When you stop, Unisic cuts a clip around every mark, 15 seconds each way, and the marks stand on the timeline of the recording in the trim window. Give the key in **Settings > Hotkeys**; it has none to begin with.
 

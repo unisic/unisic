@@ -1415,6 +1415,8 @@ pub fn kbd(text: impl Into<SharedString>) -> Div {
             true => glass_fill(d.rounded_full().border_color(rim(DIVIDER)), alpha(TEXT_PRIMARY, 0.08)),
             false => d.rounded(px(5.)).bg(control_fill(rgb(PRIMARY))).border_color(alpha(ACCENT, 0.18)),
         })
+        // Fills the cap inside its border, for the reason in [`button`].
+        .line_height(px(20.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(alpha(TEXT_PRIMARY, 0.85))
         .whitespace_nowrap();

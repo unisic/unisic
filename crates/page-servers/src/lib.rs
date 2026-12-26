@@ -1350,6 +1350,8 @@ fn chip(text: &'static str, color: u32) -> Div {
         .border_1()
         .border_color(alpha(color, 0.5))
         .text_size(px(11.))
+        // The 16 px inside the border: a taller line box puts the label a pixel low.
+        .line_height(px(16.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(legible(color, SURFACE, 0.18))
         .child(text)

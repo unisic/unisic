@@ -19,6 +19,7 @@ whole per release (not per individual change).
 - **Builds on Qt 6.9 again**: Ubuntu 25.10 and openSUSE Leap 16.0 could not build 0.8.11, because the history search called a Qt function that only exists from Qt 6.10. Their repositories now get the new version again.
 - **Arch repository updates again**: the Arch repository stopped at 0.8.9, because the build could not choose between the ONNX Runtime variants. It now uses the CPU one and follows the releases again.
 - **The editor crosses between monitors of different sizes**: dragged over the edge onto a smaller or rotated monitor, the editor shrank to fit it, fell back onto the first one, grew again and flickered there for good. Its size now comes from the monitor it opened on. Thanks to Hugh-Zhou for reporting this ([#165](https://github.com/unisic/unisic/issues/165)).
+- **Scrolling capture in the Flatpak on GNOME**: on Wayland the Flatpak had no access to X11, so the helper that draws the frame could not start and the screen went black. It has it now. Thanks to LukeKalish for finding the cause ([#148](https://github.com/unisic/unisic/issues/148)).
 
 ### Polski
 **Zmienione**
@@ -31,6 +32,7 @@ whole per release (not per individual change).
 - **Znów buduje się na Qt 6.9**: Ubuntu 25.10 i openSUSE Leap 16.0 nie mogły zbudować 0.8.11, bo wyszukiwanie w historii wołało funkcję Qt dostępną dopiero od Qt 6.10. Ich repozytoria znów dostają nową wersję.
 - **Repozytorium Arch znów się aktualizuje**: repozytorium Arch zatrzymało się na 0.8.9, bo build nie umiał wybrać wariantu ONNX Runtime. Teraz bierze wersję na CPU i znów nadąża za wydaniami.
 - **Edytor przechodzi między monitorami różnej wielkości**: przeciągnięty przez krawędź na mniejszy albo obrócony monitor, edytor zmniejszał się do niego, wracał na pierwszy, znów rósł i migał tam bez końca. Jego rozmiar bierze się teraz z monitora, na którym się otworzył. Dziękujemy Hugh-Zhou za zgłoszenie ([#165](https://github.com/unisic/unisic/issues/165)).
+- **Przewijany zrzut we Flatpaku na GNOME**: na Waylandzie Flatpak nie miał dostępu do X11, więc pomocnik rysujący ramkę nie mógł wystartować, a ekran robił się czarny. Teraz ma. Podziękowania dla LukeKalish za znalezienie przyczyny ([#148](https://github.com/unisic/unisic/issues/148)).
 
 ## 0.8.11
 

@@ -13,7 +13,9 @@ finish-args:
   - --socket=wayland
   # X11 session support (XShm capture, the XWayland record-border and
   # notification helpers). Unisic is Wayland-first but runs on Xorg too.
-  - --socket=fallback-x11
+  # Not fallback-x11: that one gives a Wayland session no X11 socket, and the
+  # helpers need one there.
+  - --socket=x11
   # Hardware video encoding (VAAPI/NVENC) and GPU rendering of the overlay.
   - --device=dri
   # Upload destinations and the "new version available" check.

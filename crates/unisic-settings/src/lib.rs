@@ -52,6 +52,14 @@ pub use serde_json::Value;
 /// thread and are handed no settings.
 pub static IMAGE_NOTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// The one line of metadata a file of ours carries, for whoever goes looking for more.
+pub const NOTE: &str = "Searching for metadata? No chance thanks to unisic.app";
+
+/// `NOTE` as a GIF's comment block and the byte that ends the file: it goes in place of that byte.
+pub fn gif_note() -> Vec<u8> {
+    [&[0x21, 0xFE, NOTE.len() as u8], NOTE.as_bytes(), &[0, 0x3B]].concat()
+}
+
 /// What a setting holds, with its default.
 pub enum Kind {
     Bool(bool),

@@ -9314,13 +9314,13 @@ Si applica alla prossima cattura.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
-        <translation>Aggiunge una riga nascosta per chi cerca metadati: «Searching for metadata? No chance thanks to unisic.app». Non viene scritto altro.</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”.</source>
+        <translation>Aggiunge una riga nascosta per chi cerca metadati: «Searching for metadata? No chance thanks to unisic.app».</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
-        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
-        <translation>Va nelle immagini PNG, JPEG, WebP e GIF, anche copiate e caricate. I pixel restano uguali, e il programma, la finestra e l’ora della cattura non vengono mai scritti. Se disattivato, i file non contengono alcun dato nascosto.</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too, and into recordings and clips. The picture stays the same, and the program, the window and the time of a screenshot are never written. When off, the files go without it.</source>
+        <translation>Va nelle immagini PNG, JPEG, WebP e GIF, anche copiate e caricate, e nelle registrazioni e nelle clip. L’immagine resta uguale, e il programma, la finestra e l’ora della cattura non vengono mai scritti. Se disattivato, i file non la contengono.</translation>
     </message>
     <message>
         <source>Apply watermark</source>
@@ -14472,8 +14472,8 @@ Si applica alla prossima cattura.</translation>
         <translation>Proporzioni predefinite</translation>
     </message>
     <message>
-        <source>Unisic note in saved images</source>
-        <translation>Nota di Unisic nelle immagini salvate</translation>
+        <source>Unisic note in saved files</source>
+        <translation>Nota di Unisic nei file salvati</translation>
     </message>
     <message>
         <source>After a screenshot taken with a hotkey</source>

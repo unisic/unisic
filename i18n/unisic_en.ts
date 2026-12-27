@@ -9404,13 +9404,13 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
-        <translation>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”.</source>
+        <translation>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
-        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
-        <translation>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too, and into recordings and clips. The picture stays the same, and the program, the window and the time of a screenshot are never written. When off, the files go without it.</source>
+        <translation>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too, and into recordings and clips. The picture stays the same, and the program, the window and the time of a screenshot are never written. When off, the files go without it.</translation>
     </message>
     <message>
         <source>Apply watermark</source>

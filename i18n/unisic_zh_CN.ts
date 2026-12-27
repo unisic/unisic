@@ -8652,13 +8652,13 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
-        <translation>为查找元数据的人添加一行隐藏文字：“Searching for metadata? No chance thanks to unisic.app”。不会写入其他内容。</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”.</source>
+        <translation>为查找元数据的人添加一行隐藏文字：“Searching for metadata? No chance thanks to unisic.app”。</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
-        <translation>写入 PNG、JPEG、WebP 和 GIF 图片，包括复制和上传的图片。像素保持不变，截图的程序、窗口和时间绝不会写入。关闭后，文件不含任何隐藏数据。</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too, and into recordings and clips. The picture stays the same, and the program, the window and the time of a screenshot are never written. When off, the files go without it.</source>
+        <translation>写入 PNG、JPEG、WebP 和 GIF 图片，包括复制和上传的图片，也写入录制内容和剪辑。画面保持不变，截图的程序、窗口和时间绝不会写入。关闭后，文件不含此留言。</translation>
     </message>
     <message>
         <source>Apply watermark</source>
@@ -14056,8 +14056,8 @@ Applies to the next capture.</source>
         <translation>默认宽高比</translation>
     </message>
     <message>
-        <source>Unisic note in saved images</source>
-        <translation>保存的图片中的 Unisic 留言</translation>
+        <source>Unisic note in saved files</source>
+        <translation>保存的文件中的 Unisic 留言</translation>
     </message>
     <message>
         <source>After a screenshot taken with a hotkey</source>

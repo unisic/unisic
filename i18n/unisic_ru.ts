@@ -9411,13 +9411,13 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
-        <translation>Добавляет одну скрытую строку для тех, кто ищет метаданные: «Searching for metadata? No chance thanks to unisic.app». Больше ничего не записывается.</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”.</source>
+        <translation>Добавляет одну скрытую строку для тех, кто ищет метаданные: «Searching for metadata? No chance thanks to unisic.app».</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
-        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
-        <translation>Попадает в изображения PNG, JPEG, WebP и GIF, в том числе скопированные и отправленные. Пиксели не меняются, а программа, окно и время снимка никогда не записываются. Если выключено, в файлах нет никаких скрытых данных.</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too, and into recordings and clips. The picture stays the same, and the program, the window and the time of a screenshot are never written. When off, the files go without it.</source>
+        <translation>Попадает в изображения PNG, JPEG, WebP и GIF, в том числе скопированные и отправленные, а также в записи и клипы. Изображение не меняется, а программа, окно и время снимка никогда не записываются. Если выключено, в файлах её нет.</translation>
     </message>
     <message>
         <source>Apply watermark</source>
@@ -14480,8 +14480,8 @@ Applies to the next capture.</source>
         <translation>Соотношение сторон по умолчанию</translation>
     </message>
     <message>
-        <source>Unisic note in saved images</source>
-        <translation>Заметка Unisic в сохранённых изображениях</translation>
+        <source>Unisic note in saved files</source>
+        <translation>Заметка Unisic в сохранённых файлах</translation>
     </message>
     <message>
         <source>After a screenshot taken with a hotkey</source>

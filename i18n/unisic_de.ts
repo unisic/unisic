@@ -9404,13 +9404,13 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
-        <translation>Fügt eine versteckte Zeile für alle hinzu, die nach Metadaten suchen: „Searching for metadata? No chance thanks to unisic.app“. Sonst wird nichts geschrieben.</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”.</source>
+        <translation>Fügt eine versteckte Zeile für alle hinzu, die nach Metadaten suchen: „Searching for metadata? No chance thanks to unisic.app“.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
-        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
-        <translation>Steht in PNG-, JPEG-, WebP- und GIF-Bildern, auch in kopierten und hochgeladenen. Die Pixel bleiben gleich, und Programm, Fenster und Zeit der Aufnahme werden nie geschrieben. Ausgeschaltet enthalten die Dateien gar keine versteckten Daten.</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too, and into recordings and clips. The picture stays the same, and the program, the window and the time of a screenshot are never written. When off, the files go without it.</source>
+        <translation>Steht in PNG-, JPEG-, WebP- und GIF-Bildern, auch in kopierten und hochgeladenen, sowie in Aufnahmen und Clips. Das Bild bleibt gleich, und Programm, Fenster und Zeit eines Screenshots werden nie geschrieben. Ausgeschaltet fehlt sie in den Dateien.</translation>
     </message>
     <message>
         <source>Apply watermark</source>
@@ -14472,8 +14472,8 @@ Gilt ab der nächsten Aufnahme.</translation>
         <translation>Standard-Seitenverhältnis</translation>
     </message>
     <message>
-        <source>Unisic note in saved images</source>
-        <translation>Unisic-Notiz in gespeicherten Bildern</translation>
+        <source>Unisic note in saved files</source>
+        <translation>Unisic-Notiz in gespeicherten Dateien</translation>
     </message>
     <message>
         <source>After a screenshot taken with a hotkey</source>

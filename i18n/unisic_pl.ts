@@ -7975,13 +7975,13 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
-        <translation>Dodaje jedną ukrytą linijkę dla każdego, kto szuka metadanych: „Searching for metadata? No chance thanks to unisic.app”. Nic więcej nie jest zapisywane.</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”.</source>
+        <translation>Dodaje jedną ukrytą linijkę dla każdego, kto szuka metadanych: „Searching for metadata? No chance thanks to unisic.app”.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
-        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
-        <translation>Trafia do obrazów PNG, JPEG, WebP i GIF, także kopiowanych i wysyłanych. Piksele zostają bez zmian, a program, okno i czas zrzutu nigdy nie są zapisywane. Po wyłączeniu pliki nie mają żadnych ukrytych danych.</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too, and into recordings and clips. The picture stays the same, and the program, the window and the time of a screenshot are never written. When off, the files go without it.</source>
+        <translation>Trafia do obrazów PNG, JPEG, WebP i GIF, także kopiowanych i wysyłanych, oraz do nagrań i klipów. Obraz zostaje bez zmian, a program, okno i czas zrzutu nigdy nie są zapisywane. Po wyłączeniu pliki jej nie mają.</translation>
     </message>
     <message>
         <source>Apply watermark</source>
@@ -14480,8 +14480,8 @@ Dotyczy następnego przechwycenia.</translation>
         <translation>Domyślne proporcje obrazu</translation>
     </message>
     <message>
-        <source>Unisic note in saved images</source>
-        <translation>Notka Unisic w zapisanych obrazach</translation>
+        <source>Unisic note in saved files</source>
+        <translation>Notka Unisic w zapisanych plikach</translation>
     </message>
     <message>
         <source>After a screenshot taken with a hotkey</source>

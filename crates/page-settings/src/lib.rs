@@ -4283,8 +4283,8 @@ const AFTER_CAPTURE: &[Group] = &[
             .more().set(Bind::Flag("openAfterSave")).adv(),
             row(
                 "line-shield",
-                "Unisic note in saved images",
-                "Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.",
+                "Unisic note in saved files",
+                "Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”.",
                 Ctl::Switch(true),
             )
             .more().set(Bind::Flag("imageNote")).adv(),

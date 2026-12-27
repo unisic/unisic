@@ -6,12 +6,14 @@ use std::{
     env,
     ffi::OsStr,
     fs,
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
-    sync::{LazyLock, Mutex, OnceLock},
+    sync::{LazyLock, Mutex, OnceLock, atomic::Ordering::Relaxed},
     time::{Duration, Instant},
 };
 use unisic_i18n::tr;
+use unisic_settings::{IMAGE_NOTE, NOTE};
 
 pub const MISSING: &str = "ffmpeg could not be started. Is it installed?";
 
@@ -63,18 +65,22 @@ pub struct Child {
     child: process::Child,
     log: PathBuf,
     name: &'static str,
+    /// The GIF it writes, until our note is in it: ffmpeg puts no comment in a GIF.
+    gif: Option<PathBuf>,
 }
 
 impl Child {
     /// Runs ffmpeg with `args`; its stderr goes to `log`, read back when it fails.
     pub fn spawn(args: &[String], stdin: Stdio, log: &Path) -> Result<Self, String> {
         let mut command = Command::new(find()?);
-        command.args(["-y", "-nostats", "-loglevel", "error"]).args(supported(args)).stdout(Stdio::null());
+        command.args(["-y", "-nostats", "-loglevel", "error"]).args(noted(supported(args))).stdout(Stdio::null());
         // glibc moves its mmap threshold past the first raw frame freed, and the heap then
         // keeps every frame ever queued: 340 MB in place of 250 at 1440p. Set, it stays put.
         #[cfg(target_os = "linux")]
         command.env("MALLOC_MMAP_THRESHOLD_", "1048576").env("MALLOC_TRIM_THRESHOLD_", "8388608");
-        Self::guard(command, "ffmpeg", stdin, log)
+        let mut child = Self::guard(command, "ffmpeg", stdin, log)?;
+        child.gif = args.last().filter(|out| IMAGE_NOTE.load(Relaxed) && is_a(out, "gif")).map(PathBuf::from);
+        Ok(child)
     }
 
     /// ffmpeg writing to a pipe: the decoded frames of a preview.
@@ -188,7 +194,7 @@ impl Child {
         })?;
         #[cfg(windows)]
         dies_with_us(&child);
-        Ok(Self { child, log: log.into(), name })
+        Ok(Self { child, log: log.into(), name, gif: None })
     }
 
     pub fn stdin(&mut self) -> Option<process::ChildStdin> {
@@ -199,7 +205,13 @@ impl Child {
     pub fn poll(&mut self) -> Option<Result<(), String>> {
         match self.child.try_wait() {
             Ok(None) => None,
-            Ok(Some(status)) if status.success() => Some(Ok(())),
+            Ok(Some(status)) if status.success() => {
+                // The GIF is whole without the note, so a failure here is no failed recording.
+                if let Some(gif) = self.gif.take() && let Err(e) = note_gif(&gif) {
+                    eprintln!("unisic-record: {}: {e}", gif.display());
+                }
+                Some(Ok(()))
+            }
             Ok(Some(status)) => {
                 let said = fs::read_to_string(&self.log).unwrap_or_default();
                 // The tail is where ffmpeg names what went wrong.
@@ -252,6 +264,33 @@ fn long_help() -> &'static str {
 /// Whether this ffmpeg knows -shortest_buf_duration (6.0 and later list it under "-h long").
 pub fn shortest_buf() -> bool {
     long_help().contains("-shortest_buf_duration")
+}
+
+fn is_a(out: &str, ext: &str) -> bool {
+    Path::new(out).extension().is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
+
+/// `args` with the comment of the MP4 or WebM they write set to our note. Emptied when
+/// imageNote is off: a cut would take the note over from its source.
+fn noted(mut args: Vec<String>) -> Vec<String> {
+    if args.last().is_some_and(|out| is_a(out, "mp4") || is_a(out, "webm")) {
+        let note = if IMAGE_NOTE.load(Relaxed) { NOTE } else { "" };
+        args.splice(args.len() - 1..args.len() - 1, ["-metadata".to_string(), format!("comment={note}")]);
+    }
+    args
+}
+
+/// Puts our note at the end of a finished GIF, reading and writing nothing but that end.
+fn note_gif(gif: &Path) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new().read(true).write(true).open(gif)?;
+    file.seek(io::SeekFrom::End(-1))?;
+    let mut end = [0];
+    file.read_exact(&mut end)?;
+    if end != [0x3B] {
+        return Ok(());
+    }
+    file.seek(io::SeekFrom::End(-1))?;
+    file.write_all(&unisic_settings::gif_note())
 }
 
 /// `args` for this ffmpeg: 9.1 dropped the input side of -thread_queue_size, and an input
@@ -671,5 +710,42 @@ mod tests {
         drop(child);
         let _ = fs::remove_file(&log);
         assert!(!Path::new(&format!("/proc/{pid}")).exists(), "ffmpeg {pid} outlived its guard");
+    }
+
+    /// One test for on and off: the switch is one for the whole process.
+    #[test]
+    fn a_recording_carries_the_note_unless_it_is_off() {
+        if find().is_err() {
+            return eprintln!("no ffmpeg, skipped");
+        }
+        let dir = env::temp_dir().join(format!("unisic-record-note-{}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.mp4").to_string_lossy().into_owned();
+        let run = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            let mut child = Child::spawn(&args, Stdio::null(), &dir.join("log")).unwrap();
+            while child.poll().map(Result::unwrap).is_none() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(child.poll(), Some(Ok(())));
+        };
+        let write = |input: &[&str], out: &str| {
+            run(&[input, &[out]].concat());
+            fs::read(out).unwrap().windows(NOTE.len()).filter(|w| *w == NOTE.as_bytes()).count()
+        };
+        let picture = ["-f", "lavfi", "-i", "testsrc=s=64x64:r=10:d=0.5"];
+        assert_eq!(write(&picture, &source), 1);
+        for on in [true, false] {
+            IMAGE_NOTE.store(on, Relaxed);
+            for name in ["cut.mp4", "cut.webm", "cut.GIF"] {
+                let out = dir.join(name).to_string_lossy().into_owned();
+                let input: &[&str] = if name == "cut.mp4" { &["-i", &source, "-c", "copy"] } else { &["-i", &source] };
+                assert_eq!(write(input, &out), on as usize, "{name}, {on}");
+                // Still a whole file: every frame decodes.
+                run(&["-xerror", "-i", &out, "-f", "null", "-"]);
+            }
+        }
+        IMAGE_NOTE.store(true, Relaxed);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

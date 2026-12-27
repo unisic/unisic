@@ -4,6 +4,7 @@ use crate::{Options, template};
 use image::{DynamicImage, ExtendedColorType, ImageEncoder, RgbaImage, codecs};
 use jiff::Zoned;
 use unisic_i18n::{arg, tr};
+use unisic_settings::NOTE;
 use std::{
     fs,
     io::{self, Read, Write},
@@ -25,9 +26,6 @@ pub struct Saved {
     pub path: PathBuf,
     pub note: Option<String>,
 }
-
-/// The one line of metadata a picture of ours carries, for whoever goes looking for more.
-pub const NOTE: &str = "Searching for metadata? No chance thanks to unisic.app";
 
 /// `bytes`, an image file just encoded, with `NOTE` in it unless imageNote is off.
 pub fn signed(bytes: Vec<u8>) -> Vec<u8> {
@@ -51,7 +49,7 @@ fn with_note(mut bytes: Vec<u8>) -> Vec<u8> {
         }
     } else if bytes.starts_with(b"GIF89a") && bytes.last() == Some(&0x3B) {
         bytes.pop();
-        bytes.extend([&[0x21, 0xFE, note.len() as u8], note, &[0, 0x3B]].concat());
+        bytes.extend(unisic_settings::gif_note());
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         return webp_with_note(&bytes).unwrap_or(bytes);
     }

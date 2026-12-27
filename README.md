@@ -111,7 +111,7 @@ This is where you can help: try it and tell us what broke. There is a form on th
 
 **What does it send over the internet?** Your screenshots and recordings stay on your computer until you upload them. By itself Unisic only checks for a new version, which you can turn off. If you use game clips together with Discord, it also looks up the game's name online to show its cover and store page; that is off when "Show recording and clipping in Discord" is off in **Settings > General**.
 
-**What do my pictures say about me?** Nothing. The only hidden text in a PNG, JPEG, WebP or GIF from Unisic is "Searching for metadata? No chance thanks to unisic.app", and you can turn that off in **Settings > After capture > Advanced**.
+**What do my pictures say about me?** Nothing. The only hidden text in a picture is "Searching for metadata? No chance thanks to unisic.app". Recordings carry it too, along with the names of their sound tracks (apps recorded on their own tracks are named there) and the moments marked in a game. You can turn the line off in **Settings > After capture > Advanced**.
 
 **Why a new version?** Speed and memory. Measured on one computer against the current stable app, Unisic starts in 0.2 s instead of 0.7 s, and waiting in the tray it takes about 27 MB of memory instead of 78 MB.
 

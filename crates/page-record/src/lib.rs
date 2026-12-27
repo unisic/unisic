@@ -183,6 +183,9 @@ const GIF_TIPS: [&str; 3] = [
     "Every recording is converted in two passes (a color palette first, then the frames), so colors stay crisp - the trade-off is a short encode after you stop.",
 ];
 
+/// Takes the place of the last of `GIF_TIPS`, which is about the palette.
+const WEBP_TIP: &str = "WebP files are smaller, but they cannot be trimmed here and some programs show only the first picture.";
+
 pub struct RecordPage {
     // The capture history, newest first; Recent shows its recordings of the mode's kind.
     history: Entity<Vec<unisic_history::Entry>>,
@@ -346,7 +349,7 @@ fn record_with(
         return unisic_kit::feedback::show_toast(cx, text, true);
     }
     let mut options = options(cx);
-    let output = if gif { Output::Gif } else { options.video_format };
+    let output = if gif { options.gif_format } else { options.video_format };
     if let Some(secs) = limit {
         (options.gif_max_secs, options.video_max_secs) = (secs, secs);
     }
@@ -392,6 +395,7 @@ pub fn options(cx: &App) -> Options {
     let flag = |name| settings::flag(cx, name);
     let defaults = Options::default();
     Options {
+        gif_format: if settings::text(cx, "gifFormat") == "webp" { Output::WebP } else { Output::Gif },
         gif_fps: low_spec::effective(cx, "gifFps").max(0) as u32,
         gif_quality: low_spec::effective(cx, "gifQuality").max(0) as u32,
         gif_max_secs: int("gifMaxDurationSec"),
@@ -561,6 +565,8 @@ impl Render for RecordPage {
                     .child(page_title(if gif { tr("GIF recording") } else { tr("Screen recording") }))
                     .child(txt(13.).text_color(if available { TEXT_SECONDARY.rgba() } else { rgb(DANGER) }).child(if !available {
                         tr("Recording is unavailable: this desktop has no ScreenCast portal backend, so nothing can hand Unisic the screen. A running PipeWire process is not enough - the portal is what asks you for permission and opens the stream. Cinnamon, MATE and XFCE ship no such backend yet.")
+                    } else if gif && settings::text(cx, "gifFormat") == "webp" {
+                        tr("Press Screen or Region to start recording an animated .webp.")
                     } else if gif {
                         tr("Press Screen or Region to start recording an optimized .gif.")
                     } else if window_source {
@@ -715,6 +721,18 @@ impl Render for RecordPage {
         let options = inspector_section(COMPACT, true).child(section_label(if gif { tr("GIF options") } else { tr("Video options") }));
         let options = if gif {
             options
+                .child(inspector_row(
+                    tr("Format"),
+                    "",
+                    segmented(
+                        "gif-format",
+                        &["GIF", "WebP"],
+                        Some((settings::text(cx, "gifFormat") == "webp") as usize),
+                        |ix: &usize, _, cx| settings::set(cx, "gifFormat", ["gif", "webp"][*ix]),
+                    )
+                    .aria_label(tr("Format"))
+                    .w(px(140.)),
+                ))
                 .child(labeled(
                     tr("Frame rate"),
                     fps("gif-fps", "gifFps", cx),
@@ -767,7 +785,7 @@ impl Render for RecordPage {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .children(GIF_TIPS.map(|t| txt(12.).text_color(TEXT_SECONDARY).child(tr(t)))),
+                    .children([GIF_TIPS[0], GIF_TIPS[1], if settings::text(cx, "gifFormat") == "webp" { WEBP_TIP } else { GIF_TIPS[2] }].map(|t| txt(12.).text_color(TEXT_SECONDARY).child(tr(t)))),
             )
         } else {
             // A ticked application that has not played since the page opened still needs a chip to untick.
@@ -955,7 +973,7 @@ mod tests {
         for text in GIF_QUALITY {
             assert!(unisic_i18n::known("RecordPage", "", text), "{text}");
         }
-        for text in GIF_TIPS {
+        for text in GIF_TIPS.into_iter().chain([WEBP_TIP]) {
             assert!(unisic_i18n::known("", "", text) && !unisic_i18n::needs_context(text), "{text}");
         }
     }

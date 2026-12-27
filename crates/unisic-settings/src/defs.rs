@@ -26,6 +26,7 @@ settings! {
     str record_start_sound set_record_start_sound "recordStartSound" "recordStartSound" = "beep";
     int gif_fps set_gif_fps "gifFps" "gif/fps" = 15, 1..=60;
     int gif_max_duration_sec set_gif_max_duration_sec "gifMaxDurationSec" "gif/maxDurationSec" = 30, 0..=600;
+    str gif_format set_gif_format "gifFormat" "gif/format" = "gif";
     int gif_quality set_gif_quality "gifQuality" "gif/quality" = 2, 0..=2;
     str active_destination set_active_destination "activeDestination" "upload/activeDestination" = "catbox.moe";
     bool upload_failure_chain set_upload_failure_chain "uploadFailureChain" "upload/failureChain" = true;

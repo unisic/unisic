@@ -54,6 +54,8 @@ use unisic_i18n::{arg, tr};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
     Gif,
+    /// Animated, as a GIF is: no sound, and the GIF's frame rate, quality and limit.
+    WebP,
     Mp4,
     WebM,
     /// Instant replay: nothing is written at `path`, which is the clips folder, until
@@ -65,6 +67,7 @@ impl Output {
     pub fn extension(self) -> &'static str {
         match self {
             Output::Gif => "gif",
+            Output::WebP => "webp",
             Output::Mp4 | Output::Replay => "mp4",
             Output::WebM => "webm",
         }
@@ -73,7 +76,12 @@ impl Output {
     /// From a file name's extension, for the CLI.
     pub fn from_path(path: &Path) -> Option<Self> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        [Output::Gif, Output::Mp4, Output::WebM].into_iter().find(|o| o.extension() == ext)
+        [Output::Gif, Output::WebP, Output::Mp4, Output::WebM].into_iter().find(|o| o.extension() == ext)
+    }
+
+    /// A moving picture without sound rather than a video.
+    pub fn animation(self) -> bool {
+        matches!(self, Output::Gif | Output::WebP)
     }
 }
 
@@ -102,8 +110,10 @@ impl std::fmt::Debug for Stamp {
 /// place to fill from the settings crate once it exists.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
+    /// `Output::Gif` or `Output::WebP`: what a GIF recording is saved as.
+    pub gif_format: Output,
     pub gif_fps: u32,
-    /// 0 fast/small, 1 balanced, 2 best: palette statistics and dither.
+    /// 0 fast/small, 1 balanced, 2 best: palette statistics and dither, or WebP quality.
     pub gif_quality: u32,
     /// Seconds; 0 is no limit.
     pub gif_max_secs: u32,
@@ -150,6 +160,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            gif_format: Output::Gif,
             gif_fps: 15,
             gif_quality: 2,
             gif_max_secs: 30,
@@ -179,7 +190,7 @@ impl Default for Options {
 
 impl Options {
     pub fn fps(&self, output: Output) -> u32 {
-        (if output == Output::Gif { self.gif_fps } else { self.video_fps }).clamp(1, 240)
+        (if output.animation() { self.gif_fps } else { self.video_fps }).clamp(1, 240)
     }
 
     /// GifRecorder::resolveCursorMode: a highlighted pointer is asked for as metadata.
@@ -205,7 +216,7 @@ impl Options {
 
     pub fn max_duration(&self, output: Output) -> Option<Duration> {
         let secs = match output {
-            Output::Gif => self.gif_max_secs,
+            Output::Gif | Output::WebP => self.gif_max_secs,
             // The ring records until it is stopped.
             Output::Replay => 0,
             _ => self.video_max_secs,
@@ -240,7 +251,7 @@ pub struct Finished {
 impl Finished {
     /// The history's kind of entry: "gif" or "video".
     pub fn kind(&self) -> &'static str {
-        if self.output == Output::Gif { "gif" } else { "video" }
+        if self.output.animation() { "gif" } else { "video" }
     }
 }
 
@@ -573,6 +584,11 @@ pub fn default_path(output: Output, folder: Option<PathBuf>) -> Result<PathBuf, 
 /// The frame `at` seconds into the recording at `file` for its thumbnail, at most 960 wide:
 /// no image decoder reads MP4 or WebM, so ffmpeg extracts it. None when it cannot (30 s at most).
 pub fn poster(file: &Path, at: f64) -> Option<unisic_capture::Image> {
+    // An ffmpeg before 9 reads no animated WebP: its first frame comes from the image crate.
+    if Output::from_path(file) == Some(Output::WebP) {
+        let image = unisic_capture::image::open(file).ok()?;
+        return Some(if image.width() > 960 { image.thumbnail(960, u32::MAX) } else { image }.into_rgba8());
+    }
     let scratch = Scratch::new().ok()?;
     let png = scratch.0.join("poster.png");
     let args = strings(&["-i", &file.to_string_lossy(), "-ss", &format!("{at:.3}"), "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", &png.to_string_lossy()]);
@@ -934,9 +950,9 @@ fn run(
     // Declared before the encoder, so they outlive it: the audio ends when they do, and
     // ffmpeg would cut the file there (-shortest).
     #[cfg(windows)]
-    let (sound, _captures, app_slots) = if output == Output::Gif || !options.audio.any() { (audio::Plan::default(), Vec::new(), None) } else { audio::open_plan(&options.audio, ffmpeg::shortest_buf(), &shared.problems)? };
+    let (sound, _captures, app_slots) = if output.animation() || !options.audio.any() { (audio::Plan::default(), Vec::new(), None) } else { audio::open_plan(&options.audio, ffmpeg::shortest_buf(), &shared.problems)? };
     #[cfg(not(windows))]
-    let sound = if output == Output::Gif || !options.audio.any() {
+    let sound = if output.animation() || !options.audio.any() {
         audio::Plan::default()
     } else {
         // The output devices as they are now; one plugged in later is not recorded.
@@ -1016,7 +1032,7 @@ fn run(
     shared.set(Phase::Recording);
     // The first recording of a run would try the hardware encoders only at its stop, and the
     // file would wait for them. Asked now, the answer is remembered by then.
-    if !replay && output != Output::Gif && once.is_none() {
+    if !replay && !output.animation() && once.is_none() {
         let choice = options.video_encoder.clone();
         thread::spawn(move || ffmpeg::resolve_encoder(&choice, webm, (width, height)));
     }
@@ -1249,6 +1265,11 @@ fn run(
             strings(&["-i", &input, "-vf", &ffmpeg::gif_palette_gen(fps, options.gif_quality), &path_str(&palette)]),
             strings(&["-i", &input, "-i", &path_str(&palette), "-lavfi", &ffmpeg::gif_palette_use(fps, options.gif_quality), &path_str(path)]),
         ]
+    } else if output == Output::WebP {
+        let mut args = strings(&["-i", &input]);
+        args.extend(ffmpeg::webp_args(fps, options.gif_quality));
+        args.push(path_str(path));
+        vec![args]
     } else if once.is_some() && pauses.is_empty() {
         let mut args = strings(&["-i", &input]);
         args.extend(replay::copy_args(webm, &sound.tracks.finals(), path));
@@ -1270,7 +1291,11 @@ fn run(
         }
         vec![build(encoder)]
     };
-    let failed = if output == Output::Gif { tr("GIF conversion failed") } else { tr("Video conversion failed") };
+    let failed = match output {
+        Output::Gif => tr("GIF conversion failed"),
+        Output::WebP => tr("WebP conversion failed"),
+        _ => tr("Video conversion failed"),
+    };
     for args in passes {
         let mut ended = wait(ffmpeg::Child::spawn(&args, Stdio::null(), &log)?, shared);
         // A hardware encoder that passed its probe can still fail on this frame or a busy
@@ -1488,6 +1513,16 @@ mod tests {
         let (in_mark, beside) = (picture.get_pixel(48, 32).0, picture.get_pixel(20, 32).0);
         assert!(in_mark[1] > 200 && in_mark[0] < 60 && beside[1] < 120, "{in_mark:?} in the mark, {beside:?} beside it");
         assert_eq!(poster(&dir.join("missing.mp4"), 0.), None);
+
+        // The same recording as an animated WebP, with the note in it.
+        let webp = dir.join("a.webp");
+        let done = Recorder::start(|| Ok(Box::new(Bars(0))), Output::WebP, webp.clone(), options.clone()).finish().unwrap().unwrap();
+        assert_eq!((done.width, done.height, done.kind()), (64, 48, "gif"));
+        assert!(done.duration <= Duration::from_millis(1100), "the limit was a second: {:?}", done.duration);
+        let bytes = fs::read(&webp).unwrap();
+        assert_eq!((&bytes[..4], &bytes[8..16], bytes[20] & 0x0A), (&b"RIFF"[..], &b"WEBPVP8X"[..], 0x0A), "animated, with EXIF");
+        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize, bytes.len() - 8);
+        assert_eq!(poster(&webp, 0.).map(|p| p.dimensions()), Some((64, 48)));
 
         // The app's own region frame is painted in only where the source leaves it out.
         let own = overlay::OwnFrame { rect: [16., 12., 32., 24.], screen_width: 64., accent: [0, 255, 0, 255], contrast: [0, 0, 0, 255] };

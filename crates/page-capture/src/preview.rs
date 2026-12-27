@@ -230,6 +230,9 @@ fn screen_at(at: Point<Pixels>, screens: &[(String, [i32; 4])]) -> Option<usize>
 /// App.previewFromHistory: `file` in a floating preview of its own. A recording plays there,
 /// one at a time.
 pub fn open(file: &Path, cx: &mut App) {
+    if unisic_history::animated_webp(file) {
+        return cx.open_with_system(file);
+    }
     open_with(file, true, cx)
 }
 

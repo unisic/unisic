@@ -65,8 +65,8 @@ pub struct Child {
     child: process::Child,
     log: PathBuf,
     name: &'static str,
-    /// The GIF it writes, until our note is in it: ffmpeg puts no comment in a GIF.
-    gif: Option<PathBuf>,
+    /// The GIF or WebP it writes, until our note is in it: ffmpeg puts no comment in either.
+    picture: Option<PathBuf>,
 }
 
 impl Child {
@@ -79,7 +79,7 @@ impl Child {
         #[cfg(target_os = "linux")]
         command.env("MALLOC_MMAP_THRESHOLD_", "1048576").env("MALLOC_TRIM_THRESHOLD_", "8388608");
         let mut child = Self::guard(command, "ffmpeg", stdin, log)?;
-        child.gif = args.last().filter(|out| IMAGE_NOTE.load(Relaxed) && is_a(out, "gif")).map(PathBuf::from);
+        child.picture = args.last().filter(|out| IMAGE_NOTE.load(Relaxed) && (is_a(out, "gif") || is_a(out, "webp"))).map(PathBuf::from);
         Ok(child)
     }
 
@@ -194,7 +194,7 @@ impl Child {
         })?;
         #[cfg(windows)]
         dies_with_us(&child);
-        Ok(Self { child, log: log.into(), name, gif: None })
+        Ok(Self { child, log: log.into(), name, picture: None })
     }
 
     pub fn stdin(&mut self) -> Option<process::ChildStdin> {
@@ -206,9 +206,9 @@ impl Child {
         match self.child.try_wait() {
             Ok(None) => None,
             Ok(Some(status)) if status.success() => {
-                // The GIF is whole without the note, so a failure here is no failed recording.
-                if let Some(gif) = self.gif.take() && let Err(e) = note_gif(&gif) {
-                    eprintln!("unisic-record: {}: {e}", gif.display());
+                // The picture is whole without the note, so a failure here is no failed recording.
+                if let Some(picture) = self.picture.take() && let Err(e) = note_picture(&picture) {
+                    eprintln!("unisic-record: {}: {e}", picture.display());
                 }
                 Some(Ok(()))
             }
@@ -280,9 +280,25 @@ fn noted(mut args: Vec<String>) -> Vec<String> {
     args
 }
 
-/// Puts our note at the end of a finished GIF, reading and writing nothing but that end.
-fn note_gif(gif: &Path) -> io::Result<()> {
-    let mut file = fs::OpenOptions::new().read(true).write(true).open(gif)?;
+/// Puts our note at the end of a finished GIF or animated WebP, reading and writing
+/// nothing but that end and, for a WebP, the start of its header.
+fn note_picture(path: &Path) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+    if is_a(&path.to_string_lossy(), "webp") {
+        let mut head = [0; 21];
+        file.read_exact(&mut head)?;
+        // A recording where nothing moved is a plain still, whose layout has no room for EXIF.
+        if &head[..4] != b"RIFF" || &head[8..16] != b"WEBPVP8X" {
+            return Ok(());
+        }
+        let note = unisic_settings::webp_note();
+        let end = file.seek(io::SeekFrom::End(0))?;
+        file.write_all(&note)?;
+        file.seek(io::SeekFrom::Start(4))?;
+        file.write_all(&((end + note.len() as u64 - 8) as u32).to_le_bytes())?;
+        file.seek(io::SeekFrom::Start(20))?;
+        return file.write_all(&[head[20] | unisic_settings::WEBP_EXIF]);
+    }
     file.seek(io::SeekFrom::End(-1))?;
     let mut end = [0];
     file.read_exact(&mut end)?;
@@ -407,6 +423,12 @@ pub fn gif_palette_use(fps: u32, quality: u32) -> String {
         _ => "sierra2_4a",
     };
     format!("fps={fps}[x];[x][1:v]paletteuse=dither={dither}:diff_mode=rectangle")
+}
+
+/// An animated WebP that plays in a loop, at the GIF's three qualities.
+pub fn webp_args(fps: u32, quality: u32) -> Vec<String> {
+    let quality = ["50", "75", "90"][quality.min(2) as usize];
+    ["-vf", &format!("fps={fps}"), "-an", "-c:v", "libwebp_anim", "-loop", "0", "-quality", quality].map(String::from).to_vec()
 }
 
 /// The shareable encode of the intermediate: H.264 in MP4 or VP9 in WebM.
@@ -737,12 +759,16 @@ mod tests {
         assert_eq!(write(&picture, &source), 1);
         for on in [true, false] {
             IMAGE_NOTE.store(on, Relaxed);
-            for name in ["cut.mp4", "cut.webm", "cut.GIF"] {
+            for name in ["cut.mp4", "cut.webm", "cut.GIF", "cut.webp"] {
                 let out = dir.join(name).to_string_lossy().into_owned();
                 let input: &[&str] = if name == "cut.mp4" { &["-i", &source, "-c", "copy"] } else { &["-i", &source] };
                 assert_eq!(write(input, &out), on as usize, "{name}, {on}");
                 // Still a whole file: every frame decodes.
-                run(&["-xerror", "-i", &out, "-f", "null", "-"]);
+                if name == "cut.webp" {
+                    unisic_capture::image::open(&out).unwrap();
+                } else {
+                    run(&["-xerror", "-i", &out, "-f", "null", "-"]);
+                }
             }
         }
         IMAGE_NOTE.store(true, Relaxed);

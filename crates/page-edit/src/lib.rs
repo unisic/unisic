@@ -35,7 +35,6 @@ pub struct EditPage {
 pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
     let video = e.kind != "image";
     let badge = match () {
-        _ if e.kind == "gif" => "GIF".into(),
         _ if video => e.file.extension().unwrap_or_default().to_string_lossy().to_uppercase(),
         _ if !e.url.is_empty() => trc("CapturePage", "Uploaded").into(),
         _ => String::new(),

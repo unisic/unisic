@@ -792,6 +792,17 @@ pub fn refresh(file: &Path, image: &RgbaImage) {
     }
 }
 
+/// Whether `file` is a WebP that moves, from its first bytes: such a recording has no
+/// editor, no trim window and no preview here.
+pub fn animated_webp(file: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0; 21];
+    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("webp"))
+        && fs::File::open(file).is_ok_and(|mut f| f.read_exact(&mut head).is_ok())
+        && &head[8..16] == b"WEBPVP8X"
+        && head[20] & 0x02 != 0
+}
+
 /// `record` for a recording, see `Store::add_recording`.
 pub fn record_recording(file: &Path, kind: &str, origin: &str, poster: Option<&RgbaImage>) -> Entry {
     Store::default_location().and_then(|store| store.add_recording(file, kind, origin, poster)).unwrap_or_else(|e| {

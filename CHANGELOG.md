@@ -18,6 +18,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Compression in the editor and the trim window
 - Smaller files from Settings: video from 5%, PNG with 256 colors
 - Shift for a square area
+- GIF recordings as animated WebP
 
 **Improved**
 - Test builds move on to a newer beta or stable release
@@ -37,6 +38,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Kompresja w edytorze i w oknie przycinania
 - Mniejsze pliki z ustawień: wideo od 5%, PNG z 256 kolorami
 - Shift zaznacza kwadrat
+- Nagrania GIF jako animowany WebP
 
 **Ulepszone**
 - Wydania testowe przechodzą na nowszą betę albo wersję stabilną

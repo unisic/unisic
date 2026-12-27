@@ -102,9 +102,10 @@ pub fn open_path(path: PathBuf, cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         let loading = path.clone();
-        let routed = cx.background_spawn(async move { route(&loading) }).await;
+        let (routed, still_of_animation) = cx.background_spawn(async move { (route(&loading), unisic_history::animated_webp(&loading)) }).await;
         cx.update(|cx| match routed {
-            Ok(image) => editor::open_in_editor(image, Some(path), cx),
+            // One frame of an animated WebP is a new picture: saved over the file, it would end the animation.
+            Ok(image) => editor::open_in_editor(image, (!still_of_animation).then_some(path), cx),
             Err(text) => show_toast(text, cx),
         });
     })

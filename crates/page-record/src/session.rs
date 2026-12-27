@@ -445,7 +445,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     };
     cx.update(|cx| {
         switched(&mut options.audio, &asked, &crate::options(cx).audio);
-        if output != Output::Gif {
+        if !output.animation() {
             crate::warn_silent_mic(&options.audio, cx);
         }
     });
@@ -643,7 +643,7 @@ async fn pick_area(output: Output, windows: bool, owner: Option<AnyWindowHandle>
     let (frozen, windows, spans) = cx.background_spawn(async move { (region::freeze(Default::default()), if windows { listed_windows() } else { Vec::new() }, source::spans()) }).await;
     let (tx, rx) = futures_channel();
     let screens: Vec<_> = frozen.iter().flatten().map(screen_place).collect();
-    let purpose = if matches!(output, Output::Gif) { region::Purpose::Gif } else { region::Purpose::Video };
+    let purpose = if output.animation() { region::Purpose::Gif } else { region::Purpose::Video };
     match frozen {
         Ok(monitors) => cx.update(|cx| region::pick(purpose, spans, monitors, windows, owner.map(|o| o.window_id()), cx, move |p, _| tx(p))),
         Err(e) => tx(Err(e.to_string())),

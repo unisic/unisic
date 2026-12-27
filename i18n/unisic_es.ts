@@ -14012,6 +14012,18 @@ Se aplica a la próxima captura.</translation>
 <context>
     <name>Unisic</name>
     <message>
+        <source>WebP conversion failed</source>
+        <translation>Falló la conversión a WebP</translation>
+    </message>
+    <message>
+        <source>Press Screen or Region to start recording an animated .webp.</source>
+        <translation>Pulsa Pantalla o Región para empezar a grabar un .webp animado.</translation>
+    </message>
+    <message>
+        <source>WebP files are smaller, but they cannot be trimmed here and some programs show only the first picture.</source>
+        <translation>Los archivos WebP son más pequeños, pero aquí no se pueden recortar y algunos programas solo muestran la primera imagen.</translation>
+    </message>
+    <message>
         <source>Tesseract is not installed, so OCR can't recognize anything with it yet. Install it, e.g. “tesseract”.</source>
         <translation>Tesseract no está instalado, así que el OCR aún no puede reconocer nada con él. Instálalo, p. ej. «tesseract».</translation>
     </message>

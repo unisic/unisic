@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dependencies]
 dirs = "6"
-image = { version = "0.25.10", default-features = false, features = ["png", "tiff"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "tiff", "webp"] }
 jiff = "0.2.46"
 unisic-i18n = { path = "../unisic-i18n" }
 

@@ -60,17 +60,8 @@ fn with_note(mut bytes: Vec<u8>) -> Vec<u8> {
 /// says what the file holds.
 fn webp_with_note(bytes: &[u8]) -> Option<Vec<u8>> {
     use image::ImageDecoder;
-    const EXIF: u8 = 0x08;
+    use unisic_settings::WEBP_EXIF as EXIF;
     const ALPHA: u8 = 0x10;
-    // Little-endian TIFF, one directory at 8 with one entry: ImageDescription, ASCII, the
-    // text at 26 and its closing zero.
-    let mut exif = b"II*\0\x08\0\0\0\x01\0\x0E\x01\x02\0".to_vec();
-    exif.extend((NOTE.len() as u32 + 1).to_le_bytes());
-    exif.extend(26u32.to_le_bytes());
-    exif.extend([0; 4]);
-    exif.extend(NOTE.as_bytes());
-    exif.push(0);
-
     let mut out = bytes.to_vec();
     if out.get(12..16)? == b"VP8X" {
         *out.get_mut(20)? |= EXIF;
@@ -81,12 +72,7 @@ fn webp_with_note(bytes: &[u8]) -> Option<Vec<u8>> {
         let (w, h) = ((w - 1).to_le_bytes(), (h - 1).to_le_bytes());
         out.splice(12..12, [b"VP8X\x0A\0\0\0", &[flags, 0, 0, 0][..], &w[..3], &h[..3]].concat());
     }
-    out.extend(b"EXIF");
-    out.extend((exif.len() as u32).to_le_bytes());
-    out.extend(&exif);
-    if exif.len() % 2 == 1 {
-        out.push(0);
-    }
+    out.extend(unisic_settings::webp_note());
     let size = out.len() as u32 - 8;
     out[4..8].copy_from_slice(&size.to_le_bytes());
     Some(out)

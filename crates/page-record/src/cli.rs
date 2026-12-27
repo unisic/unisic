@@ -107,7 +107,8 @@ pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
             }
         }
         let path = path.ok_or("--output <path> is required")?;
-        let output = if gif { Output::Gif } else { Output::from_path(&path).filter(|o| *o != Output::Gif).ok_or("--record needs an .mp4 or .webm path")? };
+        let named = Output::from_path(&path);
+        let output = if gif { named.filter(|o| o.animation()).unwrap_or(Output::Gif) } else { named.filter(|o| !o.animation()).ok_or("--record needs an .mp4 or .webm path")? };
         if gif {
             (options.gif_fps, options.gif_quality) = (fps.unwrap_or(options.gif_fps), quality.unwrap_or(options.gif_quality).min(2));
             // The switch replaces the settings' limit, it does not add to it.
@@ -209,6 +210,7 @@ mod tests {
         assert!(parse(&["--record", "--window"]).is_none());
         let r = parse(&["--gif", "--area", "10,20,300,200", "--output", "a.gif", "--duration", "3", "--fps", "20", "--cursor"]).unwrap().unwrap();
         assert_eq!((r.kind, r.output, r.area), (Kind::Region, Output::Gif, Some([10, 20, 300, 200])));
+        assert_eq!(parse(&["--gif", "--output", "a.webp"]).unwrap().unwrap().output, Output::WebP);
         assert_eq!((r.options.gif_fps, r.options.gif_max_secs, r.options.include_cursor), (20, 3, true));
         let r = parse(&["--record", "--window", "--output", "a.webm", "--quality", "80", "--source", "kwin-cast"]).unwrap().unwrap();
         assert_eq!((r.kind, r.output, r.backend), (Kind::Window, Output::WebM, Backend::KwinCast));
@@ -216,6 +218,7 @@ mod tests {
         assert_eq!(parse(&["--record", "--output", "a.mp4"]).unwrap().unwrap().kind, Kind::Screen);
         for bad in [
             &["--record", "--output", "a.gif"][..],
+            &["--record", "--output", "a.webp"],
             &["--gif", "--duration", "5"],
             &["--gif", "--record", "--output", "a.gif"],
             &["--gif", "--area", "1,2,3", "--output", "a.gif"],

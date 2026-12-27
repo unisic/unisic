@@ -57,6 +57,7 @@ fn walk(dir: &Path, clips: bool, strict: bool, depth: usize, visits: &mut usize,
 fn recording(path: &Path, name: &str, clips: bool, strict: bool) -> Option<Entry> {
     let kind = match path.extension()?.to_string_lossy().to_lowercase().as_str() {
         "gif" => "gif",
+        "webp" if crate::animated_webp(path) => "gif",
         "mp4" | "webm" | "mkv" | "mov" => "video",
         _ => return None,
     };
@@ -196,6 +197,19 @@ mod tests {
         store.add_recording(&old, "video", "replay", None).unwrap();
         assert_eq!(store.load().unwrap().iter().filter(|e| e.file == old).count(), 1);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_webp_that_moves_is_a_recording_and_a_still_one_is_not() {
+        let root = dir("webp");
+        for (name, flags, moves) in [("a.webp", 0x1A, true), ("b.webp", 0x18, false), ("c.webp", 0, false), ("d.png", 0x1A, false)] {
+            let file = root.join(name);
+            fs::write(&file, [&b"RIFF\0\0\0\0WEBPVP8X\x0A\0\0\0"[..], &[flags, 0, 0, 0]].concat()).unwrap();
+            assert_eq!(crate::animated_webp(&file), moves, "{name}");
+        }
+        fs::write(root.join("e.webp"), b"RIFF").unwrap();
+        assert!(!crate::animated_webp(&root.join("e.webp")));
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -60,6 +60,26 @@ pub fn gif_note() -> Vec<u8> {
     [&[0x21, 0xFE, NOTE.len() as u8], NOTE.as_bytes(), &[0, 0x3B]].concat()
 }
 
+/// The flag in a WebP's VP8X header that says an EXIF chunk follows.
+pub const WEBP_EXIF: u8 = 0x08;
+
+/// `NOTE` as the EXIF chunk that ends a WebP.
+pub fn webp_note() -> Vec<u8> {
+    // Little-endian TIFF, one directory at 8 with one entry: ImageDescription, ASCII, the
+    // text at 26 and its closing zero.
+    let mut exif = b"II*\0\x08\0\0\0\x01\0\x0E\x01\x02\0".to_vec();
+    exif.extend((NOTE.len() as u32 + 1).to_le_bytes());
+    exif.extend(26u32.to_le_bytes());
+    exif.extend([0; 4]);
+    exif.extend(NOTE.as_bytes());
+    exif.push(0);
+    let mut chunk = [&b"EXIF"[..], &(exif.len() as u32).to_le_bytes(), &exif].concat();
+    if exif.len() % 2 == 1 {
+        chunk.push(0);
+    }
+    chunk
+}
+
 /// What a setting holds, with its default.
 pub enum Kind {
     Bool(bool),

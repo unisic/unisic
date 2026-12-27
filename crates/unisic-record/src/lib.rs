@@ -1445,6 +1445,16 @@ mod tests {
         assert_eq!(Options::default().drawn_pointer(true), None);
     }
 
+    /// Waits until that much is recorded. The recorder's clock runs once ffmpeg is up, which
+    /// takes a loaded machine longer than any fixed sleep.
+    fn recorded(rec: &Recorder, millis: u64) {
+        let began = Instant::now();
+        while rec.elapsed() < Duration::from_millis(millis) {
+            assert!(began.elapsed() < Duration::from_secs(60), "{:?} of {millis} ms recorded", rec.elapsed());
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     // One test, because they share the process-wide data folder variable.
     #[test]
     fn records_pauses_limits_aborts_and_cleans_up() {
@@ -1505,7 +1515,7 @@ mod tests {
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, mp4.clone(), options.clone());
         // Measured against this thread's own clock, so a slow machine moves both sides.
         let began = std::time::Instant::now();
-        thread::sleep(Duration::from_millis(400));
+        recorded(&rec, 400);
         assert_eq!(rec.size(), Some((64, 48)));
         rec.set_paused(true);
         let before = began.elapsed();
@@ -1537,8 +1547,8 @@ mod tests {
         for (name, pause) in [("once.mp4", false), ("once-paused.mp4", true)] {
             let mp4 = dir.join(name);
             let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Mp4, mp4.clone(), once.clone());
-            // Its clock runs once ffmpeg is up: a pause that is over by then leaves nothing to cut.
-            assert!((0..2000).any(|_| { thread::sleep(Duration::from_millis(5)); rec.elapsed() >= Duration::from_millis(200) }), "{name} never started");
+            // A pause that is over before the clock runs leaves nothing to cut.
+            recorded(&rec, 200);
             if pause {
                 rec.set_paused(true);
                 thread::sleep(Duration::from_millis(600));
@@ -1564,7 +1574,7 @@ mod tests {
             let webm = dir.join(name);
             let open = move || Ok(if wide { Box::new(Plain) as Box<dyn FrameSource> } else { Box::new(Bars(0)) });
             let rec = Recorder::start(open, Output::WebM, webm.clone(), options.clone());
-            thread::sleep(Duration::from_millis(1500));
+            recorded(&rec, 1500);
             rec.stop();
             let done = rec.finish().unwrap().unwrap();
             let probe = trim::probe(&webm).unwrap();
@@ -1583,7 +1593,7 @@ mod tests {
             let mp4 = dir.join("died.mp4");
             let rec = Recorder::start(|| Ok(Box::new(Noise(1))), Output::Mp4, mp4.clone(), options.clone());
             // Two clusters' worth: one reaches the file once the next begins.
-            thread::sleep(Duration::from_millis(2600));
+            recorded(&rec, 2600);
             // SAFETY: a signal to the recorder's own child, which still runs.
             assert_eq!(unsafe { libc::kill(rec.shared.encoder.load(Relaxed) as libc::pid_t, libc::SIGKILL) }, 0);
             let done = rec.finish().unwrap().unwrap();
@@ -1592,7 +1602,7 @@ mod tests {
 
         // A source that changes size holds its last good picture and records on.
         let rec = Recorder::start(|| Ok(Box::new(Resized(Bars(0)))), Output::Mp4, dir.join("r.mp4"), options.clone());
-        thread::sleep(Duration::from_millis(500));
+        recorded(&rec, 500);
         rec.stop();
         let done = rec.finish().unwrap().unwrap();
         assert_eq!((done.width, done.height, done.note), (64, 48, None));
@@ -1630,7 +1640,7 @@ mod tests {
             let frozen = dir.join("frozen.mp4");
             let rec = Recorder::start(|| Ok(Box::new(Noise(1))), Output::Mp4, frozen.clone(), Options { video_max_secs: 0, ..options.clone() });
             assert!(!rec.freeze_encoder(), "no encoder yet");
-            thread::sleep(Duration::from_millis(1500));
+            recorded(&rec, 1500);
             assert!(rec.freeze_encoder());
             thread::sleep(Duration::from_millis(300));
             rec.stop();
@@ -1671,10 +1681,10 @@ mod tests {
         let rec = Recorder::start(|| Ok(Box::new(Bars(0))), Output::Replay, clips.clone(), ring);
         rec.set_game("Game");
         assert_eq!(rec.save_replay("", 30, &clips).map_err(|e| e.contains("first") || e.contains("segment")), Err(true), "nothing to save yet");
-        thread::sleep(Duration::from_millis(3300));
+        recorded(&rec, 3300);
         let marked = rec.elapsed().as_secs_f64();
         assert!(rec.mark(marks::MarkKind::Mark) && rec.mark(marks::MarkKind::Kill));
-        thread::sleep(Duration::from_millis(3300));
+        recorded(&rec, 6600);
         let clip = rec.save_replay("A: game", 30, &clips).unwrap();
         assert!(clip.file_name().unwrap().to_string_lossy().ends_with("_A- game.mp4"), "{clip:?}");
         let length = trim::probe(&clip).unwrap().duration;

@@ -28,6 +28,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - LT and RT of an Xbox controller in shortcuts on Linux
 - Sound in the trim preview on macOS
 - Auto-redact missed values named like DB_PASSWORD or SECRET_KEY
+- Ctrl+C ignored by a screenshot from the terminal with --output
 
 ### Polski
 **Nowe**
@@ -46,6 +47,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - LT i RT pada Xbox w skrótach na Linuksie
 - Dźwięk w podglądzie przycinania na macOS
 - „Zamaż automatycznie" pomijało wartości o nazwach jak DB_PASSWORD czy SECRET_KEY
+- Ctrl+C ignorowane przez zrzut z terminala z --output
 
 ## 0.9.0-beta
 

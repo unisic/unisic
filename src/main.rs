@@ -1223,9 +1223,6 @@ fn main() {
     if let Some(file) = cli::value(&args, "--upload") {
         std::process::exit(cli_upload(Path::new(file)));
     }
-    // Before any thread starts: they inherit the signal mask this sets. After the
-    // recording CLI, which handles the signals itself.
-    unisic_shell::instance::quit_on_signals();
     let command = match cli {
         cli::Cli::Output { run, path, format } => {
             if unisic_shell::instance::busy() {
@@ -1271,6 +1268,9 @@ fn main() {
         });
         return;
     }
+    // Before any thread starts: they inherit the signal mask this sets. Only here: the
+    // shell reads the quit, so in the modes above, which have none, a signal just ends them.
+    unisic_shell::instance::quit_on_signals();
     // Held until exit: dropping it removes the instance socket.
     let _instance = match unisic_shell::instance::start(&command) {
         Start::Forwarded(code) => {

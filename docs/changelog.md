@@ -17,6 +17,7 @@
 - **LT and RT on Linux**: the triggers of an Xbox controller can be part of a shortcut. Not tried on a real controller yet.
 - **Sound in the trim preview on macOS**: the preview was silent there. Not tried on a Mac yet.
 - **Auto-redact missed values named like `DB_PASSWORD` or `SECRET_KEY`**: a password or token whose name has something in front of it, as in `DB_PASSWORD=`, `GITHUB_TOKEN=` or `STRIPE_API_KEY=` in an .env file, could be missing from the list and stay readable, and so could a short `SECRET_KEY=`. They are found now.
+- **Ctrl+C did not end a screenshot from the terminal**: `unisic --region --output file.png` and the other captures with `--output` ignored Ctrl+C and `kill` until the capture was over. They end at once now, and no file is written.
 
 ### Polski
 **Nowe**
@@ -35,6 +36,7 @@
 - **LT i RT na Linuksie**: spusty pada Xbox mogą być częścią skrótu. Jeszcze niesprawdzone na prawdziwym padzie.
 - **Dźwięk w podglądzie przycinania na macOS**: podgląd był tam niemy. Jeszcze niesprawdzone na Macu.
 - **„Zamaż automatycznie" pomijało wartości o nazwach jak `DB_PASSWORD` czy `SECRET_KEY`**: hasło albo token z czymś przed nazwą, jak `DB_PASSWORD=`, `GITHUB_TOKEN=` czy `STRIPE_API_KEY=` w pliku .env, mogło nie trafić na listę i zostać widoczne, tak samo krótki `SECRET_KEY=`. Teraz są wykrywane.
+- **Ctrl+C nie kończyło zrzutu z terminala**: `unisic --region --output plik.png` i inne zrzuty z `--output` ignorowały Ctrl+C i `kill`, dopóki zrzut trwał. Teraz kończą się od razu i nie zapisują pliku.
 
 ## 0.9.0-beta
 

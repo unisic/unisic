@@ -13,6 +13,7 @@
 - **A chosen application was recorded twice**: with the system sound and a chosen application both on, the application was in the mix twice, louder or hollow. It is there once now.
 - **LT and RT on Linux**: the triggers of an Xbox controller can be part of a shortcut. Not tried on a real controller yet.
 - **Sound in the trim preview on macOS**: the preview was silent there. Not tried on a Mac yet.
+- **Auto-redact missed values named like `DB_PASSWORD` or `SECRET_KEY`**: a password or token whose name has something in front of it, as in `DB_PASSWORD=`, `GITHUB_TOKEN=` or `STRIPE_API_KEY=` in an .env file, could be missing from the list and stay readable, and so could a short `SECRET_KEY=`. They are found now.
 
 ### Polski
 **Nowe**
@@ -27,6 +28,7 @@
 - **Wybrana aplikacja nagrywała się dwa razy**: przy włączonym dźwięku systemu i wybranej aplikacji była ona w miksie podwójnie, głośniejsza albo głucha. Teraz jest raz.
 - **LT i RT na Linuksie**: spusty pada Xbox mogą być częścią skrótu. Jeszcze niesprawdzone na prawdziwym padzie.
 - **Dźwięk w podglądzie przycinania na macOS**: podgląd był tam niemy. Jeszcze niesprawdzone na Macu.
+- **„Zamaż automatycznie" pomijało wartości o nazwach jak `DB_PASSWORD` czy `SECRET_KEY`**: hasło albo token z czymś przed nazwą, jak `DB_PASSWORD=`, `GITHUB_TOKEN=` czy `STRIPE_API_KEY=` w pliku .env, mogło nie trafić na listę i zostać widoczne, tak samo krótki `SECRET_KEY=`. Teraz są wykrywane.
 
 ## 0.9.0-beta
 

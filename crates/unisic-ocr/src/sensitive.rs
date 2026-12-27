@@ -35,9 +35,11 @@ macro_rules! re {
 }
 
 re!(URL_CREDS, r"[A-Za-z][A-Za-z0-9+.-]*://[^{S}:/@]+:([^{S}/@]+)@");
+// An underscore before the label is a boundary too, unlike in \b and in the original: DB_PASSWORD
+// and GITHUB_TOKEN are how .env files and shell exports write it.
 re!(
     KEY_VALUE,
-    r#"{B<}(?i:(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)["']?[{S}]*[:=][{S}]*["']?([^{S}"',;]{3,}))"#
+    r#"(?<![A-Za-z0-9])(?i:(?:pass(?:word|wd)?|pwd|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|client[_-]?secret)["']?[{S}]*[:=][{S}]*["']?([^{S}"',;]{3,}))"#
 );
 re!(BEARER, r"{B<}(?i:bearer[{S}]+([A-Za-z0-9._~+/=-]{8,}))");
 re!(
@@ -364,6 +366,32 @@ mod tests {
         assert_eq!(got(&format!("jwt {jwt}")), [format!("secret:{jwt}")]);
         // "compass:" is not "pass:", the word boundary holds.
         assert!(got("compass: north").is_empty());
+    }
+
+    // A label at the end of a variable's name, as every .env file and shell export has them.
+    #[test]
+    fn labels_behind_an_underscore() {
+        assert_eq!(got("DB_PASSWORD=Kx9-demo-Qz74Lw"), ["secret:Kx9-demo-Qz74Lw"]);
+        assert_eq!(got("DB_PASSWORD=hunter22"), ["secret:hunter22"]);
+        assert_eq!(got("export MYSQL_ROOT_PASSWORD='hunter22'"), ["secret:hunter22"]);
+        assert_eq!(got("db_pass: hunter22"), ["secret:hunter22"]);
+        assert_eq!(got("STRIPE_API_KEY=q1w2e3"), ["secret:q1w2e3"]);
+        assert_eq!(got("AWS_SECRET_ACCESS_KEY=q1w2e3"), ["secret:q1w2e3"]);
+        assert_eq!(got("GITHUB_TOKEN=q1w2e3"), ["secret:q1w2e3"]);
+        // Only the name's last word counts, and a word that merely ends like one does not.
+        assert!(got("DB_PASSWORD_FILE=none").is_empty());
+        assert!(got("SHIP_COMPASS=north").is_empty());
+    }
+
+    // SECRET_KEY, alone or behind a prefix.
+    #[test]
+    fn secret_key_labels() {
+        assert_eq!(got("SECRET_KEY=q1w2e3"), ["secret:q1w2e3"]);
+        assert_eq!(got("STRIPE_SECRET_KEY=q1w2e3"), ["secret:q1w2e3"]);
+        assert_eq!(got("secretKey: \"q1w2e3\""), ["secret:q1w2e3"]);
+        // Django's settings.py, whose keys mix in signs: all of it, not the part before a sign.
+        assert_eq!(got("SECRET_KEY = 'django-insecure-4k#v(9&x=z'"), ["secret:django-insecure-4k#v(9&x=z"]);
+        assert!(got("SECRET_KEYBOARD=q1w2e3").is_empty());
     }
 
     #[test]

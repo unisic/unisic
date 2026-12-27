@@ -24,6 +24,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - A chosen application recorded twice next to the system sound
 - LT and RT of an Xbox controller in shortcuts on Linux
 - Sound in the trim preview on macOS
+- Auto-redact missed values named like DB_PASSWORD or SECRET_KEY
 
 ### Polski
 **Nowe**
@@ -38,6 +39,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Wybrana aplikacja nagrywana podwójnie obok dźwięku systemu
 - LT i RT pada Xbox w skrótach na Linuksie
 - Dźwięk w podglądzie przycinania na macOS
+- „Zamaż automatycznie" pomijało wartości o nazwach jak DB_PASSWORD czy SECRET_KEY
 
 ## 0.9.0-beta
 

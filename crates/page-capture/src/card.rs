@@ -741,10 +741,6 @@ impl Card {
                 }
                 false
             }
-            _ if !image && let Some(file) = self.capture.file.as_deref().filter(|f| !after::trims(f)) => {
-                cx.open_with_system(file);
-                false
-            }
             _ => self.act(if image { "edit" } else { "trim" }, cx),
         }
     }
@@ -814,7 +810,7 @@ impl Card {
 
     fn available(&self, id: &str, cx: &App) -> bool {
         let uploading = matches!(self.upload_status(cx), Some(Status::Uploading(_)));
-        (id != "trim" || self.capture.file.as_deref().is_none_or(after::trims)) && offered(id, self.kind(), keeps_file(&self.capture), self.url(cx).is_some(), uploading)
+        offered(id, self.kind(), keeps_file(&self.capture), self.url(cx).is_some(), uploading)
     }
 
     /// popUploadMenu: the servers at the pointer, in a menu of the card's own that may

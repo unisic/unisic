@@ -792,8 +792,7 @@ pub fn refresh(file: &Path, image: &RgbaImage) {
     }
 }
 
-/// Whether `file` is a WebP that moves, from its first bytes: such a recording has no
-/// editor, no trim window and no preview here.
+/// Whether `file` is a WebP that moves, from its first bytes.
 pub fn animated_webp(file: &Path) -> bool {
     use std::io::Read;
     let mut head = [0; 21];

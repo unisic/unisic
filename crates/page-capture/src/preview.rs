@@ -59,22 +59,24 @@ struct State {
 /// A recording playing in a loop until its last window is gone.
 struct Video {
     player: Player,
+    /// What the player reads of an animated WebP, gone after it.
+    _decoded: Option<trim::Temp>,
     duration: f64,
     /// The second on screen.
     at: f64,
     picture: Option<Arc<RenderImage>>,
     playing: bool,
-    /// None for a GIF, which has no sound.
+    /// None for a GIF or an animated WebP, which have no sound.
     muted: Option<bool>,
     /// Takes the frames while there are any to come.
     frames: Task<()>,
 }
 
 impl Video {
-    fn new(file: &Path, probe: &Probe, cx: &mut Context<Self>) -> Self {
-        let player = Player::new(file, (probe.width, probe.height), probe.frame_duration, (1280, 720));
-        let muted = (!trim::is_gif(file)).then_some(false);
-        let mut this = Self { player, duration: probe.duration, at: 0., picture: None, playing: true, muted, frames: Task::ready(()) };
+    fn new(file: &Path, probe: &Probe, decoded: Option<trim::Temp>, cx: &mut Context<Self>) -> Self {
+        let player = Player::new(decoded.as_ref().map_or(file, |d| &d.0), (probe.width, probe.height), probe.frame_duration, (1280, 720));
+        let muted = (!trim::is_gif(file) && decoded.is_none()).then_some(false);
+        let mut this = Self { player, _decoded: decoded, duration: probe.duration, at: 0., picture: None, playing: true, muted, frames: Task::ready(()) };
         this.go(0., Duration::ZERO, cx);
         this
     }
@@ -230,9 +232,6 @@ fn screen_at(at: Point<Pixels>, screens: &[(String, [i32; 4])]) -> Option<usize>
 /// App.previewFromHistory: `file` in a floating preview of its own. A recording plays there,
 /// one at a time.
 pub fn open(file: &Path, cx: &mut App) {
-    if unisic_history::animated_webp(file) {
-        return cx.open_with_system(file);
-    }
     open_with(file, true, cx)
 }
 
@@ -271,11 +270,11 @@ pub(crate) fn close_videos(which: impl Fn(AnyWindowHandle, &Path) -> bool, cx: &
 }
 
 /// What `file` holds: its size in px and, for a recording, the rest of what plays it.
-fn look_into(file: &Path) -> Result<((u32, u32), Option<Probe>), String> {
+fn look_into(file: &Path) -> Result<((u32, u32), Option<(Probe, Option<trim::Temp>)>), String> {
     use page_edit::open::{Kind, editable_kind};
     if editable_kind(file) == Some(Kind::Video) {
         let probe = trim::probe(file)?;
-        return Ok(((probe.width, probe.height), Some(probe)));
+        return Ok(((probe.width, probe.height), Some((probe, trim::decoded(file)?))));
     }
     let size = image::image_dimensions(file).map_err(|_| arg(tr("Can't open %1 for preview"), &[&files::file_name(file)]))?;
     Ok((size, None))
@@ -283,6 +282,10 @@ fn look_into(file: &Path) -> Result<((u32, u32), Option<Probe>), String> {
 
 fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
     let min_w = if actions { MIN_W } else { MIN_W_BARE };
+    // Written out as a video first, some seconds for a long one.
+    if unisic_history::animated_webp(file) {
+        show_toast(cx, tr("Reading the WebP…"), false);
+    }
     let file = file.to_path_buf();
     let probe = file.clone();
     let found = cx.background_spawn(async move { look_into(&probe) });
@@ -301,7 +304,7 @@ fn open_preview(file: &Path, actions: bool, temp: bool, cx: &mut App) {
         };
         let (screens, pointer) = screens.await;
         let share = if probe.is_some() { VIDEO_SHARE } else { SHARE };
-        let video = probe.map(|probe| cx.new(|cx| Video::new(&file, &probe, cx)));
+        let video = probe.map(|(probe, decoded)| cx.new(|cx| Video::new(&file, &probe, decoded, cx)));
         let playing = video.is_some();
         let state = State { file, actions, opacity: 1., pinned: true, temp, video, layer: None };
         let under = pointer.as_ref().and_then(|(name, ..)| screens.iter().position(|(n, ..)| n == name));

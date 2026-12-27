@@ -184,7 +184,7 @@ const GIF_TIPS: [&str; 3] = [
 ];
 
 /// Takes the place of the last of `GIF_TIPS`, which is about the palette.
-const WEBP_TIP: &str = "WebP files are smaller, but they cannot be trimmed here and some programs show only the first picture.";
+const WEBP_TIP: &str = "WebP files are smaller, but some programs show only the first picture.";
 
 pub struct RecordPage {
     // The capture history, newest first; Recent shows its recordings of the mode's kind.

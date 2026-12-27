@@ -900,7 +900,6 @@ pub fn open_capture(file: &Path, cx: &mut App) {
     match settings::text(cx, "clickOpens").as_str() {
         "system" => cx.open_with_system(file),
         "preview" => preview::open(file, cx),
-        _ if unisic_history::animated_webp(file) => cx.open_with_system(file),
         _ => page_edit::open::open_path(file.into(), cx),
     }
 }

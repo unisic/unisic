@@ -46,10 +46,13 @@ fn name_kind(path: &Path) -> Option<Kind> {
 }
 
 /// AppContext::editableKindFor: the name decides, except that a GIF of one frame is a
-/// still. A GIF that cannot be read stays a recording.
+/// still, and an animated WebP a recording. A GIF that cannot be read stays a recording.
 pub fn editable_kind(path: &Path) -> Option<Kind> {
     use image::AnimationDecoder;
     let kind = name_kind(path)?;
+    if unisic_history::animated_webp(path) {
+        return Some(Kind::Video);
+    }
     let gif = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
     let one_frame = || {
         let file = std::fs::File::open(path).ok().map(std::io::BufReader::new)?;
@@ -102,10 +105,9 @@ pub fn open_path(path: PathBuf, cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         let loading = path.clone();
-        let (routed, still_of_animation) = cx.background_spawn(async move { (route(&loading), unisic_history::animated_webp(&loading)) }).await;
+        let routed = cx.background_spawn(async move { route(&loading) }).await;
         cx.update(|cx| match routed {
-            // One frame of an animated WebP is a new picture: saved over the file, it would end the animation.
-            Ok(image) => editor::open_in_editor(image, (!still_of_animation).then_some(path), cx),
+            Ok(image) => editor::open_in_editor(image, Some(path), cx),
             Err(text) => show_toast(text, cx),
         });
     })
@@ -431,6 +433,12 @@ mod tests {
         assert_eq!(editable_kind(&dir.join("one.gif")), Some(Kind::Image));
         assert_eq!(editable_kind(&dir.join("two.gif")), Some(Kind::Video));
         assert_eq!(editable_kind(&dir.join("gone.gif")), Some(Kind::Video));
+        // The header of an animated WebP, and of a still one.
+        for (flags, kind) in [(0x02, Kind::Video), (0, Kind::Image)] {
+            let head = [b"RIFF\x16\0\0\0WEBPVP8X\x0a\0\0\0".as_slice(), &[flags], &[0; 9]].concat();
+            std::fs::write(dir.join("a.webp"), head).unwrap();
+            assert_eq!(editable_kind(&dir.join("a.webp")), Some(kind));
+        }
         assert_eq!(editable_kind(Path::new("/x/.png")), Some(Kind::Image));
         assert_eq!(editable_kind(Path::new("/x/photo.avif")), Some(Kind::Image));
         assert_eq!(editable_kind(Path::new("/x/archive.tar.gz")), None);

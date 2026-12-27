@@ -3,8 +3,10 @@
 //! Everything here blocks on an ffmpeg or ffprobe child; callers run it off the UI thread.
 
 use crate::{audio, ffmpeg};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, SystemTime};
 use std::{env, fs, process, thread};
@@ -83,9 +85,184 @@ pub fn is_gif(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
 }
 
+/// A frame of an animated WebP: where its picture is in the file and on the canvas.
+struct WebpFrame {
+    at: u64,
+    bytes: usize,
+    x: usize,
+    y: usize,
+    size: (u32, u32),
+    /// Drawn over what is there, in place of taking its place.
+    blends: bool,
+    /// Its area is cleared before the next frame.
+    clears: bool,
+}
+
+/// An animated WebP's size, its frames and the ms each one stays, read from its chunk headers
+/// alone. None for any other file.
+fn webp_frames(path: &Path) -> Option<((u32, u32), Vec<WebpFrame>, Vec<u32>)> {
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("webp")) {
+        return None;
+    }
+    let mut file = BufReader::new(fs::File::open(path).ok()?);
+    let number = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], 0]);
+    let mut head = [0; 30];
+    file.read_exact(&mut head).ok()?;
+    let (w, h) = (number(&head[24..]) + 1, number(&head[27..]) + 1);
+    // The side a WebP picture can have at most; the canvas is held in memory.
+    if &head[..4] != b"RIFF" || &head[8..16] != b"WEBPVP8X" || head[20] & 0x02 == 0 || w.max(h) > 16384 {
+        return None;
+    }
+    let (mut frames, mut delays, mut chunk, mut at) = (Vec::new(), Vec::new(), [0; 24], 30);
+    while file.read_exact(&mut chunk[..8]).is_ok() {
+        let length = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+        let mut left = i64::from(length) + i64::from(length % 2);
+        if &chunk[..4] == b"ANMF" {
+            file.read_exact(&mut chunk[8..]).ok()?;
+            let (x, y, size) = (number(&chunk[8..]) * 2, number(&chunk[11..]) * 2, (number(&chunk[14..]) + 1, number(&chunk[17..]) + 1));
+            if length < 24 || x + size.0 > w || y + size.1 > h {
+                return None;
+            }
+            left -= 16;
+            frames.push(WebpFrame { at: at + 24, bytes: length as usize - 16, x: x as usize, y: y as usize, size, blends: chunk[23] & 2 == 0, clears: chunk[23] & 1 != 0 });
+            // As browsers play it: a delay this short means none was set.
+            delays.push(Some(number(&chunk[20..])).filter(|ms| *ms > 10).unwrap_or(100));
+        }
+        file.seek_relative(left).ok()?;
+        at += 8 + u64::from(length) + u64::from(length % 2);
+    }
+    (!delays.is_empty()).then_some(((w, h), frames, delays))
+}
+
+impl WebpFrame {
+    /// The frame's own file bytes as a WebP by itself, which can be decoded apart from the rest.
+    fn read(&self, file: &mut fs::File) -> std::io::Result<Vec<u8>> {
+        let mut data = b"RIFF\0\0\0\0WEBP".to_vec();
+        let mut picture = Vec::new();
+        file.seek(SeekFrom::Start(self.at))?;
+        file.take(self.bytes as u64).read_to_end(&mut picture)?;
+        if picture.starts_with(b"ALPH") {
+            data.extend(b"VP8X\x0a\0\0\0\x10\0\0\0");
+            data.extend(&(self.size.0 - 1).to_le_bytes()[..3]);
+            data.extend(&(self.size.1 - 1).to_le_bytes()[..3]);
+        }
+        data.extend(picture);
+        let length = data.len() as u32 - 8;
+        data[4..8].copy_from_slice(&length.to_le_bytes());
+        Ok(data)
+    }
+
+    /// Puts `picture`, or nothing at all, in the frame's place on a canvas `width` across.
+    fn draw(&self, canvas: &mut [u8], width: usize, picture: Option<&[u8]>) {
+        let across = self.size.0 as usize * 4;
+        for row in 0..self.size.1 as usize {
+            let start = ((self.y + row) * width + self.x) * 4;
+            let to = &mut canvas[start..start + across];
+            let Some(from) = picture.map(|p| &p[row * across..][..across]) else {
+                to.fill(0);
+                continue;
+            };
+            if !self.blends {
+                to.copy_from_slice(from);
+                continue;
+            }
+            for (to, from) in to.as_chunks_mut::<4>().0.iter_mut().zip(from.as_chunks::<4>().0) {
+                match from[3] {
+                    0 => {}
+                    255 => *to = *from,
+                    alpha => {
+                        let (over, under) = (u32::from(alpha) * 255, u32::from(to[3]) * (255 - u32::from(alpha)));
+                        for i in 0..3 {
+                            to[i] = ((u32::from(from[i]) * over + u32::from(to[i]) * under) / (over + under)) as u8;
+                        }
+                        to[3] = ((over + under) / 255) as u8;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Seconds a frame for an animated WebP whose frames stay `delays` ms: its shortest ones, which
+/// ms round to 66 and 67 at 15 fps. A still stretch is one long frame, so it only divides.
+fn webp_step(delays: &[u32]) -> f64 {
+    // The last frame is held for whatever was left.
+    let timed = &delays[..(delays.len() - 1).max(1)];
+    let least = *timed.iter().min().unwrap();
+    let (count, sum) = timed.iter().filter(|ms| **ms <= least + 1).fold((0., 0.), |(n, sum), ms| (n + 1., sum + f64::from(*ms)));
+    let step = (sum / count / 1000.).max(1. / 60.);
+    step / (step / 0.1).ceil().max(1.)
+}
+
+/// The longest animated WebP opened: its still stretches are written out frame by frame.
+const WEBP_SECONDS: f64 = 3600.;
+
+/// An animated WebP as a lossless video for the preview and the export, since ffmpeg cannot
+/// seek in one and before version 9 cannot read one. None for a file ffmpeg reads itself.
+/// Transparent parts come out in the color stored under them.
+pub fn decoded(path: &Path) -> Result<Option<Temp>, String> {
+    use unisic_capture::image::{ImageFormat, load_from_memory_with_format};
+    let Some(((w, h), frames, delays)) = webp_frames(path) else { return Ok(None) };
+    let rate = 1. / webp_step(&delays);
+    let (video, log) = (Temp::new("webp", "mkv")?, Temp::new("log", "txt")?);
+    let mut args = strings(&["-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &format!("{rate:.6}"), "-i", "-"]);
+    args.extend(ffmpeg::lossless_args(false));
+    args.extend(strings(&["-g", "15", &video.0.to_string_lossy()]));
+    let mut child = ffmpeg::Child::spawn(&args, Stdio::piped(), &log.0)?;
+    let mut pipe = child.stdin().ok_or("ffmpeg has no input pipe")?;
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let (mut canvas, mut until, mut written) = (vec![0; w as usize * h as usize * 4], 0., 0u64);
+    // One frame takes longer to decode than to show at 1080p, but needs none of the others: a
+    // handful at a time, each on a thread of its own, then drawn in order.
+    let at_once = thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8));
+    for (frames, delays) in frames.chunks(at_once).zip(delays.chunks(at_once)) {
+        let data = frames.iter().map(|f| f.read(&mut file)).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+        let decode = |data: Vec<u8>| load_from_memory_with_format(&data, ImageFormat::WebP).map(|p| p.into_rgba8()).map_err(|e| e.to_string());
+        let pictures: Vec<_> = thread::scope(|scope| {
+            let running: Vec<_> = data.into_iter().map(|data| scope.spawn(move || decode(data))).collect();
+            running.into_iter().map(|t| t.join().unwrap_or_else(|_| Err("the WebP decoder failed".into()))).collect()
+        });
+        for ((frame, picture), ms) in frames.iter().zip(pictures).zip(delays) {
+            let picture = picture?;
+            if picture.dimensions() != frame.size {
+                return Err("a WebP frame is not the size it says".into());
+            }
+            frame.draw(&mut canvas, w as usize, Some(&picture));
+            until += f64::from(*ms) / 1000.;
+            while (written as f64) < (until * rate).round() {
+                if pipe.write_all(&canvas).is_err() {
+                    // ffmpeg went away: its own words say why.
+                    drop(pipe);
+                    return Err(wait(&mut child).err().unwrap_or_else(|| "ffmpeg stopped reading".into()));
+                }
+                written += 1;
+            }
+            if frame.clears {
+                frame.draw(&mut canvas, w as usize, None);
+            }
+        }
+    }
+    drop(pipe);
+    wait(&mut child).map(|()| Some(video))
+}
+
+fn wait(child: &mut ffmpeg::Child) -> Result<(), String> {
+    loop {
+        if let Some(result) = child.poll() {
+            return result;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 pub fn probe(path: &Path) -> Result<Probe, String> {
     if !path.exists() {
         return Err(tr("Recording file not found").into());
+    }
+    if let Some(((width, height), _, delays)) = webp_frames(path) {
+        let duration = delays.iter().map(|ms| f64::from(*ms)).sum::<f64>() / 1000.;
+        let probe = Probe { duration, frame_duration: webp_step(&delays), width, height };
+        return if duration > WEBP_SECONDS { Err(tr("Could not read the recording duration").into()) } else { Ok(probe) };
     }
     let said = ffprobe(&["-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,width,height:format=duration", "-of", "default=nw=1"], path);
     let probe = parse_probe(&said.map_err(|e| tr(if e == MISSING_PROBE { MISSING_PROBE } else { "Could not read the recording duration" }).to_string())?);
@@ -188,7 +365,9 @@ fn cache() -> Result<PathBuf, String> {
 }
 
 /// A file of ours in the cache folder, removed on drop. Ones an hour old, left by a run that
-/// was killed, are swept when the next is made; the age keeps the sweep off a running export.
+/// was killed, are swept when the next is made; the age keeps the sweep off a running export
+/// of another process, and this one's are left alone: a trim window can stay open for hours.
+#[derive(Debug)]
 pub struct Temp(pub PathBuf);
 
 impl Temp {
@@ -197,7 +376,8 @@ impl Temp {
         let dir = cache()?;
         let old = |p: &Path| p.metadata().and_then(|m| m.modified()).is_ok_and(|m| SystemTime::now().duration_since(m).is_ok_and(|age| age > Duration::from_secs(3600)));
         for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if entry.file_name().to_string_lossy().starts_with("unisic-trim-") && old(&entry.path()) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("unisic-trim-") && !name.contains(&format!("-{}-", process::id())) && old(&entry.path()) {
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -667,6 +847,8 @@ pub fn audio_remix_args(webm: bool, gains: &[f64], regions: &[Vec<Region>], offs
 #[derive(Clone, Debug, Default)]
 pub struct Export {
     pub path: PathBuf,
+    /// `decoded` of an animated WebP, which is then read in its place.
+    pub decoded: Option<Arc<Temp>>,
     /// What the saved file plays, in its order.
     pub clips: Vec<Clip>,
     /// Stream copy; the start of every joined clip must already sit on a keyframe. Only honored
@@ -731,7 +913,7 @@ impl Export {
     fn copies(&self) -> bool {
         let reframed = self.look.around(&video_tail(self.look.size(self.size), self.crop, self.short_side).0) != EVEN_CROP;
         let clips = joined(&self.clips);
-        self.lossless && self.level == 0 && !reframed && !is_gif(&self.path) && clips.iter().all(|c| tempo(c.speed).is_none()) && Fades::new(length_of(&clips), self.fades).filter("fade").is_empty()
+        self.lossless && self.level == 0 && !reframed && !is_gif(&self.path) && self.decoded.is_none() && clips.iter().all(|c| tempo(c.speed).is_none()) && Fades::new(length_of(&clips), self.fades).filter("fade").is_empty()
     }
 
     /// The clips as a list for ffmpeg's concat demuxer, which joins them without decoding.
@@ -758,7 +940,7 @@ impl Export {
         let mut tail = self.look.around(&tail);
         let fades = Fades::new(length_of(&clips), self.fades);
         let faded = fades.filter("fade");
-        let (input, output) = (self.path.to_string_lossy().into_owned(), output.to_string_lossy().into_owned());
+        let (input, output) = (self.decoded.as_ref().map_or(&self.path, |d| &d.0).to_string_lossy().into_owned(), output.to_string_lossy().into_owned());
         if is_gif(&self.path) {
             // A GIF cannot be seeked or copied mid-file: the clips are cut in the graph and
             // rendered again through the recorder's two palette passes.
@@ -829,7 +1011,8 @@ impl Export {
             }
             args.extend(strings(&["-ss", &format!("{:.3}", clip.from), "-t", &format!("{:.3}", clip.to - clip.from), "-i", &input]));
         }
-        let encoder = ffmpeg::resolve_encoder(&self.encoder, webm, out);
+        let webp = self.decoded.is_some();
+        let encoder = if webp { "software" } else { ffmpeg::resolve_encoder(&self.encoder, webm, out) };
         let vaapi = encoder == "vaapi";
         if !faded.is_empty() {
             tail = format!("{tail},{faded}");
@@ -844,11 +1027,14 @@ impl Export {
         let codec = ffmpeg::video_args(webm, self.quality_percent, encoder);
         let vp9 = codec.iter().any(|a| a == "libvpx-vp9");
         let codec = ffmpeg::with_ceiling(codec, self.max_kbps.filter(|_| !webm || (level.is_some() && !vp9))).split_off(if vaapi { 4 } else { 2 });
+        let codec = if webp { ffmpeg::webp_args(1, self.gif_quality, level.map(|l| l.percent)).split_off(2) } else { codec };
         if !graph {
             args.extend(strings(&["-vf", &tail]));
             args.extend(codec);
             args.extend(strings(&["-map", "0:v:0"]));
-            args.extend(if edited { edit() } else { audio::final_args(webm, &[]) });
+            if !webp {
+                args.extend(if edited { edit() } else { audio::final_args(webm, &[]) });
+            }
         } else {
             let rate = if self.frame_duration > 0. { 1. / self.frame_duration } else { 0. };
             let (filter, audio) = clip_graph(&clips, Some(rate), Some(&tail), &self.gains, &self.regions, self.mix_track, &self.titles, tr("Mix"), &fades.filter("afade"));
@@ -882,7 +1068,7 @@ impl Export {
         let mut done = self.passes(output, &scratch.0, progress, cancel);
         // A hardware encoder that passed its probe can still fail on this frame or a busy
         // session: software once, as when recording.
-        if let Err(e) = &done && !cancel.load(Relaxed) && !is_gif(&self.path) && !self.copies() && self.encoder != "software" {
+        if let Err(e) = &done && !cancel.load(Relaxed) && !is_gif(&self.path) && self.decoded.is_none() && !self.copies() && self.encoder != "software" {
             eprintln!("unisic-record: {e}");
             done = Self { encoder: "software".into(), ..self.clone() }.passes(output, &scratch.0, progress, cancel);
         }
@@ -1080,6 +1266,9 @@ mod tests {
             args.extend(strings(&["-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-f", "lavfi", "-i", "sine=frequency=880:duration=3"]));
             args.extend(strings(&["-map", "0:v", "-map", "1:a", "-map", "2:a", "-metadata:s:a:0", "title=Mix", "-metadata:s:a:1", "title=System"]));
         }
+        if ext == "webp" {
+            args.extend(strings(&["-c:v", "libwebp_anim"]));
+        }
         args.extend(strings(&["-g", "30", &file.0.to_string_lossy()]));
         run(&args, 0., &|_| (), &AtomicBool::new(false)).unwrap();
         Some(file)
@@ -1087,7 +1276,7 @@ mod tests {
 
     fn export(source: &Temp, change: impl FnOnce(&mut Export)) -> (Temp, Probe) {
         let p = probe(&source.0).unwrap();
-        let mut e = Export { path: source.0.clone(), clips: vec![clip(0.5, 2., 1.)], frame_duration: p.frame_duration, size: (p.width, p.height), quality_percent: 50, gif_quality: 2, ..Export::default() };
+        let mut e = Export { path: source.0.clone(), decoded: decoded(&source.0).unwrap().map(Arc::new), clips: vec![clip(0.5, 2., 1.)], frame_duration: p.frame_duration, size: (p.width, p.height), quality_percent: 50, gif_quality: 2, ..Export::default() };
         change(&mut e);
         let out = Temp(e.output(&[]).unwrap());
         e.run(&out.0, &|_| (), &AtomicBool::new(false)).unwrap();
@@ -1177,11 +1366,12 @@ mod tests {
     #[test]
     fn each_compression_level_exports_a_smaller_file_than_the_last() {
         assert_eq!([level_quality(0, 70), level_quality(1, 70), level_quality(1, 20)], [70, 40, 20]);
-        for ext in ["mp4", "webm", "gif"] {
+        for ext in ["mp4", "webm", "gif", "webp"] {
             let Some(source) = sample(ext, false) else { return eprintln!("no ffmpeg, skipped") };
-            if ext == "gif" {
+            if ext == "gif" || ext == "webp" {
                 // More colors than the test card has, or fewer of them change nothing.
-                let args = ["-f", "lavfi", "-i", "mandelbrot=size=320x240:rate=15", "-t", "2", &source.0.to_string_lossy()];
+                let codec = if ext == "gif" { "gif" } else { "libwebp_anim" };
+                let args = ["-f", "lavfi", "-i", "mandelbrot=size=320x240:rate=15", "-t", "2", "-c:v", codec, &source.0.to_string_lossy()];
                 run(&strings(&args), 0., &|_| (), &AtomicBool::new(false)).unwrap();
             }
             let sizes: Vec<_> = (0..=LEVELS.len())
@@ -1190,7 +1380,7 @@ mod tests {
                         (e.level, e.lossless, e.encoder) = (level, true, "software".into());
                         e.quality_percent = level_quality(level, 60);
                         e.max_kbps = probe(&source.0).unwrap().ceiling_kbps(&source.0, e.quality_percent, level);
-                        assert_eq!(e.copies(), level == 0 && ext != "gif");
+                        assert_eq!(e.copies(), level == 0 && ext != "gif" && ext != "webp");
                     });
                     fs::metadata(&out.0).unwrap().len()
                 })
@@ -1218,6 +1408,54 @@ mod tests {
         assert!(out.to_string_lossy().ends_with("-trimmed-1.gif"), "{out:?}");
         assert!(broken.run(&out, &|_| (), &AtomicBool::new(false)).is_err());
         assert!(!out.exists());
+    }
+
+    #[test]
+    fn an_animated_webp_is_cut_through_its_decoded_copy() {
+        // 15 fps in whole ms, a second of standing still, and the end.
+        assert!((webp_step(&[67, 66, 67, 1000, 67, 66, 400]) - 0.0666).abs() < 2e-4);
+        assert!((webp_step(&[1000, 1000]) - 0.1).abs() < 1e-9);
+        assert!((webp_step(&[100]) - 0.1).abs() < 1e-9);
+
+        let Some(source) = sample("webp", false) else { return eprintln!("no ffmpeg, skipped") };
+        let p = probe(&source.0).unwrap();
+        assert_eq!((p.width, p.height), (320, 240));
+        assert!((p.duration - 3.).abs() < 0.1 && (p.frame_duration - 1. / 30.).abs() < 1e-3, "{p:?}");
+        let video = decoded(&source.0).unwrap().unwrap();
+        let same = probe(&video.0).unwrap();
+        assert!((same.duration - p.duration).abs() < 0.1 && (same.width, same.height) == (320, 240), "{same:?}");
+
+        // Drawn frame by frame as the image crate's own player draws it.
+        {
+            use unisic_capture::image::{AnimationDecoder, codecs::webp::WebPDecoder};
+            let theirs = WebPDecoder::new(BufReader::new(fs::File::open(&source.0).unwrap())).unwrap().into_frames();
+            let (_child, ours) = ffmpeg::Child::reader(&strings(&["-i", &video.0.to_string_lossy(), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]), &Temp::new("log", "txt").unwrap().0).unwrap();
+            let mut ours = BufReader::new(ours);
+            let mut seen = vec![0; 320 * 240 * 3];
+            let mut frames = 0;
+            for (i, frame) in theirs.enumerate() {
+                ours.read_exact(&mut seen).unwrap();
+                let frame = unisic_capture::image::DynamicImage::from(frame.unwrap().into_buffer()).into_rgb8();
+                let most = frame.iter().zip(&seen).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                assert!(most <= 2, "frame {i} is off by {most}");
+                frames += 1;
+            }
+            assert!(frames > 80, "{frames}");
+        }
+
+        let (out, cut) = export(&source, |e| e.clips = vec![clip(1., 1.5, 1.), clip(0., 1., 2.)]);
+        assert!(out.0.to_string_lossy().ends_with("-trimmed.webp"), "{out:?}");
+        assert!((cut.duration - 1.).abs() < 0.12 && (cut.width, cut.height) == (320, 240), "{cut:?}");
+        // The cut starts with what the source shows at 1 s, not with its beginning.
+        let first = |file: &Path, at| unisic_capture::image::load_from_memory(&frame_png(file, at, Look::default()).unwrap()).unwrap().to_rgb8();
+        let shown = first(&decoded(&out.0).unwrap().unwrap().0, 0.);
+        let off = |other: unisic_capture::image::RgbImage| shown.iter().zip(other.iter()).map(|(a, b)| u64::from(a.abs_diff(*b))).sum::<u64>();
+        let (right, wrong) = (off(first(&video.0, 1.)), off(first(&video.0, 0.)));
+        assert!(right * 2 < wrong, "{right} {wrong}");
+
+        assert!(decoded(&sample("gif", false).unwrap().0).unwrap().is_none());
+        fs::write(&source.0, &fs::read(&source.0).unwrap()[..2000]).unwrap();
+        assert!(probe(&source.0).is_err() || decoded(&source.0).is_err(), "a file cut short");
     }
 
     /// Clips out of order, one of them twice, at three speeds: each stretch of the file shows

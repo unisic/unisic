@@ -14012,6 +14012,10 @@ Se aplica a la próxima captura.</translation>
 <context>
     <name>Unisic</name>
     <message>
+        <source>Reading the WebP…</source>
+        <translation>Leyendo el WebP…</translation>
+    </message>
+    <message>
         <source>WebP conversion failed</source>
         <translation>Falló la conversión a WebP</translation>
     </message>
@@ -14020,8 +14024,8 @@ Se aplica a la próxima captura.</translation>
         <translation>Pulsa Pantalla o Región para empezar a grabar un .webp animado.</translation>
     </message>
     <message>
-        <source>WebP files are smaller, but they cannot be trimmed here and some programs show only the first picture.</source>
-        <translation>Los archivos WebP son más pequeños, pero aquí no se pueden recortar y algunos programas solo muestran la primera imagen.</translation>
+        <source>WebP files are smaller, but some programs show only the first picture.</source>
+        <translation>Los archivos WebP son más pequeños, pero algunos programas solo muestran la primera imagen.</translation>
     </message>
     <message>
         <source>Tesseract is not installed, so OCR can't recognize anything with it yet. Install it, e.g. “tesseract”.</source>

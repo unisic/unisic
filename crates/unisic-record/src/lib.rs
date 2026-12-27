@@ -1267,7 +1267,7 @@ fn run(
         ]
     } else if output == Output::WebP {
         let mut args = strings(&["-i", &input]);
-        args.extend(ffmpeg::webp_args(fps, options.gif_quality));
+        args.extend(ffmpeg::webp_args(fps, options.gif_quality, None));
         args.push(path_str(path));
         vec![args]
     } else if once.is_some() && pauses.is_empty() {
@@ -1516,12 +1516,14 @@ mod tests {
 
         // The same recording as an animated WebP, with the note in it.
         let webp = dir.join("a.webp");
+        let held = ffmpeg::NOTE_SWITCH.lock();
         let done = Recorder::start(|| Ok(Box::new(Bars(0))), Output::WebP, webp.clone(), options.clone()).finish().unwrap().unwrap();
         assert_eq!((done.width, done.height, done.kind()), (64, 48, "gif"));
         assert!(done.duration <= Duration::from_millis(1100), "the limit was a second: {:?}", done.duration);
         let bytes = fs::read(&webp).unwrap();
         assert_eq!((&bytes[..4], &bytes[8..16], bytes[20] & 0x0A), (&b"RIFF"[..], &b"WEBPVP8X"[..], 0x0A), "animated, with EXIF");
         assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize, bytes.len() - 8);
+        drop(held);
         assert_eq!(poster(&webp, 0.).map(|p| p.dimensions()), Some((64, 48)));
 
         // The app's own region frame is painted in only where the source leaves it out.

@@ -96,11 +96,15 @@ static EXPORTING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 /// AppContext::openTrimRecording: reads the file's length and size, then opens the window.
 /// What went wrong (no file, no ffprobe) goes to `failed`.
 pub fn open(path: PathBuf, cx: &mut App, failed: impl FnOnce(String, &mut App) + 'static) {
+    // Written out as a video first, some seconds for a long one.
+    if unisic_history::animated_webp(&path) {
+        unisic_kit::feedback::show_toast(cx, tr("Reading the WebP…"), false);
+    }
     cx.spawn(async move |cx| {
         let file = path.clone();
-        let probe = cx.background_spawn(async move { trim::probe(&file) }).await;
+        let probe = cx.background_spawn(async move { trim::probe(&file).and_then(|probe| Ok((probe, trim::decoded(&file)?))) }).await;
         let opened = cx.update(|cx| match probe {
-            Ok(probe) => {
+            Ok((probe, decoded)) => {
                 let options = WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1100.), px(720.)), cx))),
                     window_min_size: Some(size(px(960.), px(600.))),
@@ -118,7 +122,7 @@ pub fn open(path: PathBuf, cx: &mut App, failed: impl FnOnce(String, &mut App) +
                     ..Default::default()
                 };
                 Ok(cx.open_window(options, move |window, cx| {
-                    let view = cx.new(|cx| Trim::new(path, probe, window, cx));
+                    let view = cx.new(|cx| Trim::new(path, probe, decoded, window, cx));
                     let asked = view.clone();
                     window.on_window_should_close(cx, move |_, cx| asked.update(cx, |t, cx| t.may_close(cx)));
                     view
@@ -172,6 +176,7 @@ struct Saving {
 pub struct Trim {
     path: PathBuf,
     probe: Probe,
+    /// A GIF or an animated WebP: no sound, no marks, and saved by encoding it again.
     gif: bool,
     focus: FocusHandle,
     edit: Edit,
@@ -189,6 +194,8 @@ pub struct Trim {
     faded: Fades,
     unsettled: Option<Instant>,
     player: Player,
+    /// An animated WebP as the video its preview and export read; after the player, which reads it.
+    decoded: Option<Arc<trim::Temp>>,
     picture: Option<Arc<RenderImage>>,
     /// The second of the timeline `picture` shows, infinite once an edit moved it.
     shown: f64,
@@ -239,14 +246,15 @@ pub struct Trim {
 }
 
 impl Trim {
-    fn new(path: PathBuf, probe: Probe, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let gif = trim::is_gif(&path);
+    fn new(path: PathBuf, probe: Probe, decoded: Option<trim::Temp>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let gif = trim::is_gif(&path) || decoded.is_some();
+        let media = decoded.as_ref().map_or(&path, |d| &d.0).clone();
         // TrimWindow.qml: the frame and the size start from Settings' clipAspect and clipShortSide.
         let mut edit = Edit::new(probe.duration);
         let (aspect, short) = (settings::text(cx, "clipAspect"), settings::int(cx, "clipShortSide"));
         edit.aspect = ASPECTS[..CUSTOM].iter().position(|a| a.0 == aspect).unwrap_or(0);
         edit.short_side = SIZES.iter().position(|s| s.0 as i32 == short).unwrap_or(0);
-        let mut player = Player::new(&path, (probe.width, probe.height), probe.frame_duration, (1280, 720));
+        let mut player = Player::new(&media, (probe.width, probe.height), probe.frame_duration, (1280, 720));
         player.seek(0., 0.);
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -262,6 +270,7 @@ impl Trim {
             unsettled: None,
             edit,
             player,
+            decoded: decoded.map(Arc::new),
             picture: None,
             shown: f64::INFINITY,
             playhead: 0.,
@@ -299,7 +308,7 @@ impl Trim {
         this.fit();
         // 48 tiles over-sample the strip: the timeline shows however many fit and a resize
         // never renders it again.
-        let (file, duration) = (this.path.clone(), probe.duration);
+        let (file, duration) = (media, probe.duration);
         cx.spawn(async move |this, cx| {
             // The keyframes first: they show at once. Every frame is decoded only where they
             // are too few to tell the clip's parts apart. A GIF has just one.
@@ -692,6 +701,7 @@ impl Trim {
         let quality_percent = trim::level_quality(level, settings::int(cx, "videoQualityPercent").max(0) as u32);
         let export = Export {
             path: self.path.clone(),
+            decoded: self.decoded.clone(),
             clips,
             lossless,
             gains: self.edit.live_gains(),
@@ -774,7 +784,7 @@ impl Trim {
         // shown frame's start so rounding cannot pick a neighbour.
         let frame = self.frame();
         let t = (((self.edit.locate(self.playhead).1 / frame + 0.001).floor() - 0.5) * frame).max(0.);
-        let (file, look) = (self.path.clone(), self.edit.look);
+        let (file, look) = (self.decoded.as_ref().map_or(&self.path, |d| &d.0).clone(), self.edit.look);
         cx.spawn(async move |_, cx| {
             let png = cx.background_spawn(async move { trim::frame_png(&file, t, look) }).await;
             let picture = png.and_then(|png| image::load_from_memory(&png).map_err(|e| e.to_string()));
@@ -1611,8 +1621,9 @@ impl Trim {
             })
             .collect();
         let plain = self.plain_cut();
+        let gif_sub = tr("A GIF is always re-rendered, so the cut lands on the exact frame.").replace("GIF", if self.decoded.is_some() { "WebP" } else { "GIF" });
         let lossless_sub = if self.gif {
-            tr("A GIF is always re-rendered, so the cut lands on the exact frame.")
+            &gif_sub
         } else if look != Look::default() || self.edit.fades != (0., 0.) {
             tr("Fades, a turned picture and changed colors are re-encoded, so this is off.")
         } else if self.edit.level > 0 {
@@ -1642,7 +1653,7 @@ impl Trim {
         } else {
             kit::mini_switch_inert("lossless", on).aria_label(tr("Fast lossless cut")).into_any_element()
         };
-        let lossless = kit::inspector_row_full(tr("Fast lossless cut"), lossless_sub, switch);
+        let lossless = kit::inspector_row_full(tr("Fast lossless cut"), lossless_sub.to_string(), switch);
         let tracks = self.tracks();
         let audio = (!tracks.is_empty()).then(|| {
             let mut list: Vec<gpui::AnyElement> = Vec::new();
@@ -2080,7 +2091,7 @@ mod tests {
     fn leaving_the_window_pauses_the_preview(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-none-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
         view.update(cx, |t, _| t.play_pause());
@@ -2093,7 +2104,7 @@ mod tests {
     fn question_mark_and_ctrl_slash_toggle_the_shortcut_list(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-keys-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         for (key, open) in [("?", true), ("?", false), ("ctrl-/", true), ("ctrl-/", false), ("shift-/", true), ("escape", false)] {
             let stroke = Keystroke::parse(key).unwrap();
             cx.update(|window, cx| view.update(cx, |t, cx| t.key(&stroke, window, cx)));
@@ -2105,7 +2116,7 @@ mod tests {
     fn the_crop_is_drawn_with_the_pointer(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 1920, height: 1080 };
         let none = std::env::temp_dir().join(format!("unisic-trim-crop-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.run_until_parked();
         let [x, y, w, h] = cx.update(|window, cx| view.read(cx).picture_rect(window));
         // Drags from one point of the picture to another, both as shares of it.
@@ -2153,7 +2164,7 @@ mod tests {
             return eprintln!("no ffmpeg, skipped");
         }
         let probe = Probe { duration: 10., frame_duration: 1. / 30., width: 320, height: 240 };
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(clip.clone(), probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(clip.clone(), probe, None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |t, cx| {
                 let shown = |t: &Trim| t.picture.as_ref().map(|p| p.id);
@@ -2197,7 +2208,7 @@ mod tests {
     fn a_look_and_fades_reach_the_preview_and_undo_takes_them_back(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 1920, height: 1080 };
         let none = std::env::temp_dir().join(format!("unisic-trim-look-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.run_until_parked();
         cx.update(|window, cx| {
             view.update(cx, |t, cx| {
@@ -2223,7 +2234,7 @@ mod tests {
     fn any_number_of_tracks_draws(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-lanes-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.run_until_parked();
         for n in [1, 5, 22, 25, 200] {
             view.update(cx, |t, cx| {
@@ -2244,7 +2255,7 @@ mod tests {
     fn undo_steps_back_at_the_cap(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 1000., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-undo-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         view.update(cx, |t, _| {
             for i in 0..250 {
                 t.edit.trim(0, true, 900. - i as f64, 1000.);
@@ -2263,7 +2274,7 @@ mod tests {
     fn a_save_waits_for_the_audio_tracks(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-busy-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         view.update(cx, |t, _| {
             t.tracks = Loaded::Busy;
             assert!(!t.can_save());
@@ -2278,7 +2289,7 @@ mod tests {
     fn a_decorated_window_has_no_buttons_of_its_own(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-bar-{}.mp4", std::process::id()));
-        let (_view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (_view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.simulate_accessibility_activation();
         cx.run_until_parked();
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
@@ -2292,7 +2303,7 @@ mod tests {
     fn a_screen_reader_hears_the_playhead_the_handles_and_the_inspector(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-a11y-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.simulate_accessibility_activation();
         cx.run_until_parked();
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();

@@ -716,10 +716,8 @@ impl HistoryPage {
         let selecting = !self.selection.is_empty();
         let kind = e.kind.as_str();
         let file_name = files::file_name(&e.file);
-        let badge: SharedString = if kind == "gif" && after::trims(&e.file) {
-            tr("GIF").into()
-        } else if kind != "image" {
-            if saved { file_name.rsplit('.').next().unwrap_or("").to_uppercase().into() } else { "VIDEO".into() }
+        let badge: SharedString = if kind != "image" {
+            if saved { file_name.rsplit('.').next().unwrap_or("").to_uppercase().into() } else if kind == "gif" { tr("GIF").into() } else { "VIDEO".into() }
         } else if !e.url.is_empty() {
             "UPLOADED".into()
         } else {
@@ -787,7 +785,7 @@ impl HistoryPage {
                 cx,
             ));
         }
-        if kind != "image" && saved && after::trims(&e.file) {
+        if kind != "image" && saved {
             strip_buttons.push(strip_button(
                 "trim",
                 "cut",
@@ -1192,7 +1190,7 @@ fn menu_items(e: &Capture) -> Vec<MenuItem> {
             first = false;
         }
     }
-    if saved(e) && !image && after::trims(&e.file) {
+    if saved(e) && !image {
         push(tr("Play in a small window (picture in picture)"), "window-pin", true, "", false, Act::Pin);
     }
     let delete = if e.favorite { tr("Starred. Unstar to allow deleting") } else { tr("Delete (moves file to trash)") };

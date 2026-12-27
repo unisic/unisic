@@ -426,9 +426,9 @@ pub fn gif_palette_use(fps: u32, quality: u32) -> String {
 }
 
 /// An animated WebP that plays in a loop, at the GIF's three qualities.
-pub fn webp_args(fps: u32, quality: u32) -> Vec<String> {
-    let quality = ["50", "75", "90"][quality.min(2) as usize];
-    ["-vf", &format!("fps={fps}"), "-an", "-c:v", "libwebp_anim", "-loop", "0", "-quality", quality].map(String::from).to_vec()
+pub fn webp_args(fps: u32, quality: u32, most: Option<u32>) -> Vec<String> {
+    let quality = [50, 75, 90][quality.min(2) as usize].min(most.unwrap_or(100));
+    ["-vf", &format!("fps={fps}"), "-an", "-c:v", "libwebp_anim", "-loop", "0", "-quality", &quality.to_string()].map(String::from).to_vec()
 }
 
 /// The shareable encode of the intermediate: H.264 in MP4 or VP9 in WebM.
@@ -630,6 +630,10 @@ fn dies_with_us(child: &process::Child) {
     }
 }
 
+/// Held by a test that switches `IMAGE_NOTE` or counts on it: tests share the process.
+#[cfg(test)]
+pub(crate) static NOTE_SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -757,6 +761,7 @@ mod tests {
         };
         let picture = ["-f", "lavfi", "-i", "testsrc=s=64x64:r=10:d=0.5"];
         assert_eq!(write(&picture, &source), 1);
+        let _held = NOTE_SWITCH.lock();
         for on in [true, false] {
             IMAGE_NOTE.store(on, Relaxed);
             for name in ["cut.mp4", "cut.webm", "cut.GIF", "cut.webp"] {

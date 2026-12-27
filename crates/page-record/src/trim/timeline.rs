@@ -749,7 +749,7 @@ mod tests {
     fn clips_are_cut_moved_and_trimmed_with_the_pointer(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 1920, height: 1080 };
         let none = std::env::temp_dir().join(format!("unisic-trim-clips-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.run_until_parked();
         // Drags along the clips, both ends in px from the timeline's left side.
         let drag = |cx: &mut gpui::VisualTestContext, from: f32, to: f32| {
@@ -848,7 +848,7 @@ mod tests {
     fn the_most_clips_there_can_be_draw_at_any_zoom(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 3600., frame_duration: 0., width: 1920, height: 1080 };
         let none = std::env::temp_dir().join(format!("unisic-trim-many-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         view.update(cx, |t, cx| {
             let speeds = SPEEDS.iter().cycle();
             t.edit.clips = speeds.take(unisic_record::trim::MAX_CLIPS).enumerate().map(|(i, s)| Clip { from: i as f64 * 9., to: i as f64 * 9. + 0.5, speed: *s }).collect();

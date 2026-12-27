@@ -15405,6 +15405,10 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
         <translation>PNG z 256 kolorami wymaga ffmpeg. Zapisano jako pełny PNG</translation>
     </message>
+    <message>
+        <source> · Shift for a square</source>
+        <translation> · Shift robi kwadrat</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

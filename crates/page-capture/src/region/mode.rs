@@ -87,6 +87,7 @@ pub fn hint(purpose: Purpose, measuring: bool, window: bool, loupe: bool) -> Str
     if loupe {
         text += tr(" · C copies the color");
     }
+    text += tr(" · Shift for a square");
     text += match purpose {
         Purpose::Ocr => tr(" · Ctrl+drag to move · Space/Enter reads the text · Esc to cancel"),
         Purpose::Gif => tr(" · Ctrl+drag to move · Space/Enter starts the GIF · Esc to cancel"),
@@ -127,10 +128,10 @@ mod tests {
     fn the_hint_names_what_confirm_does() {
         assert_eq!(
             hint(Purpose::Shot, false, true, true),
-            chords("Drag to select · W selects the active window · C copies the color · click for the whole screen · Ctrl+drag to move · annotate with the toolbar · Space/Enter or double-click to capture · Esc to cancel")
+            chords("Drag to select · W selects the active window · C copies the color · Shift for a square · click for the whole screen · Ctrl+drag to move · annotate with the toolbar · Space/Enter or double-click to capture · Esc to cancel")
         );
-        assert_eq!(hint(Purpose::Gif, false, false, false), chords("Drag to select · Ctrl+drag to move · Space/Enter starts the GIF · Esc to cancel"));
-        assert_eq!(hint(Purpose::Ocr, false, false, true), chords("Drag to select · C copies the color · Ctrl+drag to move · Space/Enter reads the text · Esc to cancel"));
+        assert_eq!(hint(Purpose::Gif, false, false, false), chords("Drag to select · Shift for a square · Ctrl+drag to move · Space/Enter starts the GIF · Esc to cancel"));
+        assert_eq!(hint(Purpose::Ocr, false, false, true), chords("Drag to select · C copies the color · Shift for a square · Ctrl+drag to move · Space/Enter reads the text · Esc to cancel"));
         assert!(hint(Purpose::Shot, true, true, true).starts_with("Drag to measure · Tab"));
     }
 }

@@ -15405,6 +15405,10 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
         <translation>PNG с 256 цветами требует ffmpeg. Сохранено как полный PNG</translation>
     </message>
+    <message>
+        <source> · Shift for a square</source>
+        <translation> · Shift для квадрата</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

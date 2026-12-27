@@ -15396,6 +15396,10 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
         <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
         <translation>PNG con 256 colores necesita ffmpeg. Guardado como PNG completo</translation>
     </message>
+    <message>
+        <source> · Shift for a square</source>
+        <translation> · Mayús para un cuadrado</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

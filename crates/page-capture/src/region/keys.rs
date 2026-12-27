@@ -481,8 +481,12 @@ mod tests {
 
     /// Drags on overlay 0 through `path`, in A's pixels, and lets go at its end;
     /// `each` looks at the session after every move. A is red and B blue.
-    fn drag_over(session: &Entity<Session>, path: &[(f64, f64)], cx: &mut TestAppContext, mut each: impl FnMut(&Session, usize)) {
-        use gpui::{Modifiers, MouseButton, point, px};
+    fn drag_over(session: &Entity<Session>, path: &[(f64, f64)], cx: &mut TestAppContext, each: impl FnMut(&Session, usize)) {
+        drag_holding(gpui::Modifiers::none(), session, path, cx, each)
+    }
+
+    fn drag_holding(mods: gpui::Modifiers, session: &Entity<Session>, path: &[(f64, f64)], cx: &mut TestAppContext, mut each: impl FnMut(&Session, usize)) {
+        use gpui::{MouseButton, point, px};
         session.update(cx, |s, _| {
             for (screen, bgra) in s.screens.iter_mut().zip([[0, 0, 255, 255], [255, 0, 0, 255]]) {
                 let image = unisic_capture::Image::from_pixel(200, 100, unisic_capture::image::Rgba(bgra));
@@ -493,12 +497,12 @@ mod tests {
         let (overlay, cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(of, 0, cx.focus_handle()));
         let scale = overlay.read_with(cx, |o, _| o.scale);
         let at = |(x, y): (f64, f64)| point(px((x / scale.0) as f32), px((y / scale.1) as f32));
-        cx.simulate_mouse_down(at(path[0]), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_down(at(path[0]), MouseButton::Left, mods);
         for (i, &p) in path[1..].iter().enumerate() {
-            cx.simulate_mouse_move(at(p), MouseButton::Left, Modifiers::none());
+            cx.simulate_mouse_move(at(p), MouseButton::Left, mods);
             session.read_with(cx, |s, _| each(s, i));
         }
-        cx.simulate_mouse_up(at(path[path.len() - 1]), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(at(path[path.len() - 1]), MouseButton::Left, mods);
         cx.run_until_parked();
     }
 
@@ -549,6 +553,15 @@ mod tests {
         assert_eq!(picked.dimensions(), (280, 120));
         let at = |x, y| picked.get_pixel(x, y).0;
         assert_eq!([at(99, 119), at(100, 59), at(100, 60), at(279, 119)], [[255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 255], [0, 0, 0, 255]]);
+    }
+
+    #[gpui::test]
+    fn shift_keeps_the_square_on_the_screen_it_was_started_on(cx: &mut TestAppContext) {
+        let (shot, _) = session(Purpose::Shot, cx);
+        drag_holding(gpui::Modifiers::shift(), &shot, &[(110., 20.), (130., 25.), (290., 80.)], cx, |s, i| {
+            let side = [20, 80][i];
+            assert_eq!((s.span.is_none(), rect(s, 0)), (true, Rect { left: 110, top: 20, right: 110 + side, bottom: 20 + side }));
+        });
     }
 
     #[gpui::test]

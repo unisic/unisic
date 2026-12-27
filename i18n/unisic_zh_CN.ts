@@ -14979,6 +14979,10 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
         <translation>256 色 PNG 需要 ffmpeg。已保存为完整 PNG</translation>
     </message>
+    <message>
+        <source> · Shift for a square</source>
+        <translation> · 按住 Shift 选取正方形</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

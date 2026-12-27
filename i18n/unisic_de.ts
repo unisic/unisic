@@ -15396,6 +15396,10 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
         <translation>PNG mit 256 Farben braucht ffmpeg. Als volles PNG gespeichert</translation>
     </message>
+    <message>
+        <source> · Shift for a square</source>
+        <translation> · Shift für ein Quadrat</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

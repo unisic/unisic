@@ -15396,6 +15396,10 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
         <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
         <translation>PNG con 256 colori richiede ffmpeg. Salvato come PNG completo</translation>
     </message>
+    <message>
+        <source> · Shift for a square</source>
+        <translation> · Maiusc per un quadrato</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

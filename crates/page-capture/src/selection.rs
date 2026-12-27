@@ -135,8 +135,20 @@ impl Selection {
         self.drag = Some((drag, p));
     }
 
-    /// `ctrl` while a new rectangle is drawn moves it, and letting go sizes it again.
-    pub fn drag_to(&mut self, p: (f64, f64), ctrl: bool) {
+    /// The square from `from` towards `to` on its longer side, as in the editor, but inside
+    /// the image: at an edge it stops growing instead of losing its shape.
+    fn set_square(&mut self, from: (f64, f64), to: (f64, f64)) {
+        let (w, h) = (f64::from(self.size.0), f64::from(self.size.1));
+        let (x, y) = (from.0.round().clamp(0., w), from.1.round().clamp(0., h));
+        let (dx, dy) = (to.0 - x, to.1 - y);
+        let room = |d: f64, at: f64, size: f64| if d < 0. { at } else { size - at };
+        let side = dx.abs().max(dy.abs()).round().min(room(dx, x, w)).min(room(dy, y, h));
+        self.set((x, y), (x + side.copysign(dx), y + side.copysign(dy)));
+    }
+
+    /// `ctrl` while a new rectangle is drawn moves it, and letting go sizes it again. `shift`
+    /// makes a new rectangle, or one pulled by a corner, a square.
+    pub fn drag_to(&mut self, p: (f64, f64), ctrl: bool, shift: bool) {
         let Some((drag, start)) = self.drag else { return };
         let (dx, dy) = (p.0 - start.0, p.1 - start.1);
         match drag {
@@ -147,14 +159,16 @@ impl Selection {
                     // Whole pixels, so the size stays the same wherever it goes.
                     let (dx, dy) = ((last.0 - start.0).round(), (last.1 - start.1).round());
                     let start = (p.0 - dx, p.1 - dy);
-                    let left = start.0.min(p.0).clamp(0., (w - dx.abs()).max(0.));
-                    let top = start.1.min(p.1).clamp(0., (h - dy.abs()).max(0.));
-                    self.set((left, top), (left + dx.abs(), top + dy.abs()));
+                    // A square need not reach the pointer: it keeps the size it has.
+                    let (width, height) = if shift { (f64::from(self.rect.width()), f64::from(self.rect.height())) } else { (dx.abs(), dy.abs()) };
+                    let left = if dx < 0. { start.0 - width } else { start.0 }.clamp(0., (w - width).max(0.));
+                    let top = if dy < 0. { start.1 - height } else { start.1 }.clamp(0., (h - height).max(0.));
+                    self.set((left, top), (left + width, top + height));
                     start
                 } else {
                     // On another screen the start may be there too; see `Session::span_to`.
                     let start = if self.whole().contains(p) { (start.0.clamp(0., w), start.1.clamp(0., h)) } else { start };
-                    self.set(start, p);
+                    if shift { self.set_square(start, p) } else { self.set(start, p) }
                     start
                 };
                 self.drag = Some((Drag::New { had, last: p, held }, start));
@@ -164,6 +178,10 @@ impl Selection {
                 let left = (from.left + dx.round() as i32).clamp(0, (w - from.width()).max(0));
                 let top = (from.top + dy.round() as i32).clamp(0, (h - from.height()).max(0));
                 self.rect = Rect { left, top, right: left + from.width(), bottom: top + from.height() };
+            }
+            Drag::Resize { handle: handle @ (0 | 2 | 5 | 7), from } if shift => {
+                let corners = from.handles();
+                self.set_square(corners[7 - handle], (corners[handle].0 + dx, corners[handle].1 + dy));
             }
             Drag::Resize { handle, from } => {
                 let [mut l, mut t, mut r, mut b] = [from.left, from.top, from.right, from.bottom].map(f64::from);
@@ -244,7 +262,7 @@ mod tests {
 
     fn dragged(s: &mut Selection, from: (f64, f64), to: (f64, f64)) -> bool {
         s.press(from, TOL, false);
-        s.drag_to(to, false);
+        s.drag_to(to, false, false);
         s.release()
     }
 
@@ -347,7 +365,7 @@ mod tests {
         assert_eq!(s.hit((14., 10.), TOL), Hit::Handle(1));
         assert_eq!(s.hit((11., 11.), TOL), Hit::Handle(0));
         s.press((11., 11.), TOL, true);
-        s.drag_to((31., 41.), false);
+        s.drag_to((31., 41.), false, false);
         s.release();
         assert_eq!(s.rect, rect(30, 40, 40, 50));
     }
@@ -356,29 +374,65 @@ mod tests {
     fn ctrl_moves_the_rectangle_being_drawn_and_letting_go_sizes_it_again() {
         let mut s = Selection::new(200, 100);
         s.press((10., 10.), TOL, false);
-        s.drag_to((50.4, 40.4), false);
+        s.drag_to((50.4, 40.4), false, false);
         assert_eq!(s.rect, rect(10, 10, 50, 40));
         for (to, left, top) in [((60.4, 45.4), 20, 15), ((61.3, 45.9), 21, 16), ((70.4, 50.4), 30, 20)] {
-            s.drag_to(to, true);
+            s.drag_to(to, true, false);
             assert_eq!(s.rect, rect(left, top, left + 40, top + 30), "at {to:?}");
         }
-        s.drag_to((90., 60.), false);
+        s.drag_to((90., 60.), false, false);
         assert_eq!(s.rect, rect(30, 20, 90, 60));
         // Against the edge it stops whole; let go there, it is sized from the edge.
-        s.drag_to((40., 60.), true);
+        s.drag_to((40., 60.), true, false);
         assert_eq!(s.rect, rect(0, 20, 60, 60));
-        s.drag_to((45., 70.), false);
+        s.drag_to((45., 70.), false, false);
         assert_eq!(s.rect, rect(0, 20, 45, 70));
         assert!(s.release());
 
         // Ctrl still down from a hotkey draws; pressed again, it moves.
         let mut s = Selection::new(200, 100);
         s.press((10., 10.), TOL, true);
-        s.drag_to((50., 40.), true);
+        s.drag_to((50., 40.), true, false);
         assert_eq!(s.rect, rect(10, 10, 50, 40));
-        s.drag_to((50., 40.), false);
-        s.drag_to((60., 50.), true);
+        s.drag_to((50., 40.), false, false);
+        s.drag_to((60., 50.), true, false);
         assert_eq!(s.rect, rect(20, 20, 60, 50));
+    }
+
+    #[test]
+    fn shift_makes_a_square_that_stays_in_the_image() {
+        let mut s = Selection::new(200, 100);
+        s.press((60.4, 50.), TOL, false);
+        // The longer side counts, whichever way it is drawn.
+        for (to, square) in [((90.6, 60.), rect(60, 50, 91, 81)), ((55., 20.), rect(30, 20, 60, 50)), ((40., 55.), rect(40, 50, 60, 70))] {
+            s.drag_to(to, false, true);
+            assert_eq!(s.rect, square, "to {to:?}");
+        }
+        // The lower edge stops it, also with the pointer past the image.
+        for to in [(180., 60.), (400., 300.)] {
+            s.drag_to(to, false, true);
+            assert_eq!(s.rect, rect(60, 50, 110, 100), "to {to:?}");
+        }
+        s.drag_to((180., 60.), false, true);
+        // Ctrl moves the square as it is; let go of both, it is a free rectangle again.
+        s.drag_to((170., 40.), true, true);
+        assert_eq!(s.rect, rect(50, 30, 100, 80));
+        s.drag_to((170., 40.), false, false);
+        assert_eq!(s.rect, rect(50, 30, 170, 40));
+        s.drag_to((170., 40.), false, true);
+        assert!(s.release());
+        assert_eq!(s.rect, rect(50, 30, 120, 100));
+
+        // A corner pulls a square out of the opposite one, an edge stays an edge.
+        s.set((50., 30.), (80., 50.));
+        s.press((50., 30.), 4., false);
+        s.drag_to((40., 25.), false, true);
+        s.release();
+        assert_eq!(s.rect, rect(40, 10, 80, 50));
+        s.press((80., 30.), 4., false);
+        s.drag_to((100., 35.), false, true);
+        s.release();
+        assert_eq!(s.rect, rect(40, 10, 100, 50));
     }
 
     #[test]

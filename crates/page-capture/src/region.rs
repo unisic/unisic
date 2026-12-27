@@ -579,7 +579,7 @@ pub fn release_check() -> String {
     selection.click_selects_all = Purpose::Shot.tools();
     let mut drag = |from, to, on| {
         selection.press(from, REACH, false);
-        selection.drag_to(to, false);
+        selection.drag_to(to, false, false);
         confirms_on_release(&mut selection, Purpose::Shot, on)
     };
     let confirms = usize::from(drag((10., 10.), (80., 60.), true));
@@ -836,8 +836,10 @@ impl Overlay {
             }
             // A release we never saw (outside every overlay) ends the drag here.
             if held {
-                selection.drag_to(p, unisic_kit::kit::cmd(&e.modifiers));
-                s.span_to(index, p);
+                let shift = e.modifiers.shift;
+                selection.drag_to(p, unisic_kit::kit::cmd(&e.modifiers), shift);
+                // A square stays on the screen it was started on.
+                if shift { s.span = None } else { s.span_to(index, p) }
             } else {
                 s.release(index, false);
             }

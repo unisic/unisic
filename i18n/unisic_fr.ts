@@ -15396,6 +15396,10 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
         <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
         <translation>PNG en 256 couleurs nécessite ffmpeg. Enregistré en PNG complet</translation>
     </message>
+    <message>
+        <source> · Shift for a square</source>
+        <translation> · Maj pour un carré</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

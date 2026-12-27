@@ -9314,13 +9314,13 @@ Se aplica a la próxima captura.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Saves files without the hidden details a picture can carry, such as a description, comments or DPI.</source>
-        <translation>Guarda los archivos sin los datos ocultos que puede llevar una imagen, como descripción, comentarios o DPI.</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
+        <translation>Añade una línea oculta para quien busque metadatos: «Searching for metadata? No chance thanks to unisic.app». No se escribe nada más.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
-        <source>Captures normally carry no metadata; this guarantees a clean PNG/JPEG/WebP even when the editor or a loaded source added some.</source>
-        <translation>Las capturas normalmente no llevan metadatos; esto garantiza un PNG/JPEG/WebP limpio incluso cuando el editor o un origen cargado añadieron alguno.</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
+        <translation>Va en las imágenes PNG, JPEG, WebP y GIF, también en las copiadas y subidas. Los píxeles no cambian, y el programa, la ventana y la hora de la captura nunca se escriben. Si está desactivado, los archivos no llevan ningún dato oculto.</translation>
     </message>
     <message>
         <source>Apply watermark</source>
@@ -14472,8 +14472,8 @@ Se aplica a la próxima captura.</translation>
         <translation>Relación de aspecto predeterminada</translation>
     </message>
     <message>
-        <source>Remove hidden data from saved images</source>
-        <translation>Quitar los datos ocultos de las imágenes guardadas</translation>
+        <source>Unisic note in saved images</source>
+        <translation>Nota de Unisic en las imágenes guardadas</translation>
     </message>
     <message>
         <source>After a screenshot taken with a hotkey</source>

@@ -9411,13 +9411,13 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Saves files without the hidden details a picture can carry, such as a description, comments or DPI.</source>
-        <translation>Сохраняет файлы без скрытых данных, которые может нести картинка: описания, комментариев, DPI.</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
+        <translation>Добавляет одну скрытую строку для тех, кто ищет метаданные: «Searching for metadata? No chance thanks to unisic.app». Больше ничего не записывается.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
-        <source>Captures normally carry no metadata; this guarantees a clean PNG/JPEG/WebP even when the editor or a loaded source added some.</source>
-        <translation>Обычно снимки метаданных не несут; это гарантирует чистый PNG/JPEG/WebP даже тогда, когда их добавил редактор или загруженный источник.</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
+        <translation>Попадает в изображения PNG, JPEG, WebP и GIF, в том числе скопированные и отправленные. Пиксели не меняются, а программа, окно и время снимка никогда не записываются. Если выключено, в файлах нет никаких скрытых данных.</translation>
     </message>
     <message>
         <source>Apply watermark</source>
@@ -14480,8 +14480,8 @@ Applies to the next capture.</source>
         <translation>Соотношение сторон по умолчанию</translation>
     </message>
     <message>
-        <source>Remove hidden data from saved images</source>
-        <translation>Удалять скрытые данные из сохраняемых изображений</translation>
+        <source>Unisic note in saved images</source>
+        <translation>Заметка Unisic в сохранённых изображениях</translation>
     </message>
     <message>
         <source>After a screenshot taken with a hotkey</source>

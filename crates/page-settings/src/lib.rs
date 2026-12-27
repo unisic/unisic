@@ -4283,11 +4283,11 @@ const AFTER_CAPTURE: &[Group] = &[
             .more().set(Bind::Flag("openAfterSave")).adv(),
             row(
                 "line-shield",
-                "Remove hidden data from saved images",
-                "Saves files without the hidden details a picture can carry, such as a description, comments or DPI.",
+                "Unisic note in saved images",
+                "Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("stripMetadata")).adv(),
+            .more().set(Bind::Flag("imageNote")).adv(),
         ],
     },
     Group {

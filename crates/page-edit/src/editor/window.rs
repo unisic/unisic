@@ -1364,11 +1364,7 @@ fn save_options(cx: &App) -> unisic_after::Options {
 /// `image` on the clipboard as a PNG, or with `gif`, that saved file's GIF first; false
 /// when it would not encode.
 fn to_clipboard(image: &RgbaImage, gif: Option<PathBuf>, cx: &mut App) -> bool {
-    let mut png = std::io::Cursor::new(Vec::new());
-    if image.write_to(&mut png, image::ImageFormat::Png).is_err() {
-        return false;
-    }
-    let png = png.into_inner();
+    let Ok(save::Encoded { bytes: png, .. }) = save::encode(image, "png", 100) else { return false };
     // gpui offers Windows only the registered "PNG" format, which Paint, Office and most
     // programs do not paste: ours adds CF_DIBV5, as a capture's copy does. Off the UI
     // thread, gpui's clipboard only if ours could not take it.

@@ -9404,13 +9404,13 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3688"/>
-        <source>Saves files without the hidden details a picture can carry, such as a description, comments or DPI.</source>
-        <translation>Enregistre les fichiers sans les données cachées qu’une image peut contenir, comme une description, des commentaires ou le DPI.</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
+        <translation>Ajoute une ligne cachée pour ceux qui cherchent des métadonnées : « Searching for metadata? No chance thanks to unisic.app ». Rien d’autre n’est écrit.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="3689"/>
-        <source>Captures normally carry no metadata; this guarantees a clean PNG/JPEG/WebP even when the editor or a loaded source added some.</source>
-        <translation>Les captures ne portent normalement aucune métadonnée ; ceci garantit un PNG/JPEG/WebP propre même quand l’éditeur ou une source chargée en a ajouté.</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
+        <translation>Présente dans les images PNG, JPEG, WebP et GIF, y compris copiées ou envoyées. Les pixels ne changent pas, et le programme, la fenêtre et l’heure de la capture ne sont jamais écrits. Désactivé, les fichiers ne contiennent aucune donnée cachée.</translation>
     </message>
     <message>
         <source>Apply watermark</source>
@@ -14472,8 +14472,8 @@ S’applique à la prochaine capture.</translation>
         <translation>Format d&apos;image par défaut</translation>
     </message>
     <message>
-        <source>Remove hidden data from saved images</source>
-        <translation>Supprimer les données cachées des images enregistrées</translation>
+        <source>Unisic note in saved images</source>
+        <translation>Note d’Unisic dans les images enregistrées</translation>
     </message>
     <message>
         <source>After a screenshot taken with a hotkey</source>

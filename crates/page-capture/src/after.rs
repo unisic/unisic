@@ -150,8 +150,8 @@ impl Capture {
             // The temp folder is world-listable: the frame is the owner's alone, as in dragUri.
             #[cfg(unix)]
             std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-            let mut out = std::io::BufWriter::new(open.open(&file).ok()?);
-            if self.image.write_to(&mut out, unisic_capture::image::ImageFormat::Png).is_err() || out.into_inner().is_err() {
+            let png = save::encode(&self.image, "png", 100).ok()?.bytes;
+            if open.open(&file).ok()?.write_all(&png).is_err() {
                 let _ = std::fs::remove_file(&file);
                 return None;
             }

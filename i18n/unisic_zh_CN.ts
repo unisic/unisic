@@ -8652,13 +8652,13 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>Saves files without the hidden details a picture can carry, such as a description, comments or DPI.</source>
-        <translation>保存文件时去掉图片可能携带的隐藏信息，如描述、注释或 DPI。</translation>
+        <source>Adds one hidden line for anyone who looks for metadata: “Searching for metadata? No chance thanks to unisic.app”. Nothing else is written.</source>
+        <translation>为查找元数据的人添加一行隐藏文字：“Searching for metadata? No chance thanks to unisic.app”。不会写入其他内容。</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Captures normally carry no metadata; this guarantees a clean PNG/JPEG/WebP even when the editor or a loaded source added some.</source>
-        <translation>截图通常不携带元数据；即使编辑器或载入的源文件添加了一些，这也能保证输出干净的 PNG/JPEG/WebP。</translation>
+        <source>Goes into PNG, JPEG, WebP and GIF pictures, the copied and uploaded ones too. The pixels stay the same, and the program, the window and the time of the capture are never written. When off, the files carry no hidden data at all.</source>
+        <translation>写入 PNG、JPEG、WebP 和 GIF 图片，包括复制和上传的图片。像素保持不变，截图的程序、窗口和时间绝不会写入。关闭后，文件不含任何隐藏数据。</translation>
     </message>
     <message>
         <source>Apply watermark</source>
@@ -14056,8 +14056,8 @@ Applies to the next capture.</source>
         <translation>默认宽高比</translation>
     </message>
     <message>
-        <source>Remove hidden data from saved images</source>
-        <translation>从保存的图片中移除隐藏数据</translation>
+        <source>Unisic note in saved images</source>
+        <translation>保存的图片中的 Unisic 留言</translation>
     </message>
     <message>
         <source>After a screenshot taken with a hotkey</source>

@@ -10,7 +10,10 @@
 // Code that must act on a change observes it: cx.observe_global::<Store>(..).
 use crate::theme;
 use gpui::{App, Global, Task, Window, WindowAppearance};
-use std::{sync::LazyLock, time::Duration};
+use std::{
+    sync::{LazyLock, atomic::Ordering},
+    time::Duration,
+};
 use unisic_settings::{Settings, themes};
 
 pub struct Store {
@@ -58,6 +61,7 @@ pub fn init_with(cx: &mut App, settings: Settings) {
     theme::apply(&themes::palette(&theme, &system));
     theme::set_glass(glass(&settings, &system));
     cx.set_reduce_motion(settings.low_spec_mode());
+    unisic_settings::IMAGE_NOTE.store(settings.image_note(), Ordering::Relaxed);
     cx.set_global(Store { settings, theme, system, theme_files: 0, language: None, save: None });
     // gpui hides the pointer on a key until it moves. A key in the selection overlay hid it
     // for good on macOS: the overlay closes, and a background app sees no move to undo it.
@@ -124,6 +128,7 @@ fn retheme(cx: &mut App, system_changed: bool, files_changed: bool) {
         store.theme = name;
     }
     theme::set_glass(glass(&store.settings, &store.system));
+    unisic_settings::IMAGE_NOTE.store(store.settings.image_note(), Ordering::Relaxed);
     let still = store.settings.low_spec_mode();
     cx.set_reduce_motion(still);
     cx.refresh_windows();

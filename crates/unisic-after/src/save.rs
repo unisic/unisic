@@ -26,7 +26,86 @@ pub struct Saved {
     pub note: Option<String>,
 }
 
+/// The one line of metadata a picture of ours carries, for whoever goes looking for more.
+pub const NOTE: &str = "Searching for metadata? No chance thanks to unisic.app";
+
+/// `bytes`, an image file just encoded, with `NOTE` in it unless imageNote is off.
+pub fn signed(bytes: Vec<u8>) -> Vec<u8> {
+    if unisic_settings::IMAGE_NOTE.load(std::sync::atomic::Ordering::Relaxed) { with_note(bytes) } else { bytes }
+}
+
+/// A PNG, JPEG or GIF gets it as its comment; WebP has none, so there it is the EXIF
+/// description. Any other format comes back as it was. The pixels are not touched.
+fn with_note(mut bytes: Vec<u8>) -> Vec<u8> {
+    let note = NOTE.as_bytes();
+    if bytes.starts_with(b"\x89PNG") && bytes.len() > 33 {
+        let chunk = [b"tEXtComment\0", note].concat();
+        let chunk = [&(chunk.len() as u32 - 4).to_be_bytes()[..], &chunk, &crc32(&chunk).to_be_bytes()].concat();
+        // Right after IHDR, which is always first and always this long.
+        bytes.splice(33..33, chunk);
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) && bytes.len() > 6 {
+        // A JFIF header has to stay first.
+        let at = if bytes[3] == 0xE0 { 4 + u16::from_be_bytes([bytes[4], bytes[5]]) as usize } else { 2 };
+        if at <= bytes.len() {
+            bytes.splice(at..at, [&[0xFF, 0xFE], &(note.len() as u16 + 2).to_be_bytes()[..], note].concat());
+        }
+    } else if bytes.starts_with(b"GIF89a") && bytes.last() == Some(&0x3B) {
+        bytes.pop();
+        bytes.extend([&[0x21, 0xFE, note.len() as u8], note, &[0, 0x3B]].concat());
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        return webp_with_note(&bytes).unwrap_or(bytes);
+    }
+    bytes
+}
+
+/// EXIF is only allowed in WebP's extended layout, whose header repeats the size and
+/// says what the file holds.
+fn webp_with_note(bytes: &[u8]) -> Option<Vec<u8>> {
+    use image::ImageDecoder;
+    const EXIF: u8 = 0x08;
+    const ALPHA: u8 = 0x10;
+    // Little-endian TIFF, one directory at 8 with one entry: ImageDescription, ASCII, the
+    // text at 26 and its closing zero.
+    let mut exif = b"II*\0\x08\0\0\0\x01\0\x0E\x01\x02\0".to_vec();
+    exif.extend((NOTE.len() as u32 + 1).to_le_bytes());
+    exif.extend(26u32.to_le_bytes());
+    exif.extend([0; 4]);
+    exif.extend(NOTE.as_bytes());
+    exif.push(0);
+
+    let mut out = bytes.to_vec();
+    if out.get(12..16)? == b"VP8X" {
+        *out.get_mut(20)? |= EXIF;
+    } else {
+        let decoder = codecs::webp::WebPDecoder::new(io::Cursor::new(bytes)).ok()?;
+        let (w, h) = decoder.dimensions();
+        let flags = if decoder.color_type().has_alpha() { EXIF | ALPHA } else { EXIF };
+        let (w, h) = ((w - 1).to_le_bytes(), (h - 1).to_le_bytes());
+        out.splice(12..12, [b"VP8X\x0A\0\0\0", &[flags, 0, 0, 0][..], &w[..3], &h[..3]].concat());
+    }
+    out.extend(b"EXIF");
+    out.extend((exif.len() as u32).to_le_bytes());
+    out.extend(&exif);
+    if exif.len() % 2 == 1 {
+        out.push(0);
+    }
+    let size = out.len() as u32 - 8;
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    Some(out)
+}
+
+/// PNG's checksum. Bit by bit: it only ever sees the note.
+fn crc32(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(!0, |crc, b| (0..8).fold(crc ^ *b as u32, |c, _| (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg())))
+}
+
+/// `image` as a file of the `format`, with the note in it.
 pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encoded> {
+    let encoded = encode_plain(image, format, quality)?;
+    Ok(Encoded { bytes: signed(encoded.bytes), ..encoded })
+}
+
+fn encode_plain(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encoded> {
     let (w, h) = image.dimensions();
     let mut bytes = Vec::new();
     let mut note = None;
@@ -144,7 +223,11 @@ fn still_gif(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
 
 /// A PNG of at most 256 colors.
 fn png8(image: &RgbaImage, quality: u8) -> Option<Vec<u8>> {
-    let out = through_ffmpeg(image, &["-vf", &palette(quality), "-frames:v", "1", "-c:v", "png", "-f", "image2pipe"])?;
+    let mut out = through_ffmpeg(image, &["-vf", &palette(quality), "-frames:v", "1", "-c:v", "png", "-f", "image2pipe"])?;
+    // ffmpeg puts a pixel shape of 0:1 after the header, which says nothing and is metadata.
+    if out.get(37..41) == Some(b"pHYs") {
+        out.drain(33..54);
+    }
     out.starts_with(b"\x89PNG").then_some(out)
 }
 
@@ -393,7 +476,7 @@ mod tests {
     #[test]
     fn webp_is_lossless_at_100_and_lossy_with_its_alpha_below() {
         let chunk = |b: &[u8]| b[12..16].to_vec();
-        let full = encode(&opaque(), "webp", 100).unwrap();
+        let full = encode_plain(&opaque(), "webp", 100).unwrap();
         assert_eq!(chunk(&full.bytes), b"VP8L");
         assert_eq!(image::load_from_memory(&full.bytes).unwrap().to_rgba8(), opaque());
         if !ffmpeg_available() {
@@ -401,24 +484,74 @@ mod tests {
         }
         let mut clear = opaque();
         clear.put_pixel(0, 0, image::Rgba([10, 20, 30, 0]));
-        let lossy = encode(&clear, "webp", 50).unwrap();
+        let lossy = encode_plain(&clear, "webp", 50).unwrap();
         assert_eq!((lossy.ext, chunk(&lossy.bytes) != b"VP8L"), ("webp", true));
         let back = image::load_from_memory(&lossy.bytes).unwrap().to_rgba8();
         assert!(back.dimensions() == (16, 9) && back.get_pixel(0, 0).0[3] < 128);
     }
 
-    // stripMetadata holds by construction: nothing but pixels goes in, so no text,
-    // DPI or EXIF comes out.
-    #[test]
-    fn a_saved_file_carries_no_metadata() {
-        let png = encode(&opaque(), "png", 90).unwrap().bytes;
-        for chunk in [b"tEXt", b"iTXt", b"zTXt", b"pHYs", b"eXIf", b"tIME"] {
-            assert!(!png.windows(4).any(|w| w == chunk), "{}", String::from_utf8_lossy(chunk));
+    /// Everything in `file` that is neither pixels nor what is needed to read them.
+    fn extras(file: &[u8]) -> Vec<String> {
+        let be = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+        let le = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+        let (mut at, mut found) = (0, Vec::new());
+        let mut part = |name: &[u8], data: &[u8], plain: &[&str]| {
+            let name = String::from_utf8_lossy(name).into_owned();
+            if !plain.contains(&name.as_str()) {
+                found.push(format!("{name}:{}", String::from_utf8_lossy(data)));
+            }
+        };
+        if file.starts_with(b"\x89PNG") {
+            at = 8;
+            while at < file.len() {
+                let len = be(at);
+                assert_eq!(be(at + 8 + len) as u32, crc32(&file[at + 4..at + 8 + len]), "checksum");
+                part(&file[at + 4..at + 8], &file[at + 8..at + 8 + len], &["IHDR", "PLTE", "tRNS", "IDAT", "IEND"]);
+                at += 12 + len;
+            }
+        } else if file.starts_with(b"RIFF") {
+            assert_eq!(le(4) + 8, file.len());
+            at = 12;
+            while at < file.len() {
+                let len = le(at + 4);
+                part(&file[at..at + 4], &file[at + 8..at + 8 + len], &["VP8X", "VP8L", "VP8 ", "ALPH"]);
+                at += 8 + len.next_multiple_of(2);
+            }
+        } else {
+            at = 2;
+            while file[at + 1] != 0xDA {
+                let len = u16::from_be_bytes([file[at + 2], file[at + 3]]) as usize;
+                if file[at + 1] == 0xFE || file[at + 1] > 0xE0 && file[at + 1] < 0xF0 {
+                    part(b"segment", &file[at + 4..at + 2 + len], &[]);
+                }
+                at += 2 + len;
+            }
         }
-        let jpg = encode(&opaque(), "jpg", 90).unwrap().bytes;
-        assert!(!jpg.windows(4).any(|w| w == b"Exif"));
-        let webp = encode(&opaque(), "webp", 90).unwrap().bytes;
-        assert!(!webp.windows(4).any(|w| w == b"EXIF" || w == b"XMP "));
+        assert!(at <= file.len());
+        found
+    }
+
+    #[test]
+    fn a_saved_file_carries_the_note_and_no_other_metadata() {
+        let mut clear = opaque();
+        clear.put_pixel(3, 3, Rgba([0, 0, 0, 0]));
+        for (picture, format, quality) in [(&opaque(), "png", 90), (&clear, "png", 90), (&opaque(), "png8", 90), (&opaque(), "jpg", 90), (&opaque(), "webp", 100), (&clear, "webp", 100), (&opaque(), "webp", 50), (&clear, "webp", 50), (&opaque(), "gif", 90)] {
+            let plain = encode_plain(picture, format, quality).unwrap().bytes;
+            let noted = with_note(plain.clone());
+            let read = |file: &[u8]| image::load_from_memory(file).unwrap();
+            assert_eq!(read(&noted), read(&plain), "{format} {quality}: the picture changed");
+            assert_eq!(noted.windows(NOTE.len()).filter(|w| *w == NOTE.as_bytes()).count(), 1, "{format} {quality}");
+            if !noted.starts_with(b"GIF8") {
+                assert_eq!(extras(&plain), Vec::<String>::new(), "{format} {quality}");
+                let found = extras(&noted);
+                assert!(found.len() == 1 && found[0].contains(NOTE), "{format} {quality}: {found:?}");
+            }
+        }
+        let other = b"BM, or a file cut short".to_vec();
+        assert_eq!(with_note(other.clone()), other);
+        for cut in [&b"\x89PNG"[..], &[0xFF, 0xD8, 0xFF], b"RIFF\0\0\0\0WEBP"] {
+            assert_eq!(with_note(cut.to_vec()), cut);
+        }
     }
 
     #[test]

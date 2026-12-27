@@ -223,6 +223,8 @@ settings! {
     int sound_volume set_sound_volume "soundVolume" "soundVolume" = 75, 0..=100;
     bool ask_where_to_save set_ask_where_to_save "askWhereToSave" "askWhereToSave" = false;
     bool strip_metadata set_strip_metadata "stripMetadata" "image/stripMetadata" = true;
+    // The port's own: the one line of metadata in the pictures it writes, see IMAGE_NOTE.
+    bool image_note set_image_note "imageNote" "image/note" = true;
     bool date_subfolders set_date_subfolders "dateSubfolders" "image/dateSubfolders" = false;
     int filename_counter set_filename_counter "filenameCounter" "image/filenameCounter" = 1, 0..=i32::MAX;
     // ThemeController's own key in the original; an export carries it as themeName.

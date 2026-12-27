@@ -275,10 +275,12 @@ pub fn save(image: &RgbaImage, path: &Path, quality: Option<u8>) -> io::Result<O
             to.0 = [0, 1, 2].map(|c| ((from[c] as u32 * a + 255 * (255 - a) + 127) / 255) as u8);
         }
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality.unwrap_or(90)).encode_image(&flat).map_err(io::Error::other)?;
+        bytes = io::Cursor::new(unisic_after::save::signed(bytes.into_inner()));
     } else if let Some(small) = compressed(image, format, quality)? {
         (bytes, note) = (io::Cursor::new(small.bytes), small.note);
     } else {
         image.write_to(&mut bytes, format).map_err(io::Error::other)?;
+        bytes = io::Cursor::new(unisic_after::save::signed(bytes.into_inner()));
     }
     // Beside it, then renamed over it: a full disk mid-write leaves the old file whole.
     // The old file's permissions carry over; a hard link to it keeps the old picture.

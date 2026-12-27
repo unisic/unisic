@@ -48,6 +48,10 @@ pub mod themes;
 pub use defs::DEFS;
 pub use serde_json::Value;
 
+/// The setting `imageNote` as unisic-kit last saw it, for the encoders, which run on any
+/// thread and are handed no settings.
+pub static IMAGE_NOTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 /// What a setting holds, with its default.
 pub enum Kind {
     Bool(bool),

@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Unisic app icon: a six-blade aperture, the hexagon opening is the lens. The
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+<!-- Kept inside <svg>: ahead of it, Flatpak no longer recognizes the file as an SVG.
+     Unisic app icon: a six-blade aperture, the hexagon opening is the lens. The
      flattened copy of the layered resources/icons/AppIcon.icon (Icon Composer,
      macOS Liquid Glass): same blades, the tile inset like a freedesktop/Windows
      icon. After editing, regenerate the .ico, unisic-256.png and the MSIX PNGs
      with packaging/windows/make-icon.py. -->
-<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#2E236C"/>

@@ -38,7 +38,7 @@ jobs:
       build: ${{ steps.v.outputs.build }}
       release: ${{ steps.v.outputs.release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - id: v
@@ -76,7 +76,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -90,7 +90,7 @@ jobs:
       - run: packaging/linux/build-appimage.sh target/release/unisic "$VERSION" dist
         env:
           VERSION: ${{ needs.check.outputs.version }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unisic-linux
           path: dist/*.AppImage
@@ -102,7 +102,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: xcodebuild -downloadComponent MetalToolchain
       - run: cargo build --release --locked
         env:
@@ -112,7 +112,7 @@ jobs:
       - run: packaging/macos/build-app.sh target/release/unisic "$VERSION" dist
         env:
           VERSION: ${{ needs.check.outputs.version }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unisic-macos
           path: |
@@ -128,7 +128,7 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: cargo build --release --locked
         env:
           UNISIC_BUILD: ${{ needs.check.outputs.stamp }}
@@ -148,7 +148,7 @@ jobs:
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" "-DVERSION=$env:VERSION" "-DVERSION_NUMERIC=$numeric" `
               "-DBUNDLE=$PWD\stage\bin" "-DOUTDIR=$PWD\dist" "$PWD\packaging\windows\unisic.nsi"
           if ($LASTEXITCODE -ne 0) { throw "makensis exited with $LASTEXITCODE" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unisic-windows
           path: dist/*
@@ -199,7 +199,7 @@ jobs:
           "screenshot from the package: $((Get-Item $shot).Length) bytes"
           Remove-AppxPackage -Package $pkg.PackageFullName
       # Only a package that passed: continue-on-error leaves the outcome "failure".
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ steps.msix.outcome == 'success' }}
         with:
           name: store-msix
@@ -216,8 +216,8 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: unisic-*
           path: dist
@@ -289,12 +289,12 @@ jobs:
           else
             echo "submit=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: ${{ steps.gate.outputs.submit == 'true' }}
         with:
           name: store-msix
           path: msix
-      - uses: microsoft/microsoft-store-apppublisher@v1.1
+      - uses: microsoft/microsoft-store-apppublisher@15abd1c50fcc164b19cb240fb04ef3c49bf715a2 # v1.1
         if: ${{ steps.gate.outputs.submit == 'true' }}
       - name: Submit
         if: ${{ steps.gate.outputs.submit == 'true' }}

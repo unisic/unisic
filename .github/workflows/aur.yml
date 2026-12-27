@@ -34,7 +34,7 @@ jobs:
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Syu --noconfirm --needed git openssh namcap pacman-contrib
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # makepkg refuses to run as root, and the container is root. Everything
       # below therefore runs as `builder`, which needs passwordless sudo for

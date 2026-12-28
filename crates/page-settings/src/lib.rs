@@ -1340,7 +1340,11 @@ impl SettingsPage {
             matches!(done, Some(Ok(_)))
         });
         if let Some(Ok(unisic_settings::Imported { destinations: Some(list), .. })) = &mut done {
-            let replaced = unisic_upload::Uploads::open_default().and_then(|mut u| u.replace_all(std::mem::take(list), &active));
+            let replaced = unisic_upload::Uploads::open_default().and_then(|mut u| {
+                u.replace_all(std::mem::take(list), &active)?;
+                page_servers::funic::refresh(&u, cx);
+                Ok(())
+            });
             if let Err(e) = replaced {
                 done = Some(Err(arg(tr("Couldn't save the upload servers: %1"), &[&e])));
             }

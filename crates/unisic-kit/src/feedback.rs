@@ -8,6 +8,7 @@ use std::{rc::Rc, time::Duration};
 #[derive(Default)]
 struct Toast {
     text: SharedString,
+    undo: Option<Rc<dyn Fn(&mut App)>>,
     // Which toast is up, so an older one's timer does not take down a newer one.
     seq: u64,
 }
@@ -37,17 +38,26 @@ pub fn show_toast(cx: &mut App, text: impl Into<SharedString>, important: bool) 
     if important && let Some(Unseen(unseen)) = cx.try_global::<Unseen>() {
         unseen.clone()(text.clone(), cx);
     }
+    put_up(text, None, 4, cx);
+}
+
+/// `text` with an Undo button that runs `undo`, for eight seconds. The button is a control,
+/// so showNotifications does not hide it.
+pub fn show_undo(cx: &mut App, text: impl Into<SharedString>, undo: impl Fn(&mut App) + 'static) {
+    put_up(text.into(), Some(Rc::new(undo)), 8, cx);
+}
+
+fn put_up(text: SharedString, undo: Option<Rc<dyn Fn(&mut App)>>, seconds: u64, cx: &mut App) {
     let toast = cx.default_global::<Toast>();
-    toast.seq += 1;
-    toast.text = text;
+    *toast = Toast { text, undo, seq: toast.seq + 1 };
     let seq = toast.seq;
     cx.refresh_windows();
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(Duration::from_secs(4)).await;
+        cx.background_executor().timer(Duration::from_secs(seconds)).await;
         cx.update(|cx| {
             let toast = cx.default_global::<Toast>();
             if toast.seq == seq {
-                toast.text = SharedString::default();
+                *toast = Toast { seq, ..Default::default() };
                 cx.refresh_windows();
             }
         });
@@ -57,7 +67,23 @@ pub fn show_toast(cx: &mut App, text: impl Into<SharedString>, important: bool) 
 
 /// The toast, for the window's root to draw over everything; None while there is none.
 pub fn toast_layer(window: &Window, cx: &App) -> Option<gpui::Deferred> {
-    Some(toast(toast_text(cx)?, None, SPACING_L, f32::from(window.viewport_size().width)))
+    let text = toast_text(cx)?;
+    let undo = cx.try_global::<Toast>().is_some_and(|t| t.undo.is_some()).then(|| {
+        crate::kit::button("toast-undo", unisic_i18n::tr("Undo"), "line-undo", crate::kit::Variant::Tonal, true)
+            .debug_selector(|| "toast-undo".into())
+            .on_click(|_, _, cx| undo(cx))
+            .into_any_element()
+    });
+    Some(toast(text, undo, SPACING_L, f32::from(window.viewport_size().width)))
+}
+
+/// What the Undo button of the toast does, once: the toast goes with it.
+pub fn undo(cx: &mut App) {
+    let toast = cx.default_global::<Toast>();
+    let Some(undo) = toast.undo.take() else { return };
+    toast.text = SharedString::default();
+    cx.refresh_windows();
+    undo(cx);
 }
 
 /// A toast `bottom` px over the lower edge of a parent `width` px wide, with what can be done

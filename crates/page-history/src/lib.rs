@@ -169,6 +169,8 @@ enum Act {
     Ocr,
     Print,
     Convert(&'static str),
+    /// The uploaded copy, on the connected Funic server.
+    Unsend,
     Delete,
 }
 
@@ -274,7 +276,7 @@ impl HistoryPage {
             "pick" => {
                 let open = self.menu.take().and_then(|(id, _)| shown.iter().find(|e| e.id() == id));
                 if let Some(e) = open
-                    && let Some(item) = menu_items(e).into_iter().find(|i| i.label.as_ref() == arg && i.enabled)
+                    && let Some(item) = menu_items(e, cx).into_iter().find(|i| i.label.as_ref() == arg && i.enabled)
                 {
                     self.run(item.act, e, cx);
                 }
@@ -392,7 +394,7 @@ impl HistoryPage {
         }
         if let Some((id, at)) = self.menu {
             let entry = shown.iter().find(|e| e.id() == id);
-            let items = entry.map(menu_items).unwrap_or_default();
+            let items = entry.map(|e| menu_items(e, cx)).unwrap_or_default();
             let live: Vec<usize> = (0..items.len()).filter(|&i| items[i].enabled).collect();
             let walk = |delta: isize| {
                 if live.is_empty() {
@@ -608,12 +610,17 @@ impl HistoryPage {
                 })
                 .detach();
             }
+            Act::Unsend => {
+                if let Some((server, name)) = page_servers::funic::for_link(&e.delete_url, cx) {
+                    page_servers::funic::delete_sent(server, name, cx);
+                }
+            }
             Act::Delete => page_capture::delete(vec![e.clone()], self.history.clone(), cx),
         }
     }
 
     fn menu(&self, e: &Capture, at: Option<usize>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let items = menu_items(e);
+        let items = menu_items(e, cx);
         // measureContentWidth: the widest row, never under 220.
         let width = items
             .iter()
@@ -1149,7 +1156,7 @@ fn copy_one(e: &Capture, cx: &mut App) {
 
 /// The More menu of one tile, UMenuButton.actions in HistoryPage.qml. A row whose
 /// feature is not ported yet (see the hooks in page_capture::after) is there, disabled.
-fn menu_items(e: &Capture) -> Vec<MenuItem> {
+fn menu_items(e: &Capture, cx: &App) -> Vec<MenuItem> {
     let image = e.kind == "image" && saved(e);
     let mut items: Vec<MenuItem> = Vec::new();
     let mut push = |label: &str, icon: &'static str, enabled: bool, hint: &'static str, separator: bool, act: Act| {
@@ -1193,8 +1200,12 @@ fn menu_items(e: &Capture) -> Vec<MenuItem> {
     if saved(e) && !image {
         push(tr("Play in a small window (picture in picture)"), "window-pin", true, "", false, Act::Pin);
     }
+    let sent = page_servers::funic::for_link(&e.delete_url, cx).is_some();
+    if sent {
+        push(tr("Delete from Funic"), "folder-cloud", true, "", true, Act::Unsend);
+    }
     let delete = if e.favorite { tr("Starred. Unstar to allow deleting") } else { tr("Delete (moves file to trash)") };
-    push(delete, "edit-delete", !e.favorite, "", true, Act::Delete);
+    push(delete, "edit-delete", !e.favorite, "", !sent, Act::Delete);
     items
 }
 
@@ -1759,7 +1770,7 @@ mod tests {
             let e = v.shown(cx)[0].clone();
             v.menu = Some((e.id(), None));
             cx.notify();
-            let items = menu_items(&e);
+            let items = menu_items(&e, cx);
             (e.id(), (0..items.len()).filter(|&i| items[i].enabled).collect::<Vec<_>>())
         });
         assert!(!live.is_empty());
@@ -1780,7 +1791,7 @@ mod tests {
         cx.simulate_keystrokes("escape");
         let id = view.update(cx, |v, cx| {
             let e = v.shown(cx)[0].clone();
-            v.menu = Some((e.id(), Some(menu_items(&e).len() - 1)));
+            v.menu = Some((e.id(), Some(menu_items(&e, cx).len() - 1)));
             cx.notify();
             e.id()
         });
@@ -1813,7 +1824,7 @@ mod tests {
         });
         cx.run_until_parked();
         view.update(cx, |v, cx| {
-            let delete_ix = menu_items(&v.shown(cx)[0]).len() - 1;
+            let delete_ix = menu_items(&v.shown(cx)[0], cx).len() - 1;
             v.menu = Some((id, Some(delete_ix)));
             cx.notify();
         });

@@ -31,6 +31,9 @@ impl Global for Hook {}
 /// Starts the watched folder. `linked` runs after each upload of a file.
 pub fn init(linked: Linked, cx: &mut App) {
     cx.set_global(Hook { linked, watching: false });
+    if let Ok(uploads) = Uploads::open_default() {
+        crate::funic::refresh(&uploads, cx);
+    }
     // The watch runs only while a folder is set: with none, nothing wakes every second.
     let follow = |cx: &mut App| {
         if !cx.global::<Hook>().watching && !Options::of(settings::get(cx)).watch_folder.is_empty() {

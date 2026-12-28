@@ -19,6 +19,7 @@ unisic-update = { path = "../unisic-update" }
 async-channel = "2"
 # Read only: the destination names for the per-hotkey task presets.
 unisic-upload = { path = "../unisic-upload" }
+page-servers = { path = "../page-servers" }
 # Whether the screenshot backend draws the pointer, for the cursor switch.
 unisic-capture = { path = "../unisic-capture" }
 # Which hardware encoders this ffmpeg lists, for the MP4 encoder combo, and the Video

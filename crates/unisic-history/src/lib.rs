@@ -620,6 +620,47 @@ impl Store {
         self.change(|entries| entries.iter_mut().find(|e| e.id() == id).map(|e| (e.url, e.delete_url) = (url.into(), delete_url.into())).is_some())
     }
 
+    /// Forgets the links of the uploads whose deletion link is in `delete_urls`: their files
+    /// are off the server. An entry that was nothing but its link goes too, unless it is
+    /// starred. Hands back the entries as they were, for `relink`.
+    pub fn unlink(&self, delete_urls: &[String]) -> io::Result<Vec<Entry>> {
+        let before = self.change(|entries| {
+            let mut before = Vec::new();
+            entries.retain_mut(|e| {
+                if !delete_urls.contains(&e.delete_url) {
+                    return true;
+                }
+                before.push(e.clone());
+                (e.url, e.delete_url) = Default::default();
+                e.favorite || !e.file.as_os_str().is_empty()
+            });
+            before
+        })?;
+        // Young again, so the sweep of strays leaves the thumbnails there while Undo is offered.
+        for thumb in before.iter().filter_map(|e| e.thumb.as_ref()) {
+            let _ = fs::OpenOptions::new().write(true).open(thumb).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+        }
+        Ok(before)
+    }
+
+    /// Takes an `unlink` back: the links on the entries still here, the entries that went in
+    /// their place by time.
+    pub fn relink(&self, before: &[Entry]) -> io::Result<()> {
+        self.change(|entries| {
+            for old in before {
+                match entries.iter_mut().find(|e| e.id() == old.id()) {
+                    Some(e) => (e.url, e.delete_url) = (old.url.clone(), old.delete_url.clone()),
+                    // One with a file was deleted in the meantime.
+                    None if !old.file.as_os_str().is_empty() => {}
+                    None => {
+                        let at = entries.iter().position(|e| e.id() < old.id()).unwrap_or(entries.len());
+                        entries.insert(at, old.clone());
+                    }
+                }
+            }
+        })
+    }
+
     /// HistoryStore::setFilePathById: a capture saved after the fact gets its file on the
     /// entry it already has. False when that entry is gone.
     pub fn set_file_by_id(&self, id: Id, file: &Path) -> io::Result<bool> {
@@ -1393,6 +1434,32 @@ mod tests {
         let links: Vec<_> = loaded.iter().map(|e| (e.file.clone(), e.url.as_str(), e.thumb.is_some())).collect();
         assert_eq!(links, [(PathBuf::new(), "https://h.test/f", true), (PathBuf::new(), "https://h.test/u", true)]);
         assert_eq!((unsaved.width, uploaded.id() != unsaved.id(), gone), (8, true, false));
+    }
+
+    #[test]
+    fn unlink_forgets_an_upload_and_relink_brings_it_back() {
+        let dir = temp("unlink");
+        let store = Store::new(dir.join("data"));
+        let image = RgbaImage::from_pixel(8, 6, image::Rgba([1, 2, 3, 255]));
+        let file = dir.join("kept.png");
+        image.save(&file).unwrap();
+        store.add(&file, &image).unwrap();
+        store.set_links(&file, "https://f.test/f/a.png", "https://f.test/app?delete=a.png").unwrap();
+        store.add_link(&image, "https://f.test/f/b.png", "https://f.test/app?delete=b.png").unwrap();
+        store.add_link(&image, "https://h.test/c", "").unwrap();
+        let all = store.load().unwrap();
+        for thumb in all.iter().filter_map(|e| e.thumb.as_ref()) {
+            let old = std::time::SystemTime::now() - ORPHAN_AGE * 2;
+            fs::OpenOptions::new().write(true).open(thumb).unwrap().set_modified(old).unwrap();
+        }
+        let gone = store.unlink(&["https://f.test/app?delete=a.png".into(), "https://f.test/app?delete=b.png".into()]).unwrap();
+        let left: Vec<_> = store.load().unwrap().into_iter().map(|e| (e.file, e.url)).collect();
+        store.relink(&gone).unwrap();
+        let back = store.load().unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(left, [(PathBuf::new(), "https://h.test/c".to_string()), (file, String::new())]);
+        // The thumbnail of the entry that went is still there.
+        assert_eq!(back, all);
     }
 
     #[test]

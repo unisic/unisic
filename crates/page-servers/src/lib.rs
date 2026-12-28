@@ -1,6 +1,7 @@
 // Servers, after unisic/qml/pages/DestinationsPage.qml: the upload order, its
 // failure-chain switch and the edit sheet, over unisic-upload's store.
 mod draft;
+pub mod funic;
 pub mod sources;
 
 use draft::Draft;
@@ -97,6 +98,7 @@ pub fn agree(uploads: &mut Uploads, cx: &mut App) -> io::Result<()> {
 /// After a write to the store: a reorder, a delete, a rename or an import can change
 /// the top, and the setting follows (UploadManager::persistDestinations).
 fn name_top(uploads: &Uploads, cx: &mut App) {
+    funic::refresh(uploads, cx);
     if let Some(top) = uploads.active()
         && settings::text(cx, "activeDestination") != top.name
     {

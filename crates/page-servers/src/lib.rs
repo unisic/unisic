@@ -50,9 +50,16 @@ enum Test {
     Done(Result<String, String>),
 }
 
+// Connect Funic's sheet: the address typed, then the code while the browser approves.
+enum Funic {
+    Address(String),
+    Waiting { typed: String, code: String, job: Arc<Job> },
+}
+
 pub struct ServersPage {
     uploads: Uploads,
     editing: Option<Draft>,
+    funic: Option<Funic>,
     // Counts the sheets opened. Its fields are keyed by it, so each sheet starts from
     // the server it was opened for and not from what the last one held.
     sheet: usize,
@@ -100,7 +107,7 @@ fn name_top(uploads: &Uploads, cx: &mut App) {
 impl ServersPage {
     /// The edit sheet is up, so the window's drop and Ctrl+V stand down (DestinationsPage.qml's modalOpen).
     pub fn modal_open(&self) -> bool {
-        self.editing.is_some()
+        self.editing.is_some() || self.funic.is_some()
     }
 
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -134,6 +141,7 @@ impl ServersPage {
             page_focus: cx.focus_handle(),
             opener: None,
             refocus: Refocus::Keep,
+            funic: None,
             dev_keys: std::env::var("UNISIC_SERVERS_KEYS").ok(),
         };
         this.dev(cx);
@@ -142,8 +150,13 @@ impl ServersPage {
 
     /// The dev switches: what a click would do, done once when the page opens.
     fn dev(&mut self, cx: &mut Context<Self>) {
-        // UNISIC_SERVERS_EDIT=<server name, or + for a new one> opens the edit sheet.
+        // UNISIC_SERVERS_EDIT=<server name, or + for a new one> opens the edit sheet,
+        // funic:<address> Connect Funic's with the address typed.
         if let Ok(name) = std::env::var("UNISIC_SERVERS_EDIT") {
+            if let Some(address) = name.strip_prefix("funic:") {
+                self.open_funic(cx);
+                self.funic = Some(Funic::Address(address.into()));
+            }
             let draft = if name == "+" { Some(Draft::new_server()) } else { self.uploads.find(&name).map(Draft::of) };
             if let Some(draft) = draft {
                 self.open_sheet(draft, cx);
@@ -175,6 +188,7 @@ impl ServersPage {
                 .detach();
             }
             ("save", _) => self.save(cx),
+            ("connect", _) => self.connect_funic(cx),
             ("chain", _) => self.toggle_chain(cx),
             ("delete", name) => self.remove(name, cx),
             ("import", path) => self.import(Path::new(path), cx),
@@ -194,8 +208,84 @@ impl ServersPage {
     fn close_sheet(&mut self, cx: &mut Context<Self>) {
         self.cancel_test();
         self.editing = None;
+        self.cancel_funic();
         self.refocus = Refocus::Restore;
         cx.notify();
+    }
+
+    fn open_funic(&mut self, cx: &mut Context<Self>) {
+        self.cancel_test();
+        self.editing = None;
+        self.funic = Some(Funic::Address(String::new()));
+        self.sheet += 1;
+        self.sheet_scroll = ScrollHandle::new();
+        self.refocus = Refocus::Remember;
+        cx.notify();
+    }
+
+    fn cancel_funic(&mut self) {
+        if let Some(Funic::Waiting { job, .. }) = self.funic.take() {
+            job.cancel();
+        }
+    }
+
+    /// The browser opens the server's approval page; every 2 s, for as long as the
+    /// server keeps the request (5 min), one curl asks whether it was approved.
+    fn connect_funic(&mut self, cx: &mut Context<Self>) {
+        use unisic_upload::funic;
+        let Some(Funic::Address(typed)) = &self.funic else { return };
+        let typed = typed.clone();
+        let connect = match funic::origin(&typed).and_then(|o| funic::start(&o, &funic::device_name())) {
+            Ok(c) => Arc::new(c),
+            Err(e) => return show_toast(e, cx),
+        };
+        cx.open_url(&connect.url);
+        let job = Arc::new(Job::default());
+        self.funic = Some(Funic::Waiting { typed, code: connect.code.clone(), job: job.clone() });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let mut result = Err(tr("No approval came within 5 minutes").to_string());
+            for _ in 0..150 {
+                let (c, w) = (connect.clone(), job.clone());
+                match cx.background_spawn(async move { funic::claim(&c, &w) }).await {
+                    Ok(None) => {}
+                    done => {
+                        result = done.map(Option::unwrap_or_default);
+                        break;
+                    }
+                }
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                if job.canceled() {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                // Only while it is still this sheet's request: closing the sheet dropped it.
+                let Some(Funic::Waiting { typed, job: running, .. }) = &this.funic else { return };
+                if !Arc::ptr_eq(running, &job) {
+                    return;
+                }
+                let key = match result {
+                    Ok(key) => key,
+                    Err(e) => {
+                        this.funic = Some(Funic::Address(typed.clone()));
+                        cx.notify();
+                        return show_toast(e, cx);
+                    }
+                };
+                let dest = funic::destination(&connect.origin, &key);
+                let name = dest.name.clone();
+                match this.uploads.save_destination(dest, "").and_then(|()| this.uploads.set_active(&name)) {
+                    Ok(()) => {
+                        show_toast(arg(tr("Connected to “%1”"), &[&name]), cx);
+                        name_top(&this.uploads, cx);
+                        this.close_sheet(cx);
+                    }
+                    Err(e) => show_toast(arg(tr("Couldn't save the upload servers: %1"), &[&e]), cx),
+                }
+            });
+        })
+        .detach();
     }
 
     /// A test under way is stopped, its curl with it; its result is no longer wanted.
@@ -645,6 +735,138 @@ impl ServersPage {
         let testing = matches!(self.test, Test::Running(_));
         let can_test = !testing && !s.url.trim().is_empty();
         let can_save = !s.name.trim().is_empty() && !s.url.trim().is_empty();
+        let footer = div()
+            .flex()
+            .flex_col()
+            .gap(px(SPACING_S))
+            .when(s.curl, |d| {
+                d.child(note(
+                    tr("A test upload really writes unisic-test.png to this server. Unisic cannot remove it again."),
+                ))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        key_stop(
+                            ("test-stop", sheet),
+                            can_test,
+                            button(
+                                "test",
+                                if testing { tr("Testing…") } else { tr("Test upload") },
+                                "upload-cloud",
+                                Variant::Tonal,
+                                false,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.start_test(cx)))
+                            .when(!can_test, |b| disabled(b, 0.4)),
+                            |this, cx| this.start_test(cx),
+                            window,
+                            cx,
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(SPACING_M))
+                            .child(key_stop(
+                                ("cancel-stop", sheet),
+                                true,
+                                button("cancel", tr("Cancel"), "", Variant::Ghost, false).on_click(cx.listener(close)),
+                                |this, cx| this.close_sheet(cx),
+                                window,
+                                cx,
+                            ))
+                            .child(key_stop(
+                                ("save-stop", sheet),
+                                can_save,
+                                button("save", tr("Save"), "", Variant::Filled, false)
+                                    .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
+                                    .when(!can_save, |b| disabled(b, 0.4)),
+                                |this, cx| this.save(cx),
+                                window,
+                                cx,
+                            )),
+                    ),
+            );
+        let title = if s.original().is_empty() { tr("New server") } else { tr("Edit server") };
+        self.frame(title, fields, footer, page_h, cx)
+    }
+
+    fn funic_sheet(&self, page_h: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        fn close(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
+            this.close_sheet(cx);
+        }
+        let sheet = self.sheet;
+        let cancel = key_stop(
+            ("funic-cancel-stop", sheet),
+            true,
+            button("funic-cancel", tr("Cancel"), "", Variant::Ghost, false).on_click(cx.listener(close)),
+            |this, cx| this.close_sheet(cx),
+            window,
+            cx,
+        );
+        let mut footer = div().flex().justify_end().gap(px(SPACING_M)).child(cancel);
+        let body = match &self.funic {
+            Some(Funic::Waiting { code, .. }) => div()
+                .flex()
+                .flex_col()
+                .gap(px(SPACING_M))
+                .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(tr("Your browser opens Funic. Sign in there and approve this code:")))
+                .child(
+                    div()
+                        .text_size(px(FONT_XL * 1.6))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(TEXT_PRIMARY))
+                        .child(code.clone()),
+                )
+                .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(tr("Waiting for approval…"))),
+            _ => {
+                let typed = match &self.funic {
+                    Some(Funic::Address(t)) => t.clone(),
+                    _ => String::new(),
+                };
+                let can = !typed.trim().is_empty();
+                footer = footer.child(key_stop(
+                    ("funic-connect-stop", sheet),
+                    can,
+                    button("funic-connect", tr("Connect"), "", Variant::Filled, false)
+                        .on_click(cx.listener(|this, _, _, cx| this.connect_funic(cx)))
+                        .when(!can, |b| disabled(b, 0.4)),
+                    |this, cx| this.connect_funic(cx),
+                    window,
+                    cx,
+                ));
+                let page = cx.weak_entity();
+                div().child(labeled(
+                    tr("Server address"),
+                    tr("Funic opens in your browser; approve there and Unisic gets a key of its own."),
+                    text_field(("funic-address", sheet), typed, tr("e.g. img.example.com"), "")
+                        .w_full()
+                        .aria_label(tr("Server address"))
+                        .autofocus()
+                        .on_change(move |text, _, cx| {
+                            let _ = page.update(cx, |this, cx| {
+                                if let Some(Funic::Address(t)) = &mut this.funic {
+                                    *t = text.into();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                ))
+            }
+        };
+        self.frame(tr("Connect Funic"), body, footer, page_h, cx)
+    }
+
+    /// The sheet over the page: a title, the part that scrolls, and the buttons. Tab goes
+    /// round its own stops; Escape and a click beside it close it.
+    fn frame(&self, title: &'static str, body: impl IntoElement, footer: impl IntoElement, page_h: f32, cx: &mut Context<Self>) -> AnyElement {
+        fn close(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
+            this.close_sheet(cx);
+        }
         let sheet_focus = self.sheet_focus.clone();
         div()
             .absolute()
@@ -700,7 +922,7 @@ impl ServersPage {
                             .text_size(px(FONT_XL))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(TEXT_PRIMARY))
-                            .child(if s.original().is_empty() { tr("New server") } else { tr("Edit server") }),
+                            .child(title),
                     )
                     .child(
                         div()
@@ -710,68 +932,9 @@ impl ServersPage {
                             .px(px(SPACING_XL - 1.))
                             .min_h_0()
                             .overflow_y_scroll()
-                            .child(fields),
+                            .child(body),
                     )
-                    .child(
-                        div()
-                            .flex_none()
-                            .px(px(SPACING_XL - 1.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(SPACING_S))
-                            .when(s.curl, |d| {
-                                d.child(note(
-                                    tr("A test upload really writes unisic-test.png to this server. Unisic cannot remove it again."),
-                                ))
-                            })
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        key_stop(
-                                            ("test-stop", sheet),
-                                            can_test,
-                                            button(
-                                                "test",
-                                                if testing { tr("Testing…") } else { tr("Test upload") },
-                                                "upload-cloud",
-                                                Variant::Tonal,
-                                                false,
-                                            )
-                                            .on_click(cx.listener(|this, _, _, cx| this.start_test(cx)))
-                                            .when(!can_test, |b| disabled(b, 0.4)),
-                                            |this, cx| this.start_test(cx),
-                                            window,
-                                            cx,
-                                        ),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .gap(px(SPACING_M))
-                                            .child(key_stop(
-                                                ("cancel-stop", sheet),
-                                                true,
-                                                button("cancel", tr("Cancel"), "", Variant::Ghost, false).on_click(cx.listener(close)),
-                                                |this, cx| this.close_sheet(cx),
-                                                window,
-                                                cx,
-                                            ))
-                                            .child(key_stop(
-                                                ("save-stop", sheet),
-                                                can_save,
-                                                button("save", tr("Save"), "", Variant::Filled, false)
-                                                    .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
-                                                    .when(!can_save, |b| disabled(b, 0.4)),
-                                                |this, cx| this.save(cx),
-                                                window,
-                                                cx,
-                                            )),
-                                    ),
-                            ),
-                    ),
+                    .child(div().flex_none().px(px(SPACING_XL - 1.)).child(footer)),
             )
             .into_any_element()
     }
@@ -781,6 +944,7 @@ impl ServersPage {
 impl Drop for ServersPage {
     fn drop(&mut self) {
         self.cancel_test();
+        self.cancel_funic();
     }
 }
 
@@ -891,6 +1055,10 @@ impl Render for ServersPage {
                     .child(
                         header_button("import", tr("Import .sxcu"), "folder-open", "")
                             .on_click(cx.listener(|this, _, _, cx| this.pick_sxcu(cx))),
+                    )
+                    .child(
+                        header_button("funic", tr("Connect Funic"), "line-link", "")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_funic(cx))),
                     ),
             );
 
@@ -995,7 +1163,10 @@ impl Render for ServersPage {
             })
             .child(div().relative().flex().flex_col().gap(px(8.)).children(rows).children(tracker));
 
-        let sheet = self.editing.clone().map(|s| self.edit_sheet(&s, page_h, window, cx));
+        let sheet = match &self.editing {
+            Some(s) => Some(self.edit_sheet(&s.clone(), page_h, window, cx)),
+            None => self.funic.is_some().then(|| self.funic_sheet(page_h, window, cx)),
+        };
 
         div()
             .relative()
@@ -1008,7 +1179,7 @@ impl Render for ServersPage {
             .track_focus(&self.page_focus)
             // Tab walks the grips; with the sheet up it has its own round.
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "tab" && this.editing.is_none() {
+                if e.keystroke.key == "tab" && !this.modal_open() {
                     tab_within(&this.page_focus, e.keystroke.modifiers.shift, window, cx);
                     cx.stop_propagation();
                 }

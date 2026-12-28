@@ -668,7 +668,7 @@ pointer or the keyboard would do on the History page, one step every half second
 `UNISIC_PICTURES` and `UNISIC_DATA` (point
 captures and the history at other folders; recording keeps its temporary files under
 `UNISIC_DATA/cache` and background removal its model and runtime under `models` and `onnxruntime` there), `UNISIC_SERVERS_EDIT=<server name or +>`
-(open the Servers edit sheet), `UNISIC_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>`
+(open the Servers edit sheet; `funic:<address>` opens Connect Funic), `UNISIC_SERVERS_DO=test|cancel|save|chain|delete:<name>|import:<path>|connect`
 (what the Servers buttons do), `UNISIC_SERVERS_DRAG=<name>:<slot>[:hold]` (drag a
 server to a slot and drop it, or keep it in hand), `UNISIC_SERVERS_KEYS=tab,shift-tab,escape,...`
 (press these keys on the Servers page), `UNISIC_CLIPBOARD=text:<text>|file:<path>|image:<png path>`

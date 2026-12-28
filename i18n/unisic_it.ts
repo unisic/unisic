@@ -14012,6 +14012,54 @@ Si applica alla prossima cattura.</translation>
 <context>
     <name>Unisic</name>
     <message>
+        <source>Connect Funic</source>
+        <translation>Collega Funic</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Collega</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”</source>
+        <translation>Collegato a «%1»</translation>
+    </message>
+    <message>
+        <source>Funic opens in your browser; approve there and Unisic gets a key of its own.</source>
+        <translation>Funic si apre nel browser; approva lì e Unisic riceve una chiave tutta sua.</translation>
+    </message>
+    <message>
+        <source>No approval came within 5 minutes</source>
+        <translation>Nessuna approvazione entro 5 minuti</translation>
+    </message>
+    <message>
+        <source>Server address</source>
+        <translation>Indirizzo del server</translation>
+    </message>
+    <message>
+        <source>Waiting for approval…</source>
+        <translation>In attesa di approvazione…</translation>
+    </message>
+    <message>
+        <source>Your browser opens Funic. Sign in there and approve this code:</source>
+        <translation>Il browser apre Funic. Accedi e approva questo codice:</translation>
+    </message>
+    <message>
+        <source>e.g. img.example.com</source>
+        <translation>ad es. img.example.com</translation>
+    </message>
+    <message>
+        <source>Not a server address: %1</source>
+        <translation>Non è un indirizzo di server: %1</translation>
+    </message>
+    <message>
+        <source>The server answered without a key</source>
+        <translation>Il server ha risposto senza una chiave</translation>
+    </message>
+    <message>
+        <source>This server has no Connect Funic: is it Funic, and up to date?</source>
+        <translation>Questo server non ha Collega Funic: è Funic, ed è aggiornato?</translation>
+    </message>
+    <message>
         <source>Reading the WebP…</source>
         <translation>Lettura del WebP…</translation>
     </message>

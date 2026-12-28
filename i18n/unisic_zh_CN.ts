@@ -13596,6 +13596,54 @@ Applies to the next capture.</source>
 <context>
     <name>Unisic</name>
     <message>
+        <source>Connect Funic</source>
+        <translation>连接 Funic</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>连接</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”</source>
+        <translation>已连接到“%1”</translation>
+    </message>
+    <message>
+        <source>Funic opens in your browser; approve there and Unisic gets a key of its own.</source>
+        <translation>Funic 会在浏览器中打开；在那里批准后，Unisic 会获得自己的密钥。</translation>
+    </message>
+    <message>
+        <source>No approval came within 5 minutes</source>
+        <translation>5 分钟内未获批准</translation>
+    </message>
+    <message>
+        <source>Server address</source>
+        <translation>服务器地址</translation>
+    </message>
+    <message>
+        <source>Waiting for approval…</source>
+        <translation>正在等待批准…</translation>
+    </message>
+    <message>
+        <source>Your browser opens Funic. Sign in there and approve this code:</source>
+        <translation>浏览器会打开 Funic。请在那里登录并批准此代码：</translation>
+    </message>
+    <message>
+        <source>e.g. img.example.com</source>
+        <translation>例如 img.example.com</translation>
+    </message>
+    <message>
+        <source>Not a server address: %1</source>
+        <translation>不是服务器地址：%1</translation>
+    </message>
+    <message>
+        <source>The server answered without a key</source>
+        <translation>服务器的回复中没有密钥</translation>
+    </message>
+    <message>
+        <source>This server has no Connect Funic: is it Funic, and up to date?</source>
+        <translation>此服务器没有“连接 Funic”：它是 Funic 吗？是否为最新版本？</translation>
+    </message>
+    <message>
         <source>Reading the WebP…</source>
         <translation>正在读取 WebP…</translation>
     </message>

@@ -14020,6 +14020,54 @@ Applies to the next capture.</source>
 <context>
     <name>Unisic</name>
     <message>
+        <source>Connect Funic</source>
+        <translation>Подключить Funic</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Подключить</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”</source>
+        <translation>Подключено к «%1»</translation>
+    </message>
+    <message>
+        <source>Funic opens in your browser; approve there and Unisic gets a key of its own.</source>
+        <translation>Funic откроется в браузере; подтвердите там, и Unisic получит собственный ключ.</translation>
+    </message>
+    <message>
+        <source>No approval came within 5 minutes</source>
+        <translation>Подтверждение не пришло за 5 минут</translation>
+    </message>
+    <message>
+        <source>Server address</source>
+        <translation>Адрес сервера</translation>
+    </message>
+    <message>
+        <source>Waiting for approval…</source>
+        <translation>Ожидание подтверждения…</translation>
+    </message>
+    <message>
+        <source>Your browser opens Funic. Sign in there and approve this code:</source>
+        <translation>Браузер откроет Funic. Войдите и подтвердите этот код:</translation>
+    </message>
+    <message>
+        <source>e.g. img.example.com</source>
+        <translation>например, img.example.com</translation>
+    </message>
+    <message>
+        <source>Not a server address: %1</source>
+        <translation>Это не адрес сервера: %1</translation>
+    </message>
+    <message>
+        <source>The server answered without a key</source>
+        <translation>Сервер ответил без ключа</translation>
+    </message>
+    <message>
+        <source>This server has no Connect Funic: is it Funic, and up to date?</source>
+        <translation>На этом сервере нет «Подключить Funic»: это Funic, и он обновлён?</translation>
+    </message>
+    <message>
         <source>Reading the WebP…</source>
         <translation>Чтение WebP…</translation>
     </message>

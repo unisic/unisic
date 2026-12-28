@@ -10,15 +10,15 @@ fn every_catalogue_parses_and_keeps_its_placeholders() {
             _ => 2,
         };
         // 2544 finished entries each, 8 of them plurals; lrelease drops the vanished ones.
-        // The port's own 343 (342 in the context Unisic) stand in every file but the English one.
-        let finished = if code == "en" { 2544 } else { 2887 };
+        // The port's own 355 (354 in the context Unisic) stand in every file but the English one.
+        let finished = if code == "en" { 2544 } else { 2899 };
         let dropped = if code == "zh_CN" { 122 } else { 221 };
         assert_eq!(line, format!("catalogue {code} finished={finished} unfinished=0 dropped={dropped} plural=8 forms={forms}"));
     }
     // A translation names the %1, %2 and %n of its source, no more and no fewer.
     assert_eq!(REPORT.lines().filter(|l| l.starts_with("placeholders ")).collect::<Vec<_>>(), Vec::<&str>::new());
-    assert!(REPORT.lines().any(|l| l == "keys 2672 ambiguous 34"), "{REPORT}");
-    assert_eq!(KEYS.len(), 8 * 2672);
+    assert!(REPORT.lines().any(|l| l == "keys 2684 ambiguous 34"), "{REPORT}");
+    assert_eq!(KEYS.len(), 8 * 2684);
 }
 
 #[test]

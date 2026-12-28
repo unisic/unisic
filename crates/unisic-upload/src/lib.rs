@@ -8,6 +8,7 @@ mod extract;
 mod redact;
 mod sxcu;
 pub mod activity;
+pub mod funic;
 pub mod watch;
 #[cfg(test)]
 mod tests;

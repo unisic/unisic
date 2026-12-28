@@ -19,6 +19,9 @@ regex = "1"
 fancy-regex = "0.16"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Both in the tree already (gpui, unisic-history): Connect Funic's secret and its challenge.
+getrandom = "0.3"
+sha2 = "0.11"
 url = "2"
 unisic-settings = { path = "../unisic-settings" }
 

@@ -789,3 +789,20 @@ fn a_child_ends_with_the_thread_that_started_it() {
     .unwrap();
     assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
 }
+
+#[test]
+fn funic_addresses_and_destination() {
+    use crate::funic;
+    assert_eq!(funic::origin("img.example.com/app/api").unwrap(), "https://img.example.com");
+    assert_eq!(funic::origin(" http://10.0.0.2:3000/ ").unwrap(), "http://10.0.0.2:3000");
+    assert!(funic::origin("ftp://x").is_err() && funic::origin("").is_err());
+    let c = funic::start("https://img.example.com", "my pc").unwrap();
+    assert!(c.url.starts_with("https://img.example.com/app/connect?challenge=") && c.url.ends_with("&name=my%20pc"));
+    assert_eq!(c.code.len(), 9);
+    let d = funic::destination("https://img.example.com", "uk_1");
+    let body = br#"{"url":"/f/a.png","thumbnail":"/t/a.png","delete":"/app?delete=a.png"}"#;
+    assert_eq!(crate::extract_url(&d.url_path, body), "https://img.example.com/f/a.png");
+    assert_eq!(crate::extract_url(&d.deletion_url_path, body), "https://img.example.com/app?delete=a.png");
+    assert_eq!(crate::extract_url(&d.thumbnail_url_path, body), "https://img.example.com/t/a.png");
+    assert_eq!(d.name, "Funic (img.example.com)");
+}

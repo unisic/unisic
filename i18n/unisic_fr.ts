@@ -14012,6 +14012,54 @@ S’applique à la prochaine capture.</translation>
 <context>
     <name>Unisic</name>
     <message>
+        <source>Connect Funic</source>
+        <translation>Connecter Funic</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Connecter</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”</source>
+        <translation>Connecté à « %1 »</translation>
+    </message>
+    <message>
+        <source>Funic opens in your browser; approve there and Unisic gets a key of its own.</source>
+        <translation>Funic s’ouvre dans le navigateur ; approuvez-y la demande et Unisic reçoit sa propre clé.</translation>
+    </message>
+    <message>
+        <source>No approval came within 5 minutes</source>
+        <translation>Aucune approbation dans les 5 minutes</translation>
+    </message>
+    <message>
+        <source>Server address</source>
+        <translation>Adresse du serveur</translation>
+    </message>
+    <message>
+        <source>Waiting for approval…</source>
+        <translation>En attente d’approbation…</translation>
+    </message>
+    <message>
+        <source>Your browser opens Funic. Sign in there and approve this code:</source>
+        <translation>Votre navigateur ouvre Funic. Connectez-vous et approuvez ce code :</translation>
+    </message>
+    <message>
+        <source>e.g. img.example.com</source>
+        <translation>p. ex. img.example.com</translation>
+    </message>
+    <message>
+        <source>Not a server address: %1</source>
+        <translation>Pas une adresse de serveur : %1</translation>
+    </message>
+    <message>
+        <source>The server answered without a key</source>
+        <translation>Le serveur a répondu sans clé</translation>
+    </message>
+    <message>
+        <source>This server has no Connect Funic: is it Funic, and up to date?</source>
+        <translation>Ce serveur n’a pas Connecter Funic : est-ce Funic, et est-il à jour ?</translation>
+    </message>
+    <message>
         <source>Reading the WebP…</source>
         <translation>Lecture du WebP…</translation>
     </message>

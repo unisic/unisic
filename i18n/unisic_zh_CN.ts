@@ -15047,6 +15047,230 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source> · Shift for a square</source>
         <translation> · 按住 Shift 选取正方形</translation>
     </message>
+    <message>
+        <source>The server&apos;s answer was cut off</source>
+        <translation>服务器的响应被截断</translation>
+    </message>
+    <message>
+        <source>This server no longer accepts the key. Connect Funic again on the Servers page.</source>
+        <translation>此服务器不再接受该密钥。请在“服务器”页面重新连接 Funic。</translation>
+    </message>
+    <message>
+        <source>The server gave an answer Unisic does not understand</source>
+        <translation>Unisic 无法理解服务器的响应</translation>
+    </message>
+    <message>
+        <source>The file is still on the server: it belongs to another account</source>
+        <translation>文件仍在服务器上：它属于另一个账户</translation>
+    </message>
+    <message>
+        <source>Delete from Funic</source>
+        <translation>从 Funic 删除</translation>
+    </message>
+    <message>
+        <source>The file was no longer on the server</source>
+        <translation>文件已不在服务器上</translation>
+    </message>
+    <message>
+        <source>Moved to the trash on %1</source>
+        <translation>已移到 %1 上的回收站</translation>
+    </message>
+    <message>
+        <source>%1 files moved to the trash on %2</source>
+        <translation>已将 %1 个文件移到 %2 上的回收站</translation>
+    </message>
+    <message>
+        <source>Restored</source>
+        <translation>已恢复</translation>
+    </message>
+    <message>
+        <source>Newest first</source>
+        <translation>最新优先</translation>
+    </message>
+    <message>
+        <source>Oldest first</source>
+        <translation>最旧优先</translation>
+    </message>
+    <message>
+        <source>By name</source>
+        <translation>按名称</translation>
+    </message>
+    <message>
+        <source>Largest first</source>
+        <translation>最大优先</translation>
+    </message>
+    <message>
+        <source>Links copied</source>
+        <translation>链接已复制</translation>
+    </message>
+    <message>
+        <source>Compressing</source>
+        <translation>正在压缩</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>恢复</translation>
+    </message>
+    <message>
+        <source>Delete for good</source>
+        <translation>永久删除</translation>
+    </message>
+    <message>
+        <source>Open in the browser</source>
+        <translation>在浏览器中打开</translation>
+    </message>
+    <message>
+        <source>Tags, collection and expiry</source>
+        <translation>标签、合集和有效期</translation>
+    </message>
+    <message>
+        <source>Select this file</source>
+        <translation>选择此文件</translation>
+    </message>
+    <message>
+        <source>Search files</source>
+        <translation>搜索文件</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>文件</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>回收站</translation>
+    </message>
+    <message>
+        <source>Files or trash</source>
+        <translation>文件或回收站</translation>
+    </message>
+    <message>
+        <source>Server</source>
+        <translation>服务器</translation>
+    </message>
+    <message>
+        <source>Empty trash</source>
+        <translation>清空回收站</translation>
+    </message>
+    <message>
+        <source>Sort by</source>
+        <translation>排序方式</translation>
+    </message>
+    <message>
+        <source>All tags</source>
+        <translation>所有标签</translation>
+    </message>
+    <message>
+        <source>Tag</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>标签</translation>
+    </message>
+    <message>
+        <source>All collections</source>
+        <translation>所有合集</translation>
+    </message>
+    <message>
+        <source>Collection</source>
+        <translation>合集</translation>
+    </message>
+    <message>
+        <source>No collection</source>
+        <translation>无合集</translation>
+    </message>
+    <message>
+        <source>Copy links</source>
+        <translation>复制链接</translation>
+    </message>
+    <message>
+        <source>No Funic server is connected. Connect one on the Servers page.</source>
+        <translation>未连接 Funic 服务器。请在“服务器”页面连接一个。</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>正在加载…</translation>
+    </message>
+    <message>
+        <source>No file matches the current search and filters.</source>
+        <translation>没有符合当前搜索和筛选条件的文件。</translation>
+    </message>
+    <message>
+        <source>The trash is empty.</source>
+        <translation>回收站是空的。</translation>
+    </message>
+    <message>
+        <source>Nothing on the server yet. What you upload to it will appear here.</source>
+        <translation>服务器上还没有内容。你上传的内容会显示在这里。</translation>
+    </message>
+    <message>
+        <source>Empty the trash?</source>
+        <translation>清空回收站？</translation>
+    </message>
+    <message>
+        <source>Delete this file for good?</source>
+        <translation>永久删除此文件？</translation>
+    </message>
+    <message>
+        <source>Delete %1 files for good?</source>
+        <translation>永久删除 %1 个文件？</translation>
+    </message>
+    <message>
+        <source>The server cannot bring them back afterwards.</source>
+        <translation>之后服务器将无法恢复。</translation>
+    </message>
+    <message>
+        <source>Files on the server</source>
+        <translation>服务器上的文件</translation>
+    </message>
+    <message>
+        <source>%1 h left</source>
+        <translation>剩余 %1 小时</translation>
+    </message>
+    <message>
+        <source>%1 d left</source>
+        <translation>剩余 %1 天</translation>
+    </message>
+    <message>
+        <source>No change</source>
+        <translation>不更改</translation>
+    </message>
+    <message>
+        <source>In a day</source>
+        <translation>一天后</translation>
+    </message>
+    <message>
+        <source>In a week</source>
+        <translation>一周后</translation>
+    </message>
+    <message>
+        <source>In a month</source>
+        <translation>一个月后</translation>
+    </message>
+    <message>
+        <source>In a year</source>
+        <translation>一年后</translation>
+    </message>
+    <message>
+        <source>Add tags, separated by commas</source>
+        <translation>添加标签，用逗号分隔</translation>
+    </message>
+    <message>
+        <source>Expires</source>
+        <translation>到期</translation>
+    </message>
+    <message>
+        <source>File details</source>
+        <translation>文件详情</translation>
+    </message>
+    <message>
+        <source>Details of %1 files</source>
+        <translation>%1 个文件的详情</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

@@ -15473,6 +15473,230 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source> · Shift for a square</source>
         <translation> · Shift для квадрата</translation>
     </message>
+    <message>
+        <source>The server&apos;s answer was cut off</source>
+        <translation>Ответ сервера оборвался</translation>
+    </message>
+    <message>
+        <source>This server no longer accepts the key. Connect Funic again on the Servers page.</source>
+        <translation>Этот сервер больше не принимает ключ. Подключите Funic заново на странице «Серверы».</translation>
+    </message>
+    <message>
+        <source>The server gave an answer Unisic does not understand</source>
+        <translation>Unisic не понимает ответ сервера</translation>
+    </message>
+    <message>
+        <source>The file is still on the server: it belongs to another account</source>
+        <translation>Файл остался на сервере: он принадлежит другой учётной записи</translation>
+    </message>
+    <message>
+        <source>Delete from Funic</source>
+        <translation>Удалить из Funic</translation>
+    </message>
+    <message>
+        <source>The file was no longer on the server</source>
+        <translation>Файла уже не было на сервере</translation>
+    </message>
+    <message>
+        <source>Moved to the trash on %1</source>
+        <translation>Перемещено в корзину на %1</translation>
+    </message>
+    <message>
+        <source>%1 files moved to the trash on %2</source>
+        <translation>Перемещено файлов в корзину на %2: %1</translation>
+    </message>
+    <message>
+        <source>Restored</source>
+        <translation>Восстановлено</translation>
+    </message>
+    <message>
+        <source>Newest first</source>
+        <translation>Сначала новые</translation>
+    </message>
+    <message>
+        <source>Oldest first</source>
+        <translation>Сначала старые</translation>
+    </message>
+    <message>
+        <source>By name</source>
+        <translation>По имени</translation>
+    </message>
+    <message>
+        <source>Largest first</source>
+        <translation>Сначала большие</translation>
+    </message>
+    <message>
+        <source>Links copied</source>
+        <translation>Ссылки скопированы</translation>
+    </message>
+    <message>
+        <source>Compressing</source>
+        <translation>Сжатие</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Восстановить</translation>
+    </message>
+    <message>
+        <source>Delete for good</source>
+        <translation>Удалить навсегда</translation>
+    </message>
+    <message>
+        <source>Open in the browser</source>
+        <translation>Открыть в браузере</translation>
+    </message>
+    <message>
+        <source>Tags, collection and expiry</source>
+        <translation>Метки, коллекция и срок хранения</translation>
+    </message>
+    <message>
+        <source>Select this file</source>
+        <translation>Выбрать этот файл</translation>
+    </message>
+    <message>
+        <source>Search files</source>
+        <translation>Поиск файлов</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Файлы</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>Корзина</translation>
+    </message>
+    <message>
+        <source>Files or trash</source>
+        <translation>Файлы или корзина</translation>
+    </message>
+    <message>
+        <source>Server</source>
+        <translation>Сервер</translation>
+    </message>
+    <message>
+        <source>Empty trash</source>
+        <translation>Очистить корзину</translation>
+    </message>
+    <message>
+        <source>Sort by</source>
+        <translation>Сортировка</translation>
+    </message>
+    <message>
+        <source>All tags</source>
+        <translation>Все метки</translation>
+    </message>
+    <message>
+        <source>Tag</source>
+        <translation>Метка</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Метки</translation>
+    </message>
+    <message>
+        <source>All collections</source>
+        <translation>Все коллекции</translation>
+    </message>
+    <message>
+        <source>Collection</source>
+        <translation>Коллекция</translation>
+    </message>
+    <message>
+        <source>No collection</source>
+        <translation>Без коллекции</translation>
+    </message>
+    <message>
+        <source>Copy links</source>
+        <translation>Копировать ссылки</translation>
+    </message>
+    <message>
+        <source>No Funic server is connected. Connect one on the Servers page.</source>
+        <translation>Нет подключённого сервера Funic. Подключите его на странице «Серверы».</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>Загрузка…</translation>
+    </message>
+    <message>
+        <source>No file matches the current search and filters.</source>
+        <translation>Нет файлов, подходящих под поиск и фильтры.</translation>
+    </message>
+    <message>
+        <source>The trash is empty.</source>
+        <translation>Корзина пуста.</translation>
+    </message>
+    <message>
+        <source>Nothing on the server yet. What you upload to it will appear here.</source>
+        <translation>На сервере пока ничего нет. Загруженное появится здесь.</translation>
+    </message>
+    <message>
+        <source>Empty the trash?</source>
+        <translation>Очистить корзину?</translation>
+    </message>
+    <message>
+        <source>Delete this file for good?</source>
+        <translation>Удалить этот файл навсегда?</translation>
+    </message>
+    <message>
+        <source>Delete %1 files for good?</source>
+        <translation>Удалить файлы навсегда (%1)?</translation>
+    </message>
+    <message>
+        <source>The server cannot bring them back afterwards.</source>
+        <translation>После этого сервер не сможет их вернуть.</translation>
+    </message>
+    <message>
+        <source>Files on the server</source>
+        <translation>Файлы на сервере</translation>
+    </message>
+    <message>
+        <source>%1 h left</source>
+        <translation>Осталось %1 ч</translation>
+    </message>
+    <message>
+        <source>%1 d left</source>
+        <translation>Осталось %1 дн.</translation>
+    </message>
+    <message>
+        <source>No change</source>
+        <translation>Без изменений</translation>
+    </message>
+    <message>
+        <source>In a day</source>
+        <translation>Через день</translation>
+    </message>
+    <message>
+        <source>In a week</source>
+        <translation>Через неделю</translation>
+    </message>
+    <message>
+        <source>In a month</source>
+        <translation>Через месяц</translation>
+    </message>
+    <message>
+        <source>In a year</source>
+        <translation>Через год</translation>
+    </message>
+    <message>
+        <source>Add tags, separated by commas</source>
+        <translation>Добавьте метки через запятую</translation>
+    </message>
+    <message>
+        <source>Expires</source>
+        <translation>Срок хранения</translation>
+    </message>
+    <message>
+        <source>File details</source>
+        <translation>Сведения о файле</translation>
+    </message>
+    <message>
+        <source>Details of %1 files</source>
+        <translation>Сведения о файлах (%1)</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

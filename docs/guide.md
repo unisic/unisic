@@ -91,6 +91,18 @@ With instant replay on, Unisic keeps the last moments of your screen, and a key 
 On the Clips page, point at a clip to copy, upload or delete it, or to play it in a small window that
 stays on top of the others. On GNOME with Wayland it is an ordinary window.
 
+## Files on a Funic server
+
+Funic is a server for your captures that you run yourself. Connect it on the Servers page and a **Funic** page
+appears below History. It lists what is on the server, from this computer or any other: search and
+sort, star, copy links, set tags, a collection or an expiry date, and delete.
+
+Deleting moves a file to the server's trash and its link stops working at once. **Undo** brings it
+back, and so does **Restore** in the trash until the server empties it. **Delete for good** and
+**Empty trash** cannot be undone. In History, **Delete from Funic** in a capture's menu does the same for
+that one upload and leaves the file on your computer alone. A capture restored later from the trash on
+the Funic page works again under its old link, but History no longer shows that link.
+
 ## Marking moments in a game
 
 With **Keep the whole session** on, a key or a controller button marks the moment while you play. When

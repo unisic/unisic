@@ -1,10 +1,10 @@
 // The time and size texts Recent and History show, worded as RecentStrip.qml's ago(),
 // HistoryPage.qml's dateGroup() and tileTime(), and HistoryStore's fileSizeText.
 
-use jiff::{Timestamp, ToSpan};
+use jiff::ToSpan;
 use unisic_i18n::{arg, tr};
 // For the pages to read the clock with.
-pub use jiff::Zoned;
+pub use jiff::{Timestamp, Zoned};
 
 /// Midnight `days` days back from `now`'s, by the calendar: a DST day is not 24 hours long.
 fn day_start(now: &Zoned, days: i64) -> Timestamp {

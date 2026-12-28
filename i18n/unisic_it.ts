@@ -15464,6 +15464,230 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
         <source> · Shift for a square</source>
         <translation> · Maiusc per un quadrato</translation>
     </message>
+    <message>
+        <source>The server&apos;s answer was cut off</source>
+        <translation>La risposta del server è stata troncata</translation>
+    </message>
+    <message>
+        <source>This server no longer accepts the key. Connect Funic again on the Servers page.</source>
+        <translation>Questo server non accetta più la chiave. Collega di nuovo Funic nella pagina Server.</translation>
+    </message>
+    <message>
+        <source>The server gave an answer Unisic does not understand</source>
+        <translation>Il server ha dato una risposta che Unisic non comprende</translation>
+    </message>
+    <message>
+        <source>The file is still on the server: it belongs to another account</source>
+        <translation>Il file è ancora sul server: appartiene a un altro account</translation>
+    </message>
+    <message>
+        <source>Delete from Funic</source>
+        <translation>Elimina da Funic</translation>
+    </message>
+    <message>
+        <source>The file was no longer on the server</source>
+        <translation>Il file non era più sul server</translation>
+    </message>
+    <message>
+        <source>Moved to the trash on %1</source>
+        <translation>Spostato nel cestino su %1</translation>
+    </message>
+    <message>
+        <source>%1 files moved to the trash on %2</source>
+        <translation>%1 file spostati nel cestino su %2</translation>
+    </message>
+    <message>
+        <source>Restored</source>
+        <translation>Ripristinato</translation>
+    </message>
+    <message>
+        <source>Newest first</source>
+        <translation>Prima i più recenti</translation>
+    </message>
+    <message>
+        <source>Oldest first</source>
+        <translation>Prima i meno recenti</translation>
+    </message>
+    <message>
+        <source>By name</source>
+        <translation>Per nome</translation>
+    </message>
+    <message>
+        <source>Largest first</source>
+        <translation>Prima i più grandi</translation>
+    </message>
+    <message>
+        <source>Links copied</source>
+        <translation>Link copiati</translation>
+    </message>
+    <message>
+        <source>Compressing</source>
+        <translation>Compressione</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Ripristina</translation>
+    </message>
+    <message>
+        <source>Delete for good</source>
+        <translation>Elimina definitivamente</translation>
+    </message>
+    <message>
+        <source>Open in the browser</source>
+        <translation>Apri nel browser</translation>
+    </message>
+    <message>
+        <source>Tags, collection and expiry</source>
+        <translation>Tag, raccolta e scadenza</translation>
+    </message>
+    <message>
+        <source>Select this file</source>
+        <translation>Seleziona questo file</translation>
+    </message>
+    <message>
+        <source>Search files</source>
+        <translation>Cerca file</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>File</translation>
+    </message>
+    <message>
+        <source>Trash</source>
+        <translation>Cestino</translation>
+    </message>
+    <message>
+        <source>Files or trash</source>
+        <translation>File o cestino</translation>
+    </message>
+    <message>
+        <source>Server</source>
+        <translation>Server</translation>
+    </message>
+    <message>
+        <source>Empty trash</source>
+        <translation>Svuota cestino</translation>
+    </message>
+    <message>
+        <source>Sort by</source>
+        <translation>Ordina</translation>
+    </message>
+    <message>
+        <source>All tags</source>
+        <translation>Tutti i tag</translation>
+    </message>
+    <message>
+        <source>Tag</source>
+        <translation>Tag</translation>
+    </message>
+    <message>
+        <source>Tags</source>
+        <translation>Tag</translation>
+    </message>
+    <message>
+        <source>All collections</source>
+        <translation>Tutte le raccolte</translation>
+    </message>
+    <message>
+        <source>Collection</source>
+        <translation>Raccolta</translation>
+    </message>
+    <message>
+        <source>No collection</source>
+        <translation>Nessuna raccolta</translation>
+    </message>
+    <message>
+        <source>Copy links</source>
+        <translation>Copia link</translation>
+    </message>
+    <message>
+        <source>No Funic server is connected. Connect one on the Servers page.</source>
+        <translation>Nessun server Funic collegato. Collegane uno nella pagina Server.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Riprova</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>Caricamento…</translation>
+    </message>
+    <message>
+        <source>No file matches the current search and filters.</source>
+        <translation>Nessun file corrisponde alla ricerca e ai filtri.</translation>
+    </message>
+    <message>
+        <source>The trash is empty.</source>
+        <translation>Il cestino è vuoto.</translation>
+    </message>
+    <message>
+        <source>Nothing on the server yet. What you upload to it will appear here.</source>
+        <translation>Sul server non c&apos;è ancora nulla. Ciò che carichi apparirà qui.</translation>
+    </message>
+    <message>
+        <source>Empty the trash?</source>
+        <translation>Svuotare il cestino?</translation>
+    </message>
+    <message>
+        <source>Delete this file for good?</source>
+        <translation>Eliminare definitivamente questo file?</translation>
+    </message>
+    <message>
+        <source>Delete %1 files for good?</source>
+        <translation>Eliminare definitivamente %1 file?</translation>
+    </message>
+    <message>
+        <source>The server cannot bring them back afterwards.</source>
+        <translation>Dopo, il server non potrà recuperarli.</translation>
+    </message>
+    <message>
+        <source>Files on the server</source>
+        <translation>File sul server</translation>
+    </message>
+    <message>
+        <source>%1 h left</source>
+        <translation>%1 h rimaste</translation>
+    </message>
+    <message>
+        <source>%1 d left</source>
+        <translation>%1 g rimasti</translation>
+    </message>
+    <message>
+        <source>No change</source>
+        <translation>Nessuna modifica</translation>
+    </message>
+    <message>
+        <source>In a day</source>
+        <translation>Tra un giorno</translation>
+    </message>
+    <message>
+        <source>In a week</source>
+        <translation>Tra una settimana</translation>
+    </message>
+    <message>
+        <source>In a month</source>
+        <translation>Tra un mese</translation>
+    </message>
+    <message>
+        <source>In a year</source>
+        <translation>Tra un anno</translation>
+    </message>
+    <message>
+        <source>Add tags, separated by commas</source>
+        <translation>Aggiungi tag separati da virgole</translation>
+    </message>
+    <message>
+        <source>Expires</source>
+        <translation>Scade</translation>
+    </message>
+    <message>
+        <source>File details</source>
+        <translation>Dettagli del file</translation>
+    </message>
+    <message>
+        <source>Details of %1 files</source>
+        <translation>Dettagli di %1 file</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

@@ -25,8 +25,8 @@ use unisic_shell::{Action, instance::{Command, Start}};
 actions!(
     unisic,
     [
-        ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowServers, ShowSettings, FocusSearch, HideWindow,
-        QuitApp, ToggleShortcuts, ToggleFullScreen
+        ShowCapture, ShowRecord, ShowClips, ShowEdit, ShowHistory, ShowFunic, ShowServers, ShowSettings, FocusSearch,
+        HideWindow, QuitApp, ToggleShortcuts, ToggleFullScreen
     ]
 );
 
@@ -92,6 +92,7 @@ impl Unisic {
             Page::Clips => "line-film",
             Page::Edit => "line-pencil",
             Page::History => "line-history",
+            Page::Funic => "folder-cloud",
             Page::Servers => "line-upload",
             Page::Settings => "line-sliders",
         };
@@ -105,6 +106,10 @@ impl Unisic {
             Ok(page) => return page.read(cx).modal_open(),
             Err(view) => view,
         };
+        let view = match view.downcast::<page_funic::FunicPage>() {
+            Ok(page) => return page.read(cx).modal_open(),
+            Err(view) => view,
+        };
         let view = match view.downcast::<page_servers::ServersPage>() {
             Ok(page) => return page.read(cx).modal_open(),
             Err(view) => view,
@@ -115,7 +120,8 @@ impl Unisic {
     /// The header search's rows for the words in it, and the captures listed under them.
     fn results(&mut self, cx: &App) -> (Vec<search::Row>, Vec<unisic_history::Entry>) {
         let query = self.search.read(cx).text().trim().to_owned();
-        let rows = search::matches(&query, &page_settings::TABS[..page_settings::tabs()]);
+        let funic = !page_servers::funic::servers(cx).is_empty();
+        let rows = search::matches(&query, &page_settings::TABS[..page_settings::tabs()], funic);
         let captures = if query.is_empty() { Vec::new() } else { search::captures(self.history.read(cx), &query) };
         if self.pick.0 != query {
             self.pick = (query, 0);
@@ -230,7 +236,8 @@ impl Unisic {
 
     fn rail(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let mut top = div().flex().flex_col().gap(px(4.));
-        for (i, page) in Page::RAIL.into_iter().enumerate() {
+        let funic = self.page == Page::Funic || !page_servers::funic::servers(cx).is_empty();
+        for (i, page) in Page::RAIL.into_iter().filter(|p| funic || *p != Page::Funic).enumerate() {
             // Main.qml splits the make pages from the look-back pages after Edit.
             if i == 4 {
                 top = top.child(
@@ -626,6 +633,7 @@ impl Render for Unisic {
             .on_action(cx.listener(|this, _: &ShowClips, _, cx| this.go(Page::Clips, cx)))
             .on_action(cx.listener(|this, _: &ShowEdit, _, cx| this.go(Page::Edit, cx)))
             .on_action(cx.listener(|this, _: &ShowHistory, _, cx| this.go(Page::History, cx)))
+            .on_action(cx.listener(|this, _: &ShowFunic, _, cx| this.go(Page::Funic, cx)))
             .on_action(cx.listener(|this, _: &ShowServers, _, cx| this.go(Page::Servers, cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, _, cx| this.go(Page::Settings, cx)))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {

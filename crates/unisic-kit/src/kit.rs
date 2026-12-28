@@ -1456,7 +1456,7 @@ pub fn link(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Animated
 }
 
 /// Main.qml's page switch. Its actions live in the binary, so they go by name: `page`
-/// is Capture, Record, Clips, Edit, History, Servers or Settings.
+/// is Capture, Record, Clips, Edit, History, Funic, Servers or Settings.
 pub fn show_page(page: &str, window: &mut Window, cx: &mut App) {
     if let Ok(action) = cx.build_action(&format!("unisic::Show{page}"), None) {
         window.dispatch_action(action, cx);

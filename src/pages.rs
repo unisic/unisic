@@ -11,25 +11,29 @@ pub enum Page {
     Clips,
     Edit,
     History,
+    /// The files on a connected Funic server. In the rail only while one is connected.
+    Funic,
     Servers,
     Settings,
 }
 
 impl Page {
-    pub const RAIL: [Page; 6] = [
+    pub const RAIL: [Page; 7] = [
         Page::Capture,
         Page::Record,
         Page::Clips,
         Page::Edit,
         Page::History,
+        Page::Funic,
         Page::Servers,
     ];
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 8] = [
         Page::Capture,
         Page::Record,
         Page::Clips,
         Page::Edit,
         Page::History,
+        Page::Funic,
         Page::Servers,
         Page::Settings,
     ];
@@ -41,6 +45,7 @@ impl Page {
             Page::Clips => "Clips",
             Page::Edit => "Edit",
             Page::History => "History",
+            Page::Funic => "Funic",
             Page::Servers => "Servers",
             Page::Settings => "Settings",
         }
@@ -54,6 +59,7 @@ impl Page {
             Page::Clips => cx.new(|cx| page_clips::ClipsPage::new(history.clone(), cx)).into(),
             Page::Edit => cx.new(|cx| page_edit::EditPage::new(history.clone(), cx)).into(),
             Page::History => cx.new(|cx| page_history::HistoryPage::new(history.clone(), cx)).into(),
+            Page::Funic => cx.new(page_funic::FunicPage::new).into(),
             Page::Servers => cx.new(page_servers::ServersPage::new).into(),
             Page::Settings => cx.new(page_settings::SettingsPage::new).into(),
         }

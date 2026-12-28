@@ -4339,6 +4339,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "page-funic"
+version = "0.9.0-beta"
+dependencies = [
+ "gpui",
+ "page-capture",
+ "page-servers",
+ "serde_json",
+ "unisic-history",
+ "unisic-i18n",
+ "unisic-kit",
+ "unisic-log",
+ "unisic-upload",
+]
+
+[[package]]
 name = "page-history"
 version = "0.9.0-beta"
 dependencies = [
@@ -6236,6 +6251,7 @@ dependencies = [
  "page-capture",
  "page-clips",
  "page-edit",
+ "page-funic",
  "page-history",
  "page-record",
  "page-servers",

@@ -30,7 +30,7 @@ pub struct Row {
     pub run: Run,
 }
 
-pub(crate) static EVERYTHING: [(&str, &str, &str, Run); 17] = [
+pub(crate) static EVERYTHING: [(&str, &str, &str, Run); 18] = [
     ("Full screen", "Screenshot", "monitor", Run::Do(Action::CaptureFullscreen)),
     ("Region", "Screenshot", "region", Run::Do(Action::CaptureRegion)),
     ("Window", "Screenshot", "window", Run::Do(Action::CaptureWindow)),
@@ -46,19 +46,22 @@ pub(crate) static EVERYTHING: [(&str, &str, &str, Run); 17] = [
     ("Clips", "Page", "line-film", Run::Page("Clips")),
     ("Edit", "Page", "line-pencil", Run::Page("Edit")),
     ("History", "Page", "line-history", Run::Page("History")),
+    ("Funic", "Page", "folder-cloud", Run::Page("Funic")),
     ("Servers", "Page", "line-upload", Run::Page("Servers")),
     ("Settings", "Page", "line-sliders", Run::Page("Settings")),
 ];
 
 /// At most six actions and every Settings pane whose name holds `query`, then the row
-/// that searches inside the panes. `query` is trimmed; empty gives nothing.
-pub fn matches(query: &str, panes: &[(&'static str, &'static str)]) -> Vec<Row> {
+/// that searches inside the panes. `query` is trimmed; empty gives nothing. The Funic page
+/// is only listed with a server connected (`funic`), as in the rail.
+pub fn matches(query: &str, panes: &[(&'static str, &'static str)], funic: bool) -> Vec<Row> {
     let q = query.to_lowercase();
     if q.is_empty() {
         return Vec::new();
     }
     let mut out: Vec<Row> = EVERYTHING
         .iter()
+        .filter(|(.., run)| funic || *run != Run::Page("Funic"))
         .map(|(title, sub, icon, run)| (trc("HeaderSearch", title), trc("HeaderSearch", sub), *icon, run))
         .filter(|(title, sub, ..)| format!("{title} {sub}").to_lowercase().contains(&q))
         .take(6)
@@ -188,18 +191,18 @@ mod tests {
 
     #[test]
     fn actions_then_panes_then_the_settings_search() {
-        assert!(matches("", &PANES).is_empty());
+        assert!(matches("", &PANES, true).is_empty());
         // "rec" is in three actions' "title sub" and in the pane "Recording".
-        let rows = matches("rec", &PANES);
+        let rows = matches("rec", &PANES, true);
         assert_eq!(titles(&rows), ["Record GIF", "Record video", "Record", "Recording", "Search settings for \"rec\""]);
         assert_eq!(rows[3].run, Run::Pane("Recording"));
         assert_eq!(rows[4].run, Run::Search("rec".into()));
         // Any case, and the sub counts: every "Screenshot" matches.
-        let shots = matches("SCREEN", &PANES);
+        let shots = matches("SCREEN", &PANES, true);
         assert_eq!(titles(&shots)[..4], ["Full screen", "Region", "Window", "Scrolling"]);
         assert_eq!(shots.len(), 5);
         // Six actions at most, every pane that matches.
-        let many = matches("e", &PANES);
+        let many = matches("e", &PANES, true);
         assert_eq!(many.iter().filter(|r| r.sub != "Settings").count(), 6);
         assert_eq!(many.iter().filter(|r| matches!(r.run, Run::Pane(_))).count(), 3);
     }

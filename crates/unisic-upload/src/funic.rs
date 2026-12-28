@@ -1,8 +1,10 @@
 //! Funic (github.com/unisic/funic), a self-hosted image host, without copying a key: the
 //! browser opens the server's approval page for a challenge, the signed-in user approves
 //! there, and [`claim`] trades the secret behind the challenge for a key of its own.
+//! [`Server`] then manages what was uploaded: lists, stars, deletes and restores it.
 use crate::{Destination, Job, curl};
-use serde_json::{Map, Value};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 use unisic_i18n::{arg, tr};
@@ -44,30 +46,50 @@ pub fn start(origin: &str, device: &str) -> Result<Connect, String> {
 /// The key once the request is approved, None while it is not yet. Err when the server
 /// cannot be reached or is no Funic that knows this.
 pub fn claim(connect: &Connect, job: &Job) -> Result<Option<String>, String> {
-    let curl_path = curl::find_curl().ok_or(curl::NO_CURL)?;
-    let target = format!("{}/api/connect/claim", connect.origin);
-    let body = serde_json::json!({ "secret": connect.secret }).to_string();
-    // The secret goes in the config on stdin, never in argv.
-    let config = curl::config_line("url", &target) + &curl::config_line("header", "Content-Type: application/json") + &curl::config_line("data", &body);
-    let args = ["-sS", "--proto", "=http,https", "--max-time", "15", "--max-filesize", "4096", "-w", "\n%{http_code}", "-K", "-"].map(String::from);
-    let out = curl::run(&curl_path, &args, &config, &target, job, Duration::from_secs(20))?;
-    if out.code != Some(0) {
-        let said = crate::extract::curl_error_text(&out.stderr);
-        return Err(if said.is_empty() { format!("curl ended with {:?}", out.code) } else { said });
-    }
-    let text = String::from_utf8_lossy(&out.body);
-    let (answer, status) = text.rsplit_once('\n').unwrap_or(("", &text));
-    match status.trim() {
-        "200" => serde_json::from_str::<Value>(answer)
+    let body = json!({ "secret": connect.secret });
+    let (status, answer) = send("POST", &format!("{}/api/connect/claim", connect.origin), None, Some(&body), job)?;
+    let answer = String::from_utf8_lossy(&answer);
+    match status {
+        200 => serde_json::from_str::<Value>(&answer)
             .ok()
             .and_then(|v| v["key"].as_str().map(str::to_string))
             .map(Some)
             .ok_or_else(|| tr("The server answered without a key").to_string()),
         // "not approved yet" is a 404 with text; a server without this route answers its own 404 page.
-        "404" if answer.trim() == "not approved yet" => Ok(None),
-        "404" => Err(tr("This server has no Connect Funic: is it Funic, and up to date?").to_string()),
-        other => Err(if answer.trim().is_empty() { format!("HTTP {other}") } else { format!("HTTP {other}: {}", crate::extract::head(answer.as_bytes(), 200)) }),
+        404 if answer.trim() == "not approved yet" => Ok(None),
+        404 => Err(tr("This server has no Connect Funic: is it Funic, and up to date?").to_string()),
+        other => Err(refused(other, answer.as_bytes())),
     }
+}
+
+fn refused(status: u16, answer: &[u8]) -> String {
+    let said = crate::extract::head(answer, 200);
+    if said.trim().is_empty() { format!("HTTP {status}") } else { format!("HTTP {status}: {said}") }
+}
+
+/// One request; the status and the body, redirects not followed. The key and the body go
+/// in the config on stdin, never in argv.
+fn send(method: &str, target: &str, key: Option<&str>, body: Option<&Value>, job: &Job) -> Result<(u16, Vec<u8>), String> {
+    let curl_path = curl::find_curl().ok_or(curl::NO_CURL)?;
+    let mut config = curl::config_line("url", target) + &curl::config_line("request", method);
+    if let Some(key) = key {
+        config += &curl::config_line("header", &format!("Authorization: Bearer {key}"));
+    }
+    if let Some(body) = body {
+        config += &(curl::config_line("header", "Content-Type: application/json") + &curl::config_line("data", &body.to_string()));
+    }
+    let args = ["-sS", "--globoff", "--proto", "=http,https", "--max-time", "30", "-w", "\n%{http_code}", "-K", "-"].map(String::from);
+    let out = curl::run(&curl_path, &args, &config, target, job, Duration::from_secs(35))?;
+    if out.code != Some(0) {
+        let said = crate::extract::curl_error_text(&out.stderr);
+        return Err(if said.is_empty() { format!("curl ended with {:?}", out.code) } else { said });
+    }
+    // An answer over the limit of `run` lost its last line, so it fails here.
+    let cut = out.body.iter().rposition(|b| *b == b'\n').unwrap_or(0);
+    let status = std::str::from_utf8(&out.body[cut..]).ok().and_then(|s| s.trim().parse().ok()).ok_or_else(|| tr("The server's answer was cut off").to_string())?;
+    let mut answer = out.body;
+    answer.truncate(cut);
+    Ok((status, answer))
 }
 
 /// The server at `origin` uploading with `key`: the link, the deletion page and the preview.
@@ -86,6 +108,202 @@ pub fn destination(origin: &str, key: &str) -> Destination {
         thumbnail_url_path: format!("{origin}$json:thumbnail$"),
         ..Default::default()
     }
+}
+
+/// Why the server did not do it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fail {
+    /// The key was revoked, or its account is gone.
+    Key,
+    Other(String),
+}
+
+impl Fail {
+    pub fn text(&self) -> String {
+        match self {
+            Fail::Key => tr("This server no longer accepts the key. Connect Funic again on the Servers page.").into(),
+            Fail::Other(e) => e.clone(),
+        }
+    }
+}
+
+impl From<String> for Fail {
+    fn from(e: String) -> Self {
+        Fail::Other(e)
+    }
+}
+
+/// A file on the server. Times are seconds since 1970.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Item {
+    /// The stored name: the file is `/f/<name>`.
+    pub name: String,
+    /// What the file was called when it was uploaded.
+    pub original: String,
+    pub size: u64,
+    pub video: bool,
+    /// Still being compressed.
+    pub pending: bool,
+    pub tags: Vec<String>,
+    pub created: i64,
+    pub expires: Option<i64>,
+    /// When it went to the trash, in the trash's list only.
+    pub deleted: Option<i64>,
+    pub starred: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Collection {
+    pub id: i64,
+    pub name: String,
+    #[serde(default)]
+    pub files: i64,
+}
+
+/// Which files [`Server::files`] lists, newest first unless `sort` says otherwise.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Query {
+    pub text: String,
+    pub tag: String,
+    pub collection: Option<i64>,
+    /// `new`, `old`, `name` or `size`; empty is `new`.
+    pub sort: &'static str,
+}
+
+/// What became of a file [`Server::delete_sent`] was asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Deleted {
+    /// In the server's trash, so it can be restored.
+    Trashed,
+    /// The server did not have it anymore.
+    Gone,
+}
+
+/// A connected server. Every call blocks until curl is done.
+#[derive(Clone, PartialEq)]
+pub struct Server {
+    pub origin: String,
+    key: String,
+}
+
+impl Server {
+    /// The server an upload destination talks to, None when it is not a Funic.
+    pub fn of(dest: &Destination) -> Option<Server> {
+        let origin = dest.request_url.strip_suffix("/api/files?format=json")?;
+        let key = dest.headers.get("Authorization")?.as_str()?.strip_prefix("Bearer ")?;
+        (dest.deletion_url_path == format!("{origin}$json:delete$") && self::origin(origin).as_deref() == Ok(origin)).then(|| Server { origin: origin.into(), key: key.into() })
+    }
+
+    pub fn host(&self) -> String {
+        crate::host_of(&self.origin)
+    }
+
+    /// The link of a file, as an upload gives it.
+    pub fn link(&self, name: &str) -> String {
+        format!("{}/f/{name}", self.origin)
+    }
+
+    fn call(&self, method: &str, path: &str, body: Option<Value>, job: &Job) -> Result<Vec<u8>, Fail> {
+        match send(method, &format!("{}{path}", self.origin), Some(&self.key), body.as_ref(), job)? {
+            (200..=299, answer) => Ok(answer),
+            (401, _) => Err(Fail::Key),
+            (status, answer) => Err(Fail::Other(refused(status, &answer))),
+        }
+    }
+
+    fn read<T: DeserializeOwned>(&self, path: &str, job: &Job) -> Result<T, Fail> {
+        serde_json::from_slice(&self.call("GET", path, None, job)?).map_err(|_| Fail::Other(tr("The server gave an answer Unisic does not understand").into()))
+    }
+
+    fn items(&self, path: &str, job: &Job) -> Result<Vec<Item>, Fail> {
+        let mut items: Vec<Item> = self.read(path, job)?;
+        // A name ends up in addresses and in the cache's file names.
+        items.retain(|i| valid_name(&i.name));
+        Ok(items)
+    }
+
+    /// `limit` files after the first `offset`.
+    pub fn files(&self, query: &Query, offset: usize, limit: usize, job: &Job) -> Result<Vec<Item>, Fail> {
+        let collection = query.collection.map(|c| c.to_string()).unwrap_or_default();
+        let mut path = format!("/api/files?limit={limit}&offset={offset}");
+        for (key, value) in [("q", query.text.trim()), ("tag", &query.tag), ("collection", &collection), ("sort", query.sort)] {
+            if !value.is_empty() {
+                path += &format!("&{key}={}", crate::encode(value));
+            }
+        }
+        self.items(&path, job)
+    }
+
+    /// The trash, last deleted first.
+    pub fn trash(&self, job: &Job) -> Result<Vec<Item>, Fail> {
+        self.items("/api/trash", job)
+    }
+
+    pub fn collections(&self, job: &Job) -> Result<Vec<Collection>, Fail> {
+        self.read("/api/collections", job)
+    }
+
+    pub fn tags(&self, job: &Job) -> Result<Vec<String>, Fail> {
+        self.read("/api/tags", job)
+    }
+
+    /// Changes files: `patch` holds any of `starred`, `collection`, `add_tags`, `remove_tags`, `expires`.
+    pub fn change(&self, names: &[String], mut patch: Value, job: &Job) -> Result<(), Fail> {
+        patch["names"] = json!(names);
+        self.call("PATCH", "/api/files", Some(patch), job).map(drop)
+    }
+
+    /// Moves files to the server's trash.
+    pub fn delete(&self, names: &[String], job: &Job) -> Result<(), Fail> {
+        self.call("DELETE", "/api/files", Some(json!({ "names": names })), job).map(drop)
+    }
+
+    pub fn restore(&self, names: &[String], job: &Job) -> Result<(), Fail> {
+        self.call("POST", "/api/trash", Some(json!({ "names": names })), job).map(drop)
+    }
+
+    /// Deletes files in the trash for good, all of them with None.
+    pub fn purge(&self, names: Option<&[String]>, job: &Job) -> Result<(), Fail> {
+        let body = names.map_or_else(|| json!({ "all": true }), |n| json!({ "names": n }));
+        self.call("DELETE", "/api/trash", Some(body), job).map(drop)
+    }
+
+    /// Deletes one file and makes sure of it: the server answers the same for a file of
+    /// another account, which it leaves alone.
+    pub fn delete_sent(&self, name: &str, job: &Job) -> Result<Deleted, Fail> {
+        self.delete(&[name.to_string()], job)?;
+        if self.trash(job)?.iter().any(|i| i.name == name) {
+            return Ok(Deleted::Trashed);
+        }
+        match send("GET", &format!("{}/t/{name}", self.origin), None, None, job)? {
+            (404, _) => Ok(Deleted::Gone),
+            _ => Err(Fail::Other(tr("The file is still on the server: it belongs to another account").into())),
+        }
+    }
+
+    /// The small WebP picture of a file, None when the server has none for it.
+    pub fn preview(&self, name: &str, trashed: bool, job: &Job) -> Result<Option<Vec<u8>>, Fail> {
+        let (path, key) = if trashed { ("api/trash", Some(self.key.as_str())) } else { ("t", None) };
+        let (status, bytes) = send("GET", &format!("{}/{path}/{name}", self.origin), key, None, job)?;
+        Ok((status == 200 && bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")).then_some(bytes))
+    }
+}
+
+/// `https://host` and the stored name of a deletion link, `https://host/app?delete=<name>`.
+pub fn file_of(delete_url: &str) -> Option<(&str, &str)> {
+    let (origin, name) = delete_url.split_once("/app?delete=")?;
+    (valid_name(name) && origin.starts_with("http")).then_some((origin, name))
+}
+
+/// Funic's own rule for a stored name: letters and digits, then a known extension.
+fn valid_name(name: &str) -> bool {
+    name.split_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty()
+            && name.len() <= 64
+            && stem.bytes().all(|b| b.is_ascii_alphanumeric())
+            && ["jpg", "jpeg", "png", "gif", "webp", "avif", "mp4", "webm", "mov", "m4v"].contains(&ext)
+    })
 }
 
 /// This computer's name for the key Funic makes, so it can be told apart and revoked.

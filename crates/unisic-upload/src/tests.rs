@@ -806,3 +806,50 @@ fn funic_addresses_and_destination() {
     assert_eq!(crate::extract_url(&d.thumbnail_url_path, body), "https://img.example.com/t/a.png");
     assert_eq!(d.name, "Funic (img.example.com)");
 }
+
+#[test]
+fn a_connected_funic_is_managed_with_its_key() {
+    use crate::funic::{self, Deleted, Fail, Query};
+    let server = serve(|seen| {
+        let trashed = |n: &str| format!(r#"[{{"name":"{n}","original":"a","size":1,"video":false,"pending":false,"deleted":5}}]"#);
+        Some(match (seen.method.as_str(), seen.path.as_str()) {
+            _ if seen.path.starts_with("/t/") => (if seen.path == "/t/theirs.png" { 200 } else { 404 }, String::new()),
+            _ if seen.headers.get("authorization").map(String::as_str) != Some("Bearer uk_1") => (401, "no".into()),
+            ("GET", "/api/trash") => (200, trashed("mine.mp4")),
+            ("GET", "/api/trash/mine.mp4") => (200, "RIFF....WEBPVP8 ".into()),
+            ("GET", "/api/trash/odd.png") => (200, "<html>".into()),
+            ("GET", _) => (200, r#"[{"name":"a1.png","starred":true,"later":1},{"name":"../../x.png"},{"name":"a.b.png"}]"#.into()),
+            _ => (204, String::new()),
+        })
+    });
+    let job = Job::default();
+    let dest = funic::destination(&server.url, "uk_1");
+    let funic = funic::Server::of(&dest).unwrap();
+    assert!(funic::Server::of(&Destination { deletion_url_path: String::new(), ..dest }).is_none());
+
+    // The question is encoded, and names that are no stored names never get further.
+    let query = Query { text: "a&b=c".into(), collection: Some(3), ..Default::default() };
+    let items = funic.files(&query, 60, 60, &job).unwrap();
+    assert_eq!(items.iter().map(|i| (i.name.as_str(), i.starred)).collect::<Vec<_>>(), [("a1.png", true)]);
+    assert_eq!(server.seen.lock().unwrap()[0].path, "/api/files?limit=60&offset=60&q=a%26b%3Dc&collection=3");
+
+    // 204 comes for every name, so what it did is looked up.
+    assert_eq!(funic.delete_sent("mine.mp4", &job), Ok(Deleted::Trashed));
+    assert_eq!(funic.delete_sent("gone.png", &job), Ok(Deleted::Gone));
+    assert!(matches!(funic.delete_sent("theirs.png", &job), Err(Fail::Other(_))));
+
+    funic.change(&["a1.png".into()], serde_json::json!({ "starred": false }), &job).unwrap();
+    let last = server.seen.lock().unwrap().last().cloned().unwrap();
+    assert_eq!((last.method.as_str(), serde_json::from_str::<serde_json::Value>(&last.text()).unwrap()), ("PATCH", serde_json::json!({ "names": ["a1.png"], "starred": false })));
+
+    assert!(funic.preview("mine.mp4", true, &job).unwrap().is_some());
+    assert_eq!(funic.preview("odd.png", true, &job), Ok(None));
+    assert_eq!(funic.preview("a1.png", false, &job), Ok(None));
+    assert!(!server.seen.lock().unwrap().last().unwrap().headers.contains_key("authorization"), "a public picture needs no key");
+
+    let revoked = funic::Server::of(&funic::destination(&server.url, "uk_2")).unwrap();
+    assert_eq!(revoked.trash(&job), Err(Fail::Key));
+
+    assert_eq!(funic::file_of("https://img.example.com/app?delete=a1.png"), Some(("https://img.example.com", "a1.png")));
+    assert!(funic::file_of("https://img.example.com/app?delete=../a.png").is_none() && funic::file_of("https://other.example/d/1").is_none());
+}

@@ -151,6 +151,15 @@ pub struct Item {
     /// When it went to the trash, in the trash's list only.
     pub deleted: Option<i64>,
     pub starred: bool,
+    /// The whole link on the account's own domain, while its links use one.
+    pub link: Option<String>,
+}
+
+/// The link an upload to a connected Funic gave on the account's own domain, if it has one.
+pub(crate) fn own_link(dest: &Destination, answer: &[u8]) -> Option<String> {
+    Server::of(dest)?;
+    let answer: Value = serde_json::from_slice(answer).ok()?;
+    answer.get("link")?.as_str().filter(|l| l.starts_with("https://")).map(str::to_string)
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -200,8 +209,8 @@ impl Server {
     }
 
     /// The link of a file, as an upload gives it.
-    pub fn link(&self, name: &str) -> String {
-        format!("{}/f/{name}", self.origin)
+    pub fn link(&self, item: &Item) -> String {
+        item.link.clone().filter(|l| l.starts_with("https://")).unwrap_or_else(|| format!("{}/f/{}", self.origin, item.name))
     }
 
     fn call(&self, method: &str, path: &str, body: Option<Value>, job: &Job) -> Result<Vec<u8>, Fail> {

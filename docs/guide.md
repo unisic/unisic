@@ -97,6 +97,9 @@ Funic is a server for your captures that you run yourself. Connect it on the Ser
 appears below History. It lists what is on the server, from this computer or any other: search and
 sort, star, copy links, set tags, a collection or an expiry date, and delete.
 
+If your Funic account has its own domain (the Domains page in Funic), links copied here and links of new
+uploads use it. Links already in History stay as they are.
+
 Deleting moves a file to the server's trash and its link stops working at once. **Undo** brings it
 back, and so does **Restore** in the trash until the server empties it. **Delete for good** and
 **Empty trash** cannot be undone. In History, **Delete from Funic** in a capture's menu does the same for

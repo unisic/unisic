@@ -808,6 +808,30 @@ fn funic_addresses_and_destination() {
 }
 
 #[test]
+fn a_funic_link_uses_the_accounts_own_domain() {
+    use crate::funic::{self, Item, Server};
+    let server = serve(|seen| {
+        assert_eq!(seen.path, "/api/files?format=json");
+        let link = match seen.headers.get("authorization").map(String::as_str) {
+            Some("Bearer own") => r#","link":"https://i.friend.com/f/a.png""#,
+            Some("Bearer odd") => r#","link":"file:///etc/passwd""#,
+            _ => "",
+        };
+        Some((200, format!(r#"{{"url":"/f/a.png","thumbnail":"/t/a.png","delete":"/app?delete=a.png"{link}}}"#)))
+    });
+    let plain = format!("{}/f/a.png", server.url);
+    for (key, link) in [("own", "https://i.friend.com/f/a.png"), ("odd", &plain), ("none", &plain)] {
+        let done = one(&funic::destination(&server.url, key), &png("a.png")).unwrap();
+        assert_eq!((done.url.as_str(), done.delete_url), (link, format!("{}/app?delete=a.png", server.url)), "{key}");
+    }
+    let funic = Server::of(&funic::destination(&server.url, "own")).unwrap();
+    let item = |link: Option<&str>| Item { name: "a.png".into(), link: link.map(Into::into), ..Default::default() };
+    assert_eq!(funic.link(&item(None)), plain);
+    assert_eq!(funic.link(&item(Some("https://i.friend.com/f/a.png"))), "https://i.friend.com/f/a.png");
+    assert_eq!(funic.link(&item(Some("file:///etc/passwd"))), plain);
+}
+
+#[test]
 fn a_connected_funic_is_managed_with_its_key() {
     use crate::funic::{self, Deleted, Fail, Query};
     let server = serve(|seen| {

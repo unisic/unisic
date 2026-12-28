@@ -515,7 +515,7 @@ fn answer(dest: &Destination, request: &Request, name: &str, out: Output) -> Res
     // An extractor wins: it is the one the user typed. An http server always has
     // one to answer to; a file server may have none.
     if !dest.is_curl() || !dest.url_path.is_empty() {
-        let url = extract(&dest.url_path);
+        let url = crate::funic::own_link(dest, &body).unwrap_or_else(|| extract(&dest.url_path));
         // A plain-text server says why it refused in the place of the link.
         if url.split("://").next().is_some_and(|start| start.contains(char::is_whitespace)) {
             return Err(arg(tr("Server reported error: %1"), &[&head(url.as_bytes(), 300)]));

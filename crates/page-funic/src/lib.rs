@@ -457,14 +457,18 @@ impl FunicPage {
 
     fn copy_links(&self, names: &[String], cx: &mut App) {
         let Some(server) = self.server.as_ref().filter(|_| !names.is_empty()) else { return };
-        files::copy_text(names.iter().map(|n| server.link(n)).collect::<Vec<_>>().join("\n"), cx);
-        show_toast(cx, if names.len() == 1 { trc("HistoryPage", "Link copied") } else { tr("Links copied") }, false);
+        let links: Vec<_> = names.iter().filter_map(|n| self.list.iter().find(|i| i.name == *n)).map(|i| server.link(i)).collect();
+        if links.is_empty() {
+            return;
+        }
+        files::copy_text(links.join("\n"), cx);
+        show_toast(cx, if links.len() == 1 { trc("HistoryPage", "Link copied") } else { tr("Links copied") }, false);
     }
 
     /// Opens a file in the browser. One in the trash has no link, so it is selected.
     fn activate(&mut self, name: &str, cx: &mut Context<Self>) {
-        match &self.server {
-            Some(server) if !self.trash => cx.open_url(&server.link(name)),
+        match (&self.server, self.list.iter().find(|i| i.name == name)) {
+            (Some(server), Some(item)) if !self.trash => cx.open_url(&server.link(item)),
             _ => self.toggle_select(name),
         }
     }

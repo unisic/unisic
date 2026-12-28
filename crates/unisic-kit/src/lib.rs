@@ -10,4 +10,5 @@ pub mod low_spec;
 pub mod settings;
 pub mod sysicon;
 pub mod theme;
+pub mod tiles;
 pub mod toast;

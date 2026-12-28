@@ -5,9 +5,9 @@
 pub mod actions;
 
 use gpui::{
-    AnchoredPositionMode, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, 
+    AnyElement, App, ClickEvent, Context, Div, ElementId, Entity,
     FocusHandle, FontWeight, KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, Stateful, Window, anchored, deferred, div,
-    linear_color_stop, linear_gradient, point, prelude::*, px, relative,
+    point, prelude::*, px, relative,
 };
 use page_capture::{after, files, preview};
 use unisic_i18n::{arg, tr, trc};
@@ -27,6 +27,7 @@ use unisic_kit::{
     input::{TextInput, text_field},
     kit::*,
     theme::*,
+    tiles::*,
 };
 
 type Capture = unisic_history::Entry;
@@ -141,11 +142,6 @@ const KINDS: [(&str, &str); 6] = [
     ("Clips", "replay"),
     ("Sessions", "session"),
 ];
-
-// Heights of the tile's two footer lines: 11 px monospace and 12 px sans at
-// the 1.36 em line height set on the page root.
-const NAME_LINE: f32 = 15.;
-const META_LINE: f32 = 17.;
 
 /// UNISIC_HISTORY="select=0,2;star;menu=1": what a pointer would do, half a second
 /// after the page is up. Steps: select=<rows>, all, star, unstar, copy-paths, zip=<file>,
@@ -461,26 +457,9 @@ impl HistoryPage {
             _ => return false,
         }
         if matches!(key, "left" | "right" | "up" | "down") {
-            self.reveal_cursor();
+            reveal_tile(&self.grid_scroll, self.cursor, self.layout);
         }
         true
-    }
-
-    // Scrolls just far enough for the cursor's row to be whole, as GridView does.
-    fn reveal_cursor(&self) {
-        let (cols, cell_h) = self.layout;
-        let view = f32::from(self.grid_scroll.bounds().size.height);
-        let top = (self.cursor / cols) as f32 * cell_h;
-        let mut offset = self.grid_scroll.offset();
-        let scrolled = -f32::from(offset.y);
-        if top < scrolled {
-            offset.y = px(-top);
-        } else if top + cell_h > scrolled + view {
-            offset.y = px(-(top + cell_h - view));
-        } else {
-            return;
-        }
-        self.grid_scroll.set_offset(offset);
     }
 
     /// The store and the list at once: the page shows the star before the file is written.
@@ -710,8 +689,7 @@ impl HistoryPage {
         &self,
         row: usize,
         e: &Capture,
-        cell: (f32, f32),
-        thumb_h: f32,
+        grid: Grid,
         current: bool,
         now: &label::Zoned,
         window: &Window,
@@ -749,23 +727,11 @@ impl HistoryPage {
         };
         // The tile's spoken identity: file name or link, kind, time.
         let spoken = if time.is_empty() { arg(tr("%1, %2"), &[&name, &kind_label]) } else { arg(tr("%1, %2, %3"), &[&name, &kind_label, &time]) };
-        let thumb_w = cell.0 - 16.;
         // Inside a disabled strip every button reads disabled too, as `enabled` propagates in QML.
         let live = !selecting;
         let strip_button = |key: &'static str, glyph: &'static str, name: &'static str, enabled: bool, run: fn(&mut Self, &Capture, &mut Context<Self>), cx: &mut Context<Self>| {
-            if !(enabled && live) {
-                // Inert, not disabled(): QML lets the click fall through to the thumbnail.
-                return icon_button_inert((key, id), glyph, 16.).size(px(30.)).into_any_element();
-            }
             let entry = e.clone();
-            div()
-                .id((key, id.wrapping_add(1)))
-                .tooltip(tip(name))
-                .child(icon_button((key, id), glyph, 16., false).size(px(30.)).on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    run(this, &entry, cx);
-                })))
-                .into_any_element()
+            small_button((key, id), glyph, name, enabled && live, cx.listener(move |this, _, _, cx| run(this, &entry, cx)))
         };
         let mut strip_buttons = vec![
             strip_button("copy", "content-copy", if kind == "image" { tr("Copy image") } else { tr("Copy file") }, saved, |_, e, cx| copy_one(e, cx), cx),
@@ -823,15 +789,7 @@ impl HistoryPage {
             .children(menu_open.map(|(_, at)| div().absolute().top_0().left_0().child(self.menu(e, at, window, cx))));
 
         let (entry, drag_file, drag_thumb) = (e.clone(), Arc::<Path>::from(e.file.as_path()), e.thumb.as_deref().map(Arc::<Path>::from));
-        let thumb = mark(div().id(("thumb", id)), "thumb", row)
-            .relative()
-            .w_full()
-            .h(px(thumb_h))
-            .rounded(px(8.))
-            .bg(card_fill(rgb(BACKGROUND)))
-            .border_1()
-            .border_color(alpha(ACCENT, if menu_open.is_some() { 0.45 } else { 0.12 }))
-            .group_hover("tile", |s| s.border_color(alpha(ACCENT, 0.45)))
+        let thumb = mark(tile_box(id, grid, if kind == "image" { "image" } else { "camera-video" }, menu_open.is_some()), "thumb", row)
             .when(saved, |d| drag_out(d.cursor_pointer(), drag_file, drag_thumb))
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 cx.stop_propagation();
@@ -863,67 +821,12 @@ impl HistoryPage {
                     }
                 }),
             )
-            // The glyph shows until the thumbnail is in, and for good without one,
-            // centred on the part the action strip leaves free.
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .pb(px(38.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icon(if kind == "image" { "image" } else { "camera-video" }, 24.).text_color(TEXT_TERTIARY)),
-            )
             .children(e.thumb.as_deref().map(|t| thumbnail(Arc::<Path>::from(t))))
-            .when(selected, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top(px(-1.))
-                        .left(px(-1.))
-                        .right(px(-1.))
-                        .bottom(px(-1.))
-                        .rounded(px(8.))
-                        .border_2()
-                        .border_color(rgb(ACCENT)),
-                )
-            })
-            .when(!badge.is_empty(), |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .left(px(33.))
-                        .top(px(7.))
-                        .max_w(px(thumb_w - 34. - 38.))
-                        .h(px(18.))
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .rounded(px(4.))
-                        .bg(alpha(MEDIA_BASE, 0.72))
-                        .text_size(px(10.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(MEDIA_TEXT))
-                        .child(div().truncate().child(badge)),
-                )
-            })
+            .when(selected, |d| d.child(tile_ring()))
+            .when(!badge.is_empty(), |d| d.child(tile_badge(badge, grid)))
             .child(
-                mark(div().id(("select", id)), "select", row)
-                    .role(gpui::Role::CheckBox)
+                mark(tile_check(id, selected), "select", row)
                     .aria_label(tr("Select this capture"))
-                    .absolute()
-                    .top(px(5.))
-                    .left(px(5.))
-                    .size(px(22.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .border_1()
-                    .when(selected, |d| d.bg(rgb(ACCENT)).border_color(rgb(ACCENT)).child(icon("checkmark", 14.).text_color(rgb(TEXT_ON_ACCENT))))
-                    .when(!selected, |d| d.bg(alpha(MEDIA_BASE, 0.5)).border_color(alpha(MEDIA_TEXT, 0.6)))
-                    .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.toggle_select(entry_id);
@@ -933,116 +836,18 @@ impl HistoryPage {
             )
             .child({
                 let favorite = e.favorite;
-                mark(div().id(("star", id)), "star", row)
-                    .role(gpui::Role::CheckBox)
+                mark(tile_star(id, favorite), "star", row)
                     .aria_label(tr("Star this capture"))
                     .aria_description(tr("Starred captures survive Clear all"))
-                    .absolute()
-                    .top(px(5.))
-                    .right(px(5.))
-                    .size(px(26.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(alpha(MEDIA_BASE, 0.5))
-                    .cursor_pointer()
-                    .child(icon(if favorite { "star-filled" } else { "star" }, 15.).text_color(rgb(if favorite { ACCENT } else { MEDIA_TEXT })))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.set_favorite(vec![entry_id], !favorite, cx);
                     }))
             })
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .h(px(38.))
-                    .when(selecting, |d| d.opacity(0.42))
-                    // QML's three-stop gradient, as two two-stop halves.
-                    .child(
-                        div().absolute().top_0().left_0().right_0().h(relative(0.45)).bg(linear_gradient(
-                            180.,
-                            linear_color_stop(alpha(MEDIA_BASE, 0.), 0.),
-                            linear_color_stop(alpha(MEDIA_BASE, 0.65), 1.),
-                        )),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom_0()
-                            .left_0()
-                            .right_0()
-                            .h(relative(0.55))
-                            .rounded_b(px(7.))
-                            .bg(linear_gradient(
-                                180.,
-                                linear_color_stop(alpha(MEDIA_BASE, 0.65), 0.),
-                                linear_color_stop(alpha(MEDIA_BASE, 0.85), 1.),
-                            )),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .pt(px(6.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(2.))
-                            .children(strip_buttons)
-                            .child(more),
-                    ),
-            );
+            .child(tile_strip(selecting, strip_buttons.into_iter().chain([more.into_any_element()])));
 
-        div().w(px(cell.0)).h(px(cell.1)).p(px(2.)).child(
-            div()
-                .id(("tile", id))
-                .group("tile")
-                .role(gpui::Role::ListItem)
-                .aria_label(spoken)
-                .when(e.favorite, |d| d.aria_description(tr("Starred")))
-                .aria_selected(selected)
-                .size_full()
-                // 6 px inside the card's 2 px ring, which only the keyboard's row shows.
-                .p(px(4.))
-                .border_2()
-                .border_color(if current { alpha(ACCENT, 0.6) } else { alpha(ACCENT, 0.) })
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .rounded(px(10.))
-                .when(selected, |d| d.bg(alpha(ACCENT, 0.10)))
-                .child(thumb)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(1.))
-                        .child(
-                            div()
-                                .h(px(NAME_LINE))
-                                .line_height(px(NAME_LINE))
-                                .font_family(FONT_MONO)
-                                .text_size(px(11.))
-                                .text_color(if e.url.is_empty() { rgb(TEXT_PRIMARY) } else { rgb(ACCENT) })
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .child(elide_middle(window, &name, thumb_w, 11., FontWeight::NORMAL, Some(FONT_MONO))),
-                        )
-                        .child(
-                            div()
-                                .h(px(META_LINE))
-                                .line_height(px(META_LINE))
-                                .text_size(px(FONT_S))
-                                .text_color(TEXT_SECONDARY)
-                                .truncate()
-                                .child(meta),
-                        ),
-                ),
-        )
+        let text = TileText { spoken, name, ink: rgb(if e.url.is_empty() { TEXT_PRIMARY } else { ACCENT }), meta, starred: e.favorite };
+        tile(id, grid, text, thumb, selected, current, window)
     }
 
     fn confirm_dialog(&self, which: Confirm, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1058,71 +863,15 @@ impl HistoryPage {
                 tr("Delete"),
             ),
         };
-        let vp = window.viewport_size();
-        fn close(this: &mut HistoryPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<HistoryPage>) {
+        let close = cx.listener(|this, _, _, cx| {
             this.confirm = None;
             cx.notify();
-        }
-        // A Popup on the window overlay in QML, so it dims the header and rail too.
-        deferred(
-            anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(unisic_kit::kit::appear(
-                div()
-                    .id("confirm-scrim")
-                    .w(vp.width)
-                    .h(vp.height)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(MODAL_SCRIM)
-                    .line_height(relative(1.36))
-                    .occlude()
-                    .on_click(cx.listener(close))
-                    .child(
-                        div()
-                            .id("confirm")
-                            .occlude()
-                            .on_click(|_, _, cx| cx.stop_propagation())
-                            .w(px(440f32.min(f32::from(vp.width) - 2. * SPACING_XL)))
-                            .p(px(SPACING_XL - 1.))
-                            .flex()
-                            .flex_col()
-                            .rounded(px(RADIUS_L))
-                            .bg(rgb(SURFACE))
-                            .border_1()
-                            .border_color(DIVIDER)
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(SPACING_M))
-                                    .child(
-                                        div()
-                                            .text_size(px(FONT_L))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(TEXT_PRIMARY))
-                                            .child(title),
-                                    )
-                                    .child(div().text_size(px(FONT_M)).text_color(TEXT_SECONDARY).child(text)),
-                            )
-                            .child(
-                                div()
-                                    // Column spacing, the 6 px footer gap, column spacing.
-                                    .mt(px(SPACING_M + SPACING_S + SPACING_M))
-                                    .flex()
-                                    .justify_end()
-                                    .gap(px(SPACING_S))
-                                    .child(button("confirm-cancel", tr("Cancel"), "", Variant::Ghost, true).on_click(cx.listener(close)))
-                                    .child(button("confirm-ok", ok, "", Variant::Danger, true).on_click(cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.accept(cx);
-                                        cx.notify();
-                                    }))),
-                            ),
-                    ), "confirm-scrim", unisic_kit::theme::ANIM_MED, cx),
-),
-        )
-        .with_priority(2)
-        .into_any_element()
+        });
+        let accept = cx.listener(|this, _, _, cx| {
+            this.accept(cx);
+            cx.notify();
+        });
+        confirm_dialog(title, text, ok, close, accept, window, cx)
     }
 }
 
@@ -1323,103 +1072,50 @@ impl Render for HistoryPage {
         } else {
             // Icon-only: seven labelled actions overflow the window in longer languages.
             let action = |id: &'static str, glyph: &'static str, name: &'static str, live: bool, run: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>| {
-                let name = trc("HistoryPage", name);
-                if !live {
-                    return icon_button_inert(id, glyph, 16.).size(px(30.)).into_any_element();
-                }
-                div()
-                    .id((id, 1usize))
-                    .tooltip(tip(name))
-                    .child(icon_button(id, glyph, 16., false).size(px(30.)).aria_label(name).on_click(cx.listener(move |this, _, _, cx| {
-                        run(this, cx);
-                        cx.notify();
-                    })))
-                    .into_any_element()
+                small_button(id, glyph, trc("HistoryPage", name), live, cx.listener(move |this, _, _, cx| {
+                    run(this, cx);
+                    cx.notify();
+                }))
             };
-            div().flex().child(
-                div()
-                    .h(px(36.))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .px(px(11.))
-                    .rounded(px(9.))
-                    .bg(control_fill(rgb(SURFACE)))
-                    .border_1()
-                    .border_color(alpha(ACCENT, 0.32))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(ACCENT))
-                            .child(arg(tr("%1 selected"), &[&selected])),
-                    )
-                    .child(div().w(px(8.)).h(px(1.)))
-                    .child(action("sel-star", "star-filled", "Star", true, |this, cx| this.star_selected(true, cx), cx))
-                    .child(action("sel-unstar", "star", "Unstar", true, |this, cx| this.star_selected(false, cx), cx))
-                    .child(action("sel-copy", "content-copy", "Copy paths", true, Self::copy_paths, cx))
-                    .child(action("sel-upload", "upload-cloud", "Upload", after::UPLOAD_FILE.is_some(), Self::upload_selected, cx))
-                    .child(action("sel-zip", "document-save", "Export ZIP", true, |this, cx| this.export_zip(None, cx), cx))
-                    .child(action("sel-delete", "edit-delete", "Delete", true, |this, _| this.confirm = Some(Confirm::DeleteSelected), cx))
-                    .child(div().w(px(1.)).h(px(18.)).bg(alpha(ACCENT, 0.18)))
-                    .child(action("sel-cancel", "close", "Cancel", true, |this, _| this.clear_selection(), cx)),
-            )
+            let actions = [
+                action("sel-star", "star-filled", "Star", true, |this, cx| this.star_selected(true, cx), cx),
+                action("sel-unstar", "star", "Unstar", true, |this, cx| this.star_selected(false, cx), cx),
+                action("sel-copy", "content-copy", "Copy paths", true, Self::copy_paths, cx),
+                action("sel-upload", "upload-cloud", "Upload", after::UPLOAD_FILE.is_some(), Self::upload_selected, cx),
+                action("sel-zip", "document-save", "Export ZIP", true, |this, cx| this.export_zip(None, cx), cx),
+                action("sel-delete", "edit-delete", "Delete", true, |this, _| this.confirm = Some(Confirm::DeleteSelected), cx),
+            ];
+            let cancel = action("sel-cancel", "close", "Cancel", true, |this, _| this.clear_selection(), cx);
+            selection_bar(arg(tr("%1 selected"), &[&selected]), actions, cancel)
         };
 
-        // Wider than the column by a tile's inset each side, so the thumbnails,
-        // not their cells, line up with the header.
-        let grid_w = (page_w - 80.).max(0.) + 16.;
-        let cols = ((grid_w / 220.).floor() as usize).max(1);
-        let cell_w = (grid_w / cols as f32).floor();
-        let thumb_h = ((cell_w - 16.) * 10. / 16.).round();
-        let cell_h = thumb_h + NAME_LINE + META_LINE + 25.;
-        self.layout = (cols, cell_h);
+        let layout = Grid::new(page_w);
+        let cols = layout.cols;
+        self.layout = (cols, layout.cell.1);
         self.cursor = self.cursor.min(shown.len().saturating_sub(1));
         let now = label::Zoned::now();
         // The date heading follows whichever row is topmost, as GridView.indexAt does.
-        let top_row = ((-f32::from(self.grid_scroll.offset().y) + 4.) / cell_h).floor().max(0.) as usize;
+        let (top_row, in_view) = layout.in_view(&self.grid_scroll, page_h, shown.len());
         let heading = shown.get(top_row * cols).map_or(String::new(), |e| label::date_group(e.time, &now));
-        // Only the rows in view and two either side are built, as GridView does: 500
-        // tiles took 80 ms a frame in a debug build, so a wheel glide drew three frames.
-        // The rest of the list is the box's height.
-        let rows = shown.len().div_ceil(cols);
-        let in_view = top_row.saturating_sub(2)..(top_row + (page_h / cell_h).ceil() as usize + 3).min(rows);
         let focused = self.focus.is_focused(window);
         let tiles = shown
             .iter()
             .enumerate()
             .skip(in_view.start * cols)
             .take(in_view.len() * cols)
-            .map(|(row, e)| self.tile(row, e, (cell_w, cell_h), thumb_h, focused && row == self.cursor, &now, window, cx))
+            .map(|(row, e)| self.tile(row, e, layout, focused && row == self.cursor, &now, window, cx))
             .collect::<Vec<_>>();
 
         let empty = (total == 0 || shown.is_empty()).then(|| {
-            div().absolute().top(relative(0.28)).left_0().right_0().flex().justify_center().child(
-                div()
-                    .w_full()
-                    .max_w(px(520.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(14.))
-                    .child(icon(if total == 0 { "line-history" } else { "line-search" }, 32.).text_color(TEXT_TERTIARY))
-                    .child(div().w_full().text_center().text_size(px(13.)).text_color(TEXT_SECONDARY).child(
-                        if total == 0 {
-                            tr("Nothing here yet. Captures and recordings will appear here with thumbnails.")
-                        } else {
-                            tr("No capture matches the current search and filters.")
-                        },
-                    ))
-                    .when(total > 0, |d| {
-                        d.child(button("reset-filters", tr("Reset filters"), "", Variant::Tonal, true).on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.clear_search(window, cx);
-                                this.filter = Filter::default();
-                                cx.notify();
-                            }),
-                        ))
-                    }),
-            )
+            if total == 0 {
+                return empty_grid("line-history", tr("Nothing here yet. Captures and recordings will appear here with thumbnails."), None);
+            }
+            let reset = button("reset-filters", tr("Reset filters"), "", Variant::Tonal, true).on_click(cx.listener(|this, _, window, cx| {
+                this.clear_search(window, cx);
+                this.filter = Filter::default();
+                cx.notify();
+            }));
+            empty_grid("line-search", tr("No capture matches the current search and filters."), Some(reset))
         });
 
         let grid = div()
@@ -1442,7 +1138,7 @@ impl Render for HistoryPage {
                     .on_key_down(cx.listener(Self::on_key))
                     .mt(px(10.))
                     .ml(px(-8.))
-                    .w(px(grid_w))
+                    .w(px(layout.width))
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -1459,7 +1155,7 @@ impl Render for HistoryPage {
                         this.clear_selection();
                         cx.notify();
                     }))
-                    .child(div().h(px(rows as f32 * cell_h)).pt(px(in_view.start as f32 * cell_h)).flex().flex_wrap().content_start().children(tiles)),
+                    .child(div().h(px(shown.len().div_ceil(cols) as f32 * layout.cell.1)).pt(px(in_view.start as f32 * layout.cell.1)).flex().flex_wrap().content_start().children(tiles)),
             )
             .child(self.flick.layer())
             .children(empty);

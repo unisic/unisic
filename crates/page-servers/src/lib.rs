@@ -14,7 +14,7 @@ use gpui::{
 use std::{io, path::Path, sync::Arc, time::Duration};
 use unisic_kit::{
     anim::*,
-    input::{Leave, Pills, TextInput},
+    input::{Pills, TextInput},
     kit::*,
     settings,
     theme::*,
@@ -863,82 +863,11 @@ impl ServersPage {
         self.frame(tr("Connect Funic"), body, footer, page_h, cx)
     }
 
-    /// The sheet over the page: a title, the part that scrolls, and the buttons. Tab goes
-    /// round its own stops; Escape and a click beside it close it.
     fn frame(&self, title: &'static str, body: impl IntoElement, footer: impl IntoElement, page_h: f32, cx: &mut Context<Self>) -> AnyElement {
-        fn close(this: &mut ServersPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<ServersPage>) {
-            this.close_sheet(cx);
-        }
-        let sheet_focus = self.sheet_focus.clone();
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .id("sheet-scrim")
-                    .absolute()
-                    .inset_0()
-                    .bg(alpha(MEDIA_BASE, 0.55))
-                    .occlude()
-                    .on_click(cx.listener(close)),
-            )
-            .child(
-                div()
-                    .id("sheet")
-                    .occlude()
-                    .track_focus(&self.sheet_focus)
-                    // Tab goes round the sheet's own stops and never out to the page behind.
-                    .capture_key_down(cx.listener(move |_, e: &KeyDownEvent, window, cx| {
-                        if e.keystroke.key != "tab" {
-                            return;
-                        }
-                        cx.stop_propagation();
-                        tab_within(&sheet_focus, e.keystroke.modifiers.shift, window, cx);
-                    }))
-                    // Escape closes it like every other overlay. A focused field binds the
-                    // key to its own Leave, so that is caught on the way down.
-                    .capture_action(cx.listener(|this, _: &Leave, _, cx| this.close_sheet(cx)))
-                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                        if e.keystroke.key == "escape" {
-                            this.close_sheet(cx);
-                        }
-                    }))
-                    .w(px(520.))
-                    // Grows with the content but never past the page; only the fields scroll.
-                    .max_h(px((page_h - 2. * SPACING_L).max(0.)))
-                    .flex()
-                    .flex_col()
-                    .py(px(SPACING_XL - 1.))
-                    .rounded(px(RADIUS_XL))
-                    .bg(rgb(SURFACE_HI))
-                    .border_1()
-                    .border_color(DIVIDER)
-                    .child(
-                        div()
-                            .flex_none()
-                            .px(px(SPACING_XL - 1.))
-                            .truncate()
-                            .text_size(px(FONT_XL))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(TEXT_PRIMARY))
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .id("sheet-body")
-                            .track_scroll(&self.sheet_scroll)
-                            .my(px(SPACING_M))
-                            .px(px(SPACING_XL - 1.))
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .child(body),
-                    )
-                    .child(div().flex_none().px(px(SPACING_XL - 1.)).child(footer)),
-            )
-            .into_any_element()
+        let page = cx.weak_entity();
+        unisic_kit::tiles::sheet(title, body, footer, (&self.sheet_focus, &self.sheet_scroll), page_h, move |_, cx| {
+            let _ = page.update(cx, |this, cx| this.close_sheet(cx));
+        })
     }
 }
 

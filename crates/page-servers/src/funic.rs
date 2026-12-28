@@ -40,22 +40,10 @@ pub fn for_link(delete_url: &str, cx: &App) -> Option<(Server, String)> {
     Some((servers(cx).iter().find(|s| s.origin == origin)?.clone(), name.into()))
 }
 
-/// Told that files of a server were deleted or came back, by the page that lists them.
-type Changed = fn(&Server, &mut App);
+/// Set when files of a server were deleted or came back, for the page that lists them.
+pub struct Changed;
 
-struct Listing(Changed);
-
-impl Global for Listing {}
-
-pub fn on_change(changed: Changed, cx: &mut App) {
-    cx.set_global(Listing(changed));
-}
-
-fn changed(server: &Server, cx: &mut App) {
-    if let Some(Listing(changed)) = cx.try_global::<Listing>() {
-        changed(server, cx);
-    }
-}
+impl Global for Changed {}
 
 /// Deletes the file of one upload from its server.
 pub fn delete_sent(server: Server, name: String, cx: &mut App) {
@@ -95,7 +83,7 @@ fn run(server: Server, names: Vec<String>, delete: impl FnOnce(&Job) -> Result<D
                 }
                 Err(e) => show_toast(cx, e.text(), true),
             }
-            changed(&server, cx);
+            cx.set_global(Changed);
         });
     })
     .detach();
@@ -118,7 +106,7 @@ pub fn restore(server: Server, names: Vec<String>, before: Vec<unisic_history::E
                 Ok(()) => show_toast(cx, tr("Restored"), false),
                 Err(e) => show_toast(cx, e.text(), true),
             }
-            changed(&server, cx);
+            cx.set_global(Changed);
         });
     })
     .detach();

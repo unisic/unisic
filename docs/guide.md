@@ -1,0 +1,134 @@
+# Unisic guide
+
+The details that do not fit in the [README](../README.md). How to build Unisic and how it works
+inside is in [development.md](development.md).
+
+- [Moving from the old Unisic](#moving-from-the-old-unisic)
+- [Moving from another app](#moving-from-another-app)
+- [Shortcuts](#shortcuts)
+- [Controllers](#controllers)
+- [Trimming a recording](#trimming-a-recording)
+- [Clips](#clips)
+- [Marking moments in a game](#marking-moments-in-a-game)
+- [Privacy](#privacy)
+- [File dialogs on niri](#file-dialogs-on-niri)
+
+## Moving from the old Unisic
+
+With the beta channel chosen in its update settings, the old version moves to the beta by itself.
+Your settings and history stay.
+
+The beta takes the old version's place: when it starts, it closes the old Unisic, takes over its
+shortcuts and starts with your computer instead of it. If the old one is recording, uploading or
+keeping an instant replay, the beta leaves it alone and asks you to close it yourself. The Windows
+installer does not wait: it closes the old Unisic right away, so finish a recording first.
+
+**Going back.** Delete the beta and start the old Unisic again. On Linux also delete
+`~/.local/share/applications/app.unisic.Unisic.desktop`, or the old one will be missing from the
+menu.
+
+## Moving from another app
+
+**Settings > General > Import from another app** takes over shortcuts, folders and options from
+Spectacle, Flameshot, ksnip, Satty, ShareX, Medal, CleanShot X and the screenshot tool of macOS, each
+on the systems it runs on. From ShareX it also takes your custom upload servers. The first start
+offers the apps it finds and takes the settings of one of them.
+
+Clips you copy into Unisic's clip folder show up in History by themselves.
+
+## Shortcuts
+
+| Action | Linux | Windows |
+| --- | --- | --- |
+| Select a part of the screen | `Super` `Shift` `2` | `Print Screen` or `Ctrl` `Print Screen` |
+| Whole screen, all monitors | `Super` `Shift` `1` | `Ctrl` `Shift` `Print Screen` |
+| Active window | `Super` `Shift` `3` | `Alt` `Print Screen` |
+| Record a video | `Super` `Shift` `R` | `Shift` `Print Screen` |
+| Record a GIF | `Super` `Shift` `G` | `Win` `Shift` `G` |
+| Save an instant replay | `Super` `Shift` `I` | `Win` `Shift` `I` |
+| Copy text from the screen | `Super` `Shift` `T` | `Win` `Shift` `O` |
+| Stop recording | `Ctrl` `Esc` | `Ctrl` `Alt` `Esc` |
+
+`Super` is the key with the Windows logo; the app calls it `Meta`. On a Mac use the Linux shortcuts
+with `⌘` instead of `Super`. If one of them is already taken by macOS, pick another.
+
+You can change all of them except the last one in **Settings > Hotkeys**, also to the wheel click and
+side buttons of a mouse or, on Linux and Windows, to controller buttons.
+
+## Controllers
+
+Two shortcuts are on an Xbox or PlayStation controller from the start:
+
+| Action | Linux | Windows |
+| --- | --- | --- |
+| Save an instant replay | Xbox or PS button + `RB` (`R1`) | `View` + `RB` (`Create` + `R1`) |
+| Turn instant replay on or off | Xbox or PS button + `LB` (`L1`) | `View` + `LB` (`Create` + `L1`) |
+
+Windows uses `View` because the Xbox button opens the Game Bar there. The app names the buttons as on
+an Xbox controller, with `Select` for `View` and `Create`.
+
+We have only tried an Xbox controller on Linux and a PlayStation 5 one (DualSense) on Windows, and not
+every button. If yours does something odd, tell us.
+
+## Trimming a recording
+
+Cut the recording into clips on the timeline, delete the ones you do not want, put the rest in any
+order, and speed up or slow down each one. You can also crop the picture and change the volume.
+
+**Fast lossless cut** saves the copy almost at once and keeps the full quality. Each clip then starts
+at the nearest earlier point where the video can be cut. Speeds, crops and colors need the slower
+save.
+
+**Compression** makes a smaller file to send. The image editor has it too.
+
+GIF and animated WebP recordings can be trimmed as well. Transparent parts of a WebP are not kept.
+
+The sound of the preview has not been heard on a Mac yet; the saved video has its sound.
+
+## Clips
+
+With instant replay on, Unisic keeps the last moments of your screen, and a key saves them as a clip.
+On the Clips page, point at a clip to copy, upload or delete it, or to play it in a small window that
+stays on top of the others. On GNOME with Wayland it is an ordinary window.
+
+## Marking moments in a game
+
+With **Keep the whole session** on, a key or a controller button marks the moment while you play. When
+you stop, Unisic cuts a clip around every mark, 15 seconds each way, and the marks stand on the
+timeline of the recording in the trim window. Give the key in **Settings > Hotkeys**; it has none to
+begin with.
+
+Five games can set marks by themselves. Turn on **Mark kills, deaths, goals and rounds by itself** in
+the clip settings and start the game again. **Cut clips around kills and goals too** makes the clips
+for you. The games report this on your own computer, nothing is sent anywhere. This is new and has not
+been tried in a real match yet.
+
+| Game | What is marked | What it needs |
+| --- | --- | --- |
+| Counter-Strike 2 | your kills and deaths, the end of each round | nothing more |
+| Dota 2 | your kills and deaths | `-gamestateintegration` in its launch options in Steam |
+| League of Legends | your kills and deaths | nothing more |
+| Rocket League | goals of your team | the copy from Steam or Epic Games on Windows, from Steam on Linux |
+| War Thunder | your kills and deaths | your name in the game, typed in the clip settings |
+
+## Privacy
+
+**On the internet.** Screenshots and recordings stay on your computer until you upload them. By itself
+Unisic only checks for a new version, which you can turn off. If you use game clips together with
+Discord, it also looks up the game's name online to show its cover and store page; that is off when
+"Show recording and clipping in Discord" is off in **Settings > General**.
+
+**Inside your files.** The only hidden text in a picture is "Searching for metadata? No chance thanks
+to unisic.app". Recordings carry it too, along with the names of their sound tracks (apps recorded on
+their own tracks are named there) and the moments marked in a game. You can turn the line off in
+**Settings > After capture > Advanced**.
+
+## File dialogs on niri
+
+If buttons that choose a file say the dialog could not be opened, install Nautilus, or copy the
+system's `niri-portals.conf` to `~/.config/xdg-desktop-portal/niri-portals.conf` and set this line in
+it to use the GTK dialog instead:
+
+```ini
+org.freedesktop.impl.portal.FileChooser=gtk;
+```

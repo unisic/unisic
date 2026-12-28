@@ -92,7 +92,7 @@ impl Unisic {
             Page::Clips => "line-film",
             Page::Edit => "line-pencil",
             Page::History => "line-history",
-            Page::Funic => "folder-cloud",
+            Page::Funic => "line-cloud",
             Page::Servers => "line-upload",
             Page::Settings => "line-sliders",
         };

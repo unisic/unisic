@@ -46,7 +46,7 @@ pub(crate) static EVERYTHING: [(&str, &str, &str, Run); 18] = [
     ("Clips", "Page", "line-film", Run::Page("Clips")),
     ("Edit", "Page", "line-pencil", Run::Page("Edit")),
     ("History", "Page", "line-history", Run::Page("History")),
-    ("Funic", "Page", "folder-cloud", Run::Page("Funic")),
+    ("Funic", "Page", "line-cloud", Run::Page("Funic")),
     ("Servers", "Page", "line-upload", Run::Page("Servers")),
     ("Settings", "Page", "line-sliders", Run::Page("Settings")),
 ];

@@ -15646,8 +15646,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>Удалить файлы навсегда (%1)?</translation>
     </message>
     <message>
-        <source>The server cannot bring them back afterwards.</source>
-        <translation>После этого сервер не сможет их вернуть.</translation>
+        <source>This cannot be undone.</source>
+        <translation>Это действие нельзя отменить.</translation>
     </message>
     <message>
         <source>Files on the server</source>

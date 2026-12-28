@@ -15637,8 +15637,8 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
         <translation>Eliminare definitivamente %1 file?</translation>
     </message>
     <message>
-        <source>The server cannot bring them back afterwards.</source>
-        <translation>Dopo, il server non potrà recuperarli.</translation>
+        <source>This cannot be undone.</source>
+        <translation>L&apos;operazione non può essere annullata.</translation>
     </message>
     <message>
         <source>Files on the server</source>

@@ -15637,8 +15637,8 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
         <translation>Supprimer définitivement %1 fichiers ?</translation>
     </message>
     <message>
-        <source>The server cannot bring them back afterwards.</source>
-        <translation>Le serveur ne pourra plus les récupérer ensuite.</translation>
+        <source>This cannot be undone.</source>
+        <translation>Cette action est irréversible.</translation>
     </message>
     <message>
         <source>Files on the server</source>

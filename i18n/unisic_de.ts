@@ -15637,8 +15637,8 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <translation>%1 Dateien endgültig löschen?</translation>
     </message>
     <message>
-        <source>The server cannot bring them back afterwards.</source>
-        <translation>Der Server kann sie danach nicht wiederherstellen.</translation>
+        <source>This cannot be undone.</source>
+        <translation>Das kann nicht rückgängig gemacht werden.</translation>
     </message>
     <message>
         <source>Files on the server</source>

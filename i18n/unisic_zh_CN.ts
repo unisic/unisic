@@ -15220,8 +15220,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>永久删除 %1 个文件？</translation>
     </message>
     <message>
-        <source>The server cannot bring them back afterwards.</source>
-        <translation>之后服务器将无法恢复。</translation>
+        <source>This cannot be undone.</source>
+        <translation>此操作无法撤销。</translation>
     </message>
     <message>
         <source>Files on the server</source>

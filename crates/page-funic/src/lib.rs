@@ -771,7 +771,7 @@ impl FunicPage {
         let sort = SORT_KEYS.iter().position(|k| *k == self.query.sort).unwrap_or(0);
         let tag = self.choices.tags.iter().skip(1).position(|t| *t == self.query.tag).map_or(0, |i| i + 1);
         let collection = self.query.collection.and_then(|id| self.choices.collections.iter().position(|c| c.id == id)).map_or(0, |i| i + 1);
-        row.child(combo_box("funic-sort", &SORTS, sort).aria_label(tr("Sort by")).w(px(160.)).h(px(36.)).on_select(cx.listener(|this, ix: &usize, _, cx| {
+        row.child(combo_box("funic-sort", &SORTS, sort).label(|_, s| tr(s)).aria_label(tr("Sort by")).w(px(160.)).h(px(36.)).on_select(cx.listener(|this, ix: &usize, _, cx| {
             this.query.sort = SORT_KEYS[*ix];
             this.requery(Duration::ZERO, cx);
         })))
@@ -867,7 +867,7 @@ impl FunicPage {
         };
         confirm_dialog(
             title,
-            tr("The server cannot bring them back afterwards."),
+            tr("This cannot be undone."),
             tr("Delete for good"),
             cx.listener(|this, _, _, cx| {
                 this.confirm = None;

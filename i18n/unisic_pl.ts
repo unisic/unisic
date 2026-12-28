@@ -15646,8 +15646,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <translation>Usunąć pliki na zawsze (%1)?</translation>
     </message>
     <message>
-        <source>The server cannot bring them back afterwards.</source>
-        <translation>Serwer nie będzie mógł ich potem przywrócić.</translation>
+        <source>This cannot be undone.</source>
+        <translation>Tego nie da się cofnąć.</translation>
     </message>
     <message>
         <source>Files on the server</source>

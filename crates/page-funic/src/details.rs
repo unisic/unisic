@@ -139,7 +139,7 @@ impl FunicPage {
             })
             .child(labeled(
                 tr("Expires"),
-                combo_box("funic-expiry", &EXPIRY, d.expiry).aria_label(tr("Expires")).w_full().on_select(cx.listener(|this, ix: &usize, _, cx| {
+                combo_box("funic-expiry", &EXPIRY, d.expiry).label(|_, s| tr(s)).aria_label(tr("Expires")).w_full().on_select(cx.listener(|this, ix: &usize, _, cx| {
                     this.details.iter_mut().for_each(|d| d.expiry = *ix);
                     cx.notify();
                 })),

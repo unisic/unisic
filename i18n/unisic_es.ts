@@ -15637,8 +15637,8 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
         <translation>¿Eliminar %1 archivos definitivamente?</translation>
     </message>
     <message>
-        <source>The server cannot bring them back afterwards.</source>
-        <translation>Después el servidor no podrá recuperarlos.</translation>
+        <source>This cannot be undone.</source>
+        <translation>Esto no se puede deshacer.</translation>
     </message>
     <message>
         <source>Files on the server</source>

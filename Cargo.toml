@@ -14,26 +14,26 @@ gpui = "0.3.0"
 # Wayland window without a surface and no key repeat carried from a closed window into the next.
 # Every crate of it, or two copies of the shared ones meet and their types do not match.
 [patch.crates-io]
-gpui = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui-macros = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_platform = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_platform_apple = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_platform_ios = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_platform_linux = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_platform_macos = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_platform_web = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_platform_windows = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_renderer_d3d11 = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_renderer_metal = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_renderer_wgpu = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_scheduler = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_shared_string = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_util = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_http_client = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_refineable = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_derive_refineable = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_sum_tree = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
-gpui_bench_metrics = { git = "https://github.com/unisic/gpui", rev = "e463c2fc0b5bd9e2bc9f8c7a9e5c94119f362ee8" }
+gpui = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui-macros = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_platform = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_platform_apple = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_platform_ios = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_platform_linux = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_platform_macos = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_platform_web = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_platform_windows = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_renderer_d3d11 = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_renderer_metal = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_renderer_wgpu = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_scheduler = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_shared_string = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_util = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_http_client = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_refineable = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_derive_refineable = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_sum_tree = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
+gpui_bench_metrics = { git = "https://github.com/unisic/gpui", rev = "fe1e9465f0b42ab65aaab98d50443353e0400932" }
 
 [package]
 name = "unisic"

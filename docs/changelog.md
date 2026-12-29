@@ -26,6 +26,9 @@
 - **Auto-redact missed values named like `DB_PASSWORD` or `SECRET_KEY`**: a password or token whose name has something in front of it, as in `DB_PASSWORD=`, `GITHUB_TOKEN=` or `STRIPE_API_KEY=` in an .env file, could be missing from the list and stay readable, and so could a short `SECRET_KEY=`. They are found now.
 - **Ctrl+C did not end a screenshot from the terminal**: `unisic --region --output file.png` and the other captures with `--output` ignored Ctrl+C and `kill` until the capture was over. They end at once now, and no file is written.
 - **Space lost the selection in History**: with captures selected, pressing Space cleared the selection when the key came up. It stays now.
+- **Less work while nothing happens**: on X11 an open window woke the processor about 68 times a second with nothing to draw, now about 5. The lists of running applications in Settings and the log window ask for news only while their window can be seen. On Windows a window on another virtual desktop, and on macOS 13 any still window, should rest too; those two are not tried on such a system yet.
+- **Pinch zoom in the editor on Linux went too far**: the picture now grows as much as the fingers spread. Not tried with real fingers yet.
+- **A window restored at another size on Windows**: a minimized window that came back at a new size could be drawn at the old one. Not tried on Windows yet.
 
 ### Polski
 **Nowe**
@@ -53,6 +56,9 @@
 - **„Zamaż automatycznie" pomijało wartości o nazwach jak `DB_PASSWORD` czy `SECRET_KEY`**: hasło albo token z czymś przed nazwą, jak `DB_PASSWORD=`, `GITHUB_TOKEN=` czy `STRIPE_API_KEY=` w pliku .env, mogło nie trafić na listę i zostać widoczne, tak samo krótki `SECRET_KEY=`. Teraz są wykrywane.
 - **Ctrl+C nie kończyło zrzutu z terminala**: `unisic --region --output plik.png` i inne zrzuty z `--output` ignorowały Ctrl+C i `kill`, dopóki zrzut trwał. Teraz kończą się od razu i nie zapisują pliku.
 - **Spacja gubiła zaznaczenie w Historii**: przy zaznaczonych zrzutach puszczenie spacji czyściło zaznaczenie. Teraz zostaje.
+- **Mniej pracy, gdy nic się nie dzieje**: na X11 otwarte okno budziło procesor około 68 razy na sekundę, choć nie miało nic do narysowania, teraz około 5. Listy działających aplikacji w ustawieniach i okno logów pytają o nowości tylko wtedy, gdy ich okno widać. W Windowsie okno na innym pulpicie wirtualnym, a na macOS 13 każde nieruchome okno, też powinno odpoczywać; tych dwóch jeszcze nie sprawdziliśmy na takim systemie.
+- **Przybliżanie gestem szczypania w edytorze na Linuksie szło za daleko**: obraz rośnie teraz tyle, ile rozsuną się palce. Jeszcze niesprawdzone prawdziwym gestem.
+- **Okno przywrócone w innym rozmiarze w Windowsie**: zminimalizowane okno, które wracało w nowym rozmiarze, mogło rysować się w starym. Jeszcze niesprawdzone w Windowsie.
 
 ## 0.9.0-beta
 

@@ -39,7 +39,10 @@ so they stay sharp, an eased mouse wheel taken by the innermost view that can sc
 (even at its end, so the page around a log stays put), render pipelines shared by the
 windows on Linux, the GPU let go 10 minutes after the last window closes, a hidden Wayland window that gives
 up its surface, since drawing to it could wait forever, no key repeat carried from a
-closed window into the next one, and the thread that frees textures stopped before the
+closed window into the next one, no refresh timer on X11 for a window with nothing to
+draw, windows that rest while on another virtual desktop (Windows) or still (macOS 13), a
+pinch step that follows the fingers on Linux, a restored Windows window drawn at its new
+size, and the thread that frees textures stopped before the
 program exits, since the graphics driver could crash under it), pinned by
 commit in `Cargo.toml`; cargo fetches it. Beyond what GPUI itself links (Wayland/X11, Vulkan,
 fontconfig; on X11 that includes `libxkbcommon-x11`, whose `-devel` package the link needs)
@@ -434,7 +437,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   alignment guides or measurement copy format, no automatic image conversion, and
   the program run after capture always stops after two minutes. The removed options' keys
   stay in the settings file (an import keeps them) and are no longer read.
-- **It depends on a fork of GPUI.** Twenty-three commits on top of its `main` of 2026-12-29, ours to
+- **It depends on a fork of GPUI.** Twenty-eight commits on top of its `main` of 2026-12-29, ours to
   rebase whenever GPUI moves.
 - **Used daily, but by few people.** Its author and about ten friends use it every day and
   report bugs as they find them; the C++ app has years of reports from many more machines.

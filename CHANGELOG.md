@@ -33,6 +33,9 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Auto-redact missed values named like DB_PASSWORD or SECRET_KEY
 - Ctrl+C ignored by a screenshot from the terminal with --output
 - Selection in History lost after Space
+- Processor woken with nothing to draw
+- Pinch zoom in the editor on Linux going too far
+- Restored window drawn at its old size on Windows
 
 ### Polski
 **Nowe**
@@ -56,6 +59,9 @@ that heading to the version when it is released. Within a section, the `### Engl
 - „Zamaż automatycznie" pomijało wartości o nazwach jak DB_PASSWORD czy SECRET_KEY
 - Ctrl+C ignorowane przez zrzut z terminala z --output
 - Zaznaczenie w Historii znikające po spacji
+- Budzenie procesora, gdy nie ma nic do narysowania
+- Zbyt szybkie przybliżanie gestem w edytorze na Linuksie
+- Okno przywrócone w Windowsie w starym rozmiarze
 
 ## 0.9.0-beta
 

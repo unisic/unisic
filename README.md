@@ -21,7 +21,9 @@ Draw on the selection before the shot is taken · polish it in the editor · rec
   <a href="https://discord.gg/U2Eyw6xQBz"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-000?style=for-the-badge&logo=discord&logoColor=C8ACD6&color=433D8B"></a>
 </p>
 
-[![Support Unisic with Stripe](https://img.shields.io/badge/Support_Unisic-with_Stripe-000?style=for-the-badge&logo=stripe&logoColor=C8ACD6&color=433D8B)](https://buy.stripe.com/8x228revfeTdbEDcbx3cc00)
+[![Support Unisic on GitHub Sponsors](https://img.shields.io/badge/Support_Unisic-on_GitHub_Sponsors-000?style=for-the-badge&logo=githubsponsors&logoColor=C8ACD6&color=433D8B)](https://github.com/sponsors/D3anDark)
+
+GitHub Sponsors is the preferred way: it takes no fee from personal accounts. No GitHub account? [Stripe](https://buy.stripe.com/8x228revfeTdbEDcbx3cc00) works too.
 
 <br />
 

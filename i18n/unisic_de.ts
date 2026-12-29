@@ -15855,5 +15855,41 @@ Mit Stern markierte (favorisierte) Aufnahmen bleiben erhalten, Eintrag und Datei
         <source>Highest</source>
         <translation>Maximal</translation>
     </message>
+    <message>
+        <source>Restore all</source>
+        <translation>Alle wiederherstellen</translation>
+    </message>
+    <message>
+        <source>Restore shown</source>
+        <translation>Angezeigte wiederherstellen</translation>
+    </message>
+    <message>
+        <source>No captures in the trash.</source>
+        <translation>Keine Aufnahmen im Papierkorb.</translation>
+    </message>
+    <message>
+        <source>Restored: %1</source>
+        <translation>Wiederhergestellt: %1</translation>
+    </message>
+    <message>
+        <source>Restored: %1. Could not be restored: %2.</source>
+        <translation>Wiederhergestellt: %1. Nicht wiederhergestellt: %2.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: a file with this name is already there.</source>
+        <translation>%1 konnte nicht wiederhergestellt werden: Eine Datei mit diesem Namen ist bereits vorhanden.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: %2</source>
+        <translation>%1 konnte nicht wiederhergestellt werden: %2</translation>
+    </message>
+    <message>
+        <source>Could not read the trash: %1</source>
+        <translation>Der Papierkorb konnte nicht gelesen werden: %1</translation>
+    </message>
+    <message>
+        <source>Arrow keys move, Space selects, Return opens</source>
+        <translation>Pfeiltasten bewegen, Leertaste wählt aus, Eingabe öffnet</translation>
+    </message>
 </context>
 </TS>

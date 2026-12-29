@@ -7,6 +7,7 @@ pub mod adopt;
 pub mod filter;
 pub mod label;
 pub mod stats;
+pub mod trashed;
 
 use image::{
     RgbaImage,
@@ -528,6 +529,7 @@ impl Store {
         let out = edit(&mut entries);
         if entries != before {
             self.write(&entries)?;
+            self.keep_trashed(&before, &entries);
         }
         Ok(out)
     }
@@ -737,24 +739,28 @@ impl Store {
         })
     }
 
-    /// Atomic, like QSaveFile: a crash mid-write leaves the old list, never half of one.
     fn write(&self, entries: &[Entry]) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
         let json = serde_json::to_vec(entries).map_err(io::Error::other)?;
         // A link (a dotfiles checkout) is written through, as QSaveFile does: renaming over
         // it would put a plain file where the link was.
         let path = self.json();
-        let path = fs::canonicalize(&path).unwrap_or(path);
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        let written = fs::File::create(&tmp)
-            .and_then(|mut f| f.write_all(&json).and_then(|()| f.sync_all()))
-            .and_then(|()| fs::rename(&tmp, &path));
+        let written = replace(&fs::canonicalize(&path).unwrap_or(path), &json);
         if let Err(e) = &written {
-            let _ = fs::remove_file(&tmp);
             problem(arg(tr("Couldn't save the capture history: %1"), &[&e]));
         }
         written
     }
+}
+
+/// Atomic, like QSaveFile: a crash mid-write leaves the old file, never half of one.
+fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    let written = fs::File::create(&tmp).and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all())).and_then(|()| fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// Delete, as the History page and the capture card do it: the entries leave the
@@ -835,10 +841,14 @@ pub fn refresh(file: &Path, image: &RgbaImage) {
 
 /// Whether `file` is a WebP that moves, from its first bytes.
 pub fn animated_webp(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("webp")) && moving_webp(file)
+}
+
+/// `animated_webp` whatever the name: the trash may add a number after the extension.
+fn moving_webp(file: &Path) -> bool {
     use std::io::Read;
     let mut head = [0; 21];
-    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("webp"))
-        && fs::File::open(file).is_ok_and(|mut f| f.read_exact(&mut head).is_ok())
+    fs::File::open(file).is_ok_and(|mut f| f.read_exact(&mut head).is_ok())
         && &head[8..16] == b"WEBPVP8X"
         && head[20] & 0x02 != 0
 }

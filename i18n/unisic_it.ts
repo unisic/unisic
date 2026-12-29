@@ -15855,5 +15855,41 @@ Le catture con stella (preferite) vengono conservate, sia la voce che il file.</
         <source>Highest</source>
         <translation>Massima</translation>
     </message>
+    <message>
+        <source>Restore all</source>
+        <translation>Ripristina tutto</translation>
+    </message>
+    <message>
+        <source>Restore shown</source>
+        <translation>Ripristina quelli mostrati</translation>
+    </message>
+    <message>
+        <source>No captures in the trash.</source>
+        <translation>Nessuna cattura nel cestino.</translation>
+    </message>
+    <message>
+        <source>Restored: %1</source>
+        <translation>Ripristinati: %1</translation>
+    </message>
+    <message>
+        <source>Restored: %1. Could not be restored: %2.</source>
+        <translation>Ripristinati: %1. Non ripristinati: %2.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: a file with this name is already there.</source>
+        <translation>Impossibile ripristinare %1: esiste già un file con questo nome.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: %2</source>
+        <translation>Impossibile ripristinare %1: %2</translation>
+    </message>
+    <message>
+        <source>Could not read the trash: %1</source>
+        <translation>Impossibile leggere il cestino: %1</translation>
+    </message>
+    <message>
+        <source>Arrow keys move, Space selects, Return opens</source>
+        <translation>Le frecce spostano, Spazio seleziona, Invio apre</translation>
+    </message>
 </context>
 </TS>

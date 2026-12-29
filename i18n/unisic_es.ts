@@ -15855,5 +15855,41 @@ Las capturas destacadas (favoritas) se conservan, tanto la entrada como el archi
         <source>Highest</source>
         <translation>Máxima</translation>
     </message>
+    <message>
+        <source>Restore all</source>
+        <translation>Restaurar todo</translation>
+    </message>
+    <message>
+        <source>Restore shown</source>
+        <translation>Restaurar lo mostrado</translation>
+    </message>
+    <message>
+        <source>No captures in the trash.</source>
+        <translation>No hay capturas en la papelera.</translation>
+    </message>
+    <message>
+        <source>Restored: %1</source>
+        <translation>Restaurados: %1</translation>
+    </message>
+    <message>
+        <source>Restored: %1. Could not be restored: %2.</source>
+        <translation>Restaurados: %1. No se pudieron restaurar: %2.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: a file with this name is already there.</source>
+        <translation>No se pudo restaurar %1: ya hay un archivo con ese nombre.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: %2</source>
+        <translation>No se pudo restaurar %1: %2</translation>
+    </message>
+    <message>
+        <source>Could not read the trash: %1</source>
+        <translation>No se pudo leer la papelera: %1</translation>
+    </message>
+    <message>
+        <source>Arrow keys move, Space selects, Return opens</source>
+        <translation>Las flechas mueven, Espacio selecciona, Intro abre</translation>
+    </message>
 </context>
 </TS>

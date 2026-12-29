@@ -15855,5 +15855,41 @@ Les captures en favori (étoilées) sont conservées, aussi bien l’entrée que
         <source>Highest</source>
         <translation>Maximale</translation>
     </message>
+    <message>
+        <source>Restore all</source>
+        <translation>Tout restaurer</translation>
+    </message>
+    <message>
+        <source>Restore shown</source>
+        <translation>Restaurer les éléments affichés</translation>
+    </message>
+    <message>
+        <source>No captures in the trash.</source>
+        <translation>Aucune capture dans la corbeille.</translation>
+    </message>
+    <message>
+        <source>Restored: %1</source>
+        <translation>Restaurés : %1</translation>
+    </message>
+    <message>
+        <source>Restored: %1. Could not be restored: %2.</source>
+        <translation>Restaurés : %1. Non restaurés : %2.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: a file with this name is already there.</source>
+        <translation>Impossible de restaurer %1 : un fichier de ce nom existe déjà.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: %2</source>
+        <translation>Impossible de restaurer %1 : %2</translation>
+    </message>
+    <message>
+        <source>Could not read the trash: %1</source>
+        <translation>Impossible de lire la corbeille : %1</translation>
+    </message>
+    <message>
+        <source>Arrow keys move, Space selects, Return opens</source>
+        <translation>Les flèches déplacent, Espace sélectionne, Entrée ouvre</translation>
+    </message>
 </context>
 </TS>

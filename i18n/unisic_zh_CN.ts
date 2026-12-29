@@ -15438,5 +15438,41 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
         <source>Highest</source>
         <translation>最高</translation>
     </message>
+    <message>
+        <source>Restore all</source>
+        <translation>全部恢复</translation>
+    </message>
+    <message>
+        <source>Restore shown</source>
+        <translation>恢复所显示的</translation>
+    </message>
+    <message>
+        <source>No captures in the trash.</source>
+        <translation>回收站中没有截图或录像。</translation>
+    </message>
+    <message>
+        <source>Restored: %1</source>
+        <translation>已恢复：%1</translation>
+    </message>
+    <message>
+        <source>Restored: %1. Could not be restored: %2.</source>
+        <translation>已恢复：%1。无法恢复：%2。</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: a file with this name is already there.</source>
+        <translation>无法恢复 %1：该位置已有同名文件。</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: %2</source>
+        <translation>无法恢复 %1：%2</translation>
+    </message>
+    <message>
+        <source>Could not read the trash: %1</source>
+        <translation>无法读取回收站：%1</translation>
+    </message>
+    <message>
+        <source>Arrow keys move, Space selects, Return opens</source>
+        <translation>方向键移动，空格选择，回车打开</translation>
+    </message>
 </context>
 </TS>

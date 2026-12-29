@@ -15864,5 +15864,41 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
         <source>Highest</source>
         <translation>Максимальное</translation>
     </message>
+    <message>
+        <source>Restore all</source>
+        <translation>Восстановить всё</translation>
+    </message>
+    <message>
+        <source>Restore shown</source>
+        <translation>Восстановить показанные</translation>
+    </message>
+    <message>
+        <source>No captures in the trash.</source>
+        <translation>В корзине нет снимков и записей.</translation>
+    </message>
+    <message>
+        <source>Restored: %1</source>
+        <translation>Восстановлено: %1</translation>
+    </message>
+    <message>
+        <source>Restored: %1. Could not be restored: %2.</source>
+        <translation>Восстановлено: %1. Не удалось восстановить: %2.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: a file with this name is already there.</source>
+        <translation>Не удалось восстановить %1: файл с таким именем уже есть.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: %2</source>
+        <translation>Не удалось восстановить %1: %2</translation>
+    </message>
+    <message>
+        <source>Could not read the trash: %1</source>
+        <translation>Не удалось прочитать корзину: %1</translation>
+    </message>
+    <message>
+        <source>Arrow keys move, Space selects, Return opens</source>
+        <translation>Стрелки перемещают, пробел выделяет, Enter открывает</translation>
+    </message>
 </context>
 </TS>

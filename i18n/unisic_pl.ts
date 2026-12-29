@@ -15864,5 +15864,41 @@ Oznaczone (ulubione) zrzuty są zachowywane, zarówno wpis, jak i plik.</transla
         <source>Highest</source>
         <translation>Największa</translation>
     </message>
+    <message>
+        <source>Restore all</source>
+        <translation>Przywróć wszystko</translation>
+    </message>
+    <message>
+        <source>Restore shown</source>
+        <translation>Przywróć widoczne</translation>
+    </message>
+    <message>
+        <source>No captures in the trash.</source>
+        <translation>W koszu nie ma zrzutów ani nagrań.</translation>
+    </message>
+    <message>
+        <source>Restored: %1</source>
+        <translation>Przywrócono: %1</translation>
+    </message>
+    <message>
+        <source>Restored: %1. Could not be restored: %2.</source>
+        <translation>Przywrócono: %1. Nie udało się przywrócić: %2.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: a file with this name is already there.</source>
+        <translation>Nie można przywrócić %1: jest tam już plik o tej nazwie.</translation>
+    </message>
+    <message>
+        <source>Could not restore %1: %2</source>
+        <translation>Nie można przywrócić %1: %2</translation>
+    </message>
+    <message>
+        <source>Could not read the trash: %1</source>
+        <translation>Nie można odczytać kosza: %1</translation>
+    </message>
+    <message>
+        <source>Arrow keys move, Space selects, Return opens</source>
+        <translation>Strzałki przesuwają, spacja zaznacza, Enter otwiera</translation>
+    </message>
 </context>
 </TS>

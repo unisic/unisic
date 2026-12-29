@@ -3,6 +3,7 @@
 // are the shared history; what the page keeps of its own is keyed by entry id,
 // because a filter change renumbers every row.
 pub mod actions;
+mod trashed;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, Entity,
@@ -64,6 +65,13 @@ pub fn follow(history: Entity<Vec<unisic_history::Entry>>, cx: &mut gpui::App) {
         let watch = store.watch().unwrap_or_else(|e| {
             eprintln!("unisic: capture history watch: {e}");
             unisic_history::Watch::polling()
+        });
+        // Beside the first load, which must not wait for the trash.
+        std::thread::spawn(|| {
+            let pruned = unisic_history::Store::default_location().and_then(|store| store.prune_trashed());
+            if let Err(e) = pruned {
+                eprintln!("unisic: captures in the trash: {e}");
+            }
         });
         follow_loop(&store, &loaded, watch, std::time::Duration::from_millis(250), std::time::Duration::from_secs(5));
     });
@@ -146,7 +154,9 @@ const KINDS: [(&str, &str); 6] = [
 /// UNISIC_HISTORY="select=0,2;star;menu=1": what a pointer would do, half a second
 /// after the page is up. Steps: select=<rows>, all, star, unstar, copy-paths, zip=<file>,
 /// delete, confirm, clear, menu=<row>, pick=<label>, search=<text>, kind=<kind>,
-/// starred, focus, key=<key>, ctrl=<key>, open=<row>, copy=<row>, fav=<row>.
+/// starred, focus, key=<key>, ctrl=<key>, open=<row>, copy=<row>, fav=<row>, trash.
+/// With the trash open: list, select=<rows>, all, kind=<kind>, restore, restore-all,
+/// key=<key>, ctrl=<key>, back.
 const DEV: &str = "UNISIC_HISTORY";
 
 #[derive(Clone, Copy)]
@@ -213,6 +223,8 @@ pub struct HistoryPage {
     layout: (usize, f32),
     // The dev script, until the first frame starts it.
     dev: Option<String>,
+    // The captures in the trash, shown in place of the page while open.
+    trash: Option<Entity<trashed::TrashView>>,
 }
 
 impl HistoryPage {
@@ -252,11 +264,40 @@ impl HistoryPage {
             grid_scroll,
             layout: (1, 1.),
             dev: std::env::var(DEV).ok(),
+            trash: None,
         }
+    }
+
+    fn open_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !unisic_history::trashed::LISTED {
+            if let Some(home) = std::env::home_dir() {
+                cx.open_with_system(&home.join(".Trash"));
+            }
+            return;
+        }
+        (self.menu, self.menu_at, self.sweep) = (None, None, None);
+        self.clear_selection();
+        let view = cx.new(trashed::TrashView::new);
+        cx.subscribe_in(&view, window, |this, _, _: &trashed::Closed, window, cx| {
+            this.trash = None;
+            window.focus(&this.focus, cx);
+            cx.notify();
+        })
+        .detach();
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        // A test would read the user's own trash.
+        #[cfg(not(test))]
+        view.update(cx, |view, cx| view.load(cx));
+        self.trash = Some(view);
+        cx.notify();
     }
 
     fn dev_step(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (name, arg) = step.split_once('=').unwrap_or((step, ""));
+        if let Some(trash) = &self.trash {
+            return trash.update(cx, |view, cx| view.dev_step(name.trim(), arg, cx));
+        }
         let shown = self.shown(cx);
         let row = |arg: &str| arg.parse::<usize>().ok().and_then(|r| shown.get(r).cloned());
         match name.trim() {
@@ -284,6 +325,7 @@ impl HistoryPage {
             "key" => drop(self.key(arg, false, window, cx)),
             "ctrl" => drop(self.key(arg, true, window, cx)),
             "focus" => window.focus(&self.focus, cx),
+            "trash" => self.open_trash(window, cx),
             "open" => row(arg).iter().for_each(|e| activate(e, cx)),
             "copy" => row(arg).iter().for_each(|e| files::copy_entry(e, cx)),
             "fav" => row(arg).iter().for_each(|e| self.set_favorite(vec![e.id()], !e.favorite, cx)),
@@ -964,8 +1006,6 @@ fn menu_items(e: &Capture, cx: &App) -> Vec<MenuItem> {
 
 impl Render for HistoryPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (page_w, page_h) = page_size(window);
-        let compact = page_h < 760.;
         if let Some(script) = self.dev.take() {
             cx.spawn_in(window, async move |this, cx| {
                 for step in script.split(';') {
@@ -977,6 +1017,12 @@ impl Render for HistoryPage {
             })
             .detach();
         }
+        // Alone, so no key or button of the hidden list can act on it.
+        if let Some(trash) = &self.trash {
+            return trash.clone().into_any_element();
+        }
+        let (page_w, page_h) = page_size(window);
+        let compact = page_h < 760.;
 
         let total = self.history.read(cx).len();
         let shown = self.shown(cx);
@@ -1033,7 +1079,12 @@ impl Render for HistoryPage {
                             }),
                         )))
                     })
-                    .child(header_button("clear-all", clear, "line-trash", "").map(|b| {
+                    .child(
+                        header_button("open-trash", tr("Trash"), "line-trash", "")
+                            .debug_selector(|| "open-trash".into())
+                            .on_click(cx.listener(|this, _, window, cx| this.open_trash(window, cx))),
+                    )
+                    .child(header_button("clear-all", clear, "line-eraser", "").map(|b| {
                         if nothing {
                             return disabled(b, 0.45);
                         }
@@ -1184,6 +1235,7 @@ impl Render for HistoryPage {
             .when(total > 0, |d| d.child(div().min_h(px(36.)).flex().items_center().child(filters)))
             .child(grid)
             .children(dialog)
+            .into_any_element()
     }
 }
 
@@ -1486,6 +1538,24 @@ mod tests {
         // Released, the pointer selects nothing more.
         cx.simulate_mouse_move(three, None, none);
         assert_eq!(picked(&view, cx), [0, 1, 2]);
+    }
+
+    #[gpui::test]
+    fn the_trash_takes_the_keys_from_the_hidden_list_and_gives_them_back(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        press("select-1", Modifiers::default(), cx);
+        press("open-trash", Modifiers::default(), cx);
+        assert!(cx.debug_bounds("thumb-0").is_none(), "the history is still drawn");
+        cx.simulate_keystrokes("ctrl-a space delete enter");
+        view.read_with(cx, |v, cx| {
+            assert!(v.trash.is_some() && v.selection.is_empty() && !v.modal_open());
+            assert_eq!(v.history.read(cx).len(), 6);
+        });
+        cx.simulate_keystrokes("escape");
+        assert!(view.read_with(cx, |v, _| v.trash.is_none()));
+        // The history has the keyboard again.
+        cx.simulate_keystrokes("ctrl-a");
+        assert_eq!(picked(&view, cx).len(), 6);
     }
 
     #[gpui::test]

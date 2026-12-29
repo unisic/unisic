@@ -91,6 +91,15 @@ Capture, Record and Edit show your latest captures. Point at one to open it in a
 upload it or delete it. Once it is uploaded, the upload button copies its link instead; to upload it
 again, use the History page. A starred capture cannot be deleted there.
 
+## Trash
+
+A deleted capture goes to the system trash. **Trash** on the History page shows the ones that are still
+there, the last deleted first. Click one to open it. **Restore** puts it back in its folder and in
+History, with its link and thumbnail; **Restore all** does it for everything shown. A file that now has
+the same name in that folder is never replaced: that capture stays in the trash. Captures deleted before
+this version come back too, but without their links. Nothing on this page deletes for good; empty the
+trash in your system for that. macOS does not let apps list the trash, so there the button opens it in Finder.
+
 ## Clips
 
 With instant replay on, Unisic keeps the last moments of your screen, and a key saves them as a clip.

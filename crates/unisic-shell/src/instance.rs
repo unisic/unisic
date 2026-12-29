@@ -7,6 +7,7 @@
 mod windows;
 
 use crate::{APP_ID, Action, Event};
+use unisic_upload::funic::Link;
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
@@ -29,6 +30,8 @@ pub enum Command {
     Run(Run),
     /// A unisic://theme/<id> link of the theme gallery, by the theme's id there.
     Theme(String),
+    /// A unisic://copy/… or unisic://edit/… link on the page of a Funic file.
+    File(Link),
 }
 
 /// An action a launch runs, with what came along on the command line.
@@ -63,6 +66,7 @@ impl Command {
             Command::Show => "show".into(),
             Command::Tray => "tray".into(),
             Command::Theme(id) => format!("theme {id}"),
+            Command::File(link) => format!("file {link}"),
             Command::Run(run) => {
                 let mut line = format!("{} {}", if run.hotkey { "hotkey" } else { "run" }, run.action.id());
                 if let Some(ms) = run.delay_ms {
@@ -87,6 +91,9 @@ impl Command {
         let (verb, rest) = line.split_once(' ')?;
         if verb == "theme" {
             return unisic_settings::themes::shared_id(rest).then(|| Command::Theme(rest.into()));
+        }
+        if verb == "file" {
+            return Link::parse(rest).map(Command::File);
         }
         let hotkey = match verb {
             "run" => false,
@@ -114,6 +121,7 @@ impl Command {
             Command::Tray => None,
             Command::Run(run) => Some(Event::Run(run)),
             Command::Theme(id) => Some(Event::Theme(id)),
+            Command::File(link) => Some(Event::File(link)),
         }
     }
 }
@@ -353,12 +361,12 @@ mod tests {
     fn commands_cross_the_wire() {
         let screen = Run { screen: Some("HDMI A 1".into()), delay_ms: Some(3000), ..Run::new(Action::CaptureMonitor) };
         let hotkey = Run { hotkey: true, ..Run::new(Action::CaptureRegion) };
-        for c in [Command::Show, Command::Tray, Command::Run(Run::new(Action::CaptureScroll)), Command::Run(screen), Command::Run(hotkey), Command::Theme("nord-2".into())] {
+        for c in [Command::Show, Command::Tray, Command::Run(Run::new(Action::CaptureScroll)), Command::Run(screen), Command::Run(hotkey), Command::Theme("nord-2".into()), Command::File(Link { edit: false, host: "[::1]:3000".into(), name: "a1.mp4".into() })] {
             assert_eq!(Command::from_wire(&c.wire()), Some(c));
         }
         assert_eq!(Command::from_wire("run recapture delay=500\n"), Some(Command::Run(Run { delay_ms: Some(500), ..Run::new(Action::Recapture) })));
         // A delay past the bound or not a number, an empty name, an unknown verb: refused.
-        for bad in ["run recapture delay=60001", "run recapture delay=x", "run capture-monitor name=", "go capture-region", "run", "theme ../x", "theme "] {
+        for bad in ["run recapture delay=60001", "run recapture delay=x", "run capture-monitor name=", "go capture-region", "run", "theme ../x", "theme ", "file copy/a.example/../x.png", "file copy/a.example"] {
             assert_eq!(Command::from_wire(bad), None, "{bad}");
         }
         assert_eq!(Command::from_wire("run bogus"), None);

@@ -15697,6 +15697,54 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>Details of %1 files</source>
         <translation>Сведения о файлах (%1)</translation>
     </message>
+    <message>
+        <source>Open this file in Unisic?</source>
+        <translation>Открыть этот файл в Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2, add it to your captures and open it.</source>
+        <translation>Unisic скачает %1 с %2, добавит в ваши снимки и откроет.</translation>
+    </message>
+    <message>
+        <source>Copy this file to Unisic?</source>
+        <translation>Скопировать этот файл в Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2 and add it to your captures.</source>
+        <translation>Unisic скачает %1 с %2 и добавит в ваши снимки.</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Скачать</translation>
+    </message>
+    <message>
+        <source>The captures folder cannot be written</source>
+        <translation>Не удаётся записать в папку снимков</translation>
+    </message>
+    <message>
+        <source>Downloading %1…</source>
+        <translation>Скачивание %1…</translation>
+    </message>
+    <message>
+        <source>Added %1 to your captures</source>
+        <translation>%1 добавлен в ваши снимки</translation>
+    </message>
+    <message>
+        <source>Could not download %1: %2</source>
+        <translation>Не удалось скачать %1: %2</translation>
+    </message>
+    <message>
+        <source>The server did not send a picture or a video</source>
+        <translation>Сервер прислал не изображение и не видео</translation>
+    </message>
+    <message>
+        <source>No space left</source>
+        <translation>Нет свободного места</translation>
+    </message>
+    <message>
+        <source>%1 left</source>
+        <translation>осталось %1</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

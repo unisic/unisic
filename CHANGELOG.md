@@ -19,6 +19,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Smaller files from Settings: video from 5%, PNG with 256 colors
 - Shift for a square area
 - GIF recordings as animated WebP
+- Copy or open a Funic file in Unisic from its page
 
 **Improved**
 - Buttons on recent captures: copy, upload, copy link, delete
@@ -40,6 +41,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Mniejsze pliki z ustawień: wideo od 5%, PNG z 256 kolorami
 - Shift zaznacza kwadrat
 - Nagrania GIF jako animowany WebP
+- Plik z Funica skopiujesz albo otworzysz w Unisic prosto z jego strony
 
 **Ulepszone**
 - Przyciski na ostatnich zrzutach: kopiuj, wyślij, kopiuj link, usuń

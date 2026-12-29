@@ -15688,6 +15688,54 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
         <source>Details of %1 files</source>
         <translation>Dettagli di %1 file</translation>
     </message>
+    <message>
+        <source>Open this file in Unisic?</source>
+        <translation>Aprire questo file in Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2, add it to your captures and open it.</source>
+        <translation>Unisic scaricherà %1 da %2, lo aggiungerà alle tue catture e lo aprirà.</translation>
+    </message>
+    <message>
+        <source>Copy this file to Unisic?</source>
+        <translation>Copiare questo file in Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2 and add it to your captures.</source>
+        <translation>Unisic scaricherà %1 da %2 e lo aggiungerà alle tue catture.</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Scarica</translation>
+    </message>
+    <message>
+        <source>The captures folder cannot be written</source>
+        <translation>Impossibile scrivere nella cartella delle catture</translation>
+    </message>
+    <message>
+        <source>Downloading %1…</source>
+        <translation>Download di %1…</translation>
+    </message>
+    <message>
+        <source>Added %1 to your captures</source>
+        <translation>%1 aggiunto alle tue catture</translation>
+    </message>
+    <message>
+        <source>Could not download %1: %2</source>
+        <translation>Impossibile scaricare %1: %2</translation>
+    </message>
+    <message>
+        <source>The server did not send a picture or a video</source>
+        <translation>Il server non ha inviato né un'immagine né un video</translation>
+    </message>
+    <message>
+        <source>No space left</source>
+        <translation>Spazio esaurito</translation>
+    </message>
+    <message>
+        <source>%1 left</source>
+        <translation>%1 liberi</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

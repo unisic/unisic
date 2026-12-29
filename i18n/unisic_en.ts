@@ -14042,6 +14042,54 @@ Applies to the next capture.</translation>
         <source>PNG with 256 colors needs ffmpeg. Saved as a full PNG</source>
         <translation>PNG with 256 colors needs ffmpeg. Saved as a full PNG</translation>
     </message>
+    <message>
+        <source>Open this file in Unisic?</source>
+        <translation>Open this file in Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2, add it to your captures and open it.</source>
+        <translation>Unisic will download %1 from %2, add it to your captures and open it.</translation>
+    </message>
+    <message>
+        <source>Copy this file to Unisic?</source>
+        <translation>Copy this file to Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2 and add it to your captures.</source>
+        <translation>Unisic will download %1 from %2 and add it to your captures.</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Download</translation>
+    </message>
+    <message>
+        <source>The captures folder cannot be written</source>
+        <translation>The captures folder cannot be written</translation>
+    </message>
+    <message>
+        <source>Downloading %1…</source>
+        <translation>Downloading %1…</translation>
+    </message>
+    <message>
+        <source>Added %1 to your captures</source>
+        <translation>Added %1 to your captures</translation>
+    </message>
+    <message>
+        <source>Could not download %1: %2</source>
+        <translation>Could not download %1: %2</translation>
+    </message>
+    <message>
+        <source>The server did not send a picture or a video</source>
+        <translation>The server did not send a picture or a video</translation>
+    </message>
+    <message>
+        <source>No space left</source>
+        <translation>No space left</translation>
+    </message>
+    <message>
+        <source>%1 left</source>
+        <translation>%1 left</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

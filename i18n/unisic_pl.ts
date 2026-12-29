@@ -15697,6 +15697,54 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <source>Details of %1 files</source>
         <translation>Szczegóły plików (%1)</translation>
     </message>
+    <message>
+        <source>Open this file in Unisic?</source>
+        <translation>Otworzyć ten plik w Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2, add it to your captures and open it.</source>
+        <translation>Unisic pobierze %1 z %2, doda do Twoich zrzutów i otworzy.</translation>
+    </message>
+    <message>
+        <source>Copy this file to Unisic?</source>
+        <translation>Skopiować ten plik do Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2 and add it to your captures.</source>
+        <translation>Unisic pobierze %1 z %2 i doda do Twoich zrzutów.</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Pobierz</translation>
+    </message>
+    <message>
+        <source>The captures folder cannot be written</source>
+        <translation>Nie można zapisywać w folderze zrzutów</translation>
+    </message>
+    <message>
+        <source>Downloading %1…</source>
+        <translation>Pobieranie %1…</translation>
+    </message>
+    <message>
+        <source>Added %1 to your captures</source>
+        <translation>Dodano %1 do Twoich zrzutów</translation>
+    </message>
+    <message>
+        <source>Could not download %1: %2</source>
+        <translation>Nie udało się pobrać %1: %2</translation>
+    </message>
+    <message>
+        <source>The server did not send a picture or a video</source>
+        <translation>Serwer nie przysłał obrazu ani nagrania</translation>
+    </message>
+    <message>
+        <source>No space left</source>
+        <translation>Brak wolnego miejsca</translation>
+    </message>
+    <message>
+        <source>%1 left</source>
+        <translation>zostało %1</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

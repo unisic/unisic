@@ -877,3 +877,26 @@ fn a_connected_funic_is_managed_with_its_key() {
     assert_eq!(funic::file_of("https://img.example.com/app?delete=a1.png"), Some(("https://img.example.com", "a1.png")));
     assert!(funic::file_of("https://img.example.com/app?delete=../a.png").is_none() && funic::file_of("https://other.example/d/1").is_none());
 }
+
+#[test]
+fn a_funic_file_link_names_one_file_and_brings_only_media() {
+    use crate::funic::Link;
+    let link = Link::parse("edit/Img.Example.com:8443/a1.png").unwrap();
+    assert_eq!((link.edit, link.host.as_str(), link.name.as_str()), (true, "img.example.com:8443", "a1.png"));
+    assert_eq!(Link::parse(&link.to_string()), Some(link));
+    for bad in [
+        "copy/a@b.example/a1.png", "copy/b.example/../a1.png", "copy/b.example/..", "copy/b.example/a1.png?x", "copy//a1.png", "copy/:80/a1.png",
+        "copy/b.example%2f/a1.png", "copy/b.example:x/a1.png", "copy/b.example/a1.exe", "open/b.example/a1.png", "copy/b.example/a1.png/", "copy/-/", "",
+    ] {
+        assert_eq!(Link::parse(bad), None, "{bad}");
+    }
+
+    // The mock names no content type, as a page that is no file would name another one.
+    let server = serve(|seen| Some((if seen.path == "/f/a1.png?raw" { 200 } else { 404 }, "x".into())));
+    let host = server.url.strip_prefix("http://").unwrap();
+    let dir = scratch("funic-link");
+    let ask = |name: &str| Link::parse(&format!("copy/{host}/{name}")).unwrap().fetch(&dir.join("got"), &Job::default());
+    assert_eq!(ask("a1.png"), Err("The server did not send a picture or a video".into()));
+    assert!(ask("gone.png").unwrap_err().contains("404"));
+    assert_eq!(server.seen.lock().unwrap().iter().map(|s| s.path.as_str()).collect::<Vec<_>>(), ["/f/a1.png?raw", "/f/gone.png?raw"]);
+}

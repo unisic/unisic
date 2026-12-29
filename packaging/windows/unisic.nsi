@@ -187,7 +187,7 @@ Section "Unisic" SecMain
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 
-  ; unisic://theme/<id> links of the theme gallery.
+  ; unisic:// links: a theme of the gallery, a file of a Funic server.
   WriteRegStr HKCU "${URL_KEY}" "" "URL:Unisic"
   WriteRegStr HKCU "${URL_KEY}" "URL Protocol" ""
   WriteRegStr HKCU "${URL_KEY}\DefaultIcon" "" "$INSTDIR\${EXE},0"

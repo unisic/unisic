@@ -133,6 +133,87 @@ impl From<String> for Fail {
     }
 }
 
+/// What a `unisic://copy/<host>/<name>` or `unisic://edit/<host>/<name>` link on a file's
+/// page asks for. Any website can offer one, so nothing is read before the user agrees.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Link {
+    /// Open the file once it is here.
+    pub edit: bool,
+    /// The server, with its port when it has one.
+    pub host: String,
+    pub name: String,
+}
+
+/// The largest file a link may bring in.
+const MAX_FILE: u64 = 5 << 30;
+
+impl Link {
+    /// Reads what follows `unisic://`.
+    pub fn parse(rest: &str) -> Option<Link> {
+        let mut parts = rest.split('/');
+        let edit = match parts.next()? {
+            "copy" => false,
+            "edit" => true,
+            _ => return None,
+        };
+        let (host, name) = (parts.next()?.to_ascii_lowercase(), parts.next()?);
+        if parts.next().is_some() || !valid_name(name) || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b)) {
+            return None;
+        }
+        url::Url::parse(&format!("https://{host}")).ok()?;
+        Some(Link { edit, host, name: name.into() })
+    }
+
+    pub fn video(&self) -> bool {
+        [".mp4", ".webm", ".mov", ".m4v"].iter().any(|ext| self.name.ends_with(ext))
+    }
+
+    /// The file itself, not its page. Only a server on this computer is asked over http.
+    fn address(&self) -> String {
+        let scheme = if crate::is_local_address(&format!("http://{}", self.host)) { "http" } else { "https" };
+        format!("{scheme}://{}/f/{}?raw", self.host, self.name)
+    }
+
+    /// Downloads the file to `to`. Redirects are not followed: the user agreed to this server.
+    pub fn fetch(&self, to: &std::path::Path, job: &Job) -> Result<(), String> {
+        let address = self.address();
+        let curl_path = curl::find_curl().ok_or(curl::NO_CURL)?;
+        let scheme = format!("={}", address.split(':').next().unwrap_or_default());
+        let (most, to) = (MAX_FILE.to_string(), to.to_string_lossy());
+        let args = [
+            "-sS", "--fail", "--globoff", "--proto", &scheme, "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "60",
+            "--max-filesize", &most, "-o", &to, "-w", "%{http_code} %{content_type}", "-K", "-",
+        ]
+        .map(String::from);
+        let out = curl::run(&curl_path, &args, &curl::config_line("url", &address), &address, job, Duration::from_secs(3600))?;
+        if out.code != Some(0) {
+            let said = crate::extract::curl_error_text(&out.stderr);
+            return Err(if said.is_empty() { format!("curl ended with {:?}", out.code) } else { said });
+        }
+        let kind = String::from_utf8_lossy(&out.body);
+        if !["200 image/", "200 video/"].iter().any(|k| kind.starts_with(k)) {
+            return Err(tr("The server did not send a picture or a video").into());
+        }
+        Ok(())
+    }
+}
+
+/// What [`Link::parse`] reads.
+impl std::fmt::Display for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}/{}/{}", if self.edit { "edit" } else { "copy" }, self.host, self.name)
+    }
+}
+
+/// How much the account's files take up, in bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Space {
+    pub used: u64,
+    /// What still fits, None when the server does not tell.
+    pub left: Option<u64>,
+}
+
 /// A file on the server. Times are seconds since 1970.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -255,6 +336,11 @@ impl Server {
 
     pub fn tags(&self, job: &Job) -> Result<Vec<String>, Fail> {
         self.read("/api/tags", job)
+    }
+
+    /// An error also from a server too old to tell.
+    pub fn space(&self, job: &Job) -> Result<Space, Fail> {
+        self.read("/api/space", job)
     }
 
     /// A number that is another one after every change to the account's files and collections.

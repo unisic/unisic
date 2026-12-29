@@ -266,7 +266,14 @@ pub enum Event {
     Message(notify::Click),
     /// A unisic://theme/<id> link: the Settings page asks whether to install it.
     Theme(String),
+    /// A link on the page of a Funic file: the main window asks whether to download it.
+    File(unisic_upload::funic::Link),
 }
+
+/// The file link the main window asks about.
+pub struct FileLink(pub Option<unisic_upload::funic::Link>);
+
+impl gpui::Global for FileLink {}
 
 fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<Event>) {
     static EVENTS: OnceLock<(async_channel::Sender<Event>, async_channel::Receiver<Event>)> = OnceLock::new();
@@ -579,6 +586,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 Event::Update => update::clicked(cx),
                 Event::Message(click) => notify::clicked(click, cx),
                 Event::Theme(id) => cx.set_global(unisic_kit::kit::ThemeLink(Some(id))),
+                Event::File(link) => cx.set_global(FileLink(Some(link))),
                 Event::Scheme(dark) => {
                     cx.global_mut::<Shell>().dark = Some(dark);
                     show_tray_icon(cx);

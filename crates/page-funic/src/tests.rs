@@ -20,6 +20,8 @@ struct Mock {
     broken: bool,
     /// What it says about changes; None is a server too old for that.
     version: Option<u64>,
+    /// What still fits, in bytes; None is a server too old to tell.
+    left: Option<u64>,
 }
 
 impl Mock {
@@ -43,6 +45,7 @@ impl Mock {
             }
             ("GET", "/api/trash") => (200, json!(self.trash)),
             ("GET", "/api/changes") => self.version.map_or((404, Value::Null), |v| (200, json!(v))),
+            ("GET", "/api/space") => self.left.map_or((404, Value::Null), |left| (200, json!({ "used": 5, "limit": null, "left": left }))),
             ("GET", "/api/tags") => (200, json!(["cat"])),
             ("GET", "/api/collections") => (200, json!([{ "id": 7, "name": "Trip", "files": 1 }])),
             ("PATCH", "/api/files") => {
@@ -269,4 +272,14 @@ fn a_file_added_elsewhere_appears_and_the_keyboard_stays_on_its_own(cx: &mut Tes
     cx.executor().advance_clock(RETRY);
     settle(cx);
     assert_eq!(mock.lock().unwrap().asked.len(), asked);
+}
+
+#[gpui::test]
+fn the_space_left_is_read_when_the_server_tells_it(cx: &mut TestAppContext) {
+    let (mock, view, cx) = page(cx);
+    assert_eq!(view.read_with(cx, |v, _| (v.left, v.choices.tags.len())), (None, 2), "an older server");
+    mock.lock().unwrap().left = Some(7 << 30);
+    view.update(cx, |v, cx| v.ask(cx));
+    settle(cx);
+    assert_eq!(view.read_with(cx, |v, _| v.left), Some(7 << 30));
 }

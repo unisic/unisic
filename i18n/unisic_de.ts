@@ -15688,6 +15688,54 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <source>Details of %1 files</source>
         <translation>Details zu %1 Dateien</translation>
     </message>
+    <message>
+        <source>Open this file in Unisic?</source>
+        <translation>Diese Datei in Unisic öffnen?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2, add it to your captures and open it.</source>
+        <translation>Unisic lädt %1 von %2 herunter, fügt die Datei deinen Aufnahmen hinzu und öffnet sie.</translation>
+    </message>
+    <message>
+        <source>Copy this file to Unisic?</source>
+        <translation>Diese Datei in Unisic kopieren?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2 and add it to your captures.</source>
+        <translation>Unisic lädt %1 von %2 herunter und fügt die Datei deinen Aufnahmen hinzu.</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Herunterladen</translation>
+    </message>
+    <message>
+        <source>The captures folder cannot be written</source>
+        <translation>In den Aufnahmeordner kann nicht geschrieben werden</translation>
+    </message>
+    <message>
+        <source>Downloading %1…</source>
+        <translation>%1 wird heruntergeladen…</translation>
+    </message>
+    <message>
+        <source>Added %1 to your captures</source>
+        <translation>%1 wurde deinen Aufnahmen hinzugefügt</translation>
+    </message>
+    <message>
+        <source>Could not download %1: %2</source>
+        <translation>%1 konnte nicht heruntergeladen werden: %2</translation>
+    </message>
+    <message>
+        <source>The server did not send a picture or a video</source>
+        <translation>Der Server hat weder ein Bild noch ein Video gesendet</translation>
+    </message>
+    <message>
+        <source>No space left</source>
+        <translation>Kein Speicherplatz mehr</translation>
+    </message>
+    <message>
+        <source>%1 left</source>
+        <translation>%1 frei</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

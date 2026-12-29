@@ -15688,6 +15688,54 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
         <source>Details of %1 files</source>
         <translation>Detalles de %1 archivos</translation>
     </message>
+    <message>
+        <source>Open this file in Unisic?</source>
+        <translation>¿Abrir este archivo en Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2, add it to your captures and open it.</source>
+        <translation>Unisic descargará %1 de %2, lo añadirá a tus capturas y lo abrirá.</translation>
+    </message>
+    <message>
+        <source>Copy this file to Unisic?</source>
+        <translation>¿Copiar este archivo a Unisic?</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2 and add it to your captures.</source>
+        <translation>Unisic descargará %1 de %2 y lo añadirá a tus capturas.</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>Descargar</translation>
+    </message>
+    <message>
+        <source>The captures folder cannot be written</source>
+        <translation>No se puede escribir en la carpeta de capturas</translation>
+    </message>
+    <message>
+        <source>Downloading %1…</source>
+        <translation>Descargando %1…</translation>
+    </message>
+    <message>
+        <source>Added %1 to your captures</source>
+        <translation>%1 se ha añadido a tus capturas</translation>
+    </message>
+    <message>
+        <source>Could not download %1: %2</source>
+        <translation>No se pudo descargar %1: %2</translation>
+    </message>
+    <message>
+        <source>The server did not send a picture or a video</source>
+        <translation>El servidor no envió una imagen ni un vídeo</translation>
+    </message>
+    <message>
+        <source>No space left</source>
+        <translation>No queda espacio</translation>
+    </message>
+    <message>
+        <source>%1 left</source>
+        <translation>quedan %1</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

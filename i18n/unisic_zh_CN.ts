@@ -15271,6 +15271,54 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>Details of %1 files</source>
         <translation>%1 个文件的详情</translation>
     </message>
+    <message>
+        <source>Open this file in Unisic?</source>
+        <translation>在 Unisic 中打开此文件？</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2, add it to your captures and open it.</source>
+        <translation>Unisic 将从 %2 下载 %1，添加到你的截图中并打开。</translation>
+    </message>
+    <message>
+        <source>Copy this file to Unisic?</source>
+        <translation>将此文件复制到 Unisic？</translation>
+    </message>
+    <message>
+        <source>Unisic will download %1 from %2 and add it to your captures.</source>
+        <translation>Unisic 将从 %2 下载 %1，并添加到你的截图中。</translation>
+    </message>
+    <message>
+        <source>Download</source>
+        <translation>下载</translation>
+    </message>
+    <message>
+        <source>The captures folder cannot be written</source>
+        <translation>无法写入截图文件夹</translation>
+    </message>
+    <message>
+        <source>Downloading %1…</source>
+        <translation>正在下载 %1…</translation>
+    </message>
+    <message>
+        <source>Added %1 to your captures</source>
+        <translation>已将 %1 添加到你的截图</translation>
+    </message>
+    <message>
+        <source>Could not download %1: %2</source>
+        <translation>无法下载 %1：%2</translation>
+    </message>
+    <message>
+        <source>The server did not send a picture or a video</source>
+        <translation>服务器发送的不是图片或视频</translation>
+    </message>
+    <message>
+        <source>No space left</source>
+        <translation>没有剩余空间</translation>
+    </message>
+    <message>
+        <source>%1 left</source>
+        <translation>剩余 %1</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

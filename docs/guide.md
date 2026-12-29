@@ -103,7 +103,8 @@ Funic is a server for your captures that you run yourself. Connect it on the Ser
 appears below History. It lists what is on the server, from this computer or any other: search and
 sort, star, copy links, set tags, a collection or an expiry date, and delete. While the page is open, files
 added, changed or deleted elsewhere show up on it by themselves. An older Funic cannot tell the page about
-them, so there it shows them when you open it again.
+them, so there it shows them when you open it again. Next to the number of files stands how much space
+is left, if the server tells it.
 
 If your Funic account has its own domain (the Domains page in Funic), links copied here and links of new
 uploads use it. Links already in History stay as they are.
@@ -113,6 +114,12 @@ back, and so does **Restore** in the trash until the server empties it. **Delete
 **Empty trash** cannot be undone. In History, **Delete from Funic** in a capture's menu does the same for
 that one upload and leaves the file on your computer alone. A capture restored later from the trash on
 the Funic page works again under its old link, but History no longer shows that link.
+
+A file's page in the browser has two buttons for Unisic. **Copy to Unisic** downloads the file into your
+captures folder and History, **Open in Unisic editor** also opens it: a picture in the editor, a
+recording in the trim window. Unisic first shows the name of the file and the server and downloads
+nothing until you press **Download**. This works for any Funic server, also one you are not connected
+to. An AVIF picture is added, but the editor cannot open it.
 
 ## Marking moments in a game
 

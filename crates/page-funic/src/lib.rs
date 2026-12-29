@@ -124,6 +124,8 @@ pub struct FunicPage {
     /// The files changed while the list was being read.
     stale: bool,
     choices: Choices,
+    /// What still fits on the server, when it tells.
+    left: Option<u64>,
     asking: Option<Load>,
     /// Changes on their way to the server. The list is read again after the last one.
     changing: usize,
@@ -169,6 +171,7 @@ impl FunicPage {
             watch: None,
             stale: false,
             choices: Choices::default(),
+            left: None,
             asking: None,
             changing: 0,
             selection: HashSet::new(),
@@ -198,6 +201,7 @@ impl FunicPage {
     fn open(&mut self, server: Option<Server>, cx: &mut Context<Self>) {
         self.server = server;
         self.choices = Choices::default();
+        self.left = None;
         (self.query.tag, self.query.collection) = (String::new(), None);
         (self.confirm, self.details) = (None, None);
         self.start_over(cx);
@@ -359,16 +363,19 @@ impl FunicPage {
         }
     }
 
-    /// Reads the account's tags and collections. Without them the page works on.
+    /// Reads the account's tags and collections and the space left. Without them the page works on.
     fn ask(&mut self, cx: &mut Context<Self>) {
         let Some(server) = self.server.clone() else { return };
         let job = Arc::new(Job::default());
         let work = job.clone();
         let task = cx.spawn(async move |this, cx| {
-            let got = cx.background_spawn(async move { Ok::<_, Fail>((server.tags(&work)?, server.collections(&work)?)) }).await;
+            let got = cx.background_spawn(async move { (server.tags(&work).and_then(|t| Ok((t, server.collections(&work)?))), server.space(&work)) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.asking = None;
-                if let Ok((tags, collections)) = got {
+                let (choices, space) = got;
+                this.left = space.ok().and_then(|s| s.left);
+                cx.notify();
+                if let Ok((tags, collections)) = choices {
                     this.choose_from(tags, collections, cx);
                 }
             });
@@ -752,6 +759,11 @@ impl FunicPage {
         let host = self.server.as_ref().map(Server::host).unwrap_or_default();
         let count = format!("{shown}{}", if self.more { "+" } else { "" });
         let said = if self.server.is_none() || self.list.is_empty() { host } else { format!("{host} · {}", arg(tr("%1 items"), &[&count])) };
+        let said = match self.left {
+            Some(0) => format!("{said} · {}", tr("No space left")),
+            Some(left) => format!("{said} · {}", arg(tr("%1 left"), &[&label::size_text(left)])),
+            None => said,
+        };
         let mut search = text_field("funic-search", "", tr("Search files"), "magnify")
             .input(&self.search)
             .clear_on_escape()

@@ -3,6 +3,7 @@
 // A Windows release build opens no console window: its stderr goes to the log file.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod cli;
+mod link;
 mod migrate;
 mod pages;
 mod search;
@@ -625,6 +626,8 @@ impl Render for Unisic {
             strip.child(self.header(true, window, cx))
         });
         let modal = dialog.is_some() || shutter.is_some() || self.page_modal(cx);
+        let link = if modal { None } else { link::question(window, cx) };
+        let modal = modal || link.is_some();
         div()
             .id("unisic")
             .track_focus(&self.focus)
@@ -721,6 +724,7 @@ impl Render for Unisic {
             )
             .children(page_edit::open::drop_overlay(cx).filter(|_| !modal))
             .children(unisic_kit::feedback::toast_layer(window, cx))
+            .children(link)
             .children(dialog)
             .children(strip)
             .children(shutter)
@@ -1308,13 +1312,14 @@ fn main() {
     // A click on the Dock icon while no window is open.
     #[cfg(target_os = "macos")]
     app.on_reopen(|cx| unisic_shell::dispatch(Action::Show, cx));
-    // macOS hands a theme gallery link to the running app, or right after starting it, never
+    // macOS hands a unisic:// link to the running app, or right after starting it, never
     // on the command line: Info.plist's CFBundleURLTypes.
     #[cfg(target_os = "macos")]
     app.on_open_urls(|urls| {
         for url in urls {
             match cli::parse(&[url]) {
                 Ok(cli::Cli::Launch(Command::Theme(id))) => unisic_shell::send(unisic_shell::Event::Theme(id)),
+                Ok(cli::Cli::Launch(Command::File(link))) => unisic_shell::send(unisic_shell::Event::File(link)),
                 Ok(_) => {}
                 Err(e) => eprintln!("unisic: {e}"),
             }
@@ -1452,11 +1457,19 @@ fn main() {
             }
         })
         .detach();
+        cx.observe_global::<unisic_shell::FileLink>(|cx| {
+            if cx.global::<unisic_shell::FileLink>().0.is_some() {
+                run_action(Action::Show, cx);
+                cx.refresh_windows();
+            }
+        })
+        .detach();
         let preview = cx.new(|_| page_settings::notif::NotifPreview::new(520.));
         cx.set_global(unisic_shell::welcome::CardPreview(preview.into()));
         match command {
             Command::Show => open_window(start, cx),
             Command::Theme(id) => cx.set_global(unisic_kit::kit::ThemeLink(Some(id))),
+            Command::File(link) => cx.set_global(unisic_shell::FileLink(Some(link))),
             // The original shows its window for these too, and runs the action 300 ms in,
             // once the window is up for the capture to take it out of the shot.
             Command::Run(run) => {

@@ -23,6 +23,8 @@ Draw on the selection before the shot is taken · polish it in the editor · rec
 
 [![Support Unisic on GitHub Sponsors](https://img.shields.io/badge/Support_Unisic-on_GitHub_Sponsors-000?style=for-the-badge&logo=githubsponsors&logoColor=C8ACD6&color=433D8B)](https://github.com/sponsors/D3anDark)
 
+GitHub Sponsors is the preferred way: it takes no fee from personal accounts. No GitHub account? [Stripe](https://buy.stripe.com/8x228revfeTdbEDcbx3cc00) works too.
+
 <br />
 
 <img src="docs/screenshots/editor.png" width="99%" alt="Unisic post-capture editor" />

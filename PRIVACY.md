@@ -104,8 +104,9 @@ check, each one starts from something you do.
 
 Buttons such as the release notes, the documentation, the stats page, the
 support page (GitHub Sponsors, or Ko-fi in Unisic 0.8.11 and older) and the
-upload server's account pages open your web browser. From then on the browser makes
-the request, not Unisic.
+upload server's account pages open your web browser. From then on the browser
+makes the request, not Unisic. The README and the website also link to a Stripe
+payment page.
 
 ## Installers and packages
 

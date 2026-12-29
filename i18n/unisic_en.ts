@@ -7416,8 +7416,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1373"/>
-        <source>Support with Stripe</source>
-        <translation>Support with Stripe</translation>
+        <source>Support on GitHub Sponsors</source>
+        <translation>Support on GitHub Sponsors</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2101"/>

@@ -7416,8 +7416,8 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1373"/>
-        <source>Support with Stripe</source>
-        <translation>Über Stripe unterstützen</translation>
+        <source>Support on GitHub Sponsors</source>
+        <translation>Auf GitHub Sponsors unterstützen</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2101"/>

@@ -3514,7 +3514,7 @@ fn banner(key: usize, r: &'static Row, text: &'static str, icon_name: &'static s
                 .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(t(r.label)))
                 .child(div().text_size(px(FONT_S)).text_color(TEXT_SECONDARY).child(t(r.help))),
         )
-        .child(button(("button", key), t(text), icon_name, Variant::Filled, false).on_click(|_, _, cx| cx.open_url("https://buy.stripe.com/8x228revfeTdbEDcbx3cc00")))
+        .child(button(("button", key), t(text), icon_name, Variant::Filled, false).on_click(|_, _, cx| cx.open_url("https://github.com/sponsors/D3anDark")))
 }
 
 // shortcut: prog liczony dla domyslnego okna 1060 px (panel 679 px, glowa 655 px); mierzyc slot, gdy okno sie zmienia.
@@ -3716,7 +3716,7 @@ const GENERAL: &[Group] = &[
             "",
             "Support Unisic",
             "Unisic is free and open source. Your support helps fund its development.",
-            Ctl::Banner("Support with Stripe", "heart"),
+            Ctl::Banner("Support on GitHub Sponsors", "heart"),
         ),
         ],
     },

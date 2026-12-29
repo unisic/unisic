@@ -8981,8 +8981,8 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+42"/>
-        <source>Support with Stripe</source>
-        <translation>通过 Stripe 赞助</translation>
+        <source>Support on GitHub Sponsors</source>
+        <translation>通过 GitHub Sponsors 赞助</translation>
     </message>
     <message>
         <location line="+728"/>

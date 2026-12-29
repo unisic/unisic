@@ -8119,8 +8119,8 @@ Dotyczy następnego zrzutu.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1373"/>
-        <source>Support with Stripe</source>
-        <translation>Wesprzyj przez Stripe</translation>
+        <source>Support on GitHub Sponsors</source>
+        <translation>Wesprzyj przez GitHub Sponsors</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2101"/>

@@ -1534,24 +1534,24 @@ mod tests {
     // The X lies on the picture, whose own click opens the editor.
     #[gpui::test]
     fn the_x_over_the_thumbnail_closes_the_card_and_opens_nothing(cx: &mut gpui::TestAppContext) {
-        let (card, cx) = cx.add_window_view(|_, cx| card("thumbnail", cx));
-        cx.run_until_parked();
+        let (card, ref mut cx) = cx.add_window_view(|_, cx| card("thumbnail", cx));
+        cx.run_until_parked_with_frame();
         let at = point(px(PAD + card_size("thumbnail").0 - 16.), px(PAD + 16.));
         cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
         cx.simulate_mouse_down(at, MouseButton::Left, gpui::Modifiers::none());
         assert!(!card.read_with(cx, |card, _| card.dragging), "the picture took the press");
         cx.simulate_mouse_up(at, MouseButton::Left, gpui::Modifiers::none());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(cx.cx.update(|cx| cx.windows().len()), 0);
     }
 
     #[gpui::test]
     fn the_servers_menu_is_a_popup_of_the_card_that_holds_the_countdown_until_it_closes(cx: &mut gpui::TestAppContext) {
-        let (card, cx) = cx.add_window_view(|_, cx| card("casual", cx));
-        cx.run_until_parked();
+        let (card, ref mut cx) = cx.add_window_view(|_, cx| card("casual", cx));
+        cx.run_until_parked_with_frame();
         let open = |cx: &mut gpui::VisualTestContext| {
             card.update_in(cx, |card, window, cx| card.servers_menu(vec!["Imgur".into(), "Mine".into()], point(px(300.), px(60.)), window, cx));
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             let popup = card.read_with(cx, |card, _| card.popup).expect("the menu is a popup window");
             assert!(popup.downcast::<Servers>().is_some());
             assert_eq!(card.read_with(cx, |card, _| card.menu.clone()), Some(vec!["Imgur".to_string(), "Mine".to_string()]));
@@ -1559,7 +1559,7 @@ mod tests {
             popup
         };
         let closed = |cx: &mut gpui::VisualTestContext| {
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             assert_eq!(card.read_with(cx, |card, _| (card.popup, card.menu.clone())), (None, None));
         };
         // A press on the card closes the menu, as a press outside a menu does.
@@ -1574,7 +1574,7 @@ mod tests {
         // The card going takes its menu with it.
         open(cx);
         card.update_in(cx, |card, window, cx| card.close(window, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(cx.cx.update(|cx| cx.windows().len()), 0);
     }
 
@@ -1584,7 +1584,7 @@ mod tests {
         let thumb = Arc::new(RenderImage::new([Frame::new((*dev_image()).clone())]));
         let file = std::path::PathBuf::from("/nonexistent/unisic card hold test.png");
         let capture = Capture { image: dev_image(), file: Some(file.clone()), entry: None, name: String::new() };
-        let (card, cx) = cx.add_window_view(|_, _| Card {
+        let (card, ref mut cx) = cx.add_window_view(|_, _| Card {
             capture,
             history,
             thumb,
@@ -1610,7 +1610,7 @@ mod tests {
                     break;
                 }
                 card.update_in(cx, |card, window, cx| card.tick(None, window, cx));
-                cx.run_until_parked();
+                cx.run_until_parked_with_frame();
             }
         };
         cx.update(|_, cx| upload::set_status(&file, Status::Uploading(None), cx));

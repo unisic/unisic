@@ -546,7 +546,7 @@ mod tests {
     // GameCard.qml: Tab reaches each card, Space and Enter toggle the focused one.
     #[gpui::test]
     fn tab_reaches_the_game_cards_and_enter_or_space_toggles(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Cards(vec![]));
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Cards(vec![]));
         for key in ["enter", "space"] {
             cx.update(|window, cx| window.focus_next(cx));
             cx.run_until_parked();

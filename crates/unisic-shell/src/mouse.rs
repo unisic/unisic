@@ -93,7 +93,7 @@ mod tests {
         }
         let dir = std::env::temp_dir().join(format!("unisic-mouse-recorder-{}", std::process::id()));
         cx.update(|cx| crate::Shell::install_for_test(&dir.join("unisic.conf"), cx));
-        let (_, cx) = cx.add_window_view(|_, _| Row);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| Row);
         let (region, window) = (Action::CaptureRegion, Action::CaptureWindow);
         let back = MouseButton::Navigate(NavigationDirection::Back);
         let bound = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| crate::gamepad::binding(region, cx));
@@ -102,11 +102,11 @@ mod tests {
         let press = |button, modifiers, listen: bool, cx: &mut gpui::VisualTestContext| {
             if listen {
                 cx.update(|window, cx| crate::hotkeys::record(region, window, cx));
-                cx.run_until_parked();
+                cx.run_until_parked_with_frame();
             }
             cx.simulate_mouse_down(at, button, modifiers);
             cx.simulate_mouse_up(at, button, modifiers);
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
         };
         press(back, Modifiers::default(), false, cx);
         assert_eq!(bound(cx), "", "nobody listens");

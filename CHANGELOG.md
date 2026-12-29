@@ -32,6 +32,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Sound in the trim preview on macOS
 - Auto-redact missed values named like DB_PASSWORD or SECRET_KEY
 - Ctrl+C ignored by a screenshot from the terminal with --output
+- Selection in History lost after Space
 
 ### Polski
 **Nowe**
@@ -54,6 +55,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Dźwięk w podglądzie przycinania na macOS
 - „Zamaż automatycznie" pomijało wartości o nazwach jak DB_PASSWORD czy SECRET_KEY
 - Ctrl+C ignorowane przez zrzut z terminala z --output
+- Zaznaczenie w Historii znikające po spacji
 
 ## 0.9.0-beta
 

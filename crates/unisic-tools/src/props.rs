@@ -1163,7 +1163,7 @@ mod tests {
 
     #[gpui::test]
     fn left_and_right_walk_a_group_and_stop_at_its_ends(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![], None));
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Dots(vec![], None));
         press("tab right right right space left space left left space", cx);
         assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [2, 1, 0]);
     }
@@ -1172,7 +1172,7 @@ mod tests {
     // reached; coming back lands on the entry item again.
     #[gpui::test]
     fn a_group_with_a_ring_is_one_tab_stop(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Dots(vec![], Some(Rc::default())));
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Dots(vec![], Some(Rc::default())));
         press("tab space left space left space tab space back space right right space tab space", cx);
         assert_eq!(view.read_with(cx, |v, _| v.0.clone()), [1, 0, 0, 9, 1, 2, 9]);
     }
@@ -1192,7 +1192,7 @@ mod tests {
     #[gpui::test]
     fn a_width_between_presets_steps_to_the_presets_around_it(cx: &mut gpui::TestAppContext) {
         let log = Rc::new(RefCell::new(vec![]));
-        let (_view, cx) = cx.add_window_view(|_, _| Widths(5., log.clone()));
+        let (_view, ref mut cx) = cx.add_window_view(|_, _| Widths(5., log.clone()));
         cx.update(|window, cx| window.focus_next(cx));
         cx.simulate_keystrokes("up");
         cx.simulate_keystrokes("down");

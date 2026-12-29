@@ -3,7 +3,7 @@
 //! toast that says why not.
 
 use crate::editor;
-use gpui::{App, ClipboardEntry, ClipboardItem, ExternalData, FontWeight, Global, div, prelude::*, px};
+use gpui::{App, ClipboardEntry, ClipboardItem, ClipboardKind, ExternalData, FontWeight, Global, div, prelude::*, px};
 use image::RgbaImage;
 use std::path::{Path, PathBuf};
 use unisic_i18n::{arg, tr};
@@ -192,7 +192,7 @@ pub fn open_image_data(data: &[u8], cx: &mut App) -> bool {
 /// Ctrl+V and the Edit page's Paste: an image on the clipboard opens as a fresh capture (it
 /// has no file to overwrite), a copied file goes through `open_path`.
 pub fn paste(cx: &mut App) {
-    let item = cx.read_from_clipboard();
+    let item = cx.read_clipboard(ClipboardKind::Standard);
     paste_item(item, cx);
 }
 

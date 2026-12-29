@@ -1755,8 +1755,8 @@ mod tests {
         // Recapture with no region yet is refused at once with a toast, unless another runs.
         let ask = |cx: &mut gpui::TestAppContext| {
             cx.update(|cx| headless(Action::Recapture, history.clone(), None, cx));
-            cx.executor().advance_clock(Duration::from_millis(1));
-            cx.run_until_parked();
+            cx.advance_clock(Duration::from_millis(1));
+            cx.run_until_parked_with_frame();
             cx.update(|cx| (unisic_kit::feedback::toast_text(cx), in_flight(cx)))
         };
         cx.update(|cx| {
@@ -1778,12 +1778,12 @@ mod tests {
         cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         let entry = |i: usize| Entry::new(Path::new(&format!("/nowhere/{i}.png")), &unisic_capture::image::RgbaImage::new(4, 3));
         let history = cx.new(|_| (0..40).map(entry).collect::<Vec<_>>());
-        let (page, cx) = cx.add_window_view(|_, cx| CapturePage::new(history.clone(), cx));
+        let (page, ref mut cx) = cx.add_window_view(|_, cx| CapturePage::new(history.clone(), cx));
         let check = |cx: &mut gpui::VisualTestContext| {
             // Two frames: the second has the Recent strip where the first measured it.
-            cx.run_until_parked();
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
+            cx.update(|window, cx| window.draw(cx));
+            cx.run_until_parked_with_frame();
             cx.update(|window, cx| page.read(cx).layout_check(window, cx))
         };
         // Taller than the default window: the test platform's font makes the option
@@ -1809,12 +1809,12 @@ mod tests {
             })
             .detach();
             if at > 0 {
-                cx.executor().advance_clock(Duration::from_millis(at - 1));
-                cx.run_until_parked();
+                cx.advance_clock(Duration::from_millis(at - 1));
+                cx.run_until_parked_with_frame();
                 assert!(!done.get(), "{ms} ms done early");
             }
-            cx.executor().advance_clock(Duration::from_millis(1));
-            cx.run_until_parked();
+            cx.advance_clock(Duration::from_millis(1));
+            cx.run_until_parked_with_frame();
             assert!(done.get(), "{ms} ms not done at {at} ms");
         }
     }
@@ -1844,7 +1844,7 @@ mod tests {
             assert_eq!(read_text_of(Purpose::Ocr, Ok(None), cx), Ok(None));
             assert_eq!(read_text_of(Purpose::Ocr, Err("no".into()), cx), Err("no".into()));
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
     }
 
     #[test]

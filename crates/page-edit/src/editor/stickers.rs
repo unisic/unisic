@@ -695,13 +695,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-edit-art-{}", std::process::id()));
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         CELLS.with_borrow_mut(HashMap::clear);
-        let (view, cx) = cx.add_window_view(|window, cx| crate::editor::Editor::new(image::RgbaImage::new(400, 300), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| crate::editor::Editor::new(image::RgbaImage::new(400, 300), None, window, cx));
         let mut drawn_with = |tool| {
             view.update(cx, |e, cx| {
                 e.drawing.tools.active = tool;
                 cx.notify();
             });
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             CELLS.with_borrow(HashMap::len)
         };
         assert_eq!([Tool::Edit, Tool::Pen].map(&mut drawn_with), [0, 0], "an editor without stickers unpacks none");

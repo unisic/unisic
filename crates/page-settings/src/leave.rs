@@ -12,7 +12,7 @@ const FIELD: &str = "filenameTemplate";
 const SWITCH: &str = "openAfterSave";
 
 fn draw(window: &mut Window, cx: &mut App) {
-    window.draw(cx).clear(cx);
+    window.draw(cx);
 }
 
 fn down(at: Point<Pixels>, window: &mut Window, cx: &mut App) {

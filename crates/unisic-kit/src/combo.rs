@@ -810,7 +810,7 @@ mod tests {
     fn value_combo_takes_a_preset_and_a_typed_number(cx: &mut gpui::TestAppContext) {
         use gpui::Modifiers;
         cx.update(crate::kit::bind_text_keys);
-        let (view, cx) = cx.add_window_view(|_, _| Lengths { value: 45 });
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Lengths { value: 45 });
         let at = |x: f32, y: f32| point(px(x), px(y));
         let value = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.value);
         cx.simulate_click(at(60., 20.), Modifiers::default());
@@ -855,10 +855,11 @@ mod tests {
     #[gpui::test]
     fn a_searchable_list_filters_and_its_field_takes_the_keys(cx: &mut gpui::TestAppContext) {
         cx.update(crate::kit::bind_text_keys);
-        let (view, cx) = cx.add_window_view(|_, _| Fonts { picked: 0 });
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Fonts { picked: 0 });
         let picked = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.picked);
         let search = |text: &str, keys: &str, cx: &mut gpui::VisualTestContext| {
             cx.simulate_click(point(px(60.), px(20.)), gpui::Modifiers::default());
+            cx.run_until_parked_with_frame();
             cx.simulate_input(text);
             cx.simulate_keystrokes(keys);
         };
@@ -922,7 +923,7 @@ mod tests {
 
     #[gpui::test]
     fn a_trash_can_removes_without_picking_or_closing(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Removable { picked: 0, gone: vec![] });
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Removable { picked: 0, gone: vec![] });
         let click = |x: f32, y: f32, cx: &mut gpui::VisualTestContext| cx.simulate_click(point(px(x), px(y)), gpui::Modifiers::default());
         click(60., 20., cx);
         click(190., 103., cx);
@@ -939,10 +940,10 @@ mod tests {
     fn tab_skips_an_inert_combo(cx: &mut gpui::TestAppContext) {
         cx.update(crate::kit::bind_text_keys);
         for (inert, want) in [(true, [2, 0]), (false, [1, 1])] {
-            let (view, cx) = cx.add_window_view(|_, _| Pair { picked: [0, 0], inert });
+            let (view, ref mut cx) = cx.add_window_view(|_, _| Pair { picked: [0, 0], inert });
             for _ in 0..2 {
                 cx.update(|window, cx| window.focus_next(cx));
-                cx.run_until_parked();
+                cx.run_until_parked_with_frame();
                 cx.simulate_keystrokes("down");
             }
             assert_eq!(view.read_with(cx, |v, _| v.picked), want, "inert {inert}");

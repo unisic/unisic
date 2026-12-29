@@ -34,7 +34,7 @@ async fn pause(cx: &AsyncApp) {
 }
 
 fn draw(window: WindowHandle<Unisic>, cx: &mut AsyncApp) {
-    let _ = AnyWindowHandle::from(window).update(cx, |_, window, cx| window.draw(cx).clear(cx));
+    let _ = AnyWindowHandle::from(window).update(cx, |_, window, cx| window.draw(cx));
 }
 
 pub fn capture_layout(cx: &mut App) -> Task<String> {

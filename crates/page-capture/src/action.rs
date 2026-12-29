@@ -112,8 +112,8 @@ mod tests {
     // The runner polls on a timer, which a test clock only moves when told to.
     fn wait_until(cx: &mut gpui::TestAppContext, done: impl Fn(&App) -> bool) {
         for _ in 0..300 {
-            cx.executor().advance_clock(Duration::from_millis(100));
-            cx.run_until_parked();
+            cx.advance_clock(Duration::from_millis(100));
+            cx.run_until_parked_with_frame();
             if cx.update(|cx| done(cx)) {
                 return;
             }
@@ -128,7 +128,7 @@ mod tests {
 
     #[gpui::test]
     fn the_program_runs_four_at_a_time_and_its_file_is_not_trashed_meanwhile(cx: &mut gpui::TestAppContext) {
-        cx.executor().allow_parking();
+        cx.scheduler().allow_parking();
         let dir = std::env::temp_dir().join(format!("unisic-page-capture-action-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

@@ -1,7 +1,7 @@
 //! The smoke test's steps on history, imports, the clipboard, the main window and uploads.
 
 use super::{dev_image, pause, png, scratch};
-use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, ClipboardEntry, ClipboardItem, Task};
+use gpui::{AnyWindowHandle, App, AppContext, AsyncApp, ClipboardEntry, ClipboardItem, ClipboardKind, Task};
 use page_settings::dev::keep_window;
 use std::{
     io::{self, Read, Write},
@@ -310,7 +310,7 @@ pub fn copy_file(cx: &mut App) -> Task<String> {
         let mut landed = false;
         for _ in 0..20 {
             pause(cx, 100).await;
-            landed = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).is_some_and(|got| got.trim_end() == text);
+            landed = cx.update(|cx| cx.read_clipboard(ClipboardKind::Standard).and_then(|item| item.text())).is_some_and(|got| got.trim_end() == text);
             if landed {
                 break;
             }

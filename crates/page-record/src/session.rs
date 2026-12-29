@@ -146,7 +146,7 @@ fn after(entry: Entry, poster: Option<Image>, origin: &str, inhibited: bool, cx:
         cx.spawn(async move |cx| {
             if let Err(path) = copy.await {
                 // No backend of ours here: the path, which is what a text field gets anyway.
-                cx.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.to_string_lossy().into_owned())));
+                cx.update(|cx| cx.write_clipboard(gpui::ClipboardKind::Standard, gpui::ClipboardItem::new_string(path.to_string_lossy().into_owned())));
             }
         })
         .detach();
@@ -759,13 +759,13 @@ mod tests {
             cx.update(|cx| cx.spawn(async move |cx| second(|_| armed.get(), cx).await))
         };
         let whole = count(cx);
-        cx.executor().advance_clock(Duration::from_millis(900));
+        cx.advance_clock(Duration::from_millis(900));
         assert!(!whole.is_ready());
-        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.advance_clock(Duration::from_millis(100));
         assert!(whole.await);
         let cut = count(cx);
         armed.set(false);
-        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.advance_clock(Duration::from_millis(100));
         assert!(cut.is_ready() && !cut.await);
     }
 

@@ -448,9 +448,12 @@ impl Render for TrashView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.clear_selection();
-                        cx.notify();
+                    .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                        // Space let go is a click on the focused grid too.
+                        if !matches!(ev, ClickEvent::Keyboard(_)) {
+                            this.clear_selection();
+                            cx.notify();
+                        }
                     }))
                     .child(div().h(px(shown.len().div_ceil(cols) as f32 * layout.cell.1)).pt(px(in_view.start as f32 * layout.cell.1)).flex().flex_wrap().content_start().children(tiles)),
             )

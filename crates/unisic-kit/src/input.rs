@@ -7,7 +7,7 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    Action, App, BorderStyle, Role, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, DispatchPhase, Div, Element,
+    Action, App, BorderStyle, Role, Bounds, ClipboardItem, ClipboardKind, ContentMask, Context, CursorStyle, DispatchPhase, Div, Element,
     ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle, GlobalElementId, Hsla, InspectorElementId,
     InteractiveElement, Interactivity, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Point, RenderOnce, ShapedLine, SharedString, Stateful, StatefulInteractiveElement, Style,
@@ -458,7 +458,7 @@ impl TextInput {
 
     fn copy(&self, cx: &mut App) {
         if !self.edit.sel.is_empty() && !self.masked {
-            cx.write_to_clipboard(ClipboardItem::new_string(self.edit.selected().to_owned()));
+            cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(self.edit.selected().to_owned()));
         }
     }
 
@@ -1000,7 +1000,7 @@ impl RenderOnce for TextField {
                 }
             }))
             .on_action(act::<PasteText>(&input, window, |i, w, cx| {
-                if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                if let Some(text) = cx.read_clipboard(ClipboardKind::Standard).and_then(|c| c.text()) {
                     i.replace_text_in_range(None, &text, w, cx);
                 }
             }))
@@ -1228,8 +1228,8 @@ mod tests {
     #[gpui::test]
     fn a_masked_field_draws_bullets_and_keeps_its_text_off_the_clipboard(cx: &mut gpui::TestAppContext) {
         cx.update(bind_text_keys);
-        let (view, cx) = cx.add_window_view(|_, _| Key { input: None });
-        cx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Key { input: None });
+        cx.update(|_, cx| cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string("before".into())));
         cx.simulate_click(point(px(60.), px(20.)), gpui::Modifiers::default());
         cx.simulate_input("sęk");
         cx.simulate_keystrokes("ctrl-a ctrl-c ctrl-x");
@@ -1240,7 +1240,7 @@ mod tests {
             assert_eq!(i.shown_ix("sę".len()), 2 * BULLET.len_utf8());
             assert_eq!(i.line.as_ref().map(|l| l.text.to_string()), Some(i.shown()));
         });
-        assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("before"));
+        assert_eq!(cx.update(|_, cx| cx.read_clipboard(ClipboardKind::Standard)).and_then(|c| c.text()).as_deref(), Some("before"));
     }
 
     #[test]
@@ -1275,12 +1275,12 @@ mod tests {
     #[gpui::test]
     fn a_focused_field_takes_ctrl_v_and_the_window_never_hears_it(cx: &mut gpui::TestAppContext) {
         cx.update(bind_text_keys);
-        let (view, cx) = cx.add_window_view(|_, cx| Pasting {
+        let (view, ref mut cx) = cx.add_window_view(|_, cx| Pasting {
             focus: cx.focus_handle(),
             field: cx.new(|cx| TextInput::new(&"field".into(), "", cx)),
             window_pastes: 0,
         });
-        cx.write_to_clipboard(ClipboardItem::new_string("pasted".into()));
+        cx.update(|_, cx| cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string("pasted".into())));
         let state = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, cx| (v.window_pastes, v.field.read(cx).text().to_owned()));
         view.update_in(cx, |v, window, cx| window.focus(&v.focus, cx));
         cx.simulate_keystrokes("ctrl-v");
@@ -1314,7 +1314,7 @@ mod tests {
     #[gpui::test]
     fn letters_typed_in_a_field_are_not_a_parents_shortcuts(cx: &mut gpui::TestAppContext) {
         cx.update(bind_text_keys);
-        let (view, cx) = cx.add_window_view(|_, cx| Letters {
+        let (view, ref mut cx) = cx.add_window_view(|_, cx| Letters {
             focus: cx.focus_handle(),
             field: cx.new(|cx| TextInput::new(&"field".into(), "", cx)),
             picked: String::new(),
@@ -1324,7 +1324,7 @@ mod tests {
         cx.simulate_keystrokes("p");
         assert_eq!(state(cx), ("p".into(), "".into()));
         view.update_in(cx, |v, window, cx| v.field.update(cx, |f, cx| f.focus_all(window, cx)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         cx.simulate_input("arial");
         assert_eq!(state(cx), ("p".into(), "arial".into()));
     }

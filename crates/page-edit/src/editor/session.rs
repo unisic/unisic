@@ -9,7 +9,7 @@
 //! is the caller of all of it.
 
 use super::ops::{self, Marks};
-use gpui::{App, AppContext as _, ClipboardItem};
+use gpui::{App, AppContext as _, ClipboardItem, ClipboardKind};
 use image::RgbaImage;
 use std::{
     path::{Path, PathBuf},
@@ -52,7 +52,7 @@ impl After {
 
 pub fn apply(after: After, cx: &mut App) {
     if let Some(text) = after.copy {
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(text));
     }
     if let Some(text) = after.toast {
         unisic_kit::feedback::show_toast(cx, text, after.important);

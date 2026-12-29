@@ -125,7 +125,7 @@ fn serve() -> (Arc<Mutex<Mock>>, String) {
     (mock, origin)
 }
 
-fn page(cx: &mut TestAppContext) -> (Arc<Mutex<Mock>>, Entity<FunicPage>, &mut VisualTestContext) {
+fn page(cx: &mut TestAppContext) -> (Arc<Mutex<Mock>>, Entity<FunicPage>, VisualTestContext) {
     let dir = std::env::temp_dir().join(format!("unisic-page-funic-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // Every test sets the same value, so the race between them is harmless.
@@ -137,16 +137,16 @@ fn page(cx: &mut TestAppContext) -> (Arc<Mutex<Mock>>, Entity<FunicPage>, &mut V
         unisic_kit::input::bind_text_keys(cx);
         funic::refresh(&uploads, cx);
     });
-    let (view, cx) = cx.add_window_view(|_, cx| FunicPage::new(cx));
+    let (view, mut cx) = cx.add_window_view(|_, cx| FunicPage::new(cx));
     cx.simulate_resize(gpui::size(px(1060.), px(700.)));
-    settle(cx);
+    settle(&mut cx);
     (mock, view, cx)
 }
 
 fn settle(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
 }
 
 fn press(name: &'static str, modifiers: Modifiers, cx: &mut VisualTestContext) {
@@ -161,7 +161,7 @@ fn names(view: &Entity<FunicPage>, cx: &mut VisualTestContext) -> Vec<String> {
 
 #[gpui::test]
 fn files_come_in_parts_and_a_deleted_one_goes_through_the_trash_and_back(cx: &mut TestAppContext) {
-    let (mock, view, cx) = page(cx);
+    let (mock, view, ref mut cx) = page(cx);
     assert_eq!(names(&view, cx).len(), PAGE);
     view.read_with(cx, |v, _| v.scroll.set_offset(point(px(0.), px(-100_000.))));
     settle(cx);
@@ -195,7 +195,7 @@ fn files_come_in_parts_and_a_deleted_one_goes_through_the_trash_and_back(cx: &mu
 
 #[gpui::test]
 fn a_star_and_the_details_reach_the_server_and_the_search_waits_for_the_typing(cx: &mut TestAppContext) {
-    let (mock, view, cx) = page(cx);
+    let (mock, view, ref mut cx) = page(cx);
     press("star-1", Modifiers::default(), cx);
     assert_eq!(mock.lock().unwrap().files[1]["starred"], true);
     assert!(view.read_with(cx, |v, _| v.list[1].starred && !v.list[0].starred));
@@ -218,7 +218,7 @@ fn a_star_and_the_details_reach_the_server_and_the_search_waits_for_the_typing(c
     });
     settle(cx);
     assert_eq!(mock.lock().unwrap().asked.len(), asked);
-    cx.executor().advance_clock(TYPING);
+    cx.advance_clock(TYPING);
     settle(cx);
     assert_eq!(names(&view, cx), ["f129.webp"]);
     assert_eq!(mock.lock().unwrap().asked[asked..].iter().filter(|a| a.contains("/api/files")).count(), 1);
@@ -226,13 +226,13 @@ fn a_star_and_the_details_reach_the_server_and_the_search_waits_for_the_typing(c
 
 #[gpui::test]
 fn a_file_being_compressed_is_asked_about_again_and_a_refused_key_says_so(cx: &mut TestAppContext) {
-    let (mock, view, cx) = page(cx);
+    let (mock, view, ref mut cx) = page(cx);
     mock.lock().unwrap().files[0]["pending"] = true.into();
     view.update(cx, |v, cx| v.reload(cx));
     settle(cx);
     assert!(view.read_with(cx, |v, _| v.list[0].pending));
     mock.lock().unwrap().files[0]["pending"] = false.into();
-    cx.executor().advance_clock(POLL);
+    cx.advance_clock(POLL);
     settle(cx);
     assert!(view.read_with(cx, |v, _| !v.list[0].pending && v.load.is_none()));
 
@@ -244,14 +244,14 @@ fn a_file_being_compressed_is_asked_about_again_and_a_refused_key_says_so(cx: &m
 
 #[gpui::test]
 fn a_file_added_elsewhere_appears_and_the_keyboard_stays_on_its_own(cx: &mut TestAppContext) {
-    let (mock, view, cx) = page(cx);
+    let (mock, view, ref mut cx) = page(cx);
     let add = |name: &str| {
         let mut mock = mock.lock().unwrap();
         mock.files.insert(0, json!({ "name": name, "original": name, "size": 1 }));
         mock.version = mock.version.map(|v| v + 1);
     };
     add("old.png");
-    cx.executor().advance_clock(RETRY);
+    cx.advance_clock(RETRY);
     settle(cx);
     assert_eq!(names(&view, cx)[0], "f0.webp", "a server too old to tell is not asked again");
 
@@ -261,19 +261,19 @@ fn a_file_added_elsewhere_appears_and_the_keyboard_stays_on_its_own(cx: &mut Tes
     assert_eq!(names(&view, cx)[0], "old.png");
     view.update(cx, |v, _| v.toggle_select("f0.webp"));
     add("new.png");
-    cx.executor().advance_clock(PAUSE);
+    cx.advance_clock(PAUSE);
     settle(cx);
     assert_eq!(names(&view, cx)[..3], ["new.png", "old.png", "f0.webp"]);
     view.read_with(cx, |v, _| assert!(v.cursor == 1 && v.selection.contains("f0.webp")));
 
     // The server is away for a moment: the list stays, and what it missed comes after.
     mock.lock().unwrap().broken = true;
-    cx.executor().advance_clock(PAUSE);
+    cx.advance_clock(PAUSE);
     settle(cx);
     assert_eq!(names(&view, cx)[0], "new.png");
     mock.lock().unwrap().broken = false;
     add("later.png");
-    cx.executor().advance_clock(RETRY);
+    cx.advance_clock(RETRY);
     settle(cx);
     assert_eq!(names(&view, cx)[0], "later.png");
 
@@ -285,14 +285,14 @@ fn a_file_added_elsewhere_appears_and_the_keyboard_stays_on_its_own(cx: &mut Tes
     });
     settle(cx);
     let asked = mock.lock().unwrap().asked.len();
-    cx.executor().advance_clock(RETRY);
+    cx.advance_clock(RETRY);
     settle(cx);
     assert_eq!(mock.lock().unwrap().asked.len(), asked);
 }
 
 #[gpui::test]
 fn the_space_left_is_read_when_the_server_tells_it(cx: &mut TestAppContext) {
-    let (mock, view, cx) = page(cx);
+    let (mock, view, ref mut cx) = page(cx);
     assert_eq!(view.read_with(cx, |v, _| (v.space.left, v.choices.tags.len())), (None, 2), "an older server");
     mock.lock().unwrap().left = Some(7 << 30);
     view.update(cx, |v, cx| v.ask(cx));
@@ -309,7 +309,7 @@ fn changed(mock: &Arc<Mutex<Mock>>) -> Vec<String> {
 
 #[gpui::test]
 fn an_admin_changes_the_server_and_only_what_was_touched_is_sent(cx: &mut TestAppContext) {
-    let (mock, view, cx) = page(cx);
+    let (mock, view, ref mut cx) = page(cx);
     view.update(cx, |v, cx| v.open_settings(cx));
     assert!(!view.read_with(cx, |v, _| v.modal_open()), "an older server has none");
 
@@ -354,7 +354,7 @@ fn an_admin_changes_the_server_and_only_what_was_touched_is_sent(cx: &mut TestAp
 
 #[gpui::test]
 fn the_cleanup_asks_before_it_moves_files_and_a_member_sees_only_that(cx: &mut TestAppContext) {
-    let (mock, view, cx) = page(cx);
+    let (mock, view, ref mut cx) = page(cx);
     mock.lock().unwrap().options = json!({ "tidy": 0, "server": null });
     mock.lock().unwrap().old = 12;
     view.update(cx, |v, cx| v.ask(cx));

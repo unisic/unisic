@@ -1365,32 +1365,32 @@ mod tests {
     }
 
     // The page in gpui's headless window, over a data folder of the test's own.
-    fn page<'a>(name: &str, height: f32, cx: &'a mut TestAppContext) -> (gpui::Entity<super::ServersPage>, &'a mut VisualTestContext) {
+    fn page(name: &str, height: f32, cx: &mut TestAppContext) -> (gpui::Entity<super::ServersPage>, VisualTestContext) {
         let dir = std::env::temp_dir().join(format!("unisic-servers-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         cx.update(|cx| {
             unisic_kit::input::bind_text_keys(cx);
             settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
         });
-        let (view, cx) = cx.add_window_view(|_, cx| super::ServersPage::over(Uploads::open(&dir), cx));
+        let (view, mut cx) = cx.add_window_view(|_, cx| super::ServersPage::over(Uploads::open(&dir), cx));
         cx.simulate_resize(gpui::size(px(1000.), px(height)));
-        view.update_in(cx, |p, window, cx| {
+        view.update_in(&mut cx, |p, window, cx| {
             window.activate_window();
             p.open_sheet(super::Draft::new_server(), cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         (view, cx)
     }
 
     fn click(name: &'static str, cx: &mut VisualTestContext) {
         let b = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not on the page"));
         cx.simulate_click(b.center(), Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
     }
 
     #[gpui::test]
     fn a_chip_types_its_variable_into_the_focused_field(cx: &mut TestAppContext) {
-        let (view, cx) = page("chips", 1400., cx);
+        let (view, ref mut cx) = page("chips", 1400., cx);
         assert!(cx.debug_bounds("var-bar").is_none(), "no chips until a field with variables has the keyboard");
         click("url", cx);
         assert!(cx.debug_bounds("%file%").is_some() && cx.debug_bounds("$text$").is_none(), "the URL's own chips");
@@ -1407,7 +1407,7 @@ mod tests {
 
     #[gpui::test]
     fn the_chips_of_a_field_at_the_bottom_edge_stay_in_the_sheet(cx: &mut TestAppContext) {
-        let (view, cx) = page("edge", 640., cx);
+        let (view, ref mut cx) = page("edge", 640., cx);
         let room = view.read_with(cx, |p, _| p.sheet_scroll.bounds());
         let field = cx.debug_bounds("url-path").unwrap();
         // Scrolled so the field's bottom is the sheet's.
@@ -1416,7 +1416,7 @@ mod tests {
             p.sheet_scroll.set_offset(gpui::point(at.x, at.y - (field.bottom() - room.bottom())));
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(cx.debug_bounds("url-path").unwrap().bottom(), room.bottom());
         click("url-path", cx);
         let bar = cx.debug_bounds("var-bar").unwrap();

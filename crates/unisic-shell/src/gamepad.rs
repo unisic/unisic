@@ -1300,7 +1300,7 @@ mod tests {
     fn the_one_recorder_takes_buttons_too(cx: &mut gpui::TestAppContext) {
         let dir = std::env::temp_dir().join(format!("unisic-pad-recorder-{}", std::process::id()));
         cx.update(|cx| crate::Shell::install_for_test(&dir.join("unisic.conf"), cx));
-        let cx = cx.add_empty_window();
+        let cx = &mut cx.add_empty_window();
         let action = Action::CaptureRegion;
         let listens = |cx: &App| cx.global::<crate::Shell>().hotkeys.recording.as_ref().map(|r| r.held.clone());
         cx.update(|window, cx| {

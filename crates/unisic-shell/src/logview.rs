@@ -2,7 +2,7 @@
 // a tail that follows new lines until the user scrolls up.
 
 use unisic_i18n::{arg, tr, trc, trn};
-use gpui::{ClipboardItem, Context, FontWeight, MouseButton, ScrollHandle, SharedString, Task, Window, div, prelude::*, px};
+use gpui::{ClipboardItem, ClipboardKind, Context, FontWeight, MouseButton, ScrollHandle, SharedString, Task, Window, div, prelude::*, px};
 use unisic_kit::input::text_field;
 use unisic_kit::kit::{AnimateExt, Variant, button, disabled};
 use unisic_kit::theme::*;
@@ -198,7 +198,7 @@ impl Render for LogView {
                             disabled(b, 0.4).into_any_element()
                         } else {
                             b.on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                                cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(copy.clone()));
                                 crate::toast(trn("%n log line(s) copied", count as i64), cx);
                             })
                             .into_any_element()

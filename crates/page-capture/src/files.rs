@@ -3,7 +3,7 @@
 // copyText. Each says how it went in a toast, in the original's words.
 
 use crate::after;
-use gpui::{App, AppContext, ClipboardItem};
+use gpui::{App, AppContext, ClipboardItem, ClipboardKind};
 use std::path::{Path, PathBuf};
 use unisic_after::clipboard;
 use unisic_i18n::{arg, tr, trc};
@@ -41,7 +41,7 @@ pub fn copy_file(file: PathBuf, cx: &mut App) {
         cx.update(|cx| {
             if let Err(file) = copied {
                 // No backend of ours here: the path, which is what a text field gets anyway.
-                cx.write_to_clipboard(ClipboardItem::new_string(file.to_string_lossy().into_owned()));
+                cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(file.to_string_lossy().into_owned()));
             }
             show_toast(cx, tr("Copied to clipboard"), false);
         });
@@ -68,7 +68,7 @@ pub fn copy_text(text: String, cx: &mut App) {
     let copy = cx.background_spawn(async move { clipboard::copy_text(&text).map_err(|_| text) });
     cx.spawn(async move |cx| {
         if let Err(text) = copy.await {
-            cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(text)));
+            cx.update(|cx| cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(text)));
         }
     })
     .detach();

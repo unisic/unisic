@@ -394,8 +394,8 @@ impl Trim {
         if self.drag.is_some() {
             return;
         }
-        // A notch of the wheel is 3 lines on every platform: 120 px here.
-        let delta = e.delta.pixel_delta(px(40.));
+        // A notch of the wheel is 3 lines on every platform, or a page: 120 px here.
+        let delta = e.delta.pixel_delta(px(40.), gpui::size(px(120.), px(120.)));
         let (dx, dy) = (f32::from(delta.x) / 120., f32::from(delta.y) / 120.);
         // Shift+wheel pans, as a sideways wheel does; a plain wheel zooms around the pointer.
         let pan = if dx != 0. { dx } else if e.modifiers.shift { dy } else { 0. };
@@ -749,18 +749,18 @@ mod tests {
     fn clips_are_cut_moved_and_trimmed_with_the_pointer(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 1920, height: 1080 };
         let none = std::env::temp_dir().join(format!("unisic-trim-clips-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
-        cx.run_until_parked();
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        cx.run_until_parked_with_frame();
         // Drags along the clips, both ends in px from the timeline's left side.
         let drag = |cx: &mut gpui::VisualTestContext, from: f32, to: f32| {
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             let y = cx.update(|window, cx| f32::from(window.viewport_size().height) - DOCK_BOTTOM - view.read(cx).lanes_h() - TRACK_H / 2.);
             let at = |x: f32| point(px(20. + x), px(y));
             cx.simulate_mouse_down(at(from), MouseButton::Left, Default::default());
             cx.simulate_mouse_move(at((from + to) / 2.), MouseButton::Left, Default::default());
             cx.simulate_mouse_move(at(to), MouseButton::Left, Default::default());
             cx.simulate_mouse_up(at(to), MouseButton::Left, Default::default());
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
         };
         let x = |cx: &mut gpui::VisualTestContext, t: f64| cx.update(|window, cx| view.read(cx).x_of(t, window));
         let key = |cx: &mut gpui::VisualTestContext, key: &'static str| {
@@ -784,7 +784,7 @@ mod tests {
         assert_eq!(clips(cx), [[0, 40, 10], [60, 100, 10]]);
         // It says so until the next edit.
         assert_eq!(view.read_with(cx, |t, _| t.removed.as_ref().map(|r| r.0.to_string())).as_deref(), Some("Deleted 2.0 s"));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let undo = cx.debug_bounds("undo-delete").expect("the toast has a button").center();
         cx.simulate_click(undo, Default::default());
         assert_eq!((clips(cx).len(), view.read_with(cx, |t, _| t.removed.is_none())), (3, true));
@@ -848,19 +848,19 @@ mod tests {
     fn the_most_clips_there_can_be_draw_at_any_zoom(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 3600., frame_duration: 0., width: 1920, height: 1080 };
         let none = std::env::temp_dir().join(format!("unisic-trim-many-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         view.update(cx, |t, cx| {
             let speeds = SPEEDS.iter().cycle();
             t.edit.clips = speeds.take(unisic_record::trim::MAX_CLIPS).enumerate().map(|(i, s)| Clip { from: i as f64 * 9., to: i as f64 * 9. + 0.5, speed: *s }).collect();
             t.fit();
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         view.update(cx, |t, cx| {
             t.zoom_around(2., 1e9);
             assert!(t.view_len == 1.);
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
     }
 }

@@ -2,7 +2,7 @@
 // can be sent to us, and "Report to us" in the activity log puts together what to send.
 
 use crate::logview::is_error;
-use gpui::{App, ClipboardItem, prelude::*};
+use gpui::{App, ClipboardItem, ClipboardKind, prelude::*};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -72,7 +72,7 @@ pub(crate) fn send(cx: &mut App) {
             })
             .await;
         cx.update(|cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(text));
             crate::toast(tr("Report copied. Paste it into the form that opened."), cx);
             // The first page is Polish and hands every other browser over to English.
             let page = if unisic_i18n::language() == "pl" { "index.html" } else { "en.html" };

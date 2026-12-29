@@ -113,7 +113,7 @@ fn copy_as(cx: &mut App) {
             let mut got = false;
             for _ in 0..20 {
                 pause(cx, 50).await;
-                got = cx.update(|cx| cx.read_from_clipboard().and_then(|i| i.text())).as_deref() == Some(&want);
+                got = cx.update(|cx| cx.read_clipboard(gpui::ClipboardKind::Standard).and_then(|i| i.text())).as_deref() == Some(&want);
                 if got {
                     break;
                 }

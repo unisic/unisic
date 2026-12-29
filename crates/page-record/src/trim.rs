@@ -2091,9 +2091,9 @@ mod tests {
     fn leaving_the_window_pauses_the_preview(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-none-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.update(|window, _| window.activate_window());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         view.update(cx, |t, _| t.play_pause());
         cx.deactivate_window();
         // The preview may have ended on its own (there is no file); it must not be playing.
@@ -2104,7 +2104,7 @@ mod tests {
     fn question_mark_and_ctrl_slash_toggle_the_shortcut_list(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-keys-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         for (key, open) in [("?", true), ("?", false), ("ctrl-/", true), ("ctrl-/", false), ("shift-/", true), ("escape", false)] {
             let stroke = Keystroke::parse(key).unwrap();
             cx.update(|window, cx| view.update(cx, |t, cx| t.key(&stroke, window, cx)));
@@ -2116,12 +2116,12 @@ mod tests {
     fn the_crop_is_drawn_with_the_pointer(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 1920, height: 1080 };
         let none = std::env::temp_dir().join(format!("unisic-trim-crop-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
-        cx.run_until_parked();
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        cx.run_until_parked_with_frame();
         let [x, y, w, h] = cx.update(|window, cx| view.read(cx).picture_rect(window));
         // Drags from one point of the picture to another, both as shares of it.
         let drag = |cx: &mut gpui::VisualTestContext, from: (f32, f32), to: (f32, f32)| {
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             let at = |(a, b): (f32, f32)| point(px(x + a * w), px(y + b * h));
             cx.simulate_mouse_down(at(from), MouseButton::Left, Default::default());
             cx.simulate_mouse_move(at(to), MouseButton::Left, Default::default());
@@ -2164,7 +2164,7 @@ mod tests {
             return eprintln!("no ffmpeg, skipped");
         }
         let probe = Probe { duration: 10., frame_duration: 1. / 30., width: 320, height: 240 };
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(clip.clone(), probe, None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(clip.clone(), probe, None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |t, cx| {
                 let shown = |t: &Trim| t.picture.as_ref().map(|p| p.id);
@@ -2208,8 +2208,8 @@ mod tests {
     fn a_look_and_fades_reach_the_preview_and_undo_takes_them_back(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 1920, height: 1080 };
         let none = std::env::temp_dir().join(format!("unisic-trim-look-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
-        cx.run_until_parked();
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        cx.run_until_parked_with_frame();
         cx.update(|window, cx| {
             view.update(cx, |t, cx| {
                 assert!(t.plain_cut());
@@ -2234,8 +2234,8 @@ mod tests {
     fn any_number_of_tracks_draws(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-lanes-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
-        cx.run_until_parked();
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        cx.run_until_parked_with_frame();
         for n in [1, 5, 22, 25, 200] {
             view.update(cx, |t, cx| {
                 t.tracks = Loaded::Ready((0..n).map(|i| Track { label: format!("App {i}"), mix: false }).collect());
@@ -2247,7 +2247,7 @@ mod tests {
                 assert!(600. - TOP_H - t.dock_h() - 40. > 100.);
                 cx.notify();
             });
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
         }
     }
 
@@ -2255,7 +2255,7 @@ mod tests {
     fn undo_steps_back_at_the_cap(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 1000., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-undo-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         view.update(cx, |t, _| {
             for i in 0..250 {
                 t.edit.trim(0, true, 900. - i as f64, 1000.);
@@ -2274,7 +2274,7 @@ mod tests {
     fn a_save_waits_for_the_audio_tracks(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-busy-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         view.update(cx, |t, _| {
             t.tracks = Loaded::Busy;
             assert!(!t.can_save());
@@ -2289,9 +2289,9 @@ mod tests {
     fn a_decorated_window_has_no_buttons_of_its_own(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-bar-{}.mp4", std::process::id()));
-        let (_view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        let (_view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.simulate_accessibility_activation();
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
         assert!(tree.contains("Undo (Ctrl+Z)"), "{tree}");
         for name in ["Minimize", "Maximize"] {
@@ -2303,9 +2303,9 @@ mod tests {
     fn a_screen_reader_hears_the_playhead_the_handles_and_the_inspector(cx: &mut gpui::TestAppContext) {
         let probe = Probe { duration: 10., frame_duration: 0., width: 64, height: 36 };
         let none = std::env::temp_dir().join(format!("unisic-trim-a11y-{}.mp4", std::process::id()));
-        let (view, cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Trim::new(none, probe, None, window, cx));
         cx.simulate_accessibility_activation();
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
         for name in ["Playhead", "0.0 of 10.0 seconds. Arrow keys scrub", "Trim start", "Trim end", "Clip 1 of 1, 10.0 s, 1×", "Clip name", "Frame position, top to bottom", "Rotate left", "Flip vertically", "Brightness", "Saturation", "Fade out"] {
             assert!(tree.contains(name), "{name} missing from {tree}");
@@ -2314,7 +2314,7 @@ mod tests {
             t.toggle_crop();
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
         for name in ["Crop, left edge", "Crop, right edge", "Crop, top edge", "Crop, bottom edge"] {
             assert!(tree.contains(name), "{name} missing from {tree}");

@@ -958,12 +958,12 @@ mod tests {
         assert_eq!(cx.update(session::countdown), 2);
         // A second one while the first counts is refused.
         let second = cx.update(|cx| dev_countdown(false, 3, [0, 0, 800, 600], cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(cx.update(session::countdown), 2);
-        cx.executor().advance_clock(std::time::Duration::from_millis(1100));
+        cx.advance_clock(std::time::Duration::from_millis(1100));
         assert_eq!(cx.update(session::countdown), 1);
-        cx.executor().advance_clock(std::time::Duration::from_millis(2300));
-        cx.run_until_parked();
+        cx.advance_clock(std::time::Duration::from_millis(2300));
+        cx.run_until_parked_with_frame();
         assert_eq!(cx.update(session::countdown), 0);
         assert!(ran.await && !second.await);
         assert!(cx.update(|cx| cx.windows().is_empty()));

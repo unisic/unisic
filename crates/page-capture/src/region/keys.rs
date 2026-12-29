@@ -211,7 +211,7 @@ mod tests {
 
     fn press(session: &Entity<Session>, key: &'static str, index: usize, cx: &mut TestAppContext) {
         session.update(cx, |s, cx| s.key(&Keystroke::parse(key).unwrap(), index, None, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
     }
 
     fn rect(s: &Session, i: usize) -> Rect {
@@ -285,7 +285,7 @@ mod tests {
         let (session, picked) = session(Purpose::Shot, cx);
         session.update(cx, |s, _| s.whole_screen(0));
         let of = session.clone();
-        let (_, cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(of, 0, cx.focus_handle()));
+        let (_, ref mut cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(of, 0, cx.focus_handle()));
         let (at, none) = (point(px(20.), px(20.)), Modifiers::none());
         // A release alone (the press was on the toolbar) and another button do nothing.
         cx.simulate_mouse_up(at, MouseButton::Right, none);
@@ -296,11 +296,11 @@ mod tests {
         assert!(picked.borrow().is_none(), "not at the press");
         cx.simulate_mouse_up(at, MouseButton::Left, none);
         cx.simulate_mouse_up(at, MouseButton::Right, none);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(picked.borrow().is_none());
         cx.simulate_mouse_down(at, MouseButton::Right, none);
         cx.simulate_mouse_up(at, MouseButton::Right, none);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(matches!(*picked.borrow(), Some(Ok(None))));
     }
 
@@ -317,13 +317,13 @@ mod tests {
             s.drawing.tools.pick(Tool::Select);
         });
         let of = session.clone();
-        let (overlay, cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(of, 0, cx.focus_handle()));
+        let (overlay, ref mut cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(of, 0, cx.focus_handle()));
         let scale = overlay.read_with(cx, |o, _| o.scale);
         let click = |x: f64, y: f64, cx: &mut gpui::VisualTestContext| {
             let at = point(px((x / scale.0) as f32), px((y / scale.1) as f32));
             cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
             cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
         };
         click(10., 30., cx);
         assert!(picked.borrow().is_none(), "the release after it does not cancel");
@@ -416,7 +416,7 @@ mod tests {
             s.drawing.tools.pick(Tool::Select);
         });
         let of = session.clone();
-        let (overlay, cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(of, 0, cx.focus_handle()));
+        let (overlay, ref mut cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(of, 0, cx.focus_handle()));
         let scale = overlay.read_with(cx, |o, _| o.scale);
         let at = |x: f64, y: f64| point(px((x / scale.0) as f32), px((y / scale.1) as f32));
         // From the mark's own edge: Select starts the region there and leaves the mark be.
@@ -428,7 +428,7 @@ mod tests {
             assert_eq!(s.area(0).unwrap().width(), 200, "the marks outside it still show");
         });
         cx.simulate_mouse_up(at(80., 90.), MouseButton::Left, Modifiers::none());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let picked = picked.borrow_mut().take().unwrap().unwrap().unwrap();
         assert_eq!(picked.dimensions(), (70, 60));
         assert_eq!((picked.get_pixel(50, 10).0[3], picked.get_pixel(30, 10).0[3]), (255, 0), "the mark's right edge is in it");
@@ -469,13 +469,13 @@ mod tests {
     fn a_double_click_captures_the_selection(cx: &mut TestAppContext) {
         let (session, picked) = session(Purpose::Ocr, cx);
         session.update(cx, |s, cx| s.double_click(0, (5., 5.), cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(picked.borrow().is_none(), "nothing selected yet");
         session.update(cx, |s, cx| {
             s.screens[0].selection.set((10., 10.), (50., 40.));
             s.double_click(0, (20., 20.), cx)
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(picked.borrow().as_ref().unwrap().as_ref().unwrap().as_ref().unwrap().dimensions(), (40, 30));
     }
 
@@ -494,7 +494,7 @@ mod tests {
             }
         });
         let of = session.clone();
-        let (overlay, cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(of, 0, cx.focus_handle()));
+        let (overlay, ref mut cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(of, 0, cx.focus_handle()));
         let scale = overlay.read_with(cx, |o, _| o.scale);
         let at = |(x, y): (f64, f64)| point(px((x / scale.0) as f32), px((y / scale.1) as f32));
         cx.simulate_mouse_down(at(path[0]), MouseButton::Left, mods);
@@ -503,7 +503,7 @@ mod tests {
             session.read_with(cx, |s, _| each(s, i));
         }
         cx.simulate_mouse_up(at(path[path.len() - 1]), MouseButton::Left, mods);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
     }
 
     #[gpui::test]
@@ -532,7 +532,7 @@ mod tests {
             assert!(s.span.is_some() && s.screens.iter().all(|s| !s.selection.exists() && !s.selection.dragging()));
             s.double_click(1, (50., 60.), cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let picked = picked.borrow_mut().take().unwrap().unwrap().unwrap();
         assert_eq!(picked.dimensions(), (200, 40));
         let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
@@ -606,14 +606,14 @@ mod tests {
 
     #[gpui::test]
     fn a_monitor_unplugged_cancels(cx: &mut TestAppContext) {
-        cx.simulate_display_added(DisplayId::new(7), None);
+        cx.platform().simulate_display_added(DisplayId::new(7), None);
         let (session, picked) = session(Purpose::Shot, cx);
         session.update(cx, |s, _| s.whole_screen(0));
-        cx.simulate_display_added(DisplayId::new(8), None);
-        cx.run_until_parked();
+        cx.platform().simulate_display_added(DisplayId::new(8), None);
+        cx.run_until_parked_with_frame();
         assert!(picked.borrow().is_none(), "a monitor plugged in leaves it be");
-        cx.simulate_display_removed(DisplayId::new(7));
-        cx.run_until_parked();
+        cx.platform().simulate_display_removed(DisplayId::new(7));
+        cx.run_until_parked_with_frame();
         assert!(matches!(*picked.borrow(), Some(Ok(None))));
     }
 
@@ -661,30 +661,31 @@ mod tests {
         // A click there would pick this window.
         session.update(cx, |s, _| s.screens[0].selection.windows = vec![Rect { left: 0, top: 0, right: 200, bottom: 100 }]);
         let shown = session.clone();
-        let (view, cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(shown, 0, cx.focus_handle()));
+        let (view, ref mut cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(shown, 0, cx.focus_handle()));
         cx.simulate_resize(size(px(1000.), px(500.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let at = |name, cx: &mut gpui::VisualTestContext| cx.debug_bounds(name).expect(name).center();
         let mic = at("recordMicrophone", cx);
         // The first move activates the window, and the test platform then says 0, 0.
         cx.simulate_mouse_move(point(px(200.), px(300.)), None, Modifiers::default());
         cx.simulate_mouse_move(mic, None, Modifiers::default());
+        cx.run_until_parked_with_frame();
         assert!(view.read_with(cx, |v, _| v.pointer.is_some() && v.bars.borrow().len() == 1));
         assert!(view.read_with(cx, |v, cx| v.over_bar(cx) && !v.loupe_active(cx)));
         cx.simulate_click(mic, Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.update(|_, cx| settings::flag(cx, "recordMicrophone") && settings::flag(cx, "recordSystemAudio")));
         // Beside the switches, on the badge's label.
         let label = at("recordSystemAudio", cx) - point(px(60.), px(0.));
         cx.simulate_click(label, Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(session.read_with(cx, |s, _| s.done.is_some() && !s.screens[0].selection.exists() && !s.screens[0].selection.dragging()));
         assert!(picked.borrow().is_none());
         // A drag from elsewhere goes over the switches and ends on them, and flips none.
         cx.simulate_mouse_down(point(px(200.), px(300.)), MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_move(mic, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_up(mic, MouseButton::Left, Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let r = session.read_with(cx, |s, _| rect(s, 0));
         assert_eq!((r.left, r.bottom), (40, 60));
         assert!((r.top - (f32::from(mic.y) / 5.) as i32).abs() <= 1, "{r:?}");
@@ -696,9 +697,9 @@ mod tests {
         use gpui::{Modifiers, MouseButton, point, px, size};
         let (session, _) = session(Purpose::Shot, cx);
         session.update(cx, |s, _| s.whole_screen(0));
-        let (view, cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(session.clone(), 0, cx.focus_handle()));
+        let (view, ref mut cx) = cx.add_window_view(|_, cx| super::super::Overlay::new(session.clone(), 0, cx.focus_handle()));
         cx.simulate_resize(size(px(1000.), px(500.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let bar = cx.debug_bounds("capture-toolbar").expect("the bar");
         let away = point(px(500.), px(100.));
         assert!(!bar.contains(&away));
@@ -707,6 +708,7 @@ mod tests {
             for (at, shows) in [(away, true), (on, false), (away, true)] {
                 cx.simulate_mouse_move(at, None, Modifiers::default());
                 cx.simulate_mouse_move(at, None, Modifiers::default());
+                cx.run_until_parked_with_frame();
                 assert_eq!(view.read_with(cx, |v, cx| v.loupe_active(cx)), shows, "{at:?}");
             }
         }
@@ -721,7 +723,7 @@ mod tests {
             s.screens[0].selection.clear();
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(view.read_with(cx, |v, cx| v.bars.borrow().is_empty() && v.loupe_active(cx)));
     }
 
@@ -734,7 +736,7 @@ mod tests {
             s.whole_screen(0);
             s.act(Action::Draw(Draw::Width(12.)), cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(cx.update(|cx| settings::int(cx, "editorStrokeWidth")), 12);
         // Restyling a selected mark leaves the defaults alone.
         session.update(cx, |s, cx| {
@@ -744,7 +746,7 @@ mod tests {
             s.draw_release((60., 60.), Default::default());
             s.act(Action::Draw(Draw::Width(2.)), cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(cx.update(|cx| settings::int(cx, "editorStrokeWidth")), 12);
         // A stroke colour picked in the popup is no recent one on the overlay.
         press(&session, "escape", 0, cx);
@@ -753,7 +755,7 @@ mod tests {
             s.act(Action::Draw(Draw::Hsv(120., 1., 1.)), cx);
             s.act(Action::Draw(Draw::PickerDone), cx);
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(cx.update(|cx| settings::text(cx, "recentColors")), "");
         assert_eq!(cx.update(|cx| settings::text(cx, "editorStrokeColor")), "#00ff00");
         // The next overlay starts from them.

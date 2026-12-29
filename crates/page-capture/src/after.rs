@@ -2,7 +2,7 @@
 // unisic/src/AppContext.cpp: save, clipboard, upload, editor, each on its own, none
 // waiting for another. The card that reports it is card.rs.
 
-use gpui::{App, AppContext, ClipboardItem, Entity, TaskExt as _};
+use gpui::{App, AppContext, ClipboardItem, ClipboardKind, Entity, TaskExt as _};
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -329,7 +329,7 @@ pub fn copy_last(cx: &mut gpui::App) {
 pub fn copy_fallback(png: Option<Vec<u8>>, cx: &mut gpui::App) {
     if let Some(png) = png {
         // No backend of ours here (Windows, macOS, X11): the platform clipboard.
-        cx.write_to_clipboard(ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::PNG, png)));
+        cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_image(&gpui::Image::from_bytes(gpui::ImageFormat::PNG, png)));
     }
 }
 
@@ -517,10 +517,10 @@ fn a_scratch_png_outlives_its_card_by_a_while_and_a_saved_file_for_good(cx: &mut
     std::fs::copy(&scratch, &saved).unwrap();
     capture.file = Some(saved.clone());
     cx.update(|cx| capture.drop_scratch(cx));
-    cx.run_until_parked();
-    cx.executor().advance_clock(KEEP - Duration::from_secs(1));
+    cx.run_until_parked_with_frame();
+    cx.advance_clock(KEEP - Duration::from_secs(1));
     assert!(scratch.exists());
-    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.advance_clock(Duration::from_secs(2));
     assert!(!scratch.exists() && saved.exists());
     // A saved file that is gone is not written again in its place.
     std::fs::remove_file(&saved).unwrap();

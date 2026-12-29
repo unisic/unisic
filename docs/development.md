@@ -27,10 +27,10 @@ cargo test --workspace
 
 Needs Rust 1.100.0, pinned in `rust-toolchain.toml` (rustup fetches it): the GPUI fork
 pins the same version and older ones fail on `str::trim_prefix`. GPUI comes from our fork,
-[unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: GPUI's `main` of 2026-12-17,
+[unisic/gpui](https://github.com/unisic/gpui) (branch `unisic`: GPUI's `main` of 2026-12-29,
 past release 0.3.0, which brings dragging a file out on Windows and X11 pop-ups placed
 where asked, plus `Window::with_paint_scale`, which the pressed-button scale needs,
-titles, filters and a start folder for file dialogs, drops of links and of bare image
+titles and filters for file dialogs, drops of links and of bare image
 bytes, dragging a file out on X11, the dragged picture under the pointer outside the
 window (Wayland, Windows, macOS), Liquid Glass behind a blurred window on macOS 26
 and later, keep-above and hidden windows, anchored pop-ups on X11
@@ -434,7 +434,7 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   alignment guides or measurement copy format, no automatic image conversion, and
   the program run after capture always stops after two minutes. The removed options' keys
   stay in the settings file (an import keeps them) and are no longer read.
-- **It depends on a fork of GPUI.** Twenty-two commits on top of its `main` today, ours to
+- **It depends on a fork of GPUI.** Twenty-three commits on top of its `main` of 2026-12-29, ours to
   rebase whenever GPUI moves.
 - **Used daily, but by few people.** Its author and about ten friends use it every day and
   report bugs as they find them; the C++ app has years of reports from many more machines.

@@ -1899,7 +1899,7 @@ impl SettingsPage {
             // InputFixFooter: the command that lets the account read input devices.
             .when(warn && (r.hint == CLICKS_BLOCKED || r.hint == KEYS_BLOCKED) || matches!(r.ctl, Ctl::Pad), |d| {
                 d.child(div().flex().child(button(("fix", key), tr("Copy the command"), "edit-copy", Variant::Tonal, true).on_click(|_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(INPUT_FIX.into()));
+                    cx.write_clipboard(gpui::ClipboardKind::Standard, gpui::ClipboardItem::new_string(INPUT_FIX.into()));
                     unisic_shell::toast(arg(tr("Copied “%1”. Run it in a terminal, then log out and back in."), &[&INPUT_FIX]), cx);
                 })))
             })
@@ -4612,7 +4612,7 @@ fn smoke_test(key: usize, scroll: &ScrollHandle) -> Div {
                 .child(button(("smoke-run", key), tr("Run full smoke test (F8)"), "", Variant::Tonal, true).on_click(|_, _, cx| dev::run_smoke_test(cx)))
                 .when(!log.is_empty(), |d| {
                     d.child(button(("smoke-copy", key), tr("Copy log"), "", Variant::Tonal, true).on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+                        cx.write_clipboard(gpui::ClipboardKind::Standard, gpui::ClipboardItem::new_string(copy.clone()));
                         unisic_shell::toast(tr("Smoke test log copied"), cx);
                     }))
                 }),
@@ -4987,13 +4987,13 @@ mod tests {
 
     #[gpui::test]
     fn the_updates_group_shows_a_found_version_with_the_buttons_this_copy_can_use(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("updates", cx);
+        let (view, ref mut cx, _) = page("updates", cx);
         cx.update(|_, cx| unisic_update::init(copy(InstallKind::System, "/usr/bin/unisic", true), |_, _| {}, cx));
         let buttons = |cx: &mut VisualTestContext| cx.update(|_, cx| update_buttons(cx.global::<Updater>()));
         let set = |change: fn(&mut Updater), view: &gpui::Entity<SettingsPage>, cx: &mut VisualTestContext| {
             cx.update(|_, cx| cx.update_global::<Updater, _>(|up, _| change(up)));
             view.update(cx, |_, cx| cx.notify());
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
         };
         show(&view, "General", cx);
         assert!(cx.debug_bounds("Check now").is_some() && cx.debug_bounds("updates").is_none());
@@ -5041,10 +5041,7 @@ mod tests {
     static THEME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     // The page in gpui's headless window, over a settings file of the test's own.
-    fn page<'a>(
-        name: &str,
-        cx: &'a mut TestAppContext,
-    ) -> (gpui::Entity<SettingsPage>, &'a mut VisualTestContext, std::path::PathBuf) {
+    fn page(name: &str, cx: &mut TestAppContext) -> (gpui::Entity<SettingsPage>, VisualTestContext, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("unisic-page-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -5056,6 +5053,7 @@ mod tests {
         });
         let (view, cx) = cx.add_window_view(|_, cx| SettingsPage::new(cx));
         cx.simulate_resize(gpui::size(px(1060.), px(3800.)));
+        cx.run_until_parked_with_frame();
         (view, cx, file)
     }
 
@@ -5065,7 +5063,7 @@ mod tests {
             v.tab = tab;
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
     }
 
     fn at(name: &'static str, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
@@ -5075,20 +5073,20 @@ mod tests {
     fn click(name: &'static str, cx: &mut VisualTestContext) {
         let b = at(name, cx);
         cx.simulate_click(b.center(), Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
     }
 
     fn saved(file: &std::path::Path, cx: &mut VisualTestContext) -> Settings {
         // Past the save delay: what a second process would read.
-        cx.executor().advance_clock(Duration::from_secs(1));
-        cx.run_until_parked();
+        cx.advance_clock(Duration::from_secs(1));
+        cx.run_until_parked_with_frame();
         Settings::open(file)
     }
 
     #[gpui::test]
     fn the_wheel_scrolls_the_smoke_log_alone(cx: &mut TestAppContext) {
         *dev::LOG.lock().unwrap_or_else(|e| e.into_inner()) = (0..60).map(|i| format!("line {i}\n")).collect();
-        let (view, cx, _) = page("smoke-wheel", cx);
+        let (view, ref mut cx, _) = page("smoke-wheel", cx);
         // Short enough for the page to scroll, tall enough to show the log.
         cx.simulate_resize(gpui::size(px(1060.), px(1200.)));
         show(&view, "Developer", cx);
@@ -5098,9 +5096,9 @@ mod tests {
             cx.simulate_event(gpui::ScrollEvent { position: at, delta: gpui::ScrollDelta::Lines(point(0., -3.)), ..Default::default() });
             // The notch glides in over 200 ms of the test clock.
             for _ in 0..15 {
-                cx.executor().advance_clock(std::time::Duration::from_millis(16));
-                cx.update(|window, cx| window.simulate_next_frame(cx));
-                cx.run_until_parked();
+                cx.advance_clock(std::time::Duration::from_millis(16));
+                cx.update(|window, cx| window.run_next_frame_callbacks(cx));
+                cx.run_until_parked_with_frame();
             }
         };
         wheel(cx);
@@ -5122,29 +5120,29 @@ mod tests {
     #[cfg(not(windows))]
     #[gpui::test]
     fn closing_the_window_ends_the_page_and_its_microphone_test(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("closed", cx);
+        let (view, ref mut cx, _) = page("closed", cx);
         let test = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let pid = test.id();
         view.update(cx, |v, _| v.monitor = Some((test, v.tab, String::new(), 100)));
         let page = view.downgrade();
         drop(view);
         cx.update(|window, _| window.remove_window());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(page.upgrade().is_none(), "the settings page outlived its window");
         assert!(!Path::new(&format!("/proc/{pid}")).exists(), "the microphone test outlived its window");
     }
 
     #[gpui::test]
     fn the_application_list_is_watched_only_while_the_recording_pane_is_open(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("apps-watched", cx);
+        let (view, ref mut cx, _) = page("apps-watched", cx);
         let watched = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.apps_watched);
         show(&view, "Capture", cx);
         assert!(!watched(cx), "another pane polls for application audio");
         show(&view, "Recording", cx);
         assert_eq!(watched(cx), audio::application_list_available());
         show(&view, "Capture", cx);
-        cx.executor().advance_clock(Duration::from_millis(300));
-        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(300));
+        cx.run_until_parked_with_frame();
         assert!(!watched(cx), "the poll outlived its pane");
     }
 
@@ -5178,7 +5176,7 @@ mod tests {
 
     #[gpui::test]
     fn a_switch_a_slider_and_a_dependent_row_change_the_file(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("controls", cx);
+        let (view, ref mut cx, file) = page("controls", cx);
         show(&view, "Capture", cx);
         click("includeCursor", cx);
         assert!(saved(&file, cx).include_cursor());
@@ -5216,7 +5214,7 @@ mod tests {
         let file = std::env::temp_dir().join(format!("unisic-page-settings-version-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&file);
         cx.update(|cx| settings::init_with(cx, Settings::open(&file)));
-        let (_, cx) = cx.add_window_view(|_, _| Version);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| Version);
         cx.update(|window, cx| window.focus_next(cx));
         for key in ["enter", "space"] {
             cx.update(|_, cx| settings::update(cx, |s| s.set_last_seen_version("")));
@@ -5234,18 +5232,18 @@ mod tests {
         assert_eq!(stats_text(&counts), "2 today, 14 this month, 310 this year, 1204 in all.");
         assert!(stats_text(&Counts { readable: false, ..counts }).starts_with("The statistics file could not be read."));
 
-        let (view, cx, _) = page("stats", cx);
+        let (view, ref mut cx, _) = page("stats", cx);
         view.update(cx, |v, _| v.advanced = [true; 10]);
         show(&view, "General", cx);
         view.update(cx, |page, cx| {
             page.stats = Some((stats_text(&counts).into(), "/nowhere/unisic.stats".into()));
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.debug_bounds("Screenshots taken").is_some());
         // A count joins the list: the page is told, and reads the file again outside a test.
         cx.update(|_, cx| stats_changed(cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(view.read_with(cx, |page, _| page.stats.is_some()));
     }
 
@@ -5262,17 +5260,17 @@ mod tests {
 
     #[gpui::test]
     fn the_replay_buttons_follow_the_ring(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("replay", cx);
+        let (view, ref mut cx, _) = page("replay", cx);
         show(&view, "Clips", cx);
         assert!(cx.debug_bounds("replay-Start").is_some() && cx.debug_bounds("replay-save").is_none());
         cx.update(|_, cx| cx.set_global(ReplayActive(true)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.debug_bounds("replay-Stop").is_some() && cx.debug_bounds("replay-save").is_some());
     }
 
     #[gpui::test]
     fn tools_and_colours_change_the_file(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("editor", cx);
+        let (view, ref mut cx, file) = page("editor", cx);
         show(&view, "Editor", cx);
         click("hiddenTools.sticker", cx);
         assert_eq!(saved(&file, cx).hidden_tools(), "sticker");
@@ -5286,7 +5284,7 @@ mod tests {
 
     #[gpui::test]
     fn the_theme_setting_repaints_the_tokens_at_once(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("theme", cx);
+        let (view, ref mut cx, file) = page("theme", cx);
         let _theme = THEME.lock().unwrap_or_else(|e| e.into_inner());
         let (before, name) = (rgb(BACKGROUND), cx.update(|_, cx| settings::get(cx).theme_name()));
         assert!(view.read_with(cx, |v, _| v.themes.0.iter().any(|id| id == "light")));
@@ -5302,17 +5300,17 @@ mod tests {
     // in use back. Saving is themes::save_new's test: the page writes the real folder.
     #[gpui::test]
     fn the_theme_maker_previews_a_pick_and_cancel_puts_the_theme_back(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("maker", cx);
+        let (view, ref mut cx, _) = page("maker", cx);
         let _theme = THEME.lock().unwrap_or_else(|e| e.into_inner());
         show(&view, "Appearance", cx);
         let before = rgb24(ACCENT);
         view.update(cx, |v, cx| v.open_maker(cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(view.read_with(cx, |v, _| v.maker.as_ref().map(|m| m.colors[3])), Some(before));
         // The 28 px swatch at the row's start.
         let row = at("maker.color.3", cx);
         cx.simulate_click(point(row.left() + px(14.), row.center().y), Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(view.read_with(cx, |v, _| v.picker.is_some()), "the swatch opened no picker");
         let pure = if before == 0xFF0000 { [1. / 3., 1., 1.] } else { [0., 1., 1.] };
         view.update(cx, |v, cx| v.pick(pure, true, cx));
@@ -5332,9 +5330,9 @@ mod tests {
     // writes the real folder.
     #[gpui::test]
     fn a_theme_link_shows_its_theme_until_canceled(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("gallery", cx);
+        let (view, ref mut cx, _) = page("gallery", cx);
         cx.update(|_, cx| cx.set_global(ThemeLink(Some("dusk".into()))));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let appearance = TABS.iter().position(|t| t.0 == "Appearance").unwrap();
         assert!(view.read_with(cx, |v, _| v.tab == appearance && matches!(v.link, Some(Link::Loading { .. }))));
         assert!(cx.update(|_, cx| cx.global::<ThemeLink>().0.is_none()));
@@ -5342,7 +5340,7 @@ mod tests {
             v.link = Some(Link::Asks(themes::Shared { id: "dusk".into(), author: "Ann".into(), def: themes::Def::of("Dusk", true, [0x202020; 8]) }));
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.debug_bounds("link.dusk").is_some());
         click("link.cancel", cx);
         assert!(view.read_with(cx, |v, _| v.link.is_none()));
@@ -5351,13 +5349,13 @@ mod tests {
 
     #[gpui::test]
     fn rejected_theme_files_are_listed_and_a_new_read_of_the_folder_reaches_the_page(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("rejected", cx);
+        let (view, ref mut cx, _) = page("rejected", cx);
         let set = |rejected: Vec<String>, view: &gpui::Entity<SettingsPage>, cx: &mut VisualTestContext| {
             view.update(cx, |v, cx| {
                 (v.rejected, v.themes.0) = (rejected, vec![]);
                 cx.notify();
             });
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
         };
         set(vec![], &view, cx);
         show(&view, "Appearance", cx);
@@ -5370,18 +5368,18 @@ mod tests {
             v.theme_files = usize::MAX;
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(view.read_with(cx, |v, _| v.themes.0.iter().any(|id| id == "light")));
     }
 
     #[gpui::test]
     fn search_lists_rows_and_a_result_opens_its_pane(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("search", cx);
+        let (view, ref mut cx, _) = page("search", cx);
         view.update(cx, |v, cx| {
             v.query = "magnifier while".into();
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         click("result-Show a magnifier while selecting", cx);
         view.read_with(cx, |v, _| {
             assert_eq!(TABS[v.tab].0, "Capture");
@@ -5389,14 +5387,14 @@ mod tests {
         });
         // The pane is back, and the tint goes after its four seconds.
         at("pixelLoupe", cx);
-        cx.executor().advance_clock(Duration::from_secs(5));
-        cx.run_until_parked();
+        cx.advance_clock(Duration::from_secs(5));
+        cx.run_until_parked_with_frame();
         assert!(view.read_with(cx, |v, _| v.found.is_none()));
     }
 
     #[gpui::test]
     fn a_result_below_the_fold_scrolls_its_row_into_view(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("reveal", cx);
+        let (view, ref mut cx, _) = page("reveal", cx);
         cx.update(|_, cx| settings::update(cx, |s| s.set_watermark_enabled(true)));
         cx.simulate_resize(gpui::size(px(1060.), px(500.)));
         // A result among the advanced rows opens them.
@@ -5411,17 +5409,17 @@ mod tests {
         // The last row of a group taller than the pane: the group's top would leave it out of sight.
         let (tab, _, key, _) = cx.update(|_, cx| search("Watermark opacity: 75%", cx))[0];
         view.update(cx, |v, cx| v.jump(tab, key, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         // The row asks for the frame that shows the new offset; the test window draws one only when told.
         cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let (row, pane) = (at("watermarkOpacity", cx), pane(cx));
         assert!(row.top() > pane.top() + px(SPACING_XL) && row.top() < pane.top() + px(SPACING_XL + SPACING_M + 20.), "{row:?} in {pane:?}");
     }
 
     #[gpui::test]
     fn the_advanced_section_opens_in_place_in_its_own_pane(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("details", cx);
+        let (view, ref mut cx, _) = page("details", cx);
         cx.update(|_, cx| settings::update(cx, |s| s.set_watermark_enabled(true)));
         show(&view, "Capture", cx);
         // One OCR engine hides its group (Windows, macOS): the overlay's toolbar row stands in.
@@ -5430,7 +5428,7 @@ mod tests {
         let watermark = at("watermarkOpacity", cx);
         let summary = at("advanced", cx).center();
         cx.simulate_click(summary, Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         // Under the summary, and nothing above it moves.
         assert!(at(probe, cx).top() > at("advanced", cx).bottom());
         assert_eq!(at("watermarkOpacity", cx), watermark);
@@ -5438,20 +5436,20 @@ mod tests {
         assert!(view.read_with(cx, |v, _| v.advanced == std::array::from_fn(|i| i == capture)));
         let summary = at("advanced", cx).center();
         cx.simulate_click(summary, Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.debug_bounds(probe).is_none(), "closed again");
     }
 
     #[gpui::test]
     fn the_other_clip_lengths_wait_under_advanced_in_hotkeys(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("clip-slots", cx);
+        let (view, ref mut cx, _) = page("clip-slots", cx);
         show(&view, "Hotkeys", cx);
         assert!(cx.debug_bounds("clipLength1").is_none(), "closed at first");
         // A search result among the rows opens them.
         let hotkeys = TABS.iter().position(|t| t.0 == "Hotkeys").unwrap();
         let (tab, _, key, _) = cx.update(|_, cx| search("its own length (3)", cx)).into_iter().find(|r| r.0 == hotkeys).expect("found on Hotkeys");
         view.update(cx, |v, cx| v.jump(tab, key, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         at("clipLength1", cx);
         // The key that starts the replay comes before the one that saves from it.
         let replay = CLIPS.iter().find(|g| g.title == "Instant replay").unwrap();
@@ -5461,7 +5459,7 @@ mod tests {
 
     #[gpui::test]
     fn a_task_destination_waits_for_a_preset_that_uploads(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("tasks", cx);
+        let (view, ref mut cx, file) = page("tasks", cx);
         view.update(cx, |v, _| v.advanced = [true; 10]);
         show(&view, "Hotkeys", cx);
         // "Use global actions" may upload, so the destination can be picked: the list
@@ -5469,16 +5467,16 @@ mod tests {
         let pick = |cx: &mut VisualTestContext| {
             let b = at("regionTaskDestination", cx);
             cx.simulate_click(b.center(), Modifiers::default());
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             cx.simulate_click(point(b.center().x, b.bottom() + px(60.)), Modifiers::default());
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
         };
         pick(cx);
         assert_eq!(saved(&file, cx).region_task_destination(), "Imgur");
         cx.update(|_, cx| {
             settings::update(cx, |s| s.set_region_task_destination("") | s.set_region_task("copy"));
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         pick(cx);
         assert_eq!(saved(&file, cx).region_task_destination(), "");
     }
@@ -5496,7 +5494,7 @@ mod tests {
 
     #[gpui::test]
     fn the_question_mark_opens_the_explanation_and_close_shuts_it(cx: &mut TestAppContext) {
-        let (view, cx, _file) = page("help", cx);
+        let (view, ref mut cx, _file) = page("help", cx);
         show(&view, "Recording", cx);
         click("help.Record microphone", cx);
         let (title, text) = view.read_with(cx, |v, _| v.help.clone()).unwrap();
@@ -5509,7 +5507,7 @@ mod tests {
     // UConfirmDialog is a modal Popup: Escape closes it, Tab stays on its buttons.
     #[gpui::test]
     fn escape_closes_the_explanation_and_tab_stays_in_it(cx: &mut TestAppContext) {
-        let (view, cx, _file) = page("help-keys", cx);
+        let (view, ref mut cx, _file) = page("help-keys", cx);
         show(&view, "Recording", cx);
         click("help.Record microphone", cx);
         for _ in 0..3 {
@@ -5518,20 +5516,20 @@ mod tests {
             assert!(cx.update(|window, cx| view.read(cx).help_focus.contains_focused(window, cx)));
         }
         cx.simulate_keystrokes("escape");
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(view.read_with(cx, |v, _| v.help.is_none()));
     }
 
     #[gpui::test]
     fn background_removal_shows_on_linux_and_its_delete_asks_first(cx: &mut TestAppContext) {
-        let (view, cx, _file) = page("background", cx);
+        let (view, ref mut cx, _file) = page("background", cx);
         show(&view, "Editor", cx);
         assert_eq!(cx.debug_bounds("backgroundRemoval").is_some(), background::available() && !background::system());
         view.update(cx, |v, cx| {
             v.bg_delete = true;
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         // Cancel only closes: the files the user downloaded stay.
         click("help.cancel", cx);
         assert!(!view.read_with(cx, |v, _| v.bg_delete));
@@ -5619,7 +5617,7 @@ mod tests {
 
     #[gpui::test]
     fn more_colors_picks_any_colour_for_the_halo(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("picker", cx);
+        let (view, ref mut cx, file) = page("picker", cx);
         cx.update(|_, cx| {
             settings::update(cx, |s| s.set_include_cursor(true) | s.set_cursor_highlight(true));
         });
@@ -5632,13 +5630,13 @@ mod tests {
         let before = view.read_with(cx, |v, _| v.picker.as_ref().unwrap().hsv);
         let swatch = at("picker.swatch.0", cx);
         cx.simulate_click(point(swatch.left() + px(PICKER_W / 2.), swatch.top() - px(SPACING_M + 9.)), Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let after = view.read_with(cx, |v, _| v.picker.as_ref().unwrap().hsv);
         assert!((after[0] - 0.5).abs() < 0.01 && after[1..] == before[1..], "{after:?}");
         click("picker.hex", cx);
         cx.simulate_keystrokes("ctrl-a");
         cx.simulate_input("#2ED573");
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(saved(&file, cx).cursor_highlight_color(), "#2ED573");
         click("picker.done", cx);
         assert!(view.read_with(cx, |v, _| v.picker.is_none()));
@@ -5646,15 +5644,15 @@ mod tests {
 
     #[gpui::test]
     fn a_preview_button_says_its_name_on_hover_and_not_during_a_drag(cx: &mut TestAppContext) {
-        let (view, cx, _file) = page("notif-tip", cx);
+        let (view, ref mut cx, _file) = page("notif-tip", cx);
         show(&view, "Notifications", cx);
         let wait = |cx: &mut VisualTestContext| {
-            cx.executor().advance_clock(unisic_kit::feedback::TIP_DELAY + std::time::Duration::from_millis(1));
-            cx.run_until_parked();
+            cx.advance_clock(unisic_kit::feedback::TIP_DELAY + std::time::Duration::from_millis(1));
+            cx.run_until_parked_with_frame();
         };
         let (from, to) = (at("notif.edit", cx).center(), at("notif.link", cx).center());
         cx.simulate_mouse_move(from, None, Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.debug_bounds("tip").is_none(), "up before its delay");
         wait(cx);
         assert!(cx.debug_bounds("tip").is_some());
@@ -5667,7 +5665,7 @@ mod tests {
 
     #[gpui::test]
     fn the_card_preview_hides_a_button_on_a_click_and_moves_it_on_a_drag(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("notif", cx);
+        let (view, ref mut cx, file) = page("notif", cx);
         show(&view, "Notifications", cx);
         click("notif.qr", cx);
         assert_eq!(saved(&file, cx).hidden_notif_actions(), "qr");
@@ -5677,10 +5675,10 @@ mod tests {
         let (from, to) = (at("notif.edit", cx).center(), at("notif.link", cx).center());
         cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
         cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(at("notif.edit", cx).center().x, to.x, "it follows the pointer before the release");
         cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let s = saved(&file, cx);
         assert_eq!(s.notification_action_order(), "copy,link,edit,qr,folder,upload,ocr,trim,delete");
         assert_eq!(s.hidden_notif_actions(), "", "a drag is not a click");
@@ -5688,9 +5686,9 @@ mod tests {
 
     #[gpui::test]
     fn the_welcome_tour_holds_the_same_card_preview_at_its_own_width(cx: &mut TestAppContext) {
-        let (_, cx, file) = page("notif-welcome", cx);
-        let (_, cx) = cx.add_window_view(|_, _| notif::NotifPreview::new(520.));
-        cx.run_until_parked();
+        let (_, ref mut cx, file) = page("notif-welcome", cx);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| notif::NotifPreview::new(520.));
+        cx.run_until_parked_with_frame();
         // Bottom right: the last button ends inside the 520 px column.
         assert!(at("notif.delete", cx).right() <= px(520.));
         click("notif.qr", cx);
@@ -5699,7 +5697,7 @@ mod tests {
 
     #[gpui::test]
     fn the_leave_field_check_passes_and_leaves_the_page_as_it_was(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("leave-field", cx);
+        let (view, ref mut cx, file) = page("leave-field", cx);
         // The default window: the template, an advanced row, is a pane's height past the switch.
         cx.simulate_resize(gpui::size(px(1060.), px(700.)));
         show(&view, "Hotkeys", cx);
@@ -5707,7 +5705,7 @@ mod tests {
         // A window that is not the active one cannot give the field the keyboard.
         assert_eq!(cx.update(|window, cx| leave_field_check(&view, window, cx)), "SKIP (window inactive, the field cannot take focus)");
         cx.update(|window, _| window.activate_window());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let result = cx.update(|window, cx| leave_field_check(&view, window, cx));
         assert_eq!(result, "PASS (Escape, Enter, click beside, press on a switch, switch still clicks)");
         assert_eq!(view.read_with(cx, |v, _| v.at().0), "Hotkeys");
@@ -5717,7 +5715,7 @@ mod tests {
 
     #[gpui::test]
     fn the_variable_bar_types_a_token_into_the_focused_template(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("varbar", cx);
+        let (view, ref mut cx, file) = page("varbar", cx);
         view.update(cx, |v, _| v.advanced = [true; 10]);
         show(&view, "After capture", cx);
         assert!(cx.debug_bounds("var.%rand%").is_none(), "no bar until the field has the keyboard");
@@ -5725,7 +5723,7 @@ mod tests {
             window.activate_window();
             p.template.update(cx, |i, cx| i.focus_all(window, cx))
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(at("filenameTemplate", cx).size.width > px(400.), "the field fills its card");
         // The whole text is selected, so the first token replaces it and the second follows.
         click("var.%date%", cx);
@@ -5735,20 +5733,20 @@ mod tests {
 
     #[gpui::test]
     fn a_link_from_another_page_opens_a_pane_or_a_search(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("open-at", cx);
+        let (view, ref mut cx, _) = page("open-at", cx);
         let state = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| (TABS[v.tab].0, v.query.clone()));
         cx.update(|_, cx| cx.set_global(SettingsAt(Some(("Hotkeys", "".into())))));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(state(cx), ("Hotkeys", String::new()));
         cx.update(|_, cx| cx.set_global(SettingsAt(Some(("", Action::TrimVideo.name().into())))));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(state(cx).1, Action::TrimVideo.name());
         at("result-Open a recording in the clip editor", cx);
         // Taken once, and a page made while one waits opens at it.
         assert!(cx.update(|_, cx| cx.global::<SettingsAt>().0.is_none()));
         // One row of a pane, as a click on an update asks for it.
         cx.update(|_, cx| cx.set_global(SettingsAt(Some(("General", "Current version".into())))));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         view.read_with(cx, |v, _| {
             let key = v.found.unwrap();
             assert_eq!((TABS[v.tab].0, PANES[v.tab][key / 1000 % 1000].title, v.query.as_str()), ("General", "Updates", ""));
@@ -5762,10 +5760,10 @@ mod tests {
 
     #[gpui::test]
     fn typing_in_the_search_field_filters(cx: &mut TestAppContext) {
-        let (view, cx, _) = page("typing", cx);
+        let (view, ref mut cx, _) = page("typing", cx);
         click("settings-search", cx);
         cx.simulate_input("magnifier");
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(view.read_with(cx, |v, _| v.query.clone()), "magnifier");
         at("result-Show a magnifier while selecting", cx);
         cx.update(|_, cx| {
@@ -5781,7 +5779,7 @@ mod tests {
 
     #[gpui::test]
     fn enter_or_a_press_elsewhere_leaves_a_text_field(cx: &mut TestAppContext) {
-        let (_, cx, _) = page("leave", cx);
+        let (_, ref mut cx, _) = page("leave", cx);
         let typing = |cx: &mut VisualTestContext| cx.update(|window, cx| window.focused(cx).is_some());
         click("settings-search", cx);
         assert!(typing(cx));
@@ -5791,13 +5789,13 @@ mod tests {
         click("settings-search", cx);
         assert!(typing(cx), "a press on the field keeps it");
         cx.simulate_click(gpui::point(px(10.), px(10.)), Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(!typing(cx), "a press on a blank spot leaves it");
     }
 
     #[gpui::test]
     fn import_and_export_round_trip_and_report(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("import", cx);
+        let (view, ref mut cx, file) = page("import", cx);
         let out = file.with_file_name("exported.json");
         cx.update(|_, cx| {
             settings::update(cx, |s| s.set_capture_delay_ms(500));
@@ -5814,7 +5812,7 @@ mod tests {
 
     #[gpui::test]
     fn an_import_remakes_what_was_built_from_the_old_settings(cx: &mut TestAppContext) {
-        let (view, cx, file) = page("import-cache", cx);
+        let (view, ref mut cx, file) = page("import-cache", cx);
         let out = file.with_file_name("exported.json");
         cx.update(|_, cx| {
             settings::update(cx, |s| s.set_filename_template("imported"));

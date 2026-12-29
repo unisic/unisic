@@ -23,8 +23,7 @@ fn notches(lines: f32, os: &str) -> f32 {
     match os {
         // An event a notch, its size only the system's acceleration.
         "macos" if lines != 0. => lines.signum(),
-        // shortcut: how many lines a notch is, is a setting gpui does not pass on ("one screen
-        // at a time" makes it billions). Whole lines are a notch, parts of one a finer wheel's,
+        // shortcut: how many lines a notch is, is a setting gpui does not pass on. Whole lines are a notch, parts of one a finer wheel's,
         // taken at the default of 3.
         "windows" if lines != 0. && lines.fract() == 0. => lines.signum(),
         "windows" => (lines / 3.).clamp(-1., 1.),
@@ -242,6 +241,8 @@ impl Editor {
         let ((x, y), wheel) = match e.delta {
             ScrollDelta::Lines(d) => ([d.x, d.y].map(|d| notches(d, std::env::consts::OS) * 120.).into(), true),
             ScrollDelta::Pixels(d) => ((f32::from(d.x), f32::from(d.y)), false),
+            // Windows set to scroll a screen at a time: one page is one notch.
+            ScrollDelta::Pages(d) => ((d.x * 120., d.y * 120.), true),
         };
         // With Shift held the platforms report an upright scroll as a sideways one.
         let along = if shift && x.abs() > y.abs() { x } else { y };
@@ -640,7 +641,7 @@ mod tests {
         use image::RgbaImage;
         let dir = std::env::temp_dir().join(format!("unisic-edit-grip-{}", std::process::id()));
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(200, 100), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(200, 100), None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |e, cx| {
                 assert!(ops::insert(&mut e.marks, RgbaImage::new(40, 40), [100., 22.]));
@@ -676,7 +677,7 @@ mod tests {
         use super::{Editor, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, Tool, point, px};
         let dir = std::env::temp_dir().join(format!("unisic-edit-buttons-{}", std::process::id()));
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(image::RgbaImage::new(2000, 1500), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(image::RgbaImage::new(2000, 1500), None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |e, cx| {
                 let middle = point(px(e.frame.stage.x + e.frame.stage.w / 2.), px(e.frame.stage.y + e.frame.stage.h / 2.));
@@ -739,7 +740,7 @@ mod tests {
         use unisic_annotate::ocr::Glyph;
         let dir = std::env::temp_dir().join(format!("unisic-edit-unseen-{}", std::process::id()));
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(image::RgbaImage::new(200, 100), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(image::RgbaImage::new(200, 100), None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |e, cx| {
                 let at = |e: &Editor, x: f32, y: f32| {
@@ -806,7 +807,7 @@ mod tests {
         use image::RgbaImage;
         let dir = std::env::temp_dir().join(format!("unisic-edit-right-{}", std::process::id()));
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |e, cx| {
                 ops::insert(&mut e.marks, RgbaImage::new(10, 10), [20., 15.]);
@@ -814,9 +815,9 @@ mod tests {
                     let place = e.stage().place(&e.view);
                     let position = point(px(e.frame.stage.x + place.origin.0 + x * place.scale), px(e.frame.stage.y + place.origin.1 + y * place.scale));
                     (e.drawing.tools.active, e.menu) = (tool, None);
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
+                    cx.write_clipboard(gpui::ClipboardKind::Standard, gpui::ClipboardItem::new_string(String::new()));
                     e.mouse_down(&MouseDownEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1, first_mouse: false }, window, cx);
-                    let copied = cx.read_from_clipboard().is_some_and(|c| c.entries().iter().any(|e| matches!(e, gpui::ClipboardEntry::Image(_))));
+                    let copied = cx.read_clipboard(gpui::ClipboardKind::Standard).is_some_and(|c| c.entries().iter().any(|e| matches!(e, gpui::ClipboardEntry::Image(_))));
                     (e.menu.map(|m| m.kind), copied)
                 };
                 // Windows copies through its own clipboard code off the UI thread
@@ -841,7 +842,7 @@ mod tests {
         use unisic_annotate::{DEFAULT_COLOR, Item, Shape};
         let dir = std::env::temp_dir().join(format!("unisic-edit-rest-{}", std::process::id()));
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(image::RgbaImage::new(200, 100), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(image::RgbaImage::new(200, 100), None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |e, cx| {
                 let at = |e: &Editor, x: f32, y: f32| {

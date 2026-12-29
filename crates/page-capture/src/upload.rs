@@ -261,7 +261,7 @@ mod tests {
         if unisic_upload::find_curl().is_none() {
             return eprintln!("skipped: no curl");
         }
-        cx.executor().allow_parking();
+        cx.scheduler().allow_parking();
         let dir = std::env::temp_dir().join(format!("unisic-page-capture-upload-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

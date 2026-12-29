@@ -26,7 +26,7 @@ pub fn open_file(title: &str, start: impl Into<PathBuf>, filters: &str) -> PathP
         files: true,
         title: Some(title.to_owned().into()),
         filters: name_filters(filters),
-        directory: (!start.as_os_str().is_empty()).then_some(start),
+        starting_directory: (!start.as_os_str().is_empty()).then_some(start),
         ..Default::default()
     }
 }
@@ -37,7 +37,7 @@ pub fn open_folder(title: &str, start: impl AsRef<Path>) -> PathPromptOptions {
     PathPromptOptions {
         directories: true,
         title: Some(title.to_owned().into()),
-        directory: start.as_ref().ancestors().find(|d| d.is_dir()).map(Into::into),
+        starting_directory: start.as_ref().ancestors().find(|d| d.is_dir()).map(Into::into),
         ..Default::default()
     }
 }
@@ -81,17 +81,17 @@ mod tests {
     fn an_open_dialog_carries_the_title_and_skips_an_empty_start_folder() {
         let options = open_file("Upload a file", "", "All files (*)");
         assert_eq!(options.title.as_deref(), Some("Upload a file"));
-        assert!(options.files && !options.multiple && !options.directories && options.directory.is_none() && options.prompt.is_none());
-        assert_eq!(open_file("t", "/tmp", "").directory, Some("/tmp".into()));
+        assert!(options.files && !options.multiple && !options.directories && options.starting_directory.is_none() && options.prompt.is_none());
+        assert_eq!(open_file("t", "/tmp", "").starting_directory, Some("/tmp".into()));
     }
 
     #[test]
     fn a_folder_dialog_starts_in_the_nearest_folder_that_exists() {
         let here = std::env::temp_dir();
         let options = open_folder("Clips folder", here.join("unisic-no-such-folder/clips"));
-        assert_eq!((options.title.as_deref(), options.directory), (Some("Clips folder"), here.ancestors().next().map(Into::into)));
+        assert_eq!((options.title.as_deref(), options.starting_directory), (Some("Clips folder"), here.ancestors().next().map(Into::into)));
         assert!(options.directories && !options.files && !options.multiple);
-        assert_eq!(open_folder("t", "").directory, None);
+        assert_eq!(open_folder("t", "").starting_directory, None);
     }
 
     #[gpui::test]

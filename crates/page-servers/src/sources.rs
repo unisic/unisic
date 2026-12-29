@@ -3,7 +3,7 @@
 //! QR code of the copied text. `upload_path` is also the upload of a capture's file:
 //! what the after-capture step and a History tile call.
 
-use gpui::{App, AppContext, ClipboardEntry, ClipboardItem, Global};
+use gpui::{App, AppContext, ClipboardEntry, ClipboardItem, ClipboardKind, Global};
 use image::{Rgba, RgbaImage};
 use std::{
     path::{Path, PathBuf},
@@ -227,7 +227,7 @@ fn finish(result: Result<Links, String>, file: Option<&Path>, quiet: bool, cx: &
     // No link (a file server with no public address): copying "" would wipe the clipboard.
     let copied = links.copy && !link.is_empty();
     if copied {
-        cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+        cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(link.clone()));
     }
     show_toast(links.toast(copied), cx);
     if settings::get(cx).after_upload_open_in_browser() && links.opens_in_browser() {
@@ -297,7 +297,7 @@ fn classify(item: Option<ClipboardItem>) -> Copied {
 /// The clipboard. UNISIC_CLIPBOARD=text:<text>, file:<path> or image:<png path>
 /// stands in for it, so a run can be driven without touching the real one.
 fn copied(cx: &App) -> Copied {
-    let Ok(fake) = std::env::var("UNISIC_CLIPBOARD") else { return classify(cx.read_from_clipboard()) };
+    let Ok(fake) = std::env::var("UNISIC_CLIPBOARD") else { return classify(cx.read_clipboard(ClipboardKind::Standard)) };
     match fake.split_once(':') {
         Some(("text", text)) if !text.trim().is_empty() => Copied::Text(text.into()),
         Some(("file", path)) => Copied::Files(vec![path.into()]),
@@ -416,8 +416,8 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let watching = |cx: &mut TestAppContext| cx.read(|cx| cx.global::<Hook>().watching);
         let tick = |cx: &mut TestAppContext| {
-            cx.executor().advance_clock(watch::SETTLE * 3);
-            cx.run_until_parked();
+            cx.advance_clock(watch::SETTLE * 3);
+            cx.run_until_parked_with_frame();
         };
         cx.update(|cx| {
             settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));

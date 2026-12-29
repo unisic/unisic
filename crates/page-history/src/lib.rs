@@ -1210,9 +1210,12 @@ impl Render for HistoryPage {
                     .on_mouse_up(MouseButton::Right, cx.listener(|this, _, _, _| this.sweep = None))
                     .on_mouse_up_out(MouseButton::Right, cx.listener(|this, _, _, _| this.sweep = None))
                     // A click past the tiles deselects, like a file manager.
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.clear_selection();
-                        cx.notify();
+                    .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                        // Space let go is a click on the focused grid too.
+                        if !matches!(ev, ClickEvent::Keyboard(_)) {
+                            this.clear_selection();
+                            cx.notify();
+                        }
                     }))
                     .child(div().h(px(shown.len().div_ceil(cols) as f32 * layout.cell.1)).pt(px(in_view.start as f32 * layout.cell.1)).flex().flex_wrap().content_start().children(tiles)),
             )
@@ -1298,11 +1301,11 @@ mod tests {
 
     // The page in gpui's headless window over six captures with no files, and a data
     // folder of the tests' own, so a star or a delete never reaches the user's history.
-    fn page(cx: &mut TestAppContext) -> (Entity<HistoryPage>, &mut VisualTestContext) {
+    fn page(cx: &mut TestAppContext) -> (Entity<HistoryPage>, VisualTestContext) {
         page_of(6, cx)
     }
 
-    fn page_of(n: u64, cx: &mut TestAppContext) -> (Entity<HistoryPage>, &mut VisualTestContext) {
+    fn page_of(n: u64, cx: &mut TestAppContext) -> (Entity<HistoryPage>, VisualTestContext) {
         let dir = std::env::temp_dir().join(format!("unisic-page-history-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // Every test sets the same value, so the race between them is harmless.
@@ -1319,14 +1322,14 @@ mod tests {
         let history = cx.new(|_| list);
         let (view, cx) = cx.add_window_view(|_, cx| HistoryPage::new(history, cx));
         cx.simulate_resize(gpui::size(px(1060.), px(700.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         (view, cx)
     }
 
     fn press(name: &'static str, modifiers: Modifiers, cx: &mut VisualTestContext) {
         let at = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not on the page")).center();
         cx.simulate_click(at, modifiers);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
     }
 
     // The selected rows of the list as shown, in order.
@@ -1336,7 +1339,7 @@ mod tests {
 
     #[gpui::test]
     fn only_the_rows_near_the_view_are_built_and_the_list_keeps_its_full_height(cx: &mut TestAppContext) {
-        let (view, cx) = page_of(500, cx);
+        let (view, ref mut cx) = page_of(500, cx);
         let (cols, cell_h) = view.read_with(cx, |v, _| v.layout);
         assert!(cx.debug_bounds("thumb-0").is_some());
         assert!(cx.debug_bounds(Box::leak(format!("thumb-{}", 10 * cols).into_boxed_str())).is_none());
@@ -1345,7 +1348,7 @@ mod tests {
         assert!(max >= (500usize.div_ceil(cols) - 4) as f32 * cell_h, "{max}");
         view.read_with(cx, |v, _| v.grid_scroll.set_offset(point(px(0.), px(-50. * cell_h))));
         cx.update(|window, _| window.refresh());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let row50 = Box::leak(format!("thumb-{}", 50 * cols).into_boxed_str());
         let shown = cx.debug_bounds(row50).expect("row 50 is built once scrolled to");
         assert!(cx.debug_bounds("thumb-0").is_none(), "row 0 is still built");
@@ -1355,7 +1358,7 @@ mod tests {
 
     #[gpui::test]
     fn a_wheel_notch_glides_the_grid_120_px_and_a_held_middle_button_scrolls_it(cx: &mut TestAppContext) {
-        let (view, cx) = page_of(40, cx);
+        let (view, ref mut cx) = page_of(40, cx);
         let none = Modifiers::default();
         let top = |cx: &mut VisualTestContext| -f32::from(view.update(cx, |v, _| v.grid_scroll.offset().y));
         // Frames 16 ms apart, as many as `n`.
@@ -1363,9 +1366,9 @@ mod tests {
         let frames = |n: usize, cx: &mut VisualTestContext| {
             for _ in 0..n {
                 std::thread::sleep(std::time::Duration::from_millis(16));
-                cx.executor().advance_clock(std::time::Duration::from_millis(16));
-                cx.update(|window, cx| window.simulate_next_frame(cx));
-                cx.run_until_parked();
+                cx.advance_clock(std::time::Duration::from_millis(16));
+                cx.update(|window, cx| window.run_next_frame_callbacks(cx));
+                cx.run_until_parked_with_frame();
             }
         };
         let at = cx.debug_bounds("thumb-0").expect("a tile").center();
@@ -1377,16 +1380,17 @@ mod tests {
         cx.simulate_mouse_down(at, MouseButton::Middle, none);
         cx.simulate_mouse_move(at + point(px(0.), px(40.)), MouseButton::Middle, none);
         frames(5, cx);
+        // The release draws the frame still due first.
+        cx.simulate_mouse_up(at, MouseButton::Middle, none);
         let held = top(cx);
         assert!(held > 140., "{held}");
-        cx.simulate_mouse_up(at, MouseButton::Middle, none);
         frames(5, cx);
         assert_eq!(top(cx), held);
     }
 
     #[gpui::test]
     fn clicks_select_with_ctrl_extend_with_shift_and_toggle_once_a_batch_is_staged(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         let none = Modifiers::default();
         press("thumb-1", Modifiers::control(), cx);
         assert_eq!(picked(&view, cx), [1]);
@@ -1406,7 +1410,7 @@ mod tests {
 
     #[gpui::test]
     fn clear_all_takes_only_what_the_filter_shows_and_never_a_starred_capture(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         view.update(cx, |v, cx| {
             v.history.update(cx, |list, _| {
                 list[1].kind = "gif".into();
@@ -1429,7 +1433,7 @@ mod tests {
 
     #[gpui::test]
     fn shift_extends_from_the_entry_clicked_even_after_the_rows_move(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         press("thumb-1", Modifiers::control(), cx);
         // A capture arrives on top: the anchor's entry is row 2 now.
         view.update(cx, |v, cx| {
@@ -1441,7 +1445,7 @@ mod tests {
                 cx.notify();
             });
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         press("thumb-4", Modifiers::shift(), cx);
         assert_eq!(picked(&view, cx), [2, 3, 4]);
         // Deleted elsewhere (the capture card), the batch leaves no anchor: Shift only toggles.
@@ -1449,7 +1453,7 @@ mod tests {
             list.drain(2..=4);
             cx.notify();
         }));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(picked(&view, cx), [] as [usize; 0]);
         press("thumb-3", Modifiers::shift(), cx);
         assert_eq!(picked(&view, cx), [3]);
@@ -1457,7 +1461,7 @@ mod tests {
 
     #[gpui::test]
     fn the_check_box_and_the_star_act_without_opening_the_capture(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         let none = Modifiers::default();
         press("select-2", none, cx);
         assert_eq!(picked(&view, cx), [2]);
@@ -1473,7 +1477,7 @@ mod tests {
 
     #[gpui::test]
     fn the_grid_keys_move_select_and_ask_before_deleting_a_batch(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         // The click gives the grid the keyboard and puts the cursor on its tile.
         press("thumb-0", Modifiers::control(), cx);
         cx.simulate_keystrokes("escape");
@@ -1506,12 +1510,13 @@ mod tests {
 
     #[gpui::test]
     fn a_right_click_on_a_tile_opens_its_more_menu_at_the_pointer(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         let at = cx.debug_bounds("thumb-2").expect("a tile").center();
         cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
         cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
         let id = view.update(cx, |v, cx| v.shown(cx)[2].id());
         assert_eq!(view.update(cx, |v, _| v.menu), Some((id, None)));
+        cx.run_until_parked_with_frame();
         let menu = cx.debug_bounds("more-menu").expect("the menu is drawn");
         assert!((menu.origin.x - at.x).abs() < px(9.) && (menu.origin.y - at.y).abs() < px(9.), "{menu:?} at {at:?}");
         // Nothing got selected or opened on the way.
@@ -1520,7 +1525,7 @@ mod tests {
 
     #[gpui::test]
     fn a_right_drag_selects_the_tiles_it_passes_and_opens_no_menu(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         let none = Modifiers::default();
         let at = |n: &'static str, cx: &mut gpui::VisualTestContext| cx.debug_bounds(n).expect("a tile").center();
         let (one, two, three) = (at("thumb-1", cx), at("thumb-2", cx), at("thumb-3", cx));
@@ -1542,7 +1547,7 @@ mod tests {
 
     #[gpui::test]
     fn the_trash_takes_the_keys_from_the_hidden_list_and_gives_them_back(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         press("select-1", Modifiers::default(), cx);
         press("open-trash", Modifiers::default(), cx);
         assert!(cx.debug_bounds("thumb-0").is_none(), "the history is still drawn");
@@ -1560,7 +1565,7 @@ mod tests {
 
     #[gpui::test]
     fn the_more_menu_walks_only_its_live_rows(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         press("thumb-0", Modifiers::control(), cx);
         cx.simulate_keystrokes("escape");
         let (id, live) = view.update(cx, |v, cx| {
@@ -1583,7 +1588,7 @@ mod tests {
 
     #[gpui::test]
     fn the_more_menu_closes_when_its_entry_changes_and_skips_stale_or_disabled_rows(cx: &mut TestAppContext) {
-        let (view, cx) = page(cx);
+        let (view, ref mut cx) = page(cx);
         press("thumb-0", Modifiers::control(), cx);
         cx.simulate_keystrokes("escape");
         let id = view.update(cx, |v, cx| {
@@ -1600,7 +1605,7 @@ mod tests {
                 cx.notify();
             });
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(view.update(cx, |v, _| v.menu), None);
 
         // An out-of-range index never panics on Enter.
@@ -1619,14 +1624,14 @@ mod tests {
                 cx.notify();
             });
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         view.update(cx, |v, cx| {
             let delete_ix = menu_items(&v.shown(cx)[0], cx).len() - 1;
             v.menu = Some((id, Some(delete_ix)));
             cx.notify();
         });
         cx.simulate_keystrokes("enter");
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(view.update(cx, |v, cx| v.shown(cx).len()), 6);
     }
 

@@ -326,7 +326,7 @@ impl Unisic {
             .when(unisic_kit::chrome::own_buttons(window), |d| {
                 d.child(div().w(px(SPACING_S)))
                     // macOS cannot minimize a window it has over the whole screen.
-                    .when(!window.is_simple_fullscreen(), |d| d.child(window_button("minus", 14., tr("Minimize")).on_click(|_, window, _| window.minimize_window())))
+                    .when(!unisic_kit::chrome::simple_full_screen(window), |d| d.child(window_button("minus", 14., tr("Minimize")).on_click(|_, window, _| window.minimize_window())))
                     .child(window_button("window", 13., trc("EditorWindow", "Maximize")).on_click(|_, window, _| match unisic_kit::chrome::full_screen(window) {
                         true => unisic_kit::chrome::leave_full_screen(window),
                         false => window.zoom_window(),
@@ -657,8 +657,8 @@ impl Render for Unisic {
             .on_action(|_: &ToggleShortcuts, _, cx| unisic_shell::dialogs::toggle_shortcuts(cx))
             // F11 (#154). Leaving full screen restores the state before it: the compositor
             // keeps that, where Qt's showNormal had to be told about a maximized window.
-            .on_action(|_: &ToggleFullScreen, window, _| match window.is_simple_fullscreen() {
-                true => window.toggle_simple_fullscreen(),
+            .on_action(|_: &ToggleFullScreen, window, _| match unisic_kit::chrome::simple_full_screen(window) {
+                true => unisic_kit::chrome::leave_full_screen(window),
                 false => window.toggle_fullscreen(),
             })
             // The open router: files dragged over and dropped, or Ctrl+V that no text field

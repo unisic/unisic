@@ -6,7 +6,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use gpui::{AnyWindowHandle, App, AppContext, ClipboardEntry, ClipboardItem, Global, Task};
+use gpui::{AnyWindowHandle, App, AppContext, ClipboardEntry, ClipboardItem, ClipboardKind, Global, Task};
 use unisic_i18n::{arg, tr};
 use unisic_settings::{Settings, Value, filename, themes};
 use unisic_shell::{Action, dialogs};
@@ -919,7 +919,7 @@ type Saved = Result<Option<ClipboardItem>, &'static str>;
 
 // snapshotClipboardForSmoke: the byte budget bounds what a run holds on to.
 fn snapshot(cx: &App) -> Saved {
-    let Some(item) = cx.read_from_clipboard() else { return Ok(None) };
+    let Some(item) = cx.read_clipboard(ClipboardKind::Standard) else { return Ok(None) };
     let bytes: usize = item
         .entries()
         .iter()
@@ -953,7 +953,7 @@ fn restore(saved: Saved, cx: &mut App) -> Task<String> {
     cx.spawn(async move |cx| {
         let (own, klipper, item) = put.await;
         if let (false, Some(item)) = (own, item) {
-            cx.update(|cx| cx.write_to_clipboard(item));
+            cx.update(|cx| cx.write_clipboard(ClipboardKind::Standard, item));
         }
         match (formats, klipper) {
             (0, _) => "emptied again - nothing was on it before the run (the run's copies stay in the clipboard history)".into(),
@@ -1085,12 +1085,12 @@ mod tests {
         cx.update(|cx| {
             unisic_kit::settings::init_with(cx, Settings::defaults());
             cx.set_global(Probes(&[("app", |cx| cx.background_spawn(async { "FAIL (b)\n  part: PASS".to_owned() }))]));
-            cx.write_to_clipboard(ClipboardItem::new_string("mine".into()));
+            cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string("mine".into()));
             run_steps(STEPS, cx);
             run_steps(STEPS, cx);
-            cx.write_to_clipboard(ClipboardItem::new_string("the run's".into()));
+            cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string("the run's".into()));
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let log = smoke_log();
         let want = [
             "=== Unisic smoke test ===",
@@ -1107,6 +1107,6 @@ mod tests {
         assert!(lines[want.len()].starts_with("clipboard: 1 format(s) put back - the run's copies stay in "), "{log}");
         assert_eq!(lines[want.len() + 1..], ["=== smoke test done: 2 PASS, 1 FAIL, 2 SKIP - FAILURES PRESENT ==="]);
         assert!(!smoke_running());
-        assert_eq!(cx.update(|cx| cx.read_from_clipboard()).and_then(|i| i.text()).as_deref(), Some("mine"));
+        assert_eq!(cx.update(|cx| cx.read_clipboard(ClipboardKind::Standard)).and_then(|i| i.text()).as_deref(), Some("mine"));
     }
 }

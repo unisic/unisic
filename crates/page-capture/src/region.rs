@@ -761,7 +761,7 @@ impl Overlay {
 
     /// The wheel zooms the loupe one step a notch, kept in pixelLoupeZoom.
     fn wheel(&mut self, e: &ScrollEvent, cx: &mut Context<Self>) {
-        let dy = e.delta.pixel_delta(px(1.)).y;
+        let dy = e.delta.pixel_delta(px(1.), gpui::size(px(1.), px(1.))).y;
         if dy == px(0.) || !self.loupe_active(cx) {
             return;
         }

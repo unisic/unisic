@@ -6,7 +6,7 @@
 use unisic_i18n::{arg, tr, trc};
 use std::sync::OnceLock;
 
-use gpui::{AnyElement, App, ClipboardItem, KeyDownEvent, MouseButton, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, ClipboardItem, ClipboardKind, KeyDownEvent, MouseButton, Window, div, prelude::*, px};
 use unisic_kit::kit::{Variant, button, icon};
 use unisic_kit::theme::*;
 
@@ -233,7 +233,7 @@ pub fn copy_diagnostics(with_log: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
         let text = cx.background_spawn(async move { if with_log { crate::logview::with_log(gather()) } else { gather() } }).await;
         cx.update(|cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(text));
             crate::toast(if with_log { tr("Diagnostics and log copied") } else { tr("Diagnostics copied") }, cx);
         });
     })
@@ -834,10 +834,10 @@ mod tests {
             cx.global_mut::<Shell>().log = Some(view.clone());
             view.downgrade()
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(log.upgrade().is_some());
         cx.update(window_closed);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(log.upgrade().is_none(), "the log view outlived the window and keeps polling");
         assert_eq!(cx.update(|cx| cx.global::<Shell>().dialog), Some(Dialog::Log), "the dialog is still open for the window's return");
         std::fs::remove_dir_all(dir).unwrap();
@@ -862,37 +862,37 @@ mod tests {
             show(Dialog::Welcome, cx);
             cx.global_mut::<Shell>().step = 1;
         });
-        let (_, cx) = cx.add_window_view(|_, _| Page);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| Page);
         cx.simulate_resize(gpui::size(px(1000.), px(800.)));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let press = |name: &'static str, cx: &mut gpui::VisualTestContext| {
             let b = cx.debug_bounds(name).expect(name);
             cx.simulate_click(b.center(), Default::default());
-            cx.run_until_parked();
-            assert!(cx.did_prompt_for_paths(), "{name}");
+            cx.run_until_parked_with_frame();
+            assert!(cx.platform().did_prompt_for_paths(), "{name}");
         };
         let saved = |name: &str, cx: &mut gpui::VisualTestContext| cx.update(|_, cx| unisic_kit::settings::text(cx, name));
         // The first click only ends the opening over the tour.
         assert!(cx.update(|_, cx| cx.global::<Shell>().opening.is_some()));
         let under = cx.debug_bounds("welcome-shots").expect("the tour under the opening");
         cx.simulate_click(under.center(), Default::default());
-        cx.run_until_parked();
-        assert!(!cx.did_prompt_for_paths() && cx.update(|_, cx| cx.global::<Shell>().opening.is_none()));
+        cx.run_until_parked_with_frame();
+        assert!(!cx.platform().did_prompt_for_paths() && cx.update(|_, cx| cx.global::<Shell>().opening.is_none()));
         // Canceled, nothing changes.
         press("welcome-shots", cx);
-        cx.simulate_path_prompt_response(|asked| {
+        cx.platform().simulate_path_prompt_response(|asked| {
             assert!(asked.directories && !asked.files && !asked.multiple);
-            assert_eq!(asked.directory.as_deref(), Some(shots.as_path()));
+            assert_eq!(asked.starting_directory.as_deref(), Some(shots.as_path()));
             None
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(saved("saveDirectory", cx), shots.to_string_lossy());
         let rail = cx.debug_bounds("welcome-go-5").expect("the rail");
         cx.simulate_click(rail.center(), Default::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         press("welcome-clips", cx);
-        cx.simulate_path_prompt_response(|_| Some(vec![clips.clone()]));
-        cx.run_until_parked();
+        cx.platform().simulate_path_prompt_response(|_| Some(vec![clips.clone()]));
+        cx.run_until_parked_with_frame();
         assert_eq!(saved("clipSaveDirectory", cx), clips.to_string_lossy());
         assert_eq!(saved("saveDirectory", cx), shots.to_string_lossy());
         std::fs::remove_dir_all(dir).unwrap();

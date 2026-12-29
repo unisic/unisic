@@ -141,27 +141,38 @@ pub fn title_double_click(window: &Window) {
 /// The main window's size at first.
 pub const WINDOW: gpui::Size<gpui::Pixels> = gpui::Size { width: gpui::px(1060.), height: gpui::px(700.) };
 
+/// macOS's full screen over the desktop the window is on, which no other system has.
+pub fn simple_full_screen(_window: &Window) -> bool {
+    #[cfg(target_os = "macos")]
+    return _window.is_simple_fullscreen();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 /// Whether the window covers its whole screen, either way macOS has for it.
 pub fn full_screen(window: &Window) -> bool {
-    window.is_fullscreen() || window.is_simple_fullscreen()
+    window.is_fullscreen() || simple_full_screen(window)
 }
 
 /// Whether the app draws the window buttons: where [`frameless`], and on the whole screen,
 /// where the system's go with its title bar. Only macOS's own full screen has them still.
 pub fn own_buttons(window: &Window) -> bool {
-    frameless(window) || window.is_simple_fullscreen() || (!cfg!(target_os = "macos") && window.is_fullscreen())
+    frameless(window) || simple_full_screen(window) || (!cfg!(target_os = "macos") && window.is_fullscreen())
 }
 
 /// Onto the whole screen. On macOS over the desktop it is on: the system's own full screen
 /// slides the window to a Space of its own, and that would play over the opening.
 pub fn enter_full_screen(window: &Window) {
-    if cfg!(target_os = "macos") { window.toggle_simple_fullscreen() } else { window.toggle_fullscreen() }
+    #[cfg(target_os = "macos")]
+    window.toggle_simple_fullscreen();
+    #[cfg(not(target_os = "macos"))]
+    window.toggle_fullscreen();
 }
 
 /// Back to a window, whichever way it came to cover the screen. Nothing when it does not.
 pub fn leave_full_screen(window: &Window) {
-    if window.is_simple_fullscreen() {
-        window.toggle_simple_fullscreen();
+    if simple_full_screen(window) {
+        enter_full_screen(window);
     } else if window.is_fullscreen() {
         window.toggle_fullscreen();
     }

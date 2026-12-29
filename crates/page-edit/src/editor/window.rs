@@ -13,7 +13,7 @@ use super::{
     view::{Stage, View},
 };
 use gpui::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, Entity, FocusHandle, Image, ImageFormat, Keystroke, MouseButton, Pixels, Point, RenderImage,
+    App, AppContext as _, Bounds, ClipboardItem, ClipboardKind, Context, Entity, FocusHandle, Image, ImageFormat, Keystroke, MouseButton, Pixels, Point, RenderImage,
     SharedString, Subscription, Task, Window,
 };
 use image::RgbaImage;
@@ -1205,7 +1205,7 @@ impl Editor {
             self.drawing.paste(&mut self.marks, &mut self.clip);
             return self.after_tool();
         }
-        let Some(item) = cx.read_from_clipboard() else { return };
+        let Some(item) = cx.read_clipboard(ClipboardKind::Standard) else { return };
         // The options are the user's again, not those of a mark that happens to be selected.
         self.drawing.select(&mut self.marks, None);
         let at = self.centre();
@@ -1289,13 +1289,13 @@ impl Editor {
                 let selected = self.drawing.edit_selection().map(|(_, s)| s.to_owned());
                 match (clip, selected) {
                     (keys::Clip::Paste, _) => {
-                        if let Some(s) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                        if let Some(s) = cx.read_clipboard(ClipboardKind::Standard).and_then(|c| c.text()) {
                             self.drawing.edit_type(&s.replace("\r\n", "\n"));
                         }
                     }
                     (_, Some(s)) => {
                         self.clip.clear();
-                        cx.write_to_clipboard(ClipboardItem::new_string(s));
+                        cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(s));
                         if clip == keys::Clip::Cut {
                             self.drawing.edit_type("");
                         }
@@ -1385,12 +1385,12 @@ fn to_clipboard(image: &RgbaImage, gif: Option<PathBuf>, cx: &mut App) -> bool {
                 })
                 .await;
             if let Some(image) = left {
-                cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&image)));
+                cx.update(|cx| cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_image(&image)));
             }
         })
         .detach();
     } else {
-        cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(ImageFormat::PNG, png)));
+        cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_image(&Image::from_bytes(ImageFormat::PNG, png)));
     }
     true
 }
@@ -1438,7 +1438,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("unisic-edit-follow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         cx.update(|cx| settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
         let pen = |e: &Editor| e.sequence().contains(&Entry::Tool(Tool::Pen));
         view.update(cx, |e, cx| {
             assert!(e.layout == Layout::Panels && pen(e));
@@ -1461,7 +1461,7 @@ mod tests {
         use unisic_annotate::{DEFAULT_COLOR, Item, Shape};
         let dir = std::env::temp_dir().join(format!("unisic-edit-open-text-{}", std::process::id()));
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(400, 300), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(400, 300), None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |e, cx| {
                 let rect = |x: f32| Item::new(Shape::Rect([x, 100.], [x + 50., 150.]), DEFAULT_COLOR, 4.);
@@ -1493,7 +1493,7 @@ mod tests {
                 assert_eq!((texts(e), e.drawing.selection()), (vec![false, false], &[1][..]));
             })
         });
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(400, 300), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(400, 300), None, window, cx));
         view.update(cx, |e, _| {
             assert!(e.may_close());
             e.pick(Tool::Text);
@@ -1511,7 +1511,7 @@ mod tests {
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
         let kept = Arc::new(crate::editor::dev::test_image(40, 30));
         let before = (*kept).clone();
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(kept.clone(), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(kept.clone(), None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |e, cx| {
                 assert!(Arc::ptr_eq(e.marks.base(), &kept));
@@ -1533,7 +1533,7 @@ mod tests {
     fn undo_holds_eight_big_pictures_not_a_hundred(cx: &mut gpui::TestAppContext) {
         let dir = std::env::temp_dir().join(format!("unisic-edit-weight-{}", std::process::id()));
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(4000, 3000), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(4000, 3000), None, window, cx));
         cx.update(|_, cx| {
             view.update(cx, |e, _| {
                 // 48 MB each: nine are over the 256 MB.
@@ -1551,7 +1551,7 @@ mod tests {
     fn the_orientation_follows_undo_and_redo(cx: &mut gpui::TestAppContext) {
         let dir = std::env::temp_dir().join(format!("unisic-edit-turns-{}", std::process::id()));
         cx.update(|cx| unisic_kit::settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf"))));
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(RgbaImage::new(40, 30), None, window, cx));
         cx.update(|window, cx| {
             view.update(cx, |e, cx| {
                 let mut rot = |e: &mut Editor, c| {
@@ -1588,7 +1588,7 @@ mod tests {
             settings::set(cx, "filenameCounter", 7);
             settings::set(cx, "imageFormat", "jpg");
         });
-        let (view, cx) = cx.add_window_view(|window, cx| Editor::new(picture.clone(), Some(opened.clone()), window, cx));
+        let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(picture.clone(), Some(opened.clone()), window, cx));
         view.update(cx, |e, cx| {
             let options = save_options(cx);
             assert_eq!(new_capture(&picture, &options).unwrap().path, dir.join("shots/shot_7.jpg"));
@@ -1617,13 +1617,13 @@ mod tests {
             assert!(e.saves == 1 && !e.may_close());
             ops::replace_flattened(&mut e.marks, picture.clone());
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         view.update(cx, |e, _| {
             assert!(e.saves == 0 && e.session.status == "Saved (overwrote opened.png)" && e.edited(), "{}", e.session.status);
             assert_eq!([at_level(0, "png", 90), at_level(4, "png", 90), at_level(1, "jpg", 40)], [("png", 90), ("png8", 10), ("jpg", 40)]);
         });
         // The history writes are background tasks: done before the folder goes.
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

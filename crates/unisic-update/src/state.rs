@@ -730,17 +730,17 @@ mod tests {
 
         start(install(&dir, false), "[]".into(), cx);
         assert!(read(cx, |up| up.automatic()));
-        cx.executor().advance_clock(Duration::from_secs(9));
+        cx.advance_clock(Duration::from_secs(9));
         cx.run_until_parked();
         assert_eq!(read(cx, |up| up.status.clone()), "");
-        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
         assert!(read(cx, |up| up.status.ends_with(" - up to date")));
         cx.update(|cx| state(cx, |up| up.status.clear()));
-        cx.executor().advance_clock(CHECK_EVERY - Duration::from_secs(1));
+        cx.advance_clock(CHECK_EVERY - Duration::from_secs(1));
         cx.run_until_parked();
         assert_eq!(read(cx, |up| up.status.clone()), "");
-        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
         assert!(read(cx, |up| up.status.ends_with(" - up to date")));
         let _ = std::fs::remove_dir_all(dir);

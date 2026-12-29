@@ -183,8 +183,8 @@ mod tests {
         assert!(cx.update(|cx| crate::notify::question(cx)).unwrap().contains("Unisic 0.2.0 installed"));
         // Hours later, and idle by then: the app was never looked at again.
         cx.update(|cx| cx.set_global(Idle));
-        cx.executor().advance_clock(std::time::Duration::from_secs(6 * 3600));
-        cx.run_until_parked();
+        cx.advance_clock(std::time::Duration::from_secs(6 * 3600));
+        cx.run_until_parked_with_frame();
         assert_eq!(cx.update(|cx| cx.global::<Asked>().0), 1);
         assert_eq!(cx.update(gate), "idle");
     }

@@ -35,7 +35,7 @@ impl Probe<'_> {
     /// Draws the window, so the frame and the tracked buttons are this state's, then runs `f`.
     fn on<R: Default>(&mut self, f: impl FnOnce(&mut Editor, &mut Window, &mut Context<Editor>) -> R) -> R {
         let any: AnyWindowHandle = self.window.into();
-        let _ = any.update(self.cx, |_, window, cx| window.draw(cx).clear(cx));
+        let _ = any.update(self.cx, |_, window, cx| window.draw(cx));
         self.window
             .update(self.cx, |editor, window, cx| {
                 cx.notify();
@@ -607,15 +607,15 @@ mod tests {
             // No screen asked of the desktop; the test window draws at scale 2.
             let before = cx.update(|cx| cx.leak_detector_snapshot());
             let task = cx.update(|cx| super::on_screen(name, None, 2., cx));
-            cx.executor().advance_clock(std::time::Duration::from_millis(400));
-            cx.run_until_parked();
+            cx.advance_clock(std::time::Duration::from_millis(400));
+            cx.run_until_parked_with_frame();
             let result = task.await;
             assert!(result.starts_with("PASS"), "{name}: {result}");
             assert!(cx.windows().is_empty(), "{name} left a window open");
             // Checked only when built with GPUI_LEAK_DETECTION set: a closed editor kept
             // alive by a cycle holds its image and stage, 29 MB each time.
-            cx.executor().advance_clock(std::time::Duration::from_secs(60));
-            cx.run_until_parked();
+            cx.advance_clock(std::time::Duration::from_secs(60));
+            cx.run_until_parked_with_frame();
             cx.update(|cx| cx.assert_no_new_leaks(&before));
         }
         let _ = std::fs::remove_dir_all(&dir);

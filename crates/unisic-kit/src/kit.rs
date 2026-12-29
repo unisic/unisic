@@ -2256,10 +2256,10 @@ mod tests {
     fn a_button_over_a_thumbnail_does_not_open_it(cx: &mut gpui::TestAppContext) {
         use gpui::Modifiers;
         let said = Rc::new(std::cell::RefCell::new(Vec::new()));
-        let (view, cx) = cx.add_window_view(|_, _| Strip { said: said.clone(), starred: false, saved: true, link: "", room: 200. });
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Strip { said: said.clone(), starred: false, saved: true, link: "", room: 200. });
         // Bounds come with the paint, which needs the pointer on the tile.
         cx.simulate_mouse_move(gpui::point(px(30.), px(60.)), None, Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         for (id, does) in [("float-file", "Float a.mp4"), ("copy-file", "Copy a.mp4"), ("upload-file", "Upload a.mp4"), ("delete-file", "Delete a.mp4")] {
             let at = cx.debug_bounds(id).expect("drawn under the pointer").center();
             cx.simulate_mouse_move(at, None, Modifiers::default());
@@ -2282,7 +2282,7 @@ mod tests {
                 (v.saved, v.link) = (saved, "l");
                 cx.notify();
             });
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             let at = cx.debug_bounds("copy-link").expect("drawn under the pointer").center();
             cx.simulate_mouse_move(at, None, Modifiers::default());
             cx.simulate_click(at, Modifiers::default());
@@ -2294,7 +2294,7 @@ mod tests {
             cx.notify();
         });
         cx.simulate_mouse_move(gpui::point(px(30.), px(40.)), None, Modifiers::default());
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.debug_bounds("float-file").expect("drawn under the pointer").left() >= px(1.));
         assert!(cx.debug_bounds("delete-file").expect("drawn under the pointer").right() <= px(89.));
     }
@@ -2302,7 +2302,7 @@ mod tests {
     #[gpui::test]
     fn set_one_opens_settings_and_never_starts_the_tile(cx: &mut gpui::TestAppContext) {
         use gpui::Modifiers;
-        let (view, cx) = cx.add_window_view(|_, _| Tile { started: false, search: "" });
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Tile { started: false, search: "" });
         let link = cx.debug_bounds("setHotkey").expect("the link is drawn");
         let wanted = |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| cx.try_global::<SettingsAt>().and_then(|at| at.0.clone()));
         cx.simulate_click(link.center(), Modifiers::default());
@@ -2341,10 +2341,10 @@ mod tests {
     // SourceTile.qml and ActionTile.qml: activeFocusOnTab, Enter and Space press the tile.
     #[gpui::test]
     fn tab_reaches_the_tiles_and_enter_or_space_presses_them(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Tiles(vec![]));
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Tiles(vec![]));
         for key in ["enter", "space"] {
             cx.update(|window, cx| window.focus_next(cx));
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             cx.simulate_keystrokes(key);
             cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
         }
@@ -2372,9 +2372,9 @@ mod tests {
 
     #[gpui::test]
     fn a_screen_reader_gets_names_and_values_but_no_password(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Spoken(0.5));
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Spoken(0.5));
         cx.simulate_accessibility_activation();
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let tree = cx.update(|window, _| window.debug_a11y_tree_json()).expect("a tree");
         for part in ["Volume", "Codec", "AV1", "API key", "PasswordInput", "TextRun", "za\u{17c} dom"] {
             assert!(tree.contains(part), "{part} is missing in {tree}");
@@ -2400,7 +2400,7 @@ mod tests {
 
     #[gpui::test]
     fn a_long_shortcut_stays_inside_its_tile(cx: &mut gpui::TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, _| Narrow);
+        let (_, ref mut cx) = cx.add_window_view(|_, _| Narrow);
         let tile = cx.debug_bounds("narrow").expect("the tile is drawn");
         let cap = cx.debug_bounds("chord").expect("the keys share a cap");
         assert!(cap.left() >= tile.left() && cap.right() <= tile.right() - px(14.) && cap.bottom() <= tile.bottom(), "{cap:?} leaves {tile:?}");
@@ -2418,13 +2418,13 @@ mod tests {
     // RecentStrip.qml: `now` moves on once a minute, not sooner.
     #[gpui::test]
     fn the_recent_ages_redraw_once_a_minute(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, cx| Ages(0, minute_redraw(cx)));
-        cx.run_until_parked();
+        let (view, ref mut cx) = cx.add_window_view(|_, cx| Ages(0, minute_redraw(cx)));
+        cx.run_until_parked_with_frame();
         let draws = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.0);
         let first = draws(cx);
         for (secs, want) in [(59, first), (1, first + 1), (60, first + 2)] {
-            cx.executor().advance_clock(std::time::Duration::from_secs(secs));
-            cx.run_until_parked();
+            cx.advance_clock(std::time::Duration::from_secs(secs));
+            cx.run_until_parked_with_frame();
             assert_eq!(draws(cx), want);
         }
     }
@@ -2481,7 +2481,7 @@ mod tests {
     #[gpui::test]
     fn slider_drag_stays_with_its_own_slider(cx: &mut gpui::TestAppContext) {
         use gpui::{Modifiers, point};
-        let (view, cx) = cx.add_window_view(|_, _| Pair(0., 0.));
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Pair(0., 0.));
         let none = Modifiers::default();
         cx.simulate_mouse_down(point(px(60.5), px(15.)), MouseButton::Left, none);
         cx.simulate_mouse_move(point(px(159.5), px(15.)), Some(MouseButton::Left), none);
@@ -2493,7 +2493,7 @@ mod tests {
     #[gpui::test]
     fn slider_follows_a_press_and_a_drag(cx: &mut gpui::TestAppContext) {
         use gpui::{Modifiers, point};
-        let (view, cx) = cx.add_window_view(|_, _| Sliders { heard: 0. });
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Sliders { heard: 0. });
         let at = |x: f32, y: f32| point(px(x), px(y));
         let none = Modifiers::default();
         cx.simulate_mouse_down(at(60.5, 15.), MouseButton::Left, none);
@@ -2533,20 +2533,20 @@ mod tests {
         use gpui::{Modifiers, point};
         let renders = Rc::new(std::cell::Cell::new(0));
         let count = renders.clone();
-        let (_, cx) = cx.add_window_view(|_, _| Buttons(count));
+        let (_, ref mut cx) = cx.add_window_view(|_, _| Buttons(count));
         let at = |y: f32| point(px(20.), px(y));
         let none = Modifiers::default();
         cx.simulate_mouse_move(at(300.), None, none);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let rest = renders.get();
         cx.simulate_mouse_move(at(60.), None, none);
         cx.simulate_mouse_down(at(60.), MouseButton::Left, none);
         cx.simulate_mouse_up(at(60.), MouseButton::Left, none);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(renders.get(), rest, "the disabled button reacted");
         cx.simulate_mouse_down(at(20.), MouseButton::Left, none);
         cx.simulate_mouse_up(at(20.), MouseButton::Left, none);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(renders.get() > rest, "the enabled button did not react");
     }
 
@@ -2599,7 +2599,7 @@ mod tests {
     // Space press, a press takes no keyboard but leaves a text field.
     #[gpui::test]
     fn tab_reaches_buttons_and_switches_but_not_a_disabled_one(cx: &mut gpui::TestAppContext) {
-        let (view, cx) = cx.add_window_view(|_, _| Stops { clicks: vec![] });
+        let (view, ref mut cx) = cx.add_window_view(|_, _| Stops { clicks: vec![] });
         let focused = |cx: &mut gpui::VisualTestContext| cx.update(|window, cx| window.focused(cx).is_some());
         cx.simulate_click(gpui::point(px(10.), px(60.)), gpui::Modifiers::default());
         assert!(focused(cx));
@@ -2607,7 +2607,7 @@ mod tests {
         assert!(!focused(cx));
         for key in ["enter", "space", "enter"] {
             cx.update(|window, cx| window.focus_next(cx));
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             cx.simulate_keystrokes(key);
             cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
         }

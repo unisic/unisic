@@ -828,10 +828,10 @@ mod tests {
     #[gpui::test]
     fn a_qr_code_opens_in_a_preview_and_its_file_goes_with_it(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| show_qr("   ", cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(cx.update(|cx| cx.windows().is_empty()), "nothing to encode, no window");
         cx.update(|cx| show_qr("https://unisic.app/x", cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         let window = cx.update(|cx| cx.windows()[0]).downcast::<Preview>().unwrap();
         let (file, actions) = window.read_with(cx, |p, _| (p.s.file.clone(), p.s.actions)).unwrap();
         assert!(file.exists() && !actions, "a bare preview of a scratch PNG");
@@ -847,7 +847,7 @@ mod tests {
         cx.simulate_keystrokes(window.into(), "shift-right end right");
         assert_eq!(opacity(cx), 1.);
         window.update(cx, |_, window, _| window.remove_window()).unwrap();
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(!file.exists());
     }
 
@@ -860,11 +860,11 @@ mod tests {
         if !made.is_ok_and(|s| s.success()) || std::fs::copy(&one, &two).is_err() {
             return eprintln!("no ffmpeg, skipped");
         }
-        cx.executor().allow_parking();
+        cx.scheduler().allow_parking();
         let settle = |cx: &mut gpui::TestAppContext, done: &dyn Fn(&mut gpui::TestAppContext) -> bool| {
             for _ in 0..200 {
-                cx.executor().advance_clock(std::time::Duration::from_millis(150));
-                cx.run_until_parked();
+                cx.advance_clock(std::time::Duration::from_millis(150));
+                cx.run_until_parked_with_frame();
                 if done(cx) {
                     return;
                 }
@@ -893,7 +893,7 @@ mod tests {
         cx.update(|cx| close_videos(|_, file| file == one, cx));
         assert_eq!(shown(cx).len(), 1);
         cx.update(|cx| close_videos(|_, file| file == two, cx));
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert!(shown(cx).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -853,7 +853,7 @@ fn copy_last_capture(cx: &mut App) -> Task<String> {
         let mut ok = false;
         for _ in 0..20 {
             pause(cx, 100).await;
-            ok = cx.update(|cx| cx.read_from_clipboard().is_some_and(|i| i.entries().iter().any(|e| matches!(e, gpui::ClipboardEntry::Image(_)))));
+            ok = cx.update(|cx| cx.read_clipboard(gpui::ClipboardKind::Standard).is_some_and(|i| i.entries().iter().any(|e| matches!(e, gpui::ClipboardEntry::Image(_)))));
             if ok {
                 break;
             }

@@ -33,7 +33,7 @@ use unisic_kit::{
 };
 use unisic_upload::{
     Job,
-    funic::{Collection, Fail, Item, Query, Server},
+    funic::{Collection, Fail, Item, Query, Server, Space},
 };
 
 /// Files asked for at a time, and the most the server gives at once.
@@ -124,8 +124,8 @@ pub struct FunicPage {
     /// The files changed while the list was being read.
     stale: bool,
     choices: Choices,
-    /// What still fits on the server, when it tells.
-    left: Option<u64>,
+    /// The room on the server, when it tells.
+    space: Space,
     asking: Option<Load>,
     /// Changes on their way to the server. The list is read again after the last one.
     changing: usize,
@@ -171,7 +171,7 @@ impl FunicPage {
             watch: None,
             stale: false,
             choices: Choices::default(),
-            left: None,
+            space: Space::default(),
             asking: None,
             changing: 0,
             selection: HashSet::new(),
@@ -201,7 +201,7 @@ impl FunicPage {
     fn open(&mut self, server: Option<Server>, cx: &mut Context<Self>) {
         self.server = server;
         self.choices = Choices::default();
-        self.left = None;
+        self.space = Space::default();
         (self.query.tag, self.query.collection) = (String::new(), None);
         (self.confirm, self.details) = (None, None);
         self.start_over(cx);
@@ -373,7 +373,7 @@ impl FunicPage {
             let _ = this.update(cx, |this, cx| {
                 this.asking = None;
                 let (choices, space) = got;
-                this.left = space.ok().and_then(|s| s.left);
+                this.space = space.unwrap_or_default();
                 cx.notify();
                 if let Ok((tags, collections)) = choices {
                     this.choose_from(tags, collections, cx);
@@ -755,15 +755,34 @@ impl FunicPage {
         tile(id, grid, text, thumb, selected, current, window)
     }
 
+    /// How full the account is, and what still fits.
+    fn meter(&self) -> Option<Stateful<Div>> {
+        let (full, left) = (self.space.full()?, self.space.left?);
+        let low = full >= 0.95 || left == 0;
+        let said = if left == 0 { tr("No space left").to_string() } else { arg(tr("%1 left"), &[&label::size_text(left)]) };
+        // no size text for nothing
+        let used = if self.space.used == 0 { "0 B".to_string() } else { label::size_text(self.space.used) };
+        let of = arg(tr("%1 of %2"), &[&used, &label::size_text(self.space.used.saturating_add(left))]);
+        let bar = div().w(px(180.)).h(px(4.)).flex_none().rounded(px(2.)).overflow_hidden().bg(rgb(SURFACE_HI_TOP));
+        let fill = div().h_full().rounded(px(2.)).w(relative(full)).bg(rgb(if low { DANGER } else { ACCENT }));
+        Some(
+            div()
+                .id("space")
+                .self_start()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .tooltip(tip(of))
+                // a little is still something: the fill never gets thinner than it is high
+                .child(bar.child(fill.when(self.space.used > 0, |d| d.min_w(px(4.)))))
+                .child(div().text_size(px(FONT_S)).text_color(if low { rgb(DANGER) } else { TEXT_SECONDARY.rgba() }).child(said)),
+        )
+    }
+
     fn header(&self, shown: usize, cx: &mut Context<Self>) -> Div {
         let host = self.server.as_ref().map(Server::host).unwrap_or_default();
         let count = format!("{shown}{}", if self.more { "+" } else { "" });
         let said = if self.server.is_none() || self.list.is_empty() { host } else { format!("{host} · {}", arg(tr("%1 items"), &[&count])) };
-        let said = match self.left {
-            Some(0) => format!("{said} · {}", tr("No space left")),
-            Some(left) => format!("{said} · {}", arg(tr("%1 left"), &[&label::size_text(left)])),
-            None => said,
-        };
         let mut search = text_field("funic-search", "", tr("Search files"), "magnify")
             .input(&self.search)
             .clear_on_escape()
@@ -789,7 +808,8 @@ impl FunicPage {
                     .flex_col()
                     .gap(px(6.))
                     .child(page_title("Funic"))
-                    .child(div().min_h(px(18.)).truncate().text_size(px(13.)).text_color(TEXT_SECONDARY).child(said)),
+                    .child(div().min_h(px(18.)).truncate().text_size(px(13.)).text_color(TEXT_SECONDARY).child(said))
+                    .children(self.meter()),
             )
             .children(site.map(|site| {
                 div()

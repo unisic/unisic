@@ -214,6 +214,15 @@ pub struct Space {
     pub left: Option<u64>,
 }
 
+impl Space {
+    /// How full it is, 0 to 1, None when the server does not tell. Under a twentieth left is low,
+    /// as on Funic's own page.
+    pub fn full(&self) -> Option<f32> {
+        let all = self.used.saturating_add(self.left?).max(1);
+        Some((self.used as f64 / all as f64) as f32)
+    }
+}
+
 /// A file on the server. Times are seconds since 1970.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]

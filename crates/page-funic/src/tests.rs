@@ -277,9 +277,9 @@ fn a_file_added_elsewhere_appears_and_the_keyboard_stays_on_its_own(cx: &mut Tes
 #[gpui::test]
 fn the_space_left_is_read_when_the_server_tells_it(cx: &mut TestAppContext) {
     let (mock, view, cx) = page(cx);
-    assert_eq!(view.read_with(cx, |v, _| (v.left, v.choices.tags.len())), (None, 2), "an older server");
+    assert_eq!(view.read_with(cx, |v, _| (v.space.left, v.choices.tags.len())), (None, 2), "an older server");
     mock.lock().unwrap().left = Some(7 << 30);
     view.update(cx, |v, cx| v.ask(cx));
     settle(cx);
-    assert_eq!(view.read_with(cx, |v, _| v.left), Some(7 << 30));
+    assert_eq!(view.read_with(cx, |v, _| (v.space.used, v.space.left)), (5, Some(7 << 30)));
 }

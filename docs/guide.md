@@ -79,7 +79,9 @@ order, and speed up or slow down each one. You can also crop the picture and cha
 at the nearest earlier point where the video can be cut. Speeds, crops and colors need the slower
 save.
 
-**Compression** makes a smaller file to send. The image editor has it too.
+**Compression** makes a smaller file to send. The image editor has it too. To shrink every new file
+on its own, pick a level under **Automatic compression** in Settings: one for screenshots, one for
+recordings, clips and GIFs.
 
 GIF and animated WebP recordings can be trimmed as well. Transparent parts of a WebP are not kept.
 

@@ -83,6 +83,24 @@ fn crc32(bytes: &[u8]) -> u32 {
     !bytes.iter().fold(!0, |crc, b| (0..8).fold(crc ^ *b as u32, |c, _| (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg())))
 }
 
+/// The quality of each compression level past none. A palette's sizes step down at the same
+/// places, see `palette`.
+pub const LEVELS: [u8; 4] = [75, 50, 30, 10];
+
+/// `format` and `quality` at a compression level: a PNG goes down to a palette, and nothing
+/// gets a better quality than the settings give it.
+pub fn at_level(level: usize, format: &'static str, quality: u8) -> (&'static str, u8) {
+    match level.checked_sub(1) {
+        Some(l) => (if format == "png" { "png8" } else { format }, LEVELS[l].min(quality)),
+        None => (format, quality),
+    }
+}
+
+/// `format`, or the save format, and its quality, at the automatic compression level.
+pub fn from_settings(s: &unisic_settings::Settings, format: Option<&'static str>) -> (&'static str, u8) {
+    at_level(s.image_compression().max(0) as usize, format.unwrap_or_else(|| template::save_format(&s.image_format())), s.image_quality().clamp(1, 100) as u8)
+}
+
 /// `image` as a file of the `format`, with the note in it.
 pub fn encode(image: &RgbaImage, format: &str, quality: u8) -> io::Result<Encoded> {
     let encoded = encode_plain(image, format, quality)?;

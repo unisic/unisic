@@ -109,6 +109,10 @@ pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
         let path = path.ok_or("--output <path> is required")?;
         let named = Output::from_path(&path);
         let output = if gif { named.filter(|o| o.animation()).unwrap_or(Output::Gif) } else { named.filter(|o| !o.animation()).ok_or("--record needs an .mp4 or .webm path")? };
+        // A quality named here is meant as it is.
+        if quality.is_some() {
+            options.level = 0;
+        }
         if gif {
             (options.gif_fps, options.gif_quality) = (fps.unwrap_or(options.gif_fps), quality.unwrap_or(options.gif_quality).min(2));
             // The switch replaces the settings' limit, it does not add to it.

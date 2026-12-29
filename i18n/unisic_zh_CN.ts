@@ -13596,6 +13596,22 @@ Applies to the next capture.</source>
 <context>
     <name>Unisic</name>
     <message>
+        <source>Automatic compression</source>
+        <translation>自动压缩</translation>
+    </message>
+    <message>
+        <source>Makes every new screenshot a smaller file, with a worse picture. A PNG gets fewer colors, which needs ffmpeg. What you copy keeps full quality.</source>
+        <translation>让每张新截图的文件更小，画质更差。PNG 的颜色会减少，这需要 ffmpeg。复制的内容保持完整画质。</translation>
+    </message>
+    <message>
+        <source>Makes every new recording, clip and GIF a smaller file, with a worse picture and sound. A lower Video quality still counts.</source>
+        <translation>让每段新录制、片段和 GIF 的文件更小，画质和音质更差。更低的视频质量设置仍然有效。</translation>
+    </message>
+    <message>
+        <source>The levels the image editor and the trim window have, used for every new file. None changes nothing. At High a JPEG or WebP is saved at quality 30 and a PNG with 64 colors, and a clip usually ends up at a third of its size or less. A picture with soft transparent edges stays a full PNG.</source>
+        <translation>与图片编辑器和剪辑窗口相同的级别，用于每个新文件。第一级不做任何改变。第四级时，JPEG 和 WebP 的质量为 30，PNG 为 64 色，片段通常只有原来的三分之一或更小。带有柔和透明边缘的图片仍保存为完整 PNG。</translation>
+    </message>
+    <message>
         <source>Connect Funic</source>
         <translation>连接 Funic</translation>
     </message>

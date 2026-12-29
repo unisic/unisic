@@ -2,7 +2,7 @@
 //! save copies the newest ones aside and joins them into an MP4 without re-encoding the
 //! picture. Mirrors GifRecorder's Replay output (saveInstantReplay, exportReplaySnapshot).
 
-use crate::{Scratch, audio, ffmpeg, marks, marks::Mark, strings};
+use crate::{Scratch, audio, ffmpeg, marks, marks::Mark, strings, trim};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -66,9 +66,10 @@ pub(crate) const KEYFRAMES: [&str; 2] = ["-force_key_frames", "expr:gte(t,n_forc
 
 /// Joins into `out`, an MP4 or a WebM: the picture as `video_args` encoded it, and the sound
 /// encoded, for the ring and a recording keep it as FLAC, which neither carries portably.
-pub(crate) fn copy_args(webm: bool, titles: &[Option<String>], out: &Path) -> Vec<String> {
+pub(crate) fn copy_args(webm: bool, titles: &[Option<String>], level: usize, out: &Path) -> Vec<String> {
     let mut args = strings(&["-c:v", "copy", "-map", "0:v:0"]);
     args.extend(audio::final_args(webm, titles));
+    trim::at_level(&mut args, level);
     if !webm {
         args.extend(strings(&["-movflags", "+faststart"]));
     }
@@ -140,6 +141,8 @@ pub(crate) struct Ring {
     pub dir: PathBuf,
     pub segments: usize,
     pub seconds: u32,
+    /// `Options::level`.
+    pub level: usize,
     pub tracks: audio::Tracks,
     /// Settings::clipKeepSession: where the whole session goes when the ring stops.
     pub session_dir: Option<PathBuf>,
@@ -250,7 +253,7 @@ impl Ring {
             fs::write(&file, chapters).map_err(|_| tr("Could not prepare the replay export").to_string())?;
             args.extend(strings(&["-f", "ffmetadata", "-i", &file.to_string_lossy(), "-map_chapters", "1"]));
         }
-        args.extend(copy_args(false, &self.tracks.finals(), &out));
+        args.extend(copy_args(false, &self.tracks.finals(), self.level, &out));
         let mut child = ffmpeg::Child::spawn(&args, Stdio::null(), &dir.join("export.log"))?;
         let ended = loop {
             if cancel.load(Relaxed) {

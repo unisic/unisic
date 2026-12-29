@@ -391,6 +391,11 @@ pub(crate) fn rgba8(c: gpui::Rgba) -> [u8; 4] {
     [c.r, c.g, c.b, c.a].map(|v| (v.clamp(0., 1.) * 255.).round() as u8)
 }
 
+/// Video quality, no higher than the automatic compression level leaves it.
+fn video_quality(cx: &App) -> u32 {
+    unisic_record::trim::level_quality(settings::int(cx, "videoCompression").max(0) as usize, settings::int(cx, "videoQualityPercent").max(0) as u32)
+}
+
 /// The recording settings as the recorder takes them: the one place they are read.
 pub fn options(cx: &App) -> Options {
     let int = |name| settings::int(cx, name).max(0) as u32;
@@ -403,7 +408,8 @@ pub fn options(cx: &App) -> Options {
         gif_max_secs: int("gifMaxDurationSec"),
         video_fps: low_spec::effective(cx, "videoFps").max(0) as u32,
         video_format: if settings::text(cx, "videoFormat") == "webm" { Output::WebM } else { Output::Mp4 },
-        video_quality_percent: int("videoQualityPercent"),
+        video_quality_percent: video_quality(cx),
+        level: int("videoCompression") as usize,
         video_max_secs: int("videoMaxDurationSec"),
         include_cursor: flag("includeCursor"),
         cursor_highlight: flag("cursorHighlight"),
@@ -937,6 +943,22 @@ fn filter_chip(id: SharedString, label: String, checked: bool, icon: Option<Arc<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn automatic_compression_reaches_the_recorder(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-record-compression-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
+            let made = |cx: &App| (options(cx).video_quality_percent, options(cx).level);
+            assert_eq!(made(cx), (50, 0));
+            settings::set(cx, "videoCompression", 3);
+            assert_eq!(made(cx), (15, 3));
+            settings::set(cx, "videoQualityPercent", 10);
+            assert_eq!(made(cx), (10, 3), "never better than the setting beside it");
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[gpui::test]
     async fn the_dev_countdown_ticks_to_zero_and_leaves_no_window(cx: &mut gpui::TestAppContext) {

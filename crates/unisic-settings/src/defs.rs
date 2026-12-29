@@ -48,6 +48,8 @@ settings! {
     str window_task_destination set_window_task_destination "windowTaskDestination" "tasks/windowDestination" = "";
     str image_format set_image_format "imageFormat" "image/format" = "png";
     int image_quality set_image_quality "imageQuality" "image/quality" = 90, 1..=100;
+    // The port's own: an index into unisic_kit::settings::COMPRESSION, for every new file.
+    int image_compression set_image_compression "imageCompression" "image/compression" = 0, 0..=4;
     bool convert_incoming set_convert_incoming "convertIncoming" "image/convertIncoming" = false;
     bool auto_convert_large set_auto_convert_large "autoConvertLarge" "image/autoConvertLarge" = false;
     int auto_convert_over_mb set_auto_convert_over_mb "autoConvertOverMb" "image/autoConvertOverMb" = 5, 1..=50;
@@ -119,6 +121,7 @@ settings! {
     int video_fps set_video_fps "videoFps" "video/fps" = 30, 1..=60;
     str video_format set_video_format "videoFormat" "video/format" = "mp4";
     int video_quality_percent set_video_quality_percent "videoQualityPercent" "video/qualityPercent" = 50, 0..=100;
+    int video_compression set_video_compression "videoCompression" "video/compression" = 0, 0..=4;
     int video_max_duration_sec set_video_max_duration_sec "videoMaxDurationSec" "video/maxDurationSec" = 0, 0..=i32::MAX;
     bool record_system_audio set_record_system_audio "recordSystemAudio" "audio/recordSystemAudio" = true;
     bool record_microphone set_record_microphone "recordMicrophone" "audio/recordMicrophone" = false;

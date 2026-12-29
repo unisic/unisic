@@ -122,6 +122,9 @@ pub struct Options {
     pub video_format: Output,
     /// 0..100, mapped onto CRF 40..0.
     pub video_quality_percent: u32,
+    /// The automatic compression level, from 0 for none: a GIF's colors, a WebP's quality,
+    /// the sound and a VP9 picture. `video_quality_percent` has it already.
+    pub level: usize,
     pub video_max_secs: u32,
     pub include_cursor: bool,
     /// Draw the pointer ourselves, with the halo and ripples below. Needs `include_cursor`.
@@ -167,6 +170,7 @@ impl Default for Options {
             video_fps: 30,
             video_format: Output::Mp4,
             video_quality_percent: 50,
+            level: 0,
             video_max_secs: 0,
             include_cursor: false,
             cursor_highlight: false,
@@ -998,7 +1002,7 @@ fn run(
         // A session ring lists the longest clip there is: the clip length can grow while it runs.
         let (segments, seconds) = if session.is_some() { (replay::SESSION_SECS as usize / 2 + 2, 3600) } else { (replay::segment_count(options.replay_secs), options.replay_secs) };
         args.extend(replay::muxer_args(&scratch.0, segments, seconds));
-        let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds, tracks: sound.tracks.clone(), session_dir: session.map(Path::to_path_buf) };
+        let ring = replay::Ring { dir: scratch.0.clone(), segments, seconds, level: options.level, tracks: sound.tracks.clone(), session_dir: session.map(Path::to_path_buf) };
         *shared.ring.lock().unwrap() = Some(ring);
     } else {
         // A cluster reaches the file once it is over: an encoder that dies costs a second, not five.
@@ -1262,17 +1266,17 @@ fn run(
     let passes: Vec<Vec<String>> = if output == Output::Gif {
         // Two commands, not one split graph: palettegen holds every frame until EOF, gigabytes for a long recording.
         vec![
-            strings(&["-i", &input, "-vf", &ffmpeg::gif_palette_gen(fps, options.gif_quality), &path_str(&palette)]),
-            strings(&["-i", &input, "-i", &path_str(&palette), "-lavfi", &ffmpeg::gif_palette_use(fps, options.gif_quality), &path_str(path)]),
+            strings(&["-i", &input, "-vf", &ffmpeg::gif_palette_gen(fps, options.gif_quality, options.level), &path_str(&palette)]),
+            strings(&["-i", &input, "-i", &path_str(&palette), "-lavfi", &ffmpeg::gif_palette_use(fps, options.gif_quality, options.level), &path_str(path)]),
         ]
     } else if output == Output::WebP {
         let mut args = strings(&["-i", &input]);
-        args.extend(ffmpeg::webp_args(fps, options.gif_quality, None));
+        args.extend(ffmpeg::webp_args(fps, options.gif_quality, trim::webp_most(options.level)));
         args.push(path_str(path));
         vec![args]
     } else if once.is_some() && pauses.is_empty() {
         let mut args = strings(&["-i", &input]);
-        args.extend(replay::copy_args(webm, &sound.tracks.finals(), path));
+        args.extend(replay::copy_args(webm, &sound.tracks.finals(), options.level, path));
         vec![args]
     } else {
         let build = |encoder: &str| {
@@ -1282,6 +1286,7 @@ fn run(
                 args.extend(strings(&["-map", "0:v:0"]));
                 args.extend(audio::final_args(webm, &sound.tracks.finals()));
             }
+            trim::at_level(&mut args, options.level);
             args.push(path_str(path));
             args
         };

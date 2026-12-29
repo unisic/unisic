@@ -266,6 +266,10 @@ impl Editor {
         let this = cx.weak_entity();
         let follow = unisic_kit::settings::observe(cx, move |cx| _ = this.update(cx, Editor::follow_settings));
         let base = image.into();
+        // Automatic compression is for captures: a file from elsewhere is not made worse by a save over it.
+        let folder = save_options(cx).folder.or_else(unisic_capture::default_folder);
+        let ours = path.as_ref().is_none_or(|p| folder.is_some_and(|f| p.starts_with(f)));
+        let level = if ours { unisic_kit::settings::int(cx, "imageCompression").max(0) as usize } else { 0 };
         Editor {
             orientations: vec![(Arc::downgrade(&base), ops::Orientation::default())],
             marks: Marks::on(base).weighed(|b| b.as_raw().len(), Arc::ptr_eq),
@@ -316,7 +320,7 @@ impl Editor {
             vignette: vignette(rgb(PRIMARY), rgb(BACKGROUND_DEEP)),
             focus,
             removing: false,
-            level: 0,
+            level,
             saves: 0,
             renaming: None,
         }
@@ -745,7 +749,7 @@ impl Editor {
                 // As an unsaved capture goes: the upload format, else the save format.
                 let s = unisic_kit::settings::get(cx);
                 let format = template::upload_format(&s.upload_format()).unwrap_or(template::save_format(&s.image_format()));
-                let (format, quality) = at_level(self.level, format, s.image_quality().clamp(1, 100) as u8);
+                let (format, quality) = save::at_level(self.level, format, s.image_quality().clamp(1, 100) as u8);
                 let name = s.next_file_name();
                 cx.spawn(async move |this, cx| {
                     let edits = job.edits;
@@ -1001,7 +1005,7 @@ impl Editor {
 
     /// The quality a compression level gives a file that is written over or named by hand.
     fn quality(&self) -> Option<u8> {
-        self.level.checked_sub(1).map(|l| LEVELS[l])
+        self.level.checked_sub(1).map(|l| save::LEVELS[l])
     }
 
     /// Save: over the file the picture came from, or as a new capture where captures go.
@@ -1091,7 +1095,7 @@ impl Editor {
     /// `save_options` in the format `ext`, or the one in the settings, at this window's level.
     fn capture_options(&self, ext: Option<&str>, cx: &App) -> unisic_after::Options {
         let options = save_options(cx);
-        let (format, quality) = at_level(self.level, template::save_format(ext.unwrap_or(&options.format)), options.quality);
+        let (format, quality) = save::at_level(self.level, template::save_format(ext.unwrap_or(&options.format)), options.quality);
         unisic_after::Options { format: format.into(), quality, ..options }
     }
 
@@ -1321,19 +1325,6 @@ impl Editor {
         if key.key == "space" && !key.modifiers.modified() {
             self.space = true;
         }
-    }
-}
-
-/// The quality of each compression level past none. A palette's sizes step down at the same
-/// places, see `save::encode`.
-const LEVELS: [u8; 4] = [75, 50, 30, 10];
-
-/// `format` and `quality` at a compression level: a PNG goes down to a palette, and nothing
-/// gets a better quality than the settings give it.
-fn at_level(level: usize, format: &'static str, quality: u8) -> (&'static str, u8) {
-    match level.checked_sub(1) {
-        Some(l) => (if format == "png" { "png8" } else { format }, LEVELS[l].min(quality)),
-        None => (format, quality),
     }
 }
 
@@ -1587,7 +1578,12 @@ mod tests {
             settings::set(cx, "filenameTemplate", "shot_%i%");
             settings::set(cx, "filenameCounter", 7);
             settings::set(cx, "imageFormat", "jpg");
+            settings::set(cx, "imageCompression", 2);
         });
+        for (path, level) in [(None, 2), (Some(dir.join("shots/2026-12/a.png")), 2), (Some(opened.clone()), 0)] {
+            let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(picture.clone(), path, window, cx));
+            assert_eq!(view.update(cx, |e, _| e.level), level);
+        }
         let (view, ref mut cx) = cx.add_window_view(|window, cx| Editor::new(picture.clone(), Some(opened.clone()), window, cx));
         view.update(cx, |e, cx| {
             let options = save_options(cx);
@@ -1620,7 +1616,7 @@ mod tests {
         cx.run_until_parked_with_frame();
         view.update(cx, |e, _| {
             assert!(e.saves == 0 && e.session.status == "Saved (overwrote opened.png)" && e.edited(), "{}", e.session.status);
-            assert_eq!([at_level(0, "png", 90), at_level(4, "png", 90), at_level(1, "jpg", 40)], [("png", 90), ("png8", 10), ("jpg", 40)]);
+            assert_eq!([save::at_level(0, "png", 90), save::at_level(4, "png", 90), save::at_level(1, "jpg", 40)], [("png", 90), ("png8", 10), ("jpg", 40)]);
         });
         // The history writes are background tasks: done before the folder goes.
         cx.run_until_parked_with_frame();

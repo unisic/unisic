@@ -698,7 +698,7 @@ impl Trim {
         }
         let tracks = self.tracks();
         let level = self.edit.level;
-        let quality_percent = trim::level_quality(level, settings::int(cx, "videoQualityPercent").max(0) as u32);
+        let quality_percent = trim::level_quality(level, crate::video_quality(cx));
         let export = Export {
             path: self.path.clone(),
             decoded: self.decoded.clone(),

@@ -48,6 +48,33 @@ pub fn level_quality(level: usize, recording: u32) -> u32 {
     level.checked_sub(1).map_or(recording, |l| LEVELS[l].percent.min(recording))
 }
 
+/// The colors and the dither of a GIF at `level`. Without dithering the few colors left lie
+/// in runs, which is what a GIF packs.
+pub(crate) fn gif_palette(quality: u32, level: usize) -> (u32, &'static str) {
+    match level.checked_sub(1) {
+        None => (256, ["bayer:bayer_scale=3", "bayer:bayer_scale=5", "sierra2_4a"][quality.min(2) as usize]),
+        Some(l) => (LEVELS[l].gif_colors, if l == 0 { "bayer:bayer_scale=5" } else { "none" }),
+    }
+}
+
+/// The most quality an animated WebP gets at `level`.
+pub(crate) fn webp_most(level: usize) -> Option<u32> {
+    level.checked_sub(1).map(|l| LEVELS[l].percent)
+}
+
+/// Turns the sound of an encode, and the picture of a VP9 one, down to `level`.
+pub(crate) fn at_level(args: &mut [String], level: usize) {
+    let Some(level) = level.checked_sub(1).map(|l| &LEVELS[l]) else { return };
+    let vp9 = args.iter().any(|a| a == "libvpx-vp9");
+    for i in 1..args.len() {
+        match args[i - 1].as_str() {
+            "-b:a" => args[i] = format!("{}k", level.sound),
+            "-crf" if vp9 => args[i] = args[i].parse().map_or(level.vp9_crf, |crf: u32| crf.max(level.vp9_crf)).to_string(),
+            _ => (),
+        }
+    }
+}
+
 impl Probe {
     /// The most an export of `path` may take: a clip's ceiling, or what the file itself
     /// takes when that is more, as a recording can. An export never grows a clip back.
@@ -951,9 +978,7 @@ impl Export {
             let inputs: Vec<String> = clips.iter().flat_map(|_| ["-i".to_string(), input.clone()]).collect();
             let palette = scratch.to_string_lossy().into_owned();
             let stats = if self.gif_quality >= 2 { "diff" } else { "full" };
-            let dither = ["bayer:bayer_scale=3", "bayer:bayer_scale=5", "sierra2_4a"][self.gif_quality.min(2) as usize];
-            // Without dithering the few colors left lie in runs, which is what a GIF packs.
-            let (colors, dither) = self.level.checked_sub(1).map_or((256, dither), |l| (LEVELS[l].gif_colors, if l == 0 { "bayer:bayer_scale=5" } else { "none" }));
+            let (colors, dither) = gif_palette(self.gif_quality, self.level);
             let palette_input = clips.len();
             let step = |args: &[&str]| inputs.iter().cloned().chain(strings(args)).collect();
             return vec![
@@ -1023,11 +1048,10 @@ impl Export {
         }
         // Past its own filter arguments: the tail above is this export's filter. A WebM has no
         // ceiling, as when it is recorded, unless a level is to make it smaller.
-        let level = self.level.checked_sub(1).map(|l| &LEVELS[l]);
         let codec = ffmpeg::video_args(webm, self.quality_percent, encoder);
         let vp9 = codec.iter().any(|a| a == "libvpx-vp9");
-        let codec = ffmpeg::with_ceiling(codec, self.max_kbps.filter(|_| !webm || (level.is_some() && !vp9))).split_off(if vaapi { 4 } else { 2 });
-        let codec = if webp { ffmpeg::webp_args(1, self.gif_quality, level.map(|l| l.percent)).split_off(2) } else { codec };
+        let codec = ffmpeg::with_ceiling(codec, self.max_kbps.filter(|_| !webm || (self.level > 0 && !vp9))).split_off(if vaapi { 4 } else { 2 });
+        let codec = if webp { ffmpeg::webp_args(1, self.gif_quality, webp_most(self.level)).split_off(2) } else { codec };
         if !graph {
             args.extend(strings(&["-vf", &tail]));
             args.extend(codec);
@@ -1045,15 +1069,7 @@ impl Export {
                 args.extend(strings(audio::encoder_args(webm)));
             }
         }
-        if let Some(level) = level {
-            for i in 1..args.len() {
-                match args[i - 1].as_str() {
-                    "-b:a" => args[i] = format!("{}k", level.sound),
-                    "-crf" if vp9 => args[i] = args[i].parse().map_or(level.vp9_crf, |crf: u32| crf.max(level.vp9_crf)).to_string(),
-                    _ => (),
-                }
-            }
-        }
+        at_level(&mut args, self.level);
         args.push(output);
         vec![args]
     }
@@ -1392,6 +1408,21 @@ mod tests {
 
     fn peaks_of(path: &Path, duration: f64, bins: usize) -> Vec<Vec<f32>> {
         peaks(path, audio_tracks(path).unwrap().len(), duration, bins).unwrap()
+    }
+
+    #[test]
+    fn a_level_turns_the_sound_and_a_vp9_picture_down() {
+        let made = |line: &str, level| {
+            let mut args: Vec<String> = line.split(' ').map(str::to_owned).collect();
+            at_level(&mut args, level);
+            args.join(" ")
+        };
+        let (vp9, x264) = ("-c:v libvpx-vp9 -crf 31 -b:v 0 -b:a 160k", "-c:v libx264 -crf 31 -b:a 160k");
+        assert_eq!([made(vp9, 0), made(x264, 0)], [vp9, x264]);
+        assert_eq!(made(vp9, 2), "-c:v libvpx-vp9 -crf 44 -b:v 0 -b:a 96k");
+        assert_eq!(made(x264, 4), "-c:v libx264 -crf 31 -b:a 64k");
+        assert_eq!(made("-c:v libvpx-vp9 -crf 60", 1), "-c:v libvpx-vp9 -crf 60");
+        assert_eq!((gif_palette(2, 0), gif_palette(2, 1), gif_palette(2, 4)), ((256, "sierra2_4a"), (128, "bayer:bayer_scale=5"), (16, "none")));
     }
 
     #[test]

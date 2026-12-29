@@ -411,17 +411,14 @@ pub fn with_ceiling(args: Vec<String>, kbps: Option<u32>) -> Vec<String> {
 }
 
 /// GIF pass 1, the palette. `quality`: 0 fast/small, 1 balanced, 2 best.
-pub fn gif_palette_gen(fps: u32, quality: u32) -> String {
-    format!("fps={fps},palettegen=stats_mode={}", if quality >= 2 { "diff" } else { "full" })
+pub fn gif_palette_gen(fps: u32, quality: u32, level: usize) -> String {
+    let colors = crate::trim::gif_palette(quality, level).0;
+    format!("fps={fps},palettegen=max_colors={colors}:stats_mode={}", if quality >= 2 { "diff" } else { "full" })
 }
 
 /// GIF pass 2, the frames through the palette of input 1.
-pub fn gif_palette_use(fps: u32, quality: u32) -> String {
-    let dither = match quality {
-        0 => "bayer:bayer_scale=3",
-        1 => "bayer:bayer_scale=5",
-        _ => "sierra2_4a",
-    };
+pub fn gif_palette_use(fps: u32, quality: u32, level: usize) -> String {
+    let dither = crate::trim::gif_palette(quality, level).1;
     format!("fps={fps}[x];[x][1:v]paletteuse=dither={dither}:diff_mode=rectangle")
 }
 

@@ -695,7 +695,7 @@ mod tests {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let shared = Arc::new(Shared::new());
-        *shared.ring.lock().unwrap() = Some(replay::Ring { dir: PathBuf::new(), segments: 0, seconds: 0, tracks: audio::Tracks::default(), session_dir: Some(PathBuf::new()) });
+        *shared.ring.lock().unwrap() = Some(replay::Ring { dir: PathBuf::new(), segments: 0, seconds: 0, level: 0, tracks: audio::Tracks::default(), session_dir: Some(PathBuf::new()) });
         set_war_thunder_name("Me");
         let theirs = shared.clone();
         let asking = thread::spawn(move || thunder_marks(&theirs, port));
@@ -758,7 +758,7 @@ mod tests {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let shared = Arc::new(Shared::new());
-        *shared.ring.lock().unwrap() = Some(replay::Ring { dir: PathBuf::new(), segments: 0, seconds: 0, tracks: audio::Tracks::default(), session_dir: Some(PathBuf::new()) });
+        *shared.ring.lock().unwrap() = Some(replay::Ring { dir: PathBuf::new(), segments: 0, seconds: 0, level: 0, tracks: audio::Tracks::default(), session_dir: Some(PathBuf::new()) });
         let theirs = shared.clone();
         let listening = thread::spawn(move || rocket_marks(&theirs, port));
         let (mut stream, _) = listener.accept().unwrap();
@@ -782,7 +782,7 @@ mod tests {
     fn only_the_game_sets_marks() {
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
         let shared = Arc::new(Shared::new());
-        *shared.ring.lock().unwrap() = Some(replay::Ring { dir: PathBuf::new(), segments: 0, seconds: 0, tracks: audio::Tracks::default(), session_dir: Some(PathBuf::new()) });
+        *shared.ring.lock().unwrap() = Some(replay::Ring { dir: PathBuf::new(), segments: 0, seconds: 0, level: 0, tracks: audio::Tracks::default(), session_dir: Some(PathBuf::new()) });
         let theirs = shared.clone();
         let listening = thread::spawn(move || valve_marks(&theirs, port, "t"));
         let send = |raw: &[u8]| {

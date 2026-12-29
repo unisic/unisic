@@ -14020,6 +14020,22 @@ Dotyczy następnego przechwycenia.</translation>
 <context>
     <name>Unisic</name>
     <message>
+        <source>Automatic compression</source>
+        <translation>Automatyczna kompresja</translation>
+    </message>
+    <message>
+        <source>Makes every new screenshot a smaller file, with a worse picture. A PNG gets fewer colors, which needs ffmpeg. What you copy keeps full quality.</source>
+        <translation>Każdy nowy zrzut ekranu to mniejszy plik z gorszym obrazem. PNG dostaje mniej kolorów, do czego potrzebny jest ffmpeg. To, co kopiujesz, zachowuje pełną jakość.</translation>
+    </message>
+    <message>
+        <source>Makes every new recording, clip and GIF a smaller file, with a worse picture and sound. A lower Video quality still counts.</source>
+        <translation>Każde nowe nagranie, klip i GIF to mniejszy plik z gorszym obrazem i dźwiękiem. Niższa Jakość wideo nadal się liczy.</translation>
+    </message>
+    <message>
+        <source>The levels the image editor and the trim window have, used for every new file. None changes nothing. At High a JPEG or WebP is saved at quality 30 and a PNG with 64 colors, and a clip usually ends up at a third of its size or less. A picture with soft transparent edges stays a full PNG.</source>
+        <translation>Te same poziomy co w edytorze obrazów i oknie przycinania, dla każdego nowego pliku. Brak niczego nie zmienia. Przy Dużej JPEG i WebP mają jakość 30, PNG ma 64 kolory, a klip ma zwykle jedną trzecią rozmiaru albo mniej. Obraz z miękkimi przezroczystymi krawędziami zostaje pełnym PNG.</translation>
+    </message>
+    <message>
         <source>Connect Funic</source>
         <translation>Połącz z Funic</translation>
     </message>

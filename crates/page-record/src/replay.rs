@@ -170,7 +170,7 @@ fn window_exists(pids: &[u32]) -> Result<(), String> {
 }
 
 /// What the ring takes from the settings when it starts and cannot change while it runs.
-const RING_KEYS: [&str; 11] = ["clipSystemAudio", "clipMicrophone", "clipSystemVolume", "clipMicrophoneVolume", "microphoneSource", "recordAppAudioApps", "separateAudioTracks", "clipKeystrokes", "clipSource", "videoQualityPercent", "videoEncoder"];
+const RING_KEYS: [&str; 12] = ["clipSystemAudio", "clipMicrophone", "clipSystemVolume", "clipMicrophoneVolume", "microphoneSource", "recordAppAudioApps", "separateAudioTracks", "clipKeystrokes", "clipSource", "videoQualityPercent", "videoCompression", "videoEncoder"];
 
 fn ring_settings(cx: &App) -> Vec<String> {
     let mut all: Vec<String> = RING_KEYS.iter().map(|name| format!("{:?}", settings::get(cx).get(name))).collect();
@@ -726,6 +726,7 @@ mod tests {
                 ("cursorHighlight", "true", true),
                 ("cursorHighlightColor", "#0000ff", true),
                 ("videoQualityPercent", "71", true),
+                ("videoCompression", "3", true),
                 ("videoEncoder", "software", true),
                 ("clipSessionDirectory", "/a", false),
                 ("clipKeepSession", "true", true),

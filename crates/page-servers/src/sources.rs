@@ -144,7 +144,7 @@ fn start_file(path: PathBuf, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job>
 /// leaves a file as it is.
 pub fn upload_format(cx: &App) -> Option<(&'static str, u8)> {
     let s = settings::get(cx);
-    unisic_after::template::upload_format(&s.upload_format()).map(|ext| (ext, s.image_quality().clamp(1, 100) as u8))
+    unisic_after::template::upload_format(&s.upload_format()).map(|ext| unisic_after::save::from_settings(s, Some(ext)))
 }
 
 /// What goes on the wire: a still picture re-encoded to `format`, the rest as it is.
@@ -160,10 +160,9 @@ pub fn in_format(payload: Payload, format: Option<(&str, u8)>) -> Payload {
 
 fn start(payload: Payload, file: Option<PathBuf>, watched: Option<PathBuf>, cx: &mut App) -> Arc<Job> {
     let options = Options::of(settings::get(cx));
-    let quality = settings::get(cx).image_quality().clamp(1, 100) as u8;
     // A picture with no file goes up as a capture would: in the save format unless an
     // upload format is set.
-    let unsaved = upload_format(cx).or(Some((unisic_after::template::save_format(&settings::get(cx).image_format()), quality)));
+    let unsaved = upload_format(cx).or(Some(unisic_after::save::from_settings(settings::get(cx), None)));
     let format = if file.is_some() { upload_format(cx) } else { unsaved };
     let job = Arc::new(Job::default());
     let quiet_cancel = watched.is_some();

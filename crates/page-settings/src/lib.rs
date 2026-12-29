@@ -31,7 +31,7 @@ use unisic_kit::{
     input::TextInput,
     kit::*,
     low_spec,
-    settings::{self, nearest, number, set, word_at},
+    settings::{self, COMPRESSION, nearest, number, set, word_at},
     theme::*,
 };
 use unisic_ocr::background;
@@ -2690,6 +2690,7 @@ impl SettingsPage {
         let encoders = matches!(bind, Bind::Ids("videoEncoder", _)).then_some(self.encoders);
         let label = move |ix: usize, option| match encoders {
             Some(works) if !works[ix] => t(ENCODER_OFF[ix]),
+            _ if options == COMPRESSION => trc("Compression", option),
             _ if ours(ix) => t(option),
             _ => option,
         };
@@ -3861,6 +3862,13 @@ const RECORDING: &[Group] = &[
             )
             .more().set(Bind::Value("videoQualityPercent")).adv(),
             row(
+                "transform-scale",
+                "Automatic compression",
+                "Makes every new recording, clip and GIF a smaller file, with a worse picture and sound. A lower Video quality still counts.",
+                Ctl::Combo(COMPRESSION, 0, 180.),
+            )
+            .more().set(Bind::Index("videoCompression")),
+            row(
                 "line-cpu",
                 "MP4 encoder",
                 "What compresses the video: the graphics card (faster) or the processor. Automatic picks what works on this computer.",
@@ -4250,6 +4258,13 @@ const AFTER_CAPTURE: &[Group] = &[
                 Ctl::Slider((90. - 1.) / 99., 200.),
             )
             .more().set(Bind::Level("imageQuality")).shown("imageFormat!=png|uploadFormat=jpg|uploadFormat=webp|uploadFormat=gif"),
+            row(
+                "transform-scale",
+                "Automatic compression",
+                "Makes every new screenshot a smaller file, with a worse picture. A PNG gets fewer colors, which needs ffmpeg. What you copy keeps full quality.",
+                Ctl::Combo(COMPRESSION, 0, 180.),
+            )
+            .more().set(Bind::Index("imageCompression")),
             row("line-text", "File name", "", Ctl::Field("Unisic_%date%_%time%", "", 420.)).more().set(Bind::Text("filenameTemplate")).adv(),
             row(
                 "line-calendar",
@@ -4858,6 +4873,10 @@ mod tests {
                     let mut options = vec![];
                     ctl_texts(&r.ctl, &mut options);
                     texts.extend(options.into_iter().filter(|t| !t.contains(|c: char| c.is_ascii_digit())));
+                }
+                (_, Ctl::Combo(COMPRESSION, ..)) => {
+                    texts.push(r.label);
+                    assert!(COMPRESSION.iter().all(|t| unisic_i18n::known("Compression", "", t)));
                 }
                 _ => {
                     texts.push(r.label);

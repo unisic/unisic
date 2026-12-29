@@ -100,6 +100,7 @@ impl Global for DevOptions {}
 /// What the capture and the steps after it follow: the settings, read now.
 pub fn options(cx: &App) -> unisic_after::Options {
     let (flag, int, text) = (|n| settings::flag(cx, n), |n| settings::int(cx, n).max(0) as u32, |n| settings::text(cx, n));
+    let (format, quality) = unisic_after::save::from_settings(settings::get(cx), None);
     let mut o = unisic_after::Options {
         save: flag("autoSave"),
         copy: flag("copyToClipboard"),
@@ -110,8 +111,8 @@ pub fn options(cx: &App) -> unisic_after::Options {
         date_subfolders: flag("dateSubfolders"),
         template: text("filenameTemplate"),
         counter: settings::int(cx, "filenameCounter"),
-        format: text("imageFormat"),
-        quality: int("imageQuality").clamp(1, 100) as u8,
+        format: format.into(),
+        quality,
         delay_ms: int("captureDelayMs"),
         cursor: flag("includeCursor"),
         hide_window: flag("hideWindowOnCapture"),
@@ -1745,6 +1746,23 @@ mod tests {
             // The two the page replaces with the folder and the server.
             assert!(sub.starts_with("/home") || sub.starts_with("To ") || unisic_i18n::known("CapturePage", "", sub), "{sub}");
         }
+    }
+
+    #[gpui::test]
+    fn automatic_compression_reaches_every_capture(cx: &mut gpui::TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("unisic-page-capture-compression-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(dir.join("unisic.conf")));
+            let made = |cx: &gpui::App| (options(cx).format, options(cx).quality);
+            assert_eq!(made(cx), ("png".into(), 90));
+            settings::set(cx, "imageCompression", 2);
+            assert_eq!(made(cx), ("png8".into(), 50));
+            settings::set(cx, "imageFormat", "webp");
+            settings::set(cx, "imageQuality", 20);
+            assert_eq!(made(cx), ("webp".into(), 20), "never better than the setting beside it");
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[gpui::test]

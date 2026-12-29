@@ -95,7 +95,9 @@ stays on top of the others. On GNOME with Wayland it is an ordinary window.
 
 Funic is a server for your captures that you run yourself. Connect it on the Servers page and a **Funic** page
 appears below History. It lists what is on the server, from this computer or any other: search and
-sort, star, copy links, set tags, a collection or an expiry date, and delete.
+sort, star, copy links, set tags, a collection or an expiry date, and delete. While the page is open, files
+added, changed or deleted elsewhere show up on it by themselves. An older Funic cannot tell the page about
+them, so there it shows them when you open it again.
 
 If your Funic account has its own domain (the Domains page in Funic), links copied here and links of new
 uploads use it. Links already in History stay as they are.

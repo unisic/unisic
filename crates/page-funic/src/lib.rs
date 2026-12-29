@@ -44,6 +44,9 @@ const FETCHES: usize = 4;
 const TYPING: Duration = Duration::from_millis(250);
 /// How often the list is read again while the server compresses one of its files.
 const POLL: Duration = Duration::from_secs(10);
+/// Between two questions about changes, so many at once are not a request each, and after a failed one.
+const PAUSE: Duration = Duration::from_secs(1);
+const RETRY: Duration = Duration::from_secs(10);
 /// Steps run half a second apart once the page is up, to test it without a mouse:
 /// UNISIC_FUNIC="trash;files;select=0,1;delete" (docs/development.md).
 const DEV: &str = "UNISIC_FUNIC";
@@ -53,11 +56,13 @@ const SORT_KEYS: [&str; 4] = ["new", "old", "name", "size"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
+    /// The list of another query.
+    New,
     /// The list from its start.
     Fresh,
     /// The files after the ones listed.
     More,
-    /// The list again, for a file the server is still compressing.
+    /// The list again, for what changed on the server. A failed one leaves the list as it is.
     Poll,
 }
 
@@ -114,6 +119,10 @@ pub struct FunicPage {
     more: bool,
     fail: Option<Fail>,
     load: Option<Load>,
+    /// Waits for changes on the server.
+    watch: Option<Load>,
+    /// The files changed while the list was being read.
+    stale: bool,
     choices: Choices,
     asking: Option<Load>,
     /// Changes on their way to the server. The list is read again after the last one.
@@ -157,6 +166,8 @@ impl FunicPage {
             more: false,
             fail: None,
             load: None,
+            watch: None,
+            stale: false,
             choices: Choices::default(),
             asking: None,
             changing: 0,
@@ -191,6 +202,46 @@ impl FunicPage {
         (self.confirm, self.details) = (None, None);
         self.start_over(cx);
         self.reload(cx);
+        self.watch(cx);
+    }
+
+    /// Reads the list again as soon as the files change on the server, by whichever client.
+    fn watch(&mut self, cx: &mut Context<Self>) {
+        self.watch = self.server.clone().map(|server| {
+            let job = Arc::new(Job::default());
+            let work = job.clone();
+            let task = cx.spawn(async move |this, cx| {
+                let mut seen = 0;
+                loop {
+                    let (server, job) = (server.clone(), work.clone());
+                    match cx.background_spawn(async move { server.changes(seen, &job) }).await {
+                        Ok(None) | Err(Fail::Key) => break,
+                        Ok(Some(now)) => {
+                            if now != seen && this.update(cx, |this, cx| this.refresh(cx)).is_err() {
+                                break;
+                            }
+                            seen = now;
+                            cx.background_executor().timer(PAUSE).await;
+                        }
+                        Err(_) => cx.background_executor().timer(RETRY).await,
+                    }
+                }
+            });
+            Load { kind: Kind::Poll, job, _task: task }
+        });
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        // The last change under way reads it anyway.
+        if self.changing > 0 {
+            return;
+        }
+        if self.load.as_ref().is_some_and(|l| l.kind != Kind::Poll) {
+            self.stale = true;
+            return;
+        }
+        self.load(Kind::Poll, Duration::ZERO, cx);
+        self.ask(cx);
     }
 
     fn show_trash(&mut self, trash: bool, cx: &mut Context<Self>) {
@@ -221,7 +272,7 @@ impl FunicPage {
     fn requery(&mut self, wait: Duration, cx: &mut Context<Self>) {
         self.to_top();
         if !self.trash {
-            self.load(Kind::Fresh, wait, cx);
+            self.load(Kind::New, wait, cx);
         }
         cx.notify();
     }
@@ -233,8 +284,10 @@ impl FunicPage {
 
     /// Reads the list, instead of whatever was being read.
     fn load(&mut self, kind: Kind, wait: Duration, cx: &mut Context<Self>) {
+        // More files push a refresh aside; it comes after them.
+        self.stale |= kind == Kind::More && self.load.is_some();
         self.load = None;
-        if kind == Kind::Fresh {
+        if matches!(kind, Kind::New | Kind::Fresh) {
             self.fail = None;
         }
         let Some(server) = self.server.clone() else { return };
@@ -252,7 +305,9 @@ impl FunicPage {
             let _ = this.update(cx, |this, cx| {
                 this.load = None;
                 this.loaded(kind, limit, got, cx);
-                if this.list.iter().any(|i| i.pending) {
+                if std::mem::take(&mut this.stale) {
+                    this.refresh(cx);
+                } else if this.list.iter().any(|i| i.pending) {
                     this.load(Kind::Poll, POLL, cx);
                 }
                 cx.notify();
@@ -269,7 +324,7 @@ impl FunicPage {
                 self.more = false;
                 show_toast(cx, e.text(), true);
             }
-            (Err(e), Kind::Fresh) => {
+            (Err(e), Kind::New | Kind::Fresh) => {
                 self.start_over(cx);
                 self.fail = Some(e);
             }
@@ -282,8 +337,13 @@ impl FunicPage {
                     let new: Vec<Item> = got.into_iter().filter(|i| !listed.contains(i.name.as_str())).collect();
                     self.list.extend(new);
                 } else {
+                    // The keyboard stays on its file when others came above it.
+                    let current = self.shown().get(self.cursor).filter(|_| kind != Kind::New).map(|i| i.name.clone());
                     self.list = got;
                     self.keep_listed();
+                    if let Some(row) = current.and_then(|name| self.shown().iter().position(|i| i.name == name)) {
+                        self.cursor = row;
+                    }
                 }
             }
         }

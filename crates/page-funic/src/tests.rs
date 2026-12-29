@@ -17,6 +17,9 @@ struct Mock {
     trash: Vec<Value>,
     asked: Vec<String>,
     refuse: bool,
+    broken: bool,
+    /// What it says about changes; None is a server too old for that.
+    version: Option<u64>,
 }
 
 impl Mock {
@@ -24,6 +27,9 @@ impl Mock {
         self.asked.push(format!("{asked} {body}"));
         if self.refuse {
             return (401, json!({ "error": "no" }));
+        }
+        if self.broken {
+            return (502, Value::Null);
         }
         let (method, address) = asked.split_once(' ').unwrap();
         let (path, query) = address.split_once('?').unwrap_or((address, ""));
@@ -36,6 +42,7 @@ impl Mock {
                 (200, found.skip(number("offset").unwrap()).take(number("limit").unwrap()).cloned().collect())
             }
             ("GET", "/api/trash") => (200, json!(self.trash)),
+            ("GET", "/api/changes") => self.version.map_or((404, Value::Null), |v| (200, json!(v))),
             ("GET", "/api/tags") => (200, json!(["cat"])),
             ("GET", "/api/collections") => (200, json!([{ "id": 7, "name": "Trip", "files": 1 }])),
             ("PATCH", "/api/files") => {
@@ -214,4 +221,52 @@ fn a_file_being_compressed_is_asked_about_again_and_a_refused_key_says_so(cx: &m
     view.update(cx, |v, cx| v.reload(cx));
     settle(cx);
     view.read_with(cx, |v, _| assert!(v.fail == Some(Fail::Key) && v.list.is_empty()));
+}
+
+#[gpui::test]
+fn a_file_added_elsewhere_appears_and_the_keyboard_stays_on_its_own(cx: &mut TestAppContext) {
+    let (mock, view, cx) = page(cx);
+    let add = |name: &str| {
+        let mut mock = mock.lock().unwrap();
+        mock.files.insert(0, json!({ "name": name, "original": name, "size": 1 }));
+        mock.version = mock.version.map(|v| v + 1);
+    };
+    add("old.png");
+    cx.executor().advance_clock(RETRY);
+    settle(cx);
+    assert_eq!(names(&view, cx)[0], "f0.webp", "a server too old to tell is not asked again");
+
+    mock.lock().unwrap().version = Some(5);
+    view.update(cx, |v, cx| v.open(v.server.clone(), cx));
+    settle(cx);
+    assert_eq!(names(&view, cx)[0], "old.png");
+    view.update(cx, |v, _| v.toggle_select("f0.webp"));
+    add("new.png");
+    cx.executor().advance_clock(PAUSE);
+    settle(cx);
+    assert_eq!(names(&view, cx)[..3], ["new.png", "old.png", "f0.webp"]);
+    view.read_with(cx, |v, _| assert!(v.cursor == 1 && v.selection.contains("f0.webp")));
+
+    // The server is away for a moment: the list stays, and what it missed comes after.
+    mock.lock().unwrap().broken = true;
+    cx.executor().advance_clock(PAUSE);
+    settle(cx);
+    assert_eq!(names(&view, cx)[0], "new.png");
+    mock.lock().unwrap().broken = false;
+    add("later.png");
+    cx.executor().advance_clock(RETRY);
+    settle(cx);
+    assert_eq!(names(&view, cx)[0], "later.png");
+
+    // Without the server the page asks nothing more.
+    cx.update(|_, cx| {
+        let mut uploads = Uploads::open(&std::env::temp_dir());
+        uploads.destinations.clear();
+        funic::refresh(&uploads, cx);
+    });
+    settle(cx);
+    let asked = mock.lock().unwrap().asked.len();
+    cx.executor().advance_clock(RETRY);
+    settle(cx);
+    assert_eq!(mock.lock().unwrap().asked.len(), asked);
 }

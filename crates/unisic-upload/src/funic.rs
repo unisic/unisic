@@ -257,6 +257,18 @@ impl Server {
         self.read("/api/tags", job)
     }
 
+    /// A number that is another one after every change to the account's files and collections.
+    /// The server answers once it isn't `since`, or with the same after 25 s. None from a
+    /// server too old to tell.
+    pub fn changes(&self, since: u64, job: &Job) -> Result<Option<u64>, Fail> {
+        match send("GET", &format!("{}/api/changes?since={since}", self.origin), Some(&self.key), None, job)? {
+            (200, answer) => Ok(std::str::from_utf8(&answer).ok().and_then(|n| n.trim().parse().ok())),
+            (404, _) => Ok(None),
+            (401, _) => Err(Fail::Key),
+            (status, answer) => Err(Fail::Other(refused(status, &answer))),
+        }
+    }
+
     /// Changes files: `patch` holds any of `starred`, `collection`, `add_tags`, `remove_tags`, `expires`.
     pub fn change(&self, names: &[String], mut patch: Value, job: &Job) -> Result<(), Fail> {
         patch["names"] = json!(names);

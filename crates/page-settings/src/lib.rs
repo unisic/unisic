@@ -638,8 +638,8 @@ pub struct SettingsPage {
     monitor_error: String,
     // The applications seen playing audio while the Recording pane is open.
     apps: Vec<audio::App>,
-    // watch_apps runs: the Recording pane is open, or was a moment ago.
-    apps_watched: bool,
+    // Asks for them (watch_apps); kept only while the pane is open.
+    apps_poll: Option<gpui::Task<()>>,
     // App.vaapiAvailable and App.nvencAvailable, off until the probe answers.
     /// The encoders of ENCODER that encode here.
     encoders: [bool; ENCODER_IDS.len()],
@@ -910,7 +910,7 @@ impl SettingsPage {
             dests: dest_list(),
             imports: 0,
             apps: vec![],
-            apps_watched: false,
+            apps_poll: None,
             monitor: None,
             monitor_watch: Task::ready(()),
             monitor_error: String::new(),
@@ -1063,45 +1063,27 @@ impl SettingsPage {
     }
 
     // UAppAudioPicker's timer: every three seconds while the Recording pane is the open
-    // one, at once when it opens, and the list forgotten when it is left. Started by the
-    // pane's render and ended when it is left, so no other pane wakes for it.
-    fn watch_apps(&mut self, cx: &mut Context<Self>) {
-        if !audio::application_list_available() {
-            return;
-        }
-        self.apps_watched = true;
-        cx.spawn(async move |this, cx| {
-            let mut asked: Option<std::time::Instant> = None;
-            loop {
-                let Ok(open) = this.update(cx, |this, _| {
-                    let open = TABS[this.tab].0 == "Recording";
-                    if !open {
-                        this.apps.clear();
-                        this.apps_watched = false;
-                    }
-                    open
-                }) else {
-                    return;
-                };
-                if !open {
-                    return;
-                } else if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(3)) {
-                    asked = Some(std::time::Instant::now());
-                    let live = cx.background_spawn(async { audio::playing() }).await;
-                    let merged = this.update(cx, |this, cx| {
-                        if TABS[this.tab].0 == "Recording" {
-                            audio::merge(&mut this.apps, live);
-                            cx.notify();
-                        }
-                    });
-                    if merged.is_err() {
-                        return;
-                    }
-                }
-                cx.background_executor().timer(Duration::from_millis(250)).await;
+    // one, at once when it opens, and the list forgotten when it is left. The pane's render
+    // starts and ends it, so no other pane wakes for it.
+    fn watch_apps(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let open = TABS[self.tab].0 == "Recording" && audio::application_list_available();
+        if !open {
+            if self.apps_poll.take().is_some() {
+                self.apps.clear();
             }
-        })
-        .detach();
+        } else if self.apps_poll.is_none() {
+            self.apps_poll = Some(poll_while_visible(Duration::from_secs(3), window, cx, async |this, cx| {
+                let live = cx.background_spawn(async { audio::playing() }).await;
+                this.update(cx, |this, cx| {
+                    let before = this.apps.clone();
+                    audio::merge(&mut this.apps, live);
+                    if this.apps != before {
+                        cx.notify();
+                    }
+                })
+                .is_ok()
+            }));
+        }
     }
 
     // The chips of "Application audio only": the applications seen, then the ticked
@@ -3212,9 +3194,7 @@ impl SettingsPage {
 
 impl Render for SettingsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if TABS[self.tab].0 == "Recording" && !self.apps_watched {
-            self.watch_apps(cx);
-        }
+        self.watch_apps(window, cx);
         if self.theme_files != settings::theme_files(cx) {
             self.theme_files = settings::theme_files(cx);
             (self.themes, self.rejected) = (theme_list(), themes::rejected());
@@ -5064,6 +5044,8 @@ mod tests {
             cx.notify();
         });
         cx.run_until_parked_with_frame();
+        // The applications playing on this machine arrive after the pane is drawn and move what is below.
+        cx.run_until_parked_with_frame();
     }
 
     fn at(name: &'static str, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
@@ -5135,14 +5117,12 @@ mod tests {
     #[gpui::test]
     fn the_application_list_is_watched_only_while_the_recording_pane_is_open(cx: &mut TestAppContext) {
         let (view, ref mut cx, _) = page("apps-watched", cx);
-        let watched = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.apps_watched);
+        let watched = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.apps_poll.is_some());
         show(&view, "Capture", cx);
         assert!(!watched(cx), "another pane polls for application audio");
         show(&view, "Recording", cx);
         assert_eq!(watched(cx), audio::application_list_available());
         show(&view, "Capture", cx);
-        cx.advance_clock(Duration::from_millis(300));
-        cx.run_until_parked_with_frame();
         assert!(!watched(cx), "the poll outlived its pane");
     }
 

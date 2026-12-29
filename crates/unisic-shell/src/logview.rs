@@ -17,7 +17,7 @@ pub(crate) struct LogView {
     // The view was scrolled: the next frame decides whether it still follows.
     moved: bool,
     scroll: ScrollHandle,
-    _poll: Task<()>,
+    poll: Option<Task<()>>,
 }
 
 /// Warning, critical or fatal: the level is the char after "HH:MM:SS.mmm ".
@@ -54,16 +54,8 @@ pub fn show_log_file(cx: &mut gpui::App) {
 
 impl LogView {
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
-        let poll = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
-                if this.update(cx, |this, cx| if this.following { this.reload(cx) }).is_err() {
-                    break;
-                }
-            }
-        });
         let mut view =
-            Self { lines: Vec::new(), revision: None, query: String::new(), problems_only: false, following: true, moved: false, scroll: ScrollHandle::new(), _poll: poll };
+            Self { lines: Vec::new(), revision: None, query: String::new(), problems_only: false, following: true, moved: false, scroll: ScrollHandle::new(), poll: None };
         view.reload(cx);
         view
     }
@@ -97,7 +89,12 @@ impl LogView {
 }
 
 impl Render for LogView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.poll.get_or_insert_with(|| {
+            unisic_kit::kit::poll_while_visible(std::time::Duration::from_secs(1), window, cx, async |this, cx| {
+                this.update(cx, |this: &mut Self, cx| if this.following { this.reload(cx) }).is_ok()
+            })
+        });
         if std::mem::take(&mut self.moved) {
             let at_end = self.scroll.offset().y <= -self.scroll.max_offset().y + px(1.);
             if at_end && !self.following {

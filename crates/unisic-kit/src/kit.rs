@@ -2030,6 +2030,37 @@ pub fn minute_redraw<T: 'static>(cx: &mut Context<T>) -> gpui::Task<()> {
     })
 }
 
+/// Asks `poll` at once and then `every` so often, only while `window` is on the screen: a
+/// minimized or hidden one waits without waking, and is asked for again when it is back.
+/// `poll` answers false to stop. The view keeps the task; dropping it stops the asking.
+pub fn poll_while_visible<T: 'static>(
+    every: std::time::Duration,
+    window: &Window,
+    cx: &mut Context<T>,
+    poll: impl AsyncFn(&gpui::WeakEntity<T>, &mut gpui::AsyncApp) -> bool + 'static,
+) -> gpui::Task<()> {
+    let (back, shown) = async_channel::bounded(1);
+    let watch = window.observe_window_visibility(move |visibility, _, _| {
+        if visibility.is_visible() {
+            let _ = back.try_send(());
+        }
+    });
+    cx.spawn_in(window, async move |view, cx| {
+        let _watch = watch;
+        while let Ok(visible) = cx.update(|window, _| window.is_visible()) {
+            if !visible {
+                if shown.recv().await.is_err() {
+                    return;
+                }
+            } else if poll(&view, cx).await {
+                cx.background_executor().timer(every).await;
+            } else {
+                return;
+            }
+        }
+    })
+}
+
 /// RecentStrip: the heading with "Open History", then a grid of thumbnails sized from
 /// `width` and the `available` height the way QML's GridView does, or `empty` when
 /// there are no items. `lh` is qt_line(window). An item without a thumbnail shows its
@@ -2228,6 +2259,43 @@ pub fn header_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Polled(u32);
+
+    impl Render for Polled {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[gpui::test]
+    fn a_poll_rests_while_its_window_is_hidden(cx: &mut gpui::TestAppContext) {
+        const EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+        let (view, mut cx) = cx.add_window_view(|_, _| Polled(0));
+        let cx = &mut cx;
+        let polls = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.0);
+        let task = view.update_in(cx, |_, window, cx| {
+            poll_while_visible(EVERY, window, cx, async |view, cx| view.update(cx, |v: &mut Polled, _| v.0 += 1).is_ok())
+        });
+        cx.run_until_parked();
+        assert_eq!(polls(cx), 1, "not asked at once");
+        cx.advance_clock(EVERY);
+        cx.run_until_parked();
+        assert_eq!(polls(cx), 2);
+        cx.simulate_visibility_change(gpui::WindowVisibility::Hidden);
+        for _ in 0..5 {
+            cx.advance_clock(EVERY);
+            cx.run_until_parked();
+        }
+        assert_eq!(polls(cx), 2, "a hidden window still polls");
+        cx.simulate_visibility_change(gpui::WindowVisibility::Visible);
+        cx.run_until_parked();
+        assert_eq!(polls(cx), 3, "not asked when the window came back");
+        drop(task);
+        cx.advance_clock(EVERY);
+        cx.run_until_parked();
+        assert_eq!(polls(cx), 3, "the poll outlived its task");
+    }
 
     struct Tile {
         started: bool,

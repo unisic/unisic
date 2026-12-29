@@ -193,6 +193,8 @@ pub struct RecordPage {
     seen: Vec<AppEntry>,
     /// The picker showed at the last draw (Video mode); hidden, it forgets `seen`.
     picker_shown: bool,
+    // Asks for the picker's applications; kept only while the picker shows.
+    apps_poll: Option<gpui::Task<()>>,
     /// The chips' icons by icon name, each read once while the picker shows; None for none.
     icons: HashMap<String, Option<AppIcon>>,
     app_audio: bool,
@@ -455,26 +457,12 @@ impl RecordPage {
         cx.observe(&history, |_, _, cx| cx.notify()).detach();
         let session = session::session(cx);
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
-        // UAppAudioPicker: the list refreshes every 3 s while the picker shows (Video mode),
-        // and at once when it shows (render).
         let app_audio = audio::app_list_available();
-        if app_audio {
-            cx.spawn(async move |page, cx| {
-                loop {
-                    cx.background_executor().timer(Duration::from_secs(3)).await;
-                    match page.read_with(cx, |page, _| page.picker_shown) {
-                        Ok(true) if poll_apps(&page, cx).await => {}
-                        Ok(false) => {}
-                        _ => break,
-                    }
-                }
-            })
-            .detach();
-        }
         Self {
             history,
             seen: Vec::new(),
             picker_shown: false,
+            apps_poll: None,
             icons: HashMap::new(),
             app_audio,
             strip_top: [0.],
@@ -493,6 +481,7 @@ impl RecordPage {
         if !shown {
             self.seen.clear();
             self.icons.clear();
+            self.apps_poll = None;
         }
         shown
     }
@@ -535,10 +524,7 @@ impl Render for RecordPage {
         // The mode lives in the settings (recordPageMode), so it is the same after a restart.
         let gif = settings::int(cx, "recordPageMode") == 1;
         if self.app_audio && self.picker_shows(!gif) {
-            cx.spawn(async |page, cx| {
-                poll_apps(&page, cx).await;
-            })
-            .detach();
+            self.apps_poll = Some(poll_while_visible(Duration::from_secs(3), window, cx, poll_apps));
         }
         let status = session::status(cx);
         let (available, window_source) = (available(cx), portal(cx));

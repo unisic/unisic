@@ -296,8 +296,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   200 ms, a paused ffmpeg holds the first frames, so Play shows a picture after about 0.1 s
   (0.4 s if pressed earlier). It costs about 300 MB for 1440p AV1 and no CPU while it
   waits, and it is ended by a move of the playhead, a pause and a window that loses focus.
-- **Copy, upload and delete on the clips themselves.** On the Clips page the pointer over a tile
-  shows them as buttons (`Recent::act`); a starred clip cannot be deleted there either. The
+- **Copy, upload and delete on the recent captures themselves.** On Capture, Record, Edit and Clips the
+  pointer over a tile shows them as buttons (`page_capture::recent_act`); an upload has Copy link in
+  place of Upload, and a starred capture cannot be deleted there either. The
   same from the keyboard is in History. The Recordings strip is left out while Keep the whole
   session is off and no session is saved.
 - **Clips in a small window on top (picture in picture).** The floating preview also plays

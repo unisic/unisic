@@ -29,10 +29,12 @@ pub struct EditPage {
     strip_top: [f32; 1],
     // The capture history, newest first, shared with Capture and History.
     history: Entity<Vec<Entry>>,
+    // page_capture::recent_act, handed in: that crate builds on this one.
+    act: RecentAct,
 }
 
 /// RecentStrip's delegate texts for one history entry. An upload that kept no file opens nothing.
-pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
+pub fn recent_item(e: &Entry, now: &label::Zoned, act: &RecentAct) -> Recent {
     let video = e.kind != "image";
     let badge = match () {
         _ if video => e.file.extension().unwrap_or_default().to_string_lossy().to_uppercase(),
@@ -55,14 +57,15 @@ pub fn recent_item(e: &Entry, now: &label::Zoned) -> Recent {
         video,
         thumb: e.thumb.as_deref().map(Into::into),
         starred: e.favorite,
-        act: None,
+        link: e.url.clone().into(),
+        act: act.clone(),
     }
 }
 
 impl EditPage {
-    pub fn new(history: Entity<Vec<Entry>>, cx: &mut Context<Self>) -> Self {
+    pub fn new(history: Entity<Vec<Entry>>, act: RecentAct, cx: &mut Context<Self>) -> Self {
         cx.observe(&history, |_, _, cx| cx.notify()).detach();
-        Self { strip_top: [0.], history }
+        Self { strip_top: [0.], history, act }
     }
 
     fn aside(&self, cx: &Context<Self>, compact: bool) -> Stateful<Div> {
@@ -197,7 +200,7 @@ impl Render for EditPage {
 
         let now = label::Zoned::now();
         let history = self.history.read(cx);
-        let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now)).collect();
+        let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now, &self.act)).collect();
         let files: Vec<_> = history.iter().map(|e| e.file.clone()).collect();
 
         let col = div()
@@ -440,7 +443,8 @@ mod tests {
             delete_url: String::new(),
         };
         let item = |file, kind, url| {
-            let r = recent_item(&e(file, kind, url), &now);
+            let act: RecentAct = std::rc::Rc::new(|_, _, _| {});
+            let r = recent_item(&e(file, kind, url), &now, &act);
             (r.file.is_some(), r.name.to_string(), r.badge.to_string())
         };
         assert_eq!(item("/p/a.png", "image", ""), (true, "a.png".into(), "".into()));

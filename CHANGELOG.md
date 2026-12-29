@@ -21,6 +21,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - GIF recordings as animated WebP
 
 **Improved**
+- Buttons on recent captures: copy, upload, copy link, delete
 - Test builds move on to a newer beta or stable release
 - More names and values for screen readers
 
@@ -41,6 +42,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Nagrania GIF jako animowany WebP
 
 **Ulepszone**
+- Przyciski na ostatnich zrzutach: kopiuj, wyślij, kopiuj link, usuń
 - Wydania testowe przechodzą na nowszą betę albo wersję stabilną
 - Więcej nazw i wartości dla czytników ekranu
 

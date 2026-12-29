@@ -11,6 +11,7 @@
 - **Files on your Funic server, from the app**: with a Funic server connected on the Servers page, a Funic page lists what is on it: search, star, copy links, set tags, a collection or an expiry date, and delete with Undo. A file sent from anywhere appears on the page by itself, with an up-to-date Funic. History can delete an upload from the server too. If your Funic account has its own domain, new links use it.
 
 **Improved**
+- **Buttons on recent captures**: point at one on the Capture, Record or Edit page to open it in a small window, copy, upload or delete it, without going to History. An uploaded one, clips too, has Copy link in place of Upload.
 - **From a test build to the release**: a test build now moves to a beta or a stable release as soon as that is newer than the build, and stays on the Test builds channel. Before, a beta counted as older than every test build of the same version. Works from the first build that has this change.
 - **Screen readers get more**: the buttons, switches, sliders, lists and text fields have names, sliders and lists say their value, and a text field gives its text and cursor. A password field never gives its text. Not tried with a screen reader yet, only by reading what the app hands to it on Linux.
 
@@ -32,6 +33,7 @@
 - **Pliki z serwera Funic w aplikacji**: gdy na stronie Serwery jest połączony Funic, strona Funic pokazuje, co na nim leży: szukanie, gwiazdki, kopiowanie linków, tagi, kolekcja, data wygaśnięcia i usuwanie z opcją Cofnij. Plik wysłany skądkolwiek pojawia się na stronie sam, jeśli Funic jest aktualny. Historia też potrafi usunąć wysłany plik z serwera. Jeśli konto w Funicu ma własną domenę, nowe linki jej używają.
 
 **Ulepszone**
+- **Przyciski na ostatnich zrzutach i nagraniach**: wskaż jeden na stronie Zrzuty, Nagrywaj albo Edytuj, żeby otworzyć go w małym okienku, skopiować, wysłać albo usunąć, bez wchodzenia do Historii. Wysłany, także klip, ma w miejscu wysyłania kopiowanie linku.
 - **Z wydania testowego na betę i wersję stabilną**: wydanie testowe przechodzi teraz na betę albo wersję stabilną, gdy tylko jest od niego nowsza, i zostaje w kanale wydań testowych. Wcześniej beta uchodziła za starszą od każdego wydania testowego tej samej wersji. Działa od pierwszego wydania z tą zmianą.
 - **Więcej dla czytników ekranu**: przyciski, przełączniki, suwaki, listy i pola tekstowe mają nazwy, suwaki i listy podają wartość, a pole tekstowe swój tekst i kursor. Pole hasła nigdy nie podaje tekstu. Jeszcze niesprawdzone z czytnikiem ekranu, tylko przez odczyt tego, co aplikacja mu przekazuje na Linuksie.
 

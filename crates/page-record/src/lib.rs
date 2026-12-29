@@ -28,7 +28,7 @@ pub fn run_helper(flag: &str, args: &[String], cx: &mut gpui::App) {
     }
 }
 
-use page_capture::{Art, recent_item, tile_art};
+use page_capture::{Art, recent_act, recent_item, tile_art};
 use unisic_kit::{kit::*, low_spec, settings, theme::*};
 use unisic_i18n::{arg, tr, trc};
 use gpui::{
@@ -691,7 +691,8 @@ impl Render for RecordPage {
         let entries: Vec<&unisic_history::Entry> = self.history.read(cx).iter().filter(|e| e.category() == kind).collect();
         // A recording opens where clickOpens says, as everywhere else.
         let files: Vec<std::path::PathBuf> = entries.iter().map(|e| e.file.clone()).collect();
-        let recent: Vec<Recent> = entries.iter().map(|e| recent_item(e, &now)).collect();
+        let act = recent_act(self.history.clone());
+        let recent: Vec<Recent> = entries.iter().map(|e| recent_item(e, &now, &act)).collect();
         let col = div()
             .flex()
             .flex_col()

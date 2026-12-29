@@ -85,6 +85,12 @@ GIF and animated WebP recordings can be trimmed as well. Transparent parts of a 
 
 The sound of the preview has not been heard on a Mac yet; the saved video has its sound.
 
+## Recent captures
+
+Capture, Record and Edit show your latest captures. Point at one to open it in a small window, copy it,
+upload it or delete it. Once it is uploaded, the upload button copies its link instead; to upload it
+again, use the History page. A starred capture cannot be deleted there.
+
 ## Clips
 
 With instant replay on, Unisic keeps the last moments of your screen, and a key saves them as a clip.

@@ -6,7 +6,7 @@ use crate::after;
 use gpui::{App, AppContext, ClipboardItem};
 use std::path::{Path, PathBuf};
 use unisic_after::clipboard;
-use unisic_i18n::{arg, tr};
+use unisic_i18n::{arg, tr, trc};
 use unisic_kit::feedback::show_toast;
 
 pub fn file_name(file: &Path) -> String {
@@ -47,6 +47,20 @@ pub fn copy_file(file: PathBuf, cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// A history entry's file: a still as a picture, a recording as the file.
+pub fn copy_entry(e: &unisic_history::Entry, cx: &mut App) {
+    if e.file.as_os_str().is_empty() {
+        return;
+    }
+    if e.kind == "image" { copy_image(e.file.clone(), cx) } else { copy_file(e.file.clone(), cx) }
+}
+
+/// An upload's link.
+pub fn copy_link(url: String, cx: &mut App) {
+    copy_text(url, cx);
+    show_toast(cx, trc("HistoryPage", "Link copied"), false);
 }
 
 /// App.copyText. Says nothing: the caller words its own toast.

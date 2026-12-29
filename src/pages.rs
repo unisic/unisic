@@ -57,7 +57,7 @@ impl Page {
             Page::Capture => cx.new(|cx| page_capture::CapturePage::new(history.clone(), cx)).into(),
             Page::Record => cx.new(|cx| page_record::RecordPage::new(history.clone(), cx)).into(),
             Page::Clips => cx.new(|cx| page_clips::ClipsPage::new(history.clone(), cx)).into(),
-            Page::Edit => cx.new(|cx| page_edit::EditPage::new(history.clone(), cx)).into(),
+            Page::Edit => cx.new(|cx| page_edit::EditPage::new(history.clone(), page_capture::recent_act(history.clone()), cx)).into(),
             Page::History => cx.new(|cx| page_history::HistoryPage::new(history.clone(), cx)).into(),
             Page::Funic => cx.new(page_funic::FunicPage::new).into(),
             Page::Servers => cx.new(page_servers::ServersPage::new).into(),

@@ -284,7 +284,7 @@ impl HistoryPage {
             "ctrl" => drop(self.key(arg, true, window, cx)),
             "focus" => window.focus(&self.focus, cx),
             "open" => row(arg).iter().for_each(|e| activate(e, cx)),
-            "copy" => row(arg).iter().for_each(|e| copy_one(e, cx)),
+            "copy" => row(arg).iter().for_each(|e| files::copy_entry(e, cx)),
             "fav" => row(arg).iter().for_each(|e| self.set_favorite(vec![e.id()], !e.favorite, cx)),
             other => eprintln!("{DEV}: unknown step {other}"),
         }
@@ -440,7 +440,7 @@ impl HistoryPage {
                 self.anchor = Some(cur.unwrap().id());
             }
             ("enter", _) if cur.is_some() => activate(cur.unwrap(), cx),
-            ("c", true) if cur.is_some() => copy_one(cur.unwrap(), cx),
+            ("c", true) if cur.is_some() => files::copy_entry(cur.unwrap(), cx),
             ("delete", _) => {
                 // Selection first: Delete on a staged batch must not silently delete
                 // only the focused tile instead.
@@ -734,16 +734,13 @@ impl HistoryPage {
             small_button((key, id), glyph, name, enabled && live, cx.listener(move |this, _, _, cx| run(this, &entry, cx)))
         };
         let mut strip_buttons = vec![
-            strip_button("copy", "content-copy", if kind == "image" { tr("Copy image") } else { tr("Copy file") }, saved, |_, e, cx| copy_one(e, cx), cx),
+            strip_button("copy", "content-copy", if kind == "image" { tr("Copy image") } else { tr("Copy file") }, saved, |_, e, cx| files::copy_entry(e, cx), cx),
             strip_button(
                 "link",
                 "globe",
                 tr("Copy link"),
                 !e.url.is_empty(),
-                |_, e, cx| {
-                    files::copy_text(e.url.clone(), cx);
-                    show_toast(cx, trc("HistoryPage", "Link copied"), false);
-                },
+                |_, e, cx| files::copy_link(e.url.clone(), cx),
                 cx,
             ),
             strip_button("open", "folder-open", tr("Open file"), saved, |_, e, cx| cx.open_with_system(&e.file), cx),
@@ -894,13 +891,6 @@ fn activate(e: &Capture, cx: &mut App) {
     if saved(e) {
         page_capture::open_capture(&e.file, cx);
     }
-}
-
-fn copy_one(e: &Capture, cx: &mut App) {
-    if !saved(e) {
-        return;
-    }
-    if e.kind == "image" { files::copy_image(e.file.clone(), cx) } else { files::copy_file(e.file.clone(), cx) }
 }
 
 /// The More menu of one tile, UMenuButton.actions in HistoryPage.qml. A row whose

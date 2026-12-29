@@ -1,6 +1,6 @@
 // Clips: instant replay i to, co z niego wychodzi. Uklad 1:1 z unisic/qml/pages/ClipsPage.qml.
 use unisic_kit::{kit::*, settings, theme::*};
-use page_capture::recent_item;
+use page_capture::{recent_act, recent_item};
 use unisic_i18n::{arg, tr, trc};
 use page_record::{game_tag, replay};
 use gpui::{
@@ -8,7 +8,6 @@ use gpui::{
     Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, retain_all, transparent_black,
 };
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use unisic_history::filter::{Filter, game_thumbnail};
 
 // Listy combo z ClipsPage.qml.
@@ -224,23 +223,13 @@ impl Render for ClipsPage {
         let now = unisic_history::label::Zoned::now();
         let games = settings::get(cx).games();
         let playing = page_record::game::name(cx);
-        let entries = self.history.clone();
-        // Clips are deleted and shared from here, without looking them up in the History.
-        let act: RecentAct = Rc::new(move |act, file, cx| match act {
-            FileAct::Float => page_capture::preview::open(file, cx),
-            FileAct::Copy => page_capture::files::copy_file(file.into(), cx),
-            FileAct::Upload => page_capture::upload::upload_file(file, cx),
-            FileAct::Delete => {
-                let entry = entries.read(cx).iter().find(|e| e.file == file).cloned();
-                page_capture::delete(entry.into_iter().collect(), entries.clone(), cx);
-            }
-        });
+        let act = recent_act(self.history.clone());
         let keep_sessions = settings::flag(cx, "clipKeepSession");
         let (sessions, clips, thumbs, no_sessions) = {
             let history = self.history.read(cx);
             let strip = |kind: &str| -> Vec<Recent> {
                 let filter = Filter { kind: kind.into(), game: self.game_filter.clone(), ..Filter::default() };
-                let tile = |e: &unisic_history::Entry| Recent { name: tile_name(&e.file).into(), act: Some(act.clone()), ..recent_item(e, &now) };
+                let tile = |e: &unisic_history::Entry| Recent { name: tile_name(&e.file).into(), ..recent_item(e, &now, &act) };
                 history.iter().filter(|e| filter.accepts(e)).map(tile).collect()
             };
             let thumbs: Vec<Option<PathBuf>> = games.iter().map(|(name, ..)| game_thumbnail(history, &game_tag(name)).map(Path::to_path_buf)).collect();

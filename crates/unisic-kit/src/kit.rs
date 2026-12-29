@@ -1772,38 +1772,56 @@ pub struct Recent {
     pub thumb: Option<Arc<Path>>,
     /// Starred: Delete does nothing.
     pub starred: bool,
-    /// What the buttons over the thumbnail do with the file; None for no buttons.
-    pub act: Option<RecentAct>,
+    /// An upload's link, "" for none.
+    pub link: SharedString,
+    /// What the buttons over the thumbnail do.
+    pub act: RecentAct,
 }
 
 /// A button over a RecentStrip thumbnail.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum FileAct {
-    /// Plays it in a small window on top.
+    /// Shows or plays it in a small window on top.
     Float,
     Copy,
     Upload,
+    /// Copies this link of an upload.
+    Link(SharedString),
     Delete,
 }
 
+/// The path is empty for an entry that kept no file.
 pub type RecentAct = Rc<dyn Fn(FileAct, &Path, &mut App)>;
 
 /// The buttons at the bottom of a thumbnail, there while the pointer is on its tile. Not
 /// drawn otherwise, so a tap or a press never meets one it cannot see.
-fn file_buttons(file: &Arc<Path>, starred: bool, act: &RecentAct) -> impl IntoElement {
-    const BUTTON: f32 = 24.;
+fn file_buttons(it: &Recent, cell_w: f32) -> impl IntoElement {
+    // Four side by side, 4 px in from the 1 px border, on a tile a short window made narrow.
+    let size = ((cell_w - 10.) / 4.).floor().min(24.);
     let button = |id: &'static str, icon: &'static str, tip: &'static str, does: FileAct| {
-        if does == FileAct::Delete && starred {
-            return icon_button_inert(id, icon, 14.).size(px(BUTTON)).into_any_element();
+        if does == FileAct::Delete && it.starred {
+            return icon_button_inert(id, icon, 14.).size(px(size)).into_any_element();
         }
-        let (file, act) = (file.clone(), act.clone());
-        icon_button_tip(id, icon, 14., false, tip, (BUTTON, BUTTON))
+        let (file, act) = (it.file.clone().unwrap_or_else(|| Path::new("").into()), it.act.clone());
+        icon_button_tip(id, icon, 14., false, tip, (size, size))
             .debug_selector(|| id.into())
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
-                act(does, &file, cx);
+                act(does.clone(), &file, cx);
             })
             .into_any_element()
+    };
+    let (float, copy) = if it.video {
+        (tr("Play in a small window (picture in picture)"), tr("Copy file"))
+    } else {
+        (tr("Pin as floating preview"), tr("Copy image"))
+    };
+    let saved = it.file.is_some();
+    // One place for both: a fifth button would not fit the narrowest tile.
+    let share = if !it.link.is_empty() {
+        Some(button("copy-link", "globe", tr("Copy link"), FileAct::Link(it.link.clone())))
+    } else {
+        saved.then(|| button("upload-file", "upload-cloud", tr("Upload"), FileAct::Upload))
     };
     div()
         .absolute()
@@ -1816,10 +1834,9 @@ fn file_buttons(file: &Arc<Path>, starred: bool, act: &RecentAct) -> impl IntoEl
         .group_hover("recent", |s| s.visible())
         // A press here, on a dimmed button too, neither opens the tile nor starts its drag.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(button("float-file", "window-pin", tr("Play in a small window (picture in picture)"), FileAct::Float))
-        .child(button("copy-file", "content-copy", tr("Copy file"), FileAct::Copy))
-        .child(button("upload-file", "upload-cloud", tr("Upload"), FileAct::Upload))
-        .child(button("delete-file", "edit-delete", tr("Delete (moves file to trash)"), FileAct::Delete))
+        .when(saved, |d| d.child(button("float-file", "window-pin", float, FileAct::Float)).child(button("copy-file", "content-copy", copy, FileAct::Copy)))
+        .children(share)
+        .when(saved, |d| d.child(button("delete-file", "edit-delete", tr("Delete (moves file to trash)"), FileAct::Delete)))
 }
 
 /// A capture's thumbnail over its bordered box, as the QML Image there: cropped to fill
@@ -2095,7 +2112,7 @@ pub fn recent_strip_on(
                                     ),
                             )
                         })
-                        .children(it.file.as_ref().zip(it.act.as_ref()).map(|(file, act)| file_buttons(file, it.starred, act))),
+                        .when(it.file.is_some() || !it.link.is_empty(), |d| d.child(file_buttons(it, cell_w))),
                 )
                 .child(
                     div()
@@ -2224,14 +2241,14 @@ mod tests {
         }
     }
 
-    struct Strip(Rc<std::cell::RefCell<Vec<String>>>, bool);
+    struct Strip { said: Rc<std::cell::RefCell<Vec<String>>>, starred: bool, saved: bool, link: &'static str, room: f32 }
 
     impl Render for Strip {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let (opened, acted) = (self.0.clone(), self.0.clone());
+            let (opened, acted) = (self.said.clone(), self.said.clone());
             let act: RecentAct = Rc::new(move |act, file, _| acted.borrow_mut().push(format!("{act:?} {}", file.display())));
-            let item = Recent { file: Some(Path::new("a.mp4").into()), name: "a".into(), meta: "".into(), badge: "".into(), video: true, thumb: None, starred: self.1, act: Some(act) };
-            recent_strip_on("strip", "Clips", "Clips", "", &[item], 300., 200., 1.3, move |i, _, _| opened.borrow_mut().push(format!("open {i:?}")))
+            let item = Recent { file: self.saved.then(|| Path::new("a.mp4").into()), name: "a".into(), meta: "".into(), badge: "".into(), video: true, thumb: None, starred: self.starred, link: self.link.into(), act };
+            recent_strip_on("strip", "Clips", "Clips", "", &[item], 300., self.room, 1.3, move |i, _, _| opened.borrow_mut().push(format!("open {i:?}")))
         }
     }
 
@@ -2239,7 +2256,7 @@ mod tests {
     fn a_button_over_a_thumbnail_does_not_open_it(cx: &mut gpui::TestAppContext) {
         use gpui::Modifiers;
         let said = Rc::new(std::cell::RefCell::new(Vec::new()));
-        let (view, cx) = cx.add_window_view(|_, _| Strip(said.clone(), false));
+        let (view, cx) = cx.add_window_view(|_, _| Strip { said: said.clone(), starred: false, saved: true, link: "", room: 200. });
         // Bounds come with the paint, which needs the pointer on the tile.
         cx.simulate_mouse_move(gpui::point(px(30.), px(60.)), None, Modifiers::default());
         cx.run_until_parked();
@@ -2252,13 +2269,34 @@ mod tests {
         // A starred file's delete is dimmed: a press there does nothing at all.
         let at = cx.debug_bounds("delete-file").expect("still drawn").center();
         view.update(cx, |v, cx| {
-            v.1 = true;
+            v.starred = true;
             cx.notify();
         });
         cx.simulate_click(at, Modifiers::default());
         assert!(said.borrow().is_empty());
         cx.simulate_click(gpui::point(px(30.), px(60.)), Modifiers::default());
-        assert_eq!(*said.borrow(), ["open Some(0)"]);
+        assert_eq!(said.borrow_mut().drain(..).collect::<Vec<_>>(), ["open Some(0)"]);
+        // An upload copies its link where Upload was, also one that kept no file.
+        for (saved, does) in [(true, "Link(\"l\") a.mp4"), (false, "Link(\"l\") ")] {
+            view.update(cx, |v, cx| {
+                (v.saved, v.link) = (saved, "l");
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let at = cx.debug_bounds("copy-link").expect("drawn under the pointer").center();
+            cx.simulate_mouse_move(at, None, Modifiers::default());
+            cx.simulate_click(at, Modifiers::default());
+            assert_eq!(said.borrow_mut().drain(..).collect::<Vec<_>>(), [does]);
+        }
+        // A short window narrows the tile, 90 px here: the buttons stay inside it.
+        view.update(cx, |v, cx| {
+            (v.saved, v.starred, v.room) = (true, false, 136.);
+            cx.notify();
+        });
+        cx.simulate_mouse_move(gpui::point(px(30.), px(40.)), None, Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("float-file").expect("drawn under the pointer").left() >= px(1.));
+        assert!(cx.debug_bounds("delete-file").expect("drawn under the pointer").right() <= px(89.));
     }
 
     #[gpui::test]

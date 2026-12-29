@@ -894,6 +894,25 @@ const STEPS: [(&str, &str, bool); 5] = [
 
 pub use page_edit::recent_item;
 
+/// What the buttons over a recent capture do, on every page that shows some, so nothing
+/// has to be looked up in the History.
+pub fn recent_act(history: Entity<Vec<Entry>>) -> RecentAct {
+    std::rc::Rc::new(move |act, file, cx| {
+        let entry = |cx: &App| history.read(cx).iter().find(|e| e.file == file).cloned();
+        match act {
+            FileAct::Float => preview::open(file, cx),
+            FileAct::Copy => {
+                if let Some(e) = entry(cx) {
+                    files::copy_entry(&e, cx);
+                }
+            }
+            FileAct::Upload => upload::upload_file(file, cx),
+            FileAct::Link(url) => files::copy_link(url.to_string(), cx),
+            FileAct::Delete => delete(entry(cx).into_iter().collect(), history.clone(), cx),
+        }
+    })
+}
+
 /// A click on a saved capture (a History tile, a recent one, the desktop notification):
 /// clickOpens. The editor takes a recording to the trim window.
 pub fn open_capture(file: &Path, cx: &mut App) {
@@ -1060,7 +1079,8 @@ impl Render for CapturePage {
 
         let history = self.history.read(cx);
         let now = label::Zoned::now();
-        let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now)).collect();
+        let act = recent_act(self.history.clone());
+        let recent: Vec<Recent> = history.iter().map(|e| recent_item(e, &now, &act)).collect();
         let opens: Vec<_> = history.iter().map(|e| e.file.clone()).collect();
         let col_y = if compact { 20. } else { 28. };
         let col = div()

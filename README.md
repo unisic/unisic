@@ -87,7 +87,7 @@ This is where you can help: try it and tell us what broke. There is a form on th
 
 ## Questions
 
-**Is it really free?** Yes, and open source. You can support it [on GitHub Sponsors](https://github.com/sponsors/D3anDark).
+**Is it really free?** Yes, and open source. You can support it [on GitHub Sponsors](https://github.com/sponsors/D3anDark), which takes no fee from personal accounts, or [with Stripe](https://buy.stripe.com/8x228revfeTdbEDcbx3cc00) if you have no GitHub account.
 
 **What does it send over the internet?** Your screenshots and recordings stay on your computer until you upload them. By itself Unisic only checks for a new version, which you can turn off. The one exception, for game clips shown in Discord, and what is saved inside your files are described in [Privacy](docs/guide.md#privacy).
 

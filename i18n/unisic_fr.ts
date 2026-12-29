@@ -15736,6 +15736,86 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
         <source>%1 left</source>
         <translation>%1 restants</translation>
     </message>
+    <message>
+        <source>Move old files to the trash</source>
+        <translation>Mettre les anciens fichiers à la corbeille</translation>
+    </message>
+    <message>
+        <source>Files without a star that are older than this.</source>
+        <translation>Fichiers sans étoile plus anciens que cette durée.</translation>
+    </message>
+    <message>
+        <source>Part of the paid plans.</source>
+        <translation>Inclus dans les offres payantes.</translation>
+    </message>
+    <message>
+        <source>For the whole server</source>
+        <translation>Pour tout le serveur</translation>
+    </message>
+    <message>
+        <source>Compress new uploads</source>
+        <translation>Compresser les nouveaux envois</translation>
+    </message>
+    <message>
+        <source>Off keeps every file exactly as it was uploaded.</source>
+        <translation>Désactivé, chaque fichier reste tel qu’il a été envoyé.</translation>
+    </message>
+    <message>
+        <source>Preserve original files</source>
+        <translation>Conserver les fichiers d’origine</translation>
+    </message>
+    <message>
+        <source>Keeps the uploaded file next to the compressed one. Takes more space.</source>
+        <translation>Garde le fichier envoyé à côté du fichier compressé. Prend plus de place.</translation>
+    </message>
+    <message>
+        <source>Largest file</source>
+        <translation>Taille maximale d’un fichier</translation>
+    </message>
+    <message>
+        <source>Uploads over this are refused.</source>
+        <translation>Les envois plus gros sont refusés.</translation>
+    </message>
+    <message>
+        <source>Space for all files</source>
+        <translation>Espace pour tous les fichiers</translation>
+    </message>
+    <message>
+        <source>All accounts together, the trash included.</source>
+        <translation>Tous les comptes réunis, corbeille comprise.</translation>
+    </message>
+    <message>
+        <source>Space for new accounts</source>
+        <translation>Espace des nouveaux comptes</translation>
+    </message>
+    <message>
+        <source>What an account made by signing up starts with.</source>
+        <translation>Ce qu’obtient au départ un compte créé par inscription.</translation>
+    </message>
+    <message>
+        <source>Transfer for new accounts</source>
+        <translation>Transfert des nouveaux comptes</translation>
+    </message>
+    <message>
+        <source>What the files of such an account may send out in a month.</source>
+        <translation>Ce que les fichiers d’un tel compte peuvent transmettre par mois.</translation>
+    </message>
+    <message>
+        <source>All settings in the browser</source>
+        <translation>Tous les réglages dans le navigateur</translation>
+    </message>
+    <message>
+        <source>%1: type a size, such as 10 GB</source>
+        <translation>%1 : saisissez une taille, par exemple 10 GB</translation>
+    </message>
+    <message>
+        <source>Files old enough to go to the trash: %1. Those with a star stay.</source>
+        <translation>Fichiers assez anciens pour aller à la corbeille : %1. Ceux avec une étoile restent.</translation>
+    </message>
+    <message>
+        <source>Move to the trash</source>
+        <translation>Mettre à la corbeille</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

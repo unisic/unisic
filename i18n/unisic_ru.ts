@@ -15745,6 +15745,86 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>%1 left</source>
         <translation>осталось %1</translation>
     </message>
+    <message>
+        <source>Move old files to the trash</source>
+        <translation>Перемещать старые файлы в корзину</translation>
+    </message>
+    <message>
+        <source>Files without a star that are older than this.</source>
+        <translation>Файлы без звезды старше этого срока.</translation>
+    </message>
+    <message>
+        <source>Part of the paid plans.</source>
+        <translation>Доступно в платных тарифах.</translation>
+    </message>
+    <message>
+        <source>For the whole server</source>
+        <translation>Для всего сервера</translation>
+    </message>
+    <message>
+        <source>Compress new uploads</source>
+        <translation>Сжимать новые файлы</translation>
+    </message>
+    <message>
+        <source>Off keeps every file exactly as it was uploaded.</source>
+        <translation>Если выключено, каждый файл остаётся таким, каким был отправлен.</translation>
+    </message>
+    <message>
+        <source>Preserve original files</source>
+        <translation>Сохранять исходные файлы</translation>
+    </message>
+    <message>
+        <source>Keeps the uploaded file next to the compressed one. Takes more space.</source>
+        <translation>Оставляет отправленный файл рядом со сжатым. Занимает больше места.</translation>
+    </message>
+    <message>
+        <source>Largest file</source>
+        <translation>Наибольший файл</translation>
+    </message>
+    <message>
+        <source>Uploads over this are refused.</source>
+        <translation>Файлы больше этого размера отклоняются.</translation>
+    </message>
+    <message>
+        <source>Space for all files</source>
+        <translation>Место для всех файлов</translation>
+    </message>
+    <message>
+        <source>All accounts together, the trash included.</source>
+        <translation>Все учётные записи вместе, включая корзину.</translation>
+    </message>
+    <message>
+        <source>Space for new accounts</source>
+        <translation>Место для новых учётных записей</translation>
+    </message>
+    <message>
+        <source>What an account made by signing up starts with.</source>
+        <translation>Столько получает учётная запись при регистрации.</translation>
+    </message>
+    <message>
+        <source>Transfer for new accounts</source>
+        <translation>Трафик для новых учётных записей</translation>
+    </message>
+    <message>
+        <source>What the files of such an account may send out in a month.</source>
+        <translation>Столько файлы такой учётной записи могут отдать за месяц.</translation>
+    </message>
+    <message>
+        <source>All settings in the browser</source>
+        <translation>Все настройки в браузере</translation>
+    </message>
+    <message>
+        <source>%1: type a size, such as 10 GB</source>
+        <translation>%1: введите размер, например 10 GB</translation>
+    </message>
+    <message>
+        <source>Files old enough to go to the trash: %1. Those with a star stay.</source>
+        <translation>Файлов, которые попадут в корзину по возрасту: %1. Файлы со звездой останутся.</translation>
+    </message>
+    <message>
+        <source>Move to the trash</source>
+        <translation>Переместить в корзину</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

@@ -22,6 +22,10 @@ struct Mock {
     version: Option<u64>,
     /// What still fits, in bytes; None is a server too old to tell.
     left: Option<u64>,
+    /// Its settings; null is a server too old to have them.
+    options: Value,
+    /// Files old enough for the trash once the cleanup is on.
+    old: u64,
 }
 
 impl Mock {
@@ -46,6 +50,18 @@ impl Mock {
             ("GET", "/api/trash") => (200, json!(self.trash)),
             ("GET", "/api/changes") => self.version.map_or((404, Value::Null), |v| (200, json!(v))),
             ("GET", "/api/space") => self.left.map_or((404, Value::Null), |left| (200, json!({ "used": 5, "limit": null, "left": left }))),
+            ("GET", "/api/options") => (if self.options.is_null() { 404 } else { 200 }, self.options.clone()),
+            ("PATCH", "/api/options") if body["max_mb"] == 7 => (400, json!("no")),
+            ("PATCH", "/api/options") => {
+                let server = self.options["server"].as_object_mut().unwrap();
+                server.extend(body.as_object().unwrap().clone());
+                (200, self.options.clone())
+            }
+            ("GET", "/api/auth/tidy") => (200, json!(self.old)),
+            ("PUT", "/api/auth/tidy") => {
+                self.options["tidy"] = body["days"].clone();
+                (204, Value::Null)
+            }
             ("GET", "/api/tags") => (200, json!(["cat"])),
             ("GET", "/api/collections") => (200, json!([{ "id": 7, "name": "Trip", "files": 1 }])),
             ("PATCH", "/api/files") => {
@@ -282,4 +298,101 @@ fn the_space_left_is_read_when_the_server_tells_it(cx: &mut TestAppContext) {
     view.update(cx, |v, cx| v.ask(cx));
     settle(cx);
     assert_eq!(view.read_with(cx, |v, _| (v.space.used, v.space.left)), (5, Some(7 << 30)));
+}
+
+/// What changed a setting since the last time.
+fn changed(mock: &Arc<Mutex<Mock>>) -> Vec<String> {
+    let mut mock = mock.lock().unwrap();
+    let asked = std::mem::take(&mut mock.asked);
+    asked.into_iter().filter(|a| (a.contains("/api/options") || a.contains("/api/auth/tidy")) && !a.starts_with("GET")).collect()
+}
+
+#[gpui::test]
+fn an_admin_changes_the_server_and_only_what_was_touched_is_sent(cx: &mut TestAppContext) {
+    let (mock, view, cx) = page(cx);
+    view.update(cx, |v, cx| v.open_settings(cx));
+    assert!(!view.read_with(cx, |v, _| v.modal_open()), "an older server has none");
+
+    mock.lock().unwrap().options =
+        json!({ "tidy": 0, "server": { "compress": true, "keep_originals": false, "max_mb": 4096, "total_mb": 0, "signup_quota_mb": 0, "signup_transfer_mb": 0 } });
+    let read = |cx: &mut VisualTestContext| {
+        view.update(cx, |v, cx| v.ask(cx));
+        settle(cx);
+    };
+    let act = |steps: &[&str], cx: &mut VisualTestContext| {
+        view.update(cx, |v, cx| {
+            v.open_settings(cx);
+            steps.iter().for_each(|s| v.dev_set(s, cx));
+            v.save_settings(cx);
+        });
+        settle(cx);
+    };
+    read(cx);
+    changed(&mock);
+    act(&[], cx);
+    assert!(!view.read_with(cx, |v, _| v.modal_open()) && changed(&mock).is_empty(), "nothing touched, nothing sent");
+
+    act(&["compress", "total_mb:1.5 tb", "max_mb:500 MB"], cx);
+    assert!(!view.read_with(cx, |v, _| v.modal_open()));
+    assert_eq!(changed(&mock), [r#"PATCH /api/options {"compress":false,"max_mb":500,"total_mb":1572864}"#]);
+    assert_eq!(view.read_with(cx, |v, _| v.options.as_ref().unwrap().server.as_ref().unwrap().max_mb), 500, "read again");
+
+    // What cannot be a size, or the server refuses, stays on the sheet with the reason.
+    for text in ["max_mb:", "total_mb:lots", "max_mb:7 MB"] {
+        act(&[text], cx);
+        assert!(view.read_with(cx, |v, _| v.modal_open()), "{text}");
+    }
+    assert_eq!(changed(&mock).len(), 1);
+    // Another client changing something does not take away what is typed.
+    view.update(cx, |v, cx| v.dev_set("total_mb:3 GB", cx));
+    read(cx);
+    view.update(cx, |v, cx| v.dev_set("max_mb:500 MB", cx));
+    view.update(cx, |v, cx| v.save_settings(cx));
+    settle(cx);
+    assert_eq!(changed(&mock), [r#"PATCH /api/options {"total_mb":3072}"#]);
+}
+
+#[gpui::test]
+fn the_cleanup_asks_before_it_moves_files_and_a_member_sees_only_that(cx: &mut TestAppContext) {
+    let (mock, view, cx) = page(cx);
+    mock.lock().unwrap().options = json!({ "tidy": 0, "server": null });
+    mock.lock().unwrap().old = 12;
+    view.update(cx, |v, cx| v.ask(cx));
+    settle(cx);
+    changed(&mock);
+    let save = |cx: &mut VisualTestContext| {
+        view.update(cx, |v, cx| {
+            v.dev_set("max_mb:1", cx);
+            v.dev_set("tidy:2", cx);
+            v.save_settings(cx);
+        });
+        settle(cx);
+    };
+    view.update(cx, |v, cx| v.open_settings(cx));
+    save(cx);
+    assert!(matches!(view.read_with(cx, |v, _| v.confirm.clone()), Some(Confirm::Tidy(12))));
+    // Escape goes back to the sheet, which has the keyboard again.
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    view.read_with(cx, |v, _| assert!(v.confirm.is_none() && v.modal_open()));
+    assert!(changed(&mock).is_empty());
+    save(cx);
+    view.update(cx, |v, cx| v.accept(cx));
+    settle(cx);
+    assert!(!view.read_with(cx, |v, _| v.modal_open()));
+    assert_eq!(changed(&mock), [r#"PUT /api/auth/tidy {"days":30}"#]);
+
+    // Off moves nothing, so it asks nothing. Escape on the sheet closes it.
+    view.update(cx, |v, cx| v.open_settings(cx));
+    settle(cx);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!view.read_with(cx, |v, _| v.modal_open()));
+    view.update(cx, |v, cx| {
+        v.open_settings(cx);
+        v.dev_set("tidy:0", cx);
+        v.save_settings(cx);
+    });
+    settle(cx);
+    assert_eq!(changed(&mock), [r#"PUT /api/auth/tidy {"days":0}"#]);
 }

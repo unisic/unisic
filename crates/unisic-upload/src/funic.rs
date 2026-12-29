@@ -223,6 +223,31 @@ impl Space {
     }
 }
 
+/// The settings of the server that a key can change.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    /// Days after which the account's files go to the trash, 0 for never. None when its plan
+    /// has no such cleanup.
+    pub tidy: Option<u32>,
+    /// None for an account that is no admin.
+    pub server: Option<ServerOptions>,
+}
+
+/// What an admin sets for every account.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ServerOptions {
+    /// None when it cannot be turned off.
+    pub compress: Option<bool>,
+    pub keep_originals: bool,
+    pub max_mb: u64,
+    /// This and the next ones: 0 is no limit.
+    pub total_mb: u64,
+    pub signup_quota_mb: u64,
+    pub signup_transfer_mb: u64,
+}
+
 /// A file on the server. Times are seconds since 1970.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -362,6 +387,30 @@ impl Server {
             (401, _) => Err(Fail::Key),
             (status, answer) => Err(Fail::Other(refused(status, &answer))),
         }
+    }
+
+    /// None from a server too old to have them.
+    pub fn options(&self, job: &Job) -> Result<Option<Options>, Fail> {
+        match send("GET", &format!("{}/api/options", self.origin), Some(&self.key), None, job)? {
+            (200, answer) => serde_json::from_slice(&answer).map(Some).map_err(|_| Fail::Other(tr("The server gave an answer Unisic does not understand").into())),
+            (404, _) => Ok(None),
+            (401, _) => Err(Fail::Key),
+            (status, answer) => Err(Fail::Other(refused(status, &answer))),
+        }
+    }
+
+    /// Changes the server for everyone: `patch` holds any field of [`ServerOptions`].
+    pub fn set_options(&self, patch: Value, job: &Job) -> Result<(), Fail> {
+        self.call("PATCH", "/api/options", Some(patch), job).map(drop)
+    }
+
+    /// How many files would go to the trash with [`Server::set_tidy`] of `days`.
+    pub fn tidy_count(&self, days: u32, job: &Job) -> Result<u64, Fail> {
+        self.read(&format!("/api/auth/tidy?days={days}"), job)
+    }
+
+    pub fn set_tidy(&self, days: u32, job: &Job) -> Result<(), Fail> {
+        self.call("PUT", "/api/auth/tidy", Some(json!({ "days": days })), job).map(drop)
     }
 
     /// Changes files: `patch` holds any of `starred`, `collection`, `add_tags`, `remove_tags`, `expires`.

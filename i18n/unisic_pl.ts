@@ -15745,6 +15745,86 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <source>%1 left</source>
         <translation>zostało %1</translation>
     </message>
+    <message>
+        <source>Move old files to the trash</source>
+        <translation>Przenoś stare pliki do kosza</translation>
+    </message>
+    <message>
+        <source>Files without a star that are older than this.</source>
+        <translation>Pliki bez gwiazdki starsze niż tyle.</translation>
+    </message>
+    <message>
+        <source>Part of the paid plans.</source>
+        <translation>Dostępne w płatnych planach.</translation>
+    </message>
+    <message>
+        <source>For the whole server</source>
+        <translation>Dla całego serwera</translation>
+    </message>
+    <message>
+        <source>Compress new uploads</source>
+        <translation>Kompresuj nowe pliki</translation>
+    </message>
+    <message>
+        <source>Off keeps every file exactly as it was uploaded.</source>
+        <translation>Po wyłączeniu każdy plik zostaje dokładnie taki, jaki został wysłany.</translation>
+    </message>
+    <message>
+        <source>Preserve original files</source>
+        <translation>Zachowuj oryginalne pliki</translation>
+    </message>
+    <message>
+        <source>Keeps the uploaded file next to the compressed one. Takes more space.</source>
+        <translation>Zostawia wysłany plik obok skompresowanego. Zajmuje więcej miejsca.</translation>
+    </message>
+    <message>
+        <source>Largest file</source>
+        <translation>Największy plik</translation>
+    </message>
+    <message>
+        <source>Uploads over this are refused.</source>
+        <translation>Większe pliki są odrzucane.</translation>
+    </message>
+    <message>
+        <source>Space for all files</source>
+        <translation>Miejsce na wszystkie pliki</translation>
+    </message>
+    <message>
+        <source>All accounts together, the trash included.</source>
+        <translation>Wszystkie konta razem, łącznie z koszem.</translation>
+    </message>
+    <message>
+        <source>Space for new accounts</source>
+        <translation>Miejsce dla nowych kont</translation>
+    </message>
+    <message>
+        <source>What an account made by signing up starts with.</source>
+        <translation>Tyle ma na start konto założone przez rejestrację.</translation>
+    </message>
+    <message>
+        <source>Transfer for new accounts</source>
+        <translation>Transfer dla nowych kont</translation>
+    </message>
+    <message>
+        <source>What the files of such an account may send out in a month.</source>
+        <translation>Tyle pliki takiego konta mogą wysłać w miesiącu.</translation>
+    </message>
+    <message>
+        <source>All settings in the browser</source>
+        <translation>Wszystkie ustawienia w przeglądarce</translation>
+    </message>
+    <message>
+        <source>%1: type a size, such as 10 GB</source>
+        <translation>%1: wpisz rozmiar, na przykład 10 GB</translation>
+    </message>
+    <message>
+        <source>Files old enough to go to the trash: %1. Those with a star stay.</source>
+        <translation>Pliki na tyle stare, że trafią do kosza: %1. Te z gwiazdką zostają.</translation>
+    </message>
+    <message>
+        <source>Move to the trash</source>
+        <translation>Przenieś do kosza</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

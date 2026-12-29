@@ -15736,6 +15736,86 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
         <source>%1 left</source>
         <translation>%1 liberi</translation>
     </message>
+    <message>
+        <source>Move old files to the trash</source>
+        <translation>Sposta i vecchi file nel cestino</translation>
+    </message>
+    <message>
+        <source>Files without a star that are older than this.</source>
+        <translation>File senza stella più vecchi di così.</translation>
+    </message>
+    <message>
+        <source>Part of the paid plans.</source>
+        <translation>Incluso nei piani a pagamento.</translation>
+    </message>
+    <message>
+        <source>For the whole server</source>
+        <translation>Per tutto il server</translation>
+    </message>
+    <message>
+        <source>Compress new uploads</source>
+        <translation>Comprimi i nuovi caricamenti</translation>
+    </message>
+    <message>
+        <source>Off keeps every file exactly as it was uploaded.</source>
+        <translation>Se disattivato, ogni file resta come è stato caricato.</translation>
+    </message>
+    <message>
+        <source>Preserve original files</source>
+        <translation>Conserva i file originali</translation>
+    </message>
+    <message>
+        <source>Keeps the uploaded file next to the compressed one. Takes more space.</source>
+        <translation>Tiene il file caricato accanto a quello compresso. Occupa più spazio.</translation>
+    </message>
+    <message>
+        <source>Largest file</source>
+        <translation>File più grande</translation>
+    </message>
+    <message>
+        <source>Uploads over this are refused.</source>
+        <translation>I caricamenti più grandi vengono rifiutati.</translation>
+    </message>
+    <message>
+        <source>Space for all files</source>
+        <translation>Spazio per tutti i file</translation>
+    </message>
+    <message>
+        <source>All accounts together, the trash included.</source>
+        <translation>Tutti gli account insieme, cestino incluso.</translation>
+    </message>
+    <message>
+        <source>Space for new accounts</source>
+        <translation>Spazio per i nuovi account</translation>
+    </message>
+    <message>
+        <source>What an account made by signing up starts with.</source>
+        <translation>Quanto ha all’inizio un account creato con la registrazione.</translation>
+    </message>
+    <message>
+        <source>Transfer for new accounts</source>
+        <translation>Traffico per i nuovi account</translation>
+    </message>
+    <message>
+        <source>What the files of such an account may send out in a month.</source>
+        <translation>Quanto possono trasmettere in un mese i file di un account simile.</translation>
+    </message>
+    <message>
+        <source>All settings in the browser</source>
+        <translation>Tutte le impostazioni nel browser</translation>
+    </message>
+    <message>
+        <source>%1: type a size, such as 10 GB</source>
+        <translation>%1: scrivi una dimensione, per esempio 10 GB</translation>
+    </message>
+    <message>
+        <source>Files old enough to go to the trash: %1. Those with a star stay.</source>
+        <translation>File abbastanza vecchi per finire nel cestino: %1. Quelli con la stella restano.</translation>
+    </message>
+    <message>
+        <source>Move to the trash</source>
+        <translation>Sposta nel cestino</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

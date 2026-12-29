@@ -666,7 +666,7 @@ after-capture options: `copy`, `save`, `popup_style`, `popup_secs`, `last_region
 `UNISIC_CARD=window|<action>` (the capture card in an ordinary window, or one of
 its actions run by itself), `UNISIC_HISTORY="select=0,2;star;menu=1;..."` (what a
 pointer or the keyboard would do on the History page, one step every half second),
-`UNISIC_FUNIC="trash;files;refresh;select=0,1;star;unstar;details;tag=<tags>;save;delete;restore;empty;confirm;search=<words>;sort=new|old|name|size;key=<key>;focus;wait"`
+`UNISIC_FUNIC="trash;files;refresh;select=0,1;star;unstar;details;tag=<tags>;save;settings;set=tidy:<n>|compress|originals|<size>:<text>;delete;restore;empty;confirm;search=<words>;sort=new|old|name|size;key=<key>;focus;wait"`
 (the same on the Funic page, which needs a connected server),
 `UNISIC_PICTURES` and `UNISIC_DATA` (point
 captures and the history at other folders; recording keeps its temporary files under

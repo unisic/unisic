@@ -15319,6 +15319,86 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>%1 left</source>
         <translation>剩余 %1</translation>
     </message>
+    <message>
+        <source>Move old files to the trash</source>
+        <translation>将旧文件移到回收站</translation>
+    </message>
+    <message>
+        <source>Files without a star that are older than this.</source>
+        <translation>早于此时间且未加星标的文件。</translation>
+    </message>
+    <message>
+        <source>Part of the paid plans.</source>
+        <translation>付费方案提供此功能。</translation>
+    </message>
+    <message>
+        <source>For the whole server</source>
+        <translation>适用于整个服务器</translation>
+    </message>
+    <message>
+        <source>Compress new uploads</source>
+        <translation>压缩新上传的文件</translation>
+    </message>
+    <message>
+        <source>Off keeps every file exactly as it was uploaded.</source>
+        <translation>关闭后，每个文件都保持上传时的原样。</translation>
+    </message>
+    <message>
+        <source>Preserve original files</source>
+        <translation>保留原始文件</translation>
+    </message>
+    <message>
+        <source>Keeps the uploaded file next to the compressed one. Takes more space.</source>
+        <translation>在压缩文件旁保留上传的文件，会占用更多空间。</translation>
+    </message>
+    <message>
+        <source>Largest file</source>
+        <translation>单个文件上限</translation>
+    </message>
+    <message>
+        <source>Uploads over this are refused.</source>
+        <translation>超过此大小的上传会被拒绝。</translation>
+    </message>
+    <message>
+        <source>Space for all files</source>
+        <translation>所有文件的空间</translation>
+    </message>
+    <message>
+        <source>All accounts together, the trash included.</source>
+        <translation>所有账户合计，包括回收站。</translation>
+    </message>
+    <message>
+        <source>Space for new accounts</source>
+        <translation>新账户的空间</translation>
+    </message>
+    <message>
+        <source>What an account made by signing up starts with.</source>
+        <translation>通过注册创建的账户的初始空间。</translation>
+    </message>
+    <message>
+        <source>Transfer for new accounts</source>
+        <translation>新账户的流量</translation>
+    </message>
+    <message>
+        <source>What the files of such an account may send out in a month.</source>
+        <translation>此类账户的文件每月可送出的流量。</translation>
+    </message>
+    <message>
+        <source>All settings in the browser</source>
+        <translation>在浏览器中查看所有设置</translation>
+    </message>
+    <message>
+        <source>%1: type a size, such as 10 GB</source>
+        <translation>%1：请输入大小，例如 10 GB</translation>
+    </message>
+    <message>
+        <source>Files old enough to go to the trash: %1. Those with a star stay.</source>
+        <translation>将移到回收站的旧文件：%1。加星标的文件会保留。</translation>
+    </message>
+    <message>
+        <source>Move to the trash</source>
+        <translation>移到回收站</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

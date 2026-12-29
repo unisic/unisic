@@ -115,6 +115,11 @@ back, and so does **Restore** in the trash until the server empties it. **Delete
 that one upload and leaves the file on your computer alone. A capture restored later from the trash on
 the Funic page works again under its old link, but History no longer shows that link.
 
+The button with the sliders opens the settings of the server: after how many days files without a star
+go to the trash and, if you are its admin, compression, the largest file, the space for all files and
+what new accounts get. Everything else is in the browser. The button is there only with an up-to-date
+Funic.
+
 A file's page in the browser has two buttons for Unisic. **Copy to Unisic** downloads the file into your
 captures folder and History, **Open in Unisic editor** also opens it: a picture in the editor, a
 recording in the trim window. Unisic first shows the name of the file and the server and downloads

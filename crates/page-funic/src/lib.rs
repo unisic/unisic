@@ -2,6 +2,7 @@
 //! computer. What is deleted here goes to the server's trash, which is the second tab.
 
 mod details;
+mod options;
 mod previews;
 
 use gpui::{
@@ -33,7 +34,7 @@ use unisic_kit::{
 };
 use unisic_upload::{
     Job,
-    funic::{Collection, Fail, Item, Query, Server, Space},
+    funic::{Collection, Fail, Item, Options, Query, Server, Space},
 };
 
 /// Files asked for at a time, and the most the server gives at once.
@@ -89,6 +90,8 @@ enum Preview {
 enum Confirm {
     Purge(Vec<String>),
     EmptyTrash,
+    /// The settings about to be saved move this many files to the trash.
+    Tidy(u64),
 }
 
 /// The names in the tag and collection lists. A list box takes them for good, so they are
@@ -126,6 +129,8 @@ pub struct FunicPage {
     choices: Choices,
     /// The room on the server, when it tells.
     space: Space,
+    /// The server's settings, when it lets the key change any.
+    options: Option<Options>,
     asking: Option<Load>,
     /// Changes on their way to the server. The list is read again after the last one.
     changing: usize,
@@ -137,9 +142,10 @@ pub struct FunicPage {
     previews: HashMap<String, Preview>,
     confirm: Option<Confirm>,
     details: Option<details::Details>,
+    settings: Option<options::Settings>,
     sheet_focus: FocusHandle,
     sheet_scroll: ScrollHandle,
-    // The sheet closed: the keyboard goes back to the grid.
+    // What had the keyboard is gone: it goes to the settings when they are up, else to the grid.
     refocus: bool,
     scroll: ScrollHandle,
     flick: Flick,
@@ -172,6 +178,7 @@ impl FunicPage {
             stale: false,
             choices: Choices::default(),
             space: Space::default(),
+            options: None,
             asking: None,
             changing: 0,
             selection: HashSet::new(),
@@ -181,6 +188,7 @@ impl FunicPage {
             previews: HashMap::new(),
             confirm: None,
             details: None,
+            settings: None,
             sheet_focus: cx.focus_handle(),
             sheet_scroll: ScrollHandle::new(),
             refocus: false,
@@ -193,17 +201,18 @@ impl FunicPage {
         this
     }
 
-    /// A question or the sheet is up, so the window's drop and Ctrl+V stand down.
+    /// A question or a sheet is up, so the window's drop and Ctrl+V stand down.
     pub fn modal_open(&self) -> bool {
-        self.confirm.is_some() || self.details.is_some()
+        self.confirm.is_some() || self.details.is_some() || self.settings.is_some()
     }
 
     fn open(&mut self, server: Option<Server>, cx: &mut Context<Self>) {
         self.server = server;
         self.choices = Choices::default();
         self.space = Space::default();
+        self.options = None;
         (self.query.tag, self.query.collection) = (String::new(), None);
-        (self.confirm, self.details) = (None, None);
+        (self.confirm, self.details, self.settings) = (None, None, None);
         self.start_over(cx);
         self.reload(cx);
         self.watch(cx);
@@ -363,17 +372,20 @@ impl FunicPage {
         }
     }
 
-    /// Reads the account's tags and collections and the space left. Without them the page works on.
+    /// Reads the account's tags and collections, the space left and the settings. Without them the page works on.
     fn ask(&mut self, cx: &mut Context<Self>) {
         let Some(server) = self.server.clone() else { return };
         let job = Arc::new(Job::default());
         let work = job.clone();
         let task = cx.spawn(async move |this, cx| {
-            let got = cx.background_spawn(async move { (server.tags(&work).and_then(|t| Ok((t, server.collections(&work)?))), server.space(&work)) }).await;
+            let got = cx.background_spawn(async move { (server.tags(&work).and_then(|t| Ok((t, server.collections(&work)?))), server.space(&work), server.options(&work)) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.asking = None;
-                let (choices, space) = got;
+                let (choices, space, options) = got;
                 this.space = space.unwrap_or_default();
+                if let Ok(options) = options {
+                    this.options = options;
+                }
                 cx.notify();
                 if let Ok((tags, collections)) = choices {
                     this.choose_from(tags, collections, cx);
@@ -470,6 +482,10 @@ impl FunicPage {
         let (names, all) = match self.confirm.take() {
             Some(Confirm::Purge(names)) => (names, false),
             Some(Confirm::EmptyTrash) => (self.list.iter().map(|i| i.name.clone()).collect(), true),
+            Some(Confirm::Tidy(_)) => {
+                self.refocus = true;
+                return self.send_settings(cx);
+            }
             None => return,
         };
         self.drop_listed(&names);
@@ -478,6 +494,11 @@ impl FunicPage {
             previews::forget(server, &names);
             Ok(())
         });
+    }
+
+    fn dismiss(&mut self) {
+        self.confirm = None;
+        self.refocus = true;
     }
 
     fn star(&mut self, names: Vec<String>, starred: bool, cx: &mut Context<Self>) {
@@ -573,7 +594,7 @@ impl FunicPage {
         if self.confirm.is_some() {
             // Return is not Delete.
             if key == "escape" {
-                self.confirm = None;
+                self.dismiss();
             }
             return true;
         }
@@ -630,6 +651,9 @@ impl FunicPage {
             "confirm" => self.accept(cx),
             "details" => self.open_details(chosen, cx),
             "tag" => self.type_tags(arg, cx),
+            "settings" => self.open_settings(cx),
+            "set" => self.dev_set(arg, cx),
+            "save" if self.settings.is_some() => self.save_settings(cx),
             "save" => self.save_details(cx),
             "search" => {
                 self.query.text = arg.trim().into();
@@ -829,6 +853,9 @@ impl FunicPage {
                         this.previews.retain(|_, p| !matches!(p, Preview::Missing));
                         this.reload(cx);
                     })))
+                    .when(self.options.is_some(), |d| {
+                        d.child(small_button("settings", "line-sliders", tr("Settings"), true, cx.listener(|this, _, _, cx| this.open_settings(cx))))
+                    })
                     .child(small_button("site", "globe", tr("Open in the browser"), true, move |_, _, cx| cx.open_url(&site)))
             }))
     }
@@ -960,13 +987,18 @@ impl FunicPage {
             Confirm::EmptyTrash => tr("Empty the trash?").to_string(),
             Confirm::Purge(names) if names.len() == 1 => tr("Delete this file for good?").into(),
             Confirm::Purge(names) => arg(tr("Delete %1 files for good?"), &[&names.len()]),
+            Confirm::Tidy(_) => tr("Move to the trash?").into(),
+        };
+        let (text, ok) = match confirm {
+            Confirm::Tidy(files) => (arg(tr("Files old enough to go to the trash: %1. Those with a star stay."), &[files]), tr("Move to the trash")),
+            _ => (tr("This cannot be undone.").into(), tr("Delete for good")),
         };
         confirm_dialog(
             title,
-            tr("This cannot be undone."),
-            tr("Delete for good"),
+            text,
+            ok,
             cx.listener(|this, _, _, cx| {
-                this.confirm = None;
+                this.dismiss();
                 cx.notify();
             }),
             cx.listener(|this, _, _, cx| this.accept(cx)),
@@ -1002,7 +1034,8 @@ impl Render for FunicPage {
             self.open(first, cx);
         }
         if std::mem::take(&mut self.refocus) {
-            window.focus(&self.focus, cx);
+            let sheet = self.settings.is_some() && self.confirm.is_none();
+            window.focus(if sheet { &self.sheet_focus } else { &self.focus }, cx);
         }
 
         let grid = Grid::new(page_w);
@@ -1034,7 +1067,7 @@ impl Render for FunicPage {
         let row = if self.selection.is_empty() { self.filters(window, cx) } else { self.selection_actions(cx) };
         let over = match &self.confirm {
             Some(confirm) => Some(self.question(confirm, window, cx)),
-            None => self.details_sheet(page_h, &now, cx),
+            None => self.settings_sheet(page_h, cx).or_else(|| self.details_sheet(page_h, &now, cx)),
         };
 
         div()

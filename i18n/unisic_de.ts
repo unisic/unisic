@@ -15736,6 +15736,86 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <source>%1 left</source>
         <translation>%1 frei</translation>
     </message>
+    <message>
+        <source>Move old files to the trash</source>
+        <translation>Alte Dateien in den Papierkorb verschieben</translation>
+    </message>
+    <message>
+        <source>Files without a star that are older than this.</source>
+        <translation>Dateien ohne Stern, die älter sind.</translation>
+    </message>
+    <message>
+        <source>Part of the paid plans.</source>
+        <translation>In den kostenpflichtigen Tarifen enthalten.</translation>
+    </message>
+    <message>
+        <source>For the whole server</source>
+        <translation>Für den ganzen Server</translation>
+    </message>
+    <message>
+        <source>Compress new uploads</source>
+        <translation>Neue Uploads komprimieren</translation>
+    </message>
+    <message>
+        <source>Off keeps every file exactly as it was uploaded.</source>
+        <translation>Ausgeschaltet bleibt jede Datei genau so, wie sie hochgeladen wurde.</translation>
+    </message>
+    <message>
+        <source>Preserve original files</source>
+        <translation>Originaldateien behalten</translation>
+    </message>
+    <message>
+        <source>Keeps the uploaded file next to the compressed one. Takes more space.</source>
+        <translation>Behält die hochgeladene Datei neben der komprimierten. Braucht mehr Platz.</translation>
+    </message>
+    <message>
+        <source>Largest file</source>
+        <translation>Größte Datei</translation>
+    </message>
+    <message>
+        <source>Uploads over this are refused.</source>
+        <translation>Größere Uploads werden abgelehnt.</translation>
+    </message>
+    <message>
+        <source>Space for all files</source>
+        <translation>Platz für alle Dateien</translation>
+    </message>
+    <message>
+        <source>All accounts together, the trash included.</source>
+        <translation>Alle Konten zusammen, einschließlich Papierkorb.</translation>
+    </message>
+    <message>
+        <source>Space for new accounts</source>
+        <translation>Platz für neue Konten</translation>
+    </message>
+    <message>
+        <source>What an account made by signing up starts with.</source>
+        <translation>Damit beginnt ein Konto, das durch Registrierung entsteht.</translation>
+    </message>
+    <message>
+        <source>Transfer for new accounts</source>
+        <translation>Datenverkehr für neue Konten</translation>
+    </message>
+    <message>
+        <source>What the files of such an account may send out in a month.</source>
+        <translation>So viel dürfen die Dateien eines solchen Kontos im Monat ausliefern.</translation>
+    </message>
+    <message>
+        <source>All settings in the browser</source>
+        <translation>Alle Einstellungen im Browser</translation>
+    </message>
+    <message>
+        <source>%1: type a size, such as 10 GB</source>
+        <translation>%1: Größe eingeben, zum Beispiel 10 GB</translation>
+    </message>
+    <message>
+        <source>Files old enough to go to the trash: %1. Those with a star stay.</source>
+        <translation>Dateien, die alt genug für den Papierkorb sind: %1. Die mit Stern bleiben.</translation>
+    </message>
+    <message>
+        <source>Move to the trash</source>
+        <translation>In den Papierkorb verschieben</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

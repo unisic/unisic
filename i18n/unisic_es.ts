@@ -15736,6 +15736,86 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
         <source>%1 left</source>
         <translation>quedan %1</translation>
     </message>
+    <message>
+        <source>Move old files to the trash</source>
+        <translation>Mover los archivos antiguos a la papelera</translation>
+    </message>
+    <message>
+        <source>Files without a star that are older than this.</source>
+        <translation>Archivos sin estrella más antiguos que esto.</translation>
+    </message>
+    <message>
+        <source>Part of the paid plans.</source>
+        <translation>Incluido en los planes de pago.</translation>
+    </message>
+    <message>
+        <source>For the whole server</source>
+        <translation>Para todo el servidor</translation>
+    </message>
+    <message>
+        <source>Compress new uploads</source>
+        <translation>Comprimir las nuevas subidas</translation>
+    </message>
+    <message>
+        <source>Off keeps every file exactly as it was uploaded.</source>
+        <translation>Si se desactiva, cada archivo queda tal como se subió.</translation>
+    </message>
+    <message>
+        <source>Preserve original files</source>
+        <translation>Conservar los archivos originales</translation>
+    </message>
+    <message>
+        <source>Keeps the uploaded file next to the compressed one. Takes more space.</source>
+        <translation>Guarda el archivo subido junto al comprimido. Ocupa más espacio.</translation>
+    </message>
+    <message>
+        <source>Largest file</source>
+        <translation>Archivo más grande</translation>
+    </message>
+    <message>
+        <source>Uploads over this are refused.</source>
+        <translation>Se rechazan las subidas que lo superen.</translation>
+    </message>
+    <message>
+        <source>Space for all files</source>
+        <translation>Espacio para todos los archivos</translation>
+    </message>
+    <message>
+        <source>All accounts together, the trash included.</source>
+        <translation>Todas las cuentas juntas, incluida la papelera.</translation>
+    </message>
+    <message>
+        <source>Space for new accounts</source>
+        <translation>Espacio para cuentas nuevas</translation>
+    </message>
+    <message>
+        <source>What an account made by signing up starts with.</source>
+        <translation>Con lo que empieza una cuenta creada al registrarse.</translation>
+    </message>
+    <message>
+        <source>Transfer for new accounts</source>
+        <translation>Transferencia para cuentas nuevas</translation>
+    </message>
+    <message>
+        <source>What the files of such an account may send out in a month.</source>
+        <translation>Lo que los archivos de una cuenta así pueden enviar al mes.</translation>
+    </message>
+    <message>
+        <source>All settings in the browser</source>
+        <translation>Todos los ajustes en el navegador</translation>
+    </message>
+    <message>
+        <source>%1: type a size, such as 10 GB</source>
+        <translation>%1: escribe un tamaño, por ejemplo 10 GB</translation>
+    </message>
+    <message>
+        <source>Files old enough to go to the trash: %1. Those with a star stay.</source>
+        <translation>Archivos con edad para ir a la papelera: %1. Los que tienen estrella se quedan.</translation>
+    </message>
+    <message>
+        <source>Move to the trash</source>
+        <translation>Mover a la papelera</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

@@ -7416,8 +7416,8 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1373"/>
-        <source>Donate on Ko-fi</source>
-        <translation>Donate on Ko-fi</translation>
+        <source>Support with Stripe</source>
+        <translation>Support with Stripe</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2101"/>
@@ -9201,8 +9201,8 @@ Applies to the next capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1331"/>
-        <source>Unisic is free and open source. A donation helps fund its development.</source>
-        <translation>Unisic is free and open source. A donation helps fund its development.</translation>
+        <source>Unisic is free and open source. Your support helps fund its development.</source>
+        <translation>Unisic is free and open source. Your support helps fund its development.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1598"/>

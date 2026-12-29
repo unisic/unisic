@@ -7416,8 +7416,8 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1373"/>
-        <source>Donate on Ko-fi</source>
-        <translation>Auf Ko-fi spenden</translation>
+        <source>Support with Stripe</source>
+        <translation>Über Stripe unterstützen</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2101"/>
@@ -9201,8 +9201,8 @@ Gilt ab der nächsten Aufnahme.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1331"/>
-        <source>Unisic is free and open source. A donation helps fund its development.</source>
-        <translation>Unisic ist kostenlos und quelloffen. Eine Spende hilft, die Entwicklung zu finanzieren.</translation>
+        <source>Unisic is free and open source. Your support helps fund its development.</source>
+        <translation>Unisic ist kostenlos und quelloffen. Ihre Unterstützung hilft, die Entwicklung zu finanzieren.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1598"/>

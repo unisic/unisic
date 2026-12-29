@@ -8976,13 +8976,13 @@ Applies to the next capture.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>Unisic is free and open source. A donation helps fund its development.</source>
-        <translation>Unisic 是免费开源软件，捐赠有助于支持它的开发。</translation>
+        <source>Unisic is free and open source. Your support helps fund its development.</source>
+        <translation>Unisic 是免费开源软件，你的支持有助于它的开发。</translation>
     </message>
     <message>
         <location line="+42"/>
-        <source>Donate on Ko-fi</source>
-        <translation>在 Ko-fi 上捐赠</translation>
+        <source>Support with Stripe</source>
+        <translation>通过 Stripe 赞助</translation>
     </message>
     <message>
         <location line="+728"/>

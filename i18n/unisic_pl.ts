@@ -7728,8 +7728,8 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1331"/>
-        <source>Unisic is free and open source. A donation helps fund its development.</source>
-        <translation>Unisic jest darmowy i ma otwarty kod źródłowy. Darowizna pomaga finansować jego rozwój.</translation>
+        <source>Unisic is free and open source. Your support helps fund its development.</source>
+        <translation>Unisic jest darmowy i ma otwarty kod źródłowy. Twoje wsparcie pomaga finansować jego rozwój.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1598"/>
@@ -8119,8 +8119,8 @@ Dotyczy następnego zrzutu.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1373"/>
-        <source>Donate on Ko-fi</source>
-        <translation>Wesprzyj na Ko-fi</translation>
+        <source>Support with Stripe</source>
+        <translation>Wesprzyj przez Stripe</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2101"/>

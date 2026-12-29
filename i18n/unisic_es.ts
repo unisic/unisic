@@ -9481,8 +9481,8 @@ Se aplica a la próxima captura.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1373"/>
-        <source>Donate on Ko-fi</source>
-        <translation>Donar en Ko-fi</translation>
+        <source>Support with Stripe</source>
+        <translation>Apoyar con Stripe</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2101"/>
@@ -10753,8 +10753,8 @@ Se aplica a la próxima captura.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1331"/>
-        <source>Unisic is free and open source. A donation helps fund its development.</source>
-        <translation>Unisic es gratuito y de código abierto. Una donación ayuda a financiar su desarrollo.</translation>
+        <source>Unisic is free and open source. Your support helps fund its development.</source>
+        <translation>Unisic es gratuito y de código abierto. Tu apoyo ayuda a financiar su desarrollo.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1598"/>

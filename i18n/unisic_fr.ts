@@ -7416,8 +7416,8 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1373"/>
-        <source>Donate on Ko-fi</source>
-        <translation>Faire un don sur Ko-fi</translation>
+        <source>Support with Stripe</source>
+        <translation>Soutenir avec Stripe</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="2101"/>
@@ -9201,8 +9201,8 @@ S’applique à la prochaine capture.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1331"/>
-        <source>Unisic is free and open source. A donation helps fund its development.</source>
-        <translation>Unisic est gratuit et open source. Un don aide à financer son développement.</translation>
+        <source>Unisic is free and open source. Your support helps fund its development.</source>
+        <translation>Unisic est gratuit et open source. Votre soutien aide à financer son développement.</translation>
     </message>
     <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1598"/>

@@ -15816,6 +15816,22 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
         <source>Move to the trash</source>
         <translation>Mettre à la corbeille</translation>
     </message>
+    <message>
+        <source>Clear shown</source>
+        <translation>Effacer l’affiché</translation>
+    </message>
+    <message>
+        <source>Clear only what is shown?</source>
+        <translation>Effacer seulement ce qui est affiché ?</translation>
+    </message>
+    <message>
+        <source>Captures that go to the trash: %1. Everything the filter hides stays.
+
+Starred (favorite) captures are kept, both the entry and the file.</source>
+        <translation>Captures qui iront à la corbeille : %1. Tout ce que le filtre masque reste.
+
+Les captures en favori (étoilées) sont conservées, aussi bien l’entrée que le fichier.</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

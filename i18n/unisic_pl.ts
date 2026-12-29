@@ -15825,6 +15825,22 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <source>Move to the trash</source>
         <translation>Przenieś do kosza</translation>
     </message>
+    <message>
+        <source>Clear shown</source>
+        <translation>Wyczyść widoczne</translation>
+    </message>
+    <message>
+        <source>Clear only what is shown?</source>
+        <translation>Wyczyścić tylko to, co widać?</translation>
+    </message>
+    <message>
+        <source>Captures that go to the trash: %1. Everything the filter hides stays.
+
+Starred (favorite) captures are kept, both the entry and the file.</source>
+        <translation>Zrzuty i nagrania, które trafią do kosza: %1. Wszystko, co ukrywa filtr, zostaje.
+
+Oznaczone (ulubione) zrzuty są zachowywane, zarówno wpis, jak i plik.</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

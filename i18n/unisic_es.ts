@@ -15816,6 +15816,22 @@ Desactivado o no compatible: se muestra en su lugar una notificación nativa del
         <source>Move to the trash</source>
         <translation>Mover a la papelera</translation>
     </message>
+    <message>
+        <source>Clear shown</source>
+        <translation>Borrar lo mostrado</translation>
+    </message>
+    <message>
+        <source>Clear only what is shown?</source>
+        <translation>¿Borrar solo lo que se muestra?</translation>
+    </message>
+    <message>
+        <source>Captures that go to the trash: %1. Everything the filter hides stays.
+
+Starred (favorite) captures are kept, both the entry and the file.</source>
+        <translation>Capturas que irán a la papelera: %1. Todo lo que oculta el filtro se queda.
+
+Las capturas destacadas (favoritas) se conservan, tanto la entrada como el archivo.</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

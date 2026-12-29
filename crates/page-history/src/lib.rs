@@ -151,6 +151,7 @@ const DEV: &str = "UNISIC_HISTORY";
 
 #[derive(Clone, Copy)]
 enum Confirm {
+    /// Every capture the filter shows: the whole history without one.
     ClearAll,
     DeleteSelected,
 }
@@ -295,6 +296,11 @@ impl HistoryPage {
     fn shown(&self, cx: &App) -> Vec<Capture> {
         let list = self.history.read(cx);
         self.filter.rows(list).into_iter().map(|i| list[i].clone()).collect()
+    }
+
+    /// What Clear all removes: the captures shown, without the starred ones.
+    fn clearable(&self, cx: &App) -> Vec<Capture> {
+        self.shown(cx).into_iter().filter(|e| !e.favorite).collect()
     }
 
     fn selected(&self, cx: &App) -> Vec<Capture> {
@@ -531,7 +537,7 @@ impl HistoryPage {
     fn accept(&mut self, cx: &mut Context<Self>) {
         let gone = match self.confirm.take() {
             // Starred captures stay, both the entry and the file: the store keeps them.
-            Some(Confirm::ClearAll) => self.history.read(cx).clone(),
+            Some(Confirm::ClearAll) => self.clearable(cx),
             Some(Confirm::DeleteSelected) => self.selected(cx),
             None => return,
         };
@@ -849,14 +855,22 @@ impl HistoryPage {
 
     fn confirm_dialog(&self, which: Confirm, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (title, text, ok) = match which {
+            Confirm::ClearAll if self.filter.filtering() => (
+                tr("Clear only what is shown?"),
+                arg(
+                    tr("Captures that go to the trash: %1. Everything the filter hides stays.\n\nStarred (favorite) captures are kept, both the entry and the file."),
+                    &[&self.clearable(cx).len()],
+                ),
+                tr("Clear shown"),
+            ),
             Confirm::ClearAll => (
                 tr("Clear the whole history?"),
-                tr("This removes every history entry AND moves the capture files to the trash.\n\nStarred (favorite) captures are kept, both the entry and the file."),
+                tr("This removes every history entry AND moves the capture files to the trash.\n\nStarred (favorite) captures are kept, both the entry and the file.").into(),
                 tr("Clear all"),
             ),
             Confirm::DeleteSelected => (
                 tr("Delete the selected captures?"),
-                tr("This moves the selected capture files to the trash.\n\nStarred (favorite) captures in the selection are kept - un-star them first."),
+                tr("This moves the selected capture files to the trash.\n\nStarred (favorite) captures in the selection are kept - un-star them first.").into(),
                 tr("Delete"),
             ),
         };
@@ -973,6 +987,10 @@ impl Render for HistoryPage {
             (_, false) => arg(tr("%1 items"), &[&total]),
         };
         let searching = !self.search.read(cx).text().is_empty();
+        let (clear, nothing) = match self.filter.filtering() {
+            true => (tr("Clear shown"), shown.iter().all(|e| e.favorite)),
+            false => (tr("Clear all"), total == 0),
+        };
 
         // The search field is the one elastic control: it gives width back before the
         // title has to elide.
@@ -1015,8 +1033,8 @@ impl Render for HistoryPage {
                             }),
                         )))
                     })
-                    .child(header_button("clear-all", tr("Clear all"), "line-trash", "").map(|b| {
-                        if total == 0 {
+                    .child(header_button("clear-all", clear, "line-trash", "").map(|b| {
+                        if nothing {
                             return disabled(b, 0.45);
                         }
                         b.on_click(cx.listener(|this, _, _, cx| {
@@ -1332,6 +1350,29 @@ mod tests {
         assert_eq!(picked(&view, cx), [1, 3, 4, 5]);
         press("thumb-0", Modifiers::shift(), cx);
         assert_eq!(picked(&view, cx), [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[gpui::test]
+    fn clear_all_takes_only_what_the_filter_shows_and_never_a_starred_capture(cx: &mut TestAppContext) {
+        let (view, cx) = page(cx);
+        view.update(cx, |v, cx| {
+            v.history.update(cx, |list, _| {
+                list[1].kind = "gif".into();
+                list[2].kind = "gif".into();
+                list[2].favorite = true;
+                list[3].kind = "video".into();
+            });
+            let ids: Vec<Id> = v.history.read(cx).iter().map(Capture::id).collect();
+            let gone = |v: &HistoryPage, cx: &App| v.clearable(cx).iter().map(Capture::id).collect::<Vec<_>>();
+            v.filter.kind = "gif".into();
+            assert_eq!(gone(v, cx), [ids[1]]);
+            v.filter.kind = "image".into();
+            assert_eq!(gone(v, cx), [ids[0], ids[4], ids[5]]);
+            v.filter.kind.clear();
+            assert_eq!(gone(v, cx), [ids[0], ids[1], ids[3], ids[4], ids[5]]);
+            v.filter.favorites = true;
+            assert!(gone(v, cx).is_empty());
+        });
     }
 
     #[gpui::test]

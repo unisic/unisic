@@ -15399,6 +15399,22 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>Move to the trash</source>
         <translation>移到回收站</translation>
     </message>
+    <message>
+        <source>Clear shown</source>
+        <translation>清除所示</translation>
+    </message>
+    <message>
+        <source>Clear only what is shown?</source>
+        <translation>仅清除当前显示的内容？</translation>
+    </message>
+    <message>
+        <source>Captures that go to the trash: %1. Everything the filter hides stays.
+
+Starred (favorite) captures are kept, both the entry and the file.</source>
+        <translation>将移到回收站的截图：%1。被筛选隐藏的内容会保留。
+
+星标（收藏）的截图会保留，记录和文件都保留。</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

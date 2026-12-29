@@ -15816,6 +15816,22 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
         <source>Move to the trash</source>
         <translation>Sposta nel cestino</translation>
     </message>
+    <message>
+        <source>Clear shown</source>
+        <translation>Cancella mostrati</translation>
+    </message>
+    <message>
+        <source>Clear only what is shown?</source>
+        <translation>Cancellare solo ciò che è mostrato?</translation>
+    </message>
+    <message>
+        <source>Captures that go to the trash: %1. Everything the filter hides stays.
+
+Starred (favorite) captures are kept, both the entry and the file.</source>
+        <translation>Catture che finiranno nel cestino: %1. Tutto ciò che il filtro nasconde resta.
+
+Le catture con stella (preferite) vengono conservate, sia la voce che il file.</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

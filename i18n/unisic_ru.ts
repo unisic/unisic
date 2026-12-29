@@ -15825,6 +15825,22 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <source>Move to the trash</source>
         <translation>Переместить в корзину</translation>
     </message>
+    <message>
+        <source>Clear shown</source>
+        <translation>Очистить показанное</translation>
+    </message>
+    <message>
+        <source>Clear only what is shown?</source>
+        <translation>Очистить только показанное?</translation>
+    </message>
+    <message>
+        <source>Captures that go to the trash: %1. Everything the filter hides stays.
+
+Starred (favorite) captures are kept, both the entry and the file.</source>
+        <translation>Снимки, которые попадут в корзину: %1. Всё, что скрывает фильтр, останется.
+
+Снимки со звёздочкой (избранные) сохраняются вместе с файлами.</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

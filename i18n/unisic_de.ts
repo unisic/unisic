@@ -15816,6 +15816,22 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <source>Move to the trash</source>
         <translation>In den Papierkorb verschieben</translation>
     </message>
+    <message>
+        <source>Clear shown</source>
+        <translation>Angezeigte löschen</translation>
+    </message>
+    <message>
+        <source>Clear only what is shown?</source>
+        <translation>Nur die angezeigten Aufnahmen löschen?</translation>
+    </message>
+    <message>
+        <source>Captures that go to the trash: %1. Everything the filter hides stays.
+
+Starred (favorite) captures are kept, both the entry and the file.</source>
+        <translation>Aufnahmen, die in den Papierkorb kommen: %1. Alles, was der Filter ausblendet, bleibt.
+
+Mit Stern markierte (favorisierte) Aufnahmen bleiben erhalten, Eintrag und Datei.</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

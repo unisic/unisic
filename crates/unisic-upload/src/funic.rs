@@ -64,7 +64,8 @@ pub fn claim(connect: &Connect, job: &Job) -> Result<Option<String>, String> {
 
 fn refused(status: u16, answer: &[u8]) -> String {
     let said = crate::extract::head(answer, 200);
-    if said.trim().is_empty() { format!("HTTP {status}") } else { format!("HTTP {status}: {said}") }
+    // A proxy's page for a browser says nothing here.
+    if said.is_empty() || said.starts_with('<') { format!("HTTP {status}") } else { format!("HTTP {status}: {said}") }
 }
 
 /// One request; the status and the body, redirects not followed. The key and the body go
@@ -79,7 +80,11 @@ fn send(method: &str, target: &str, key: Option<&str>, body: Option<&Value>, job
         config += &(curl::config_line("header", "Content-Type: application/json") + &curl::config_line("data", &body.to_string()));
     }
     let args = ["-sS", "--globoff", "--proto", "=http,https", "--max-time", "30", "-w", "\n%{http_code}", "-K", "-"].map(String::from);
-    let out = curl::run(&curl_path, &args, &config, target, job, Duration::from_secs(35))?;
+    answered(curl::run(&curl_path, &args, &config, target, job, Duration::from_secs(35))?)
+}
+
+/// The status, written as the last line, and the body before it.
+fn answered(out: curl::Output) -> Result<(u16, Vec<u8>), String> {
     if out.code != Some(0) {
         let said = crate::extract::curl_error_text(&out.stderr);
         return Err(if said.is_empty() { format!("curl ended with {:?}", out.code) } else { said });
@@ -109,6 +114,12 @@ pub fn destination(origin: &str, key: &str) -> Destination {
         ..Default::default()
     }
 }
+
+/// A larger file goes in parts of `PART` bytes: Cloudflare ends a request at 100 MB.
+pub(crate) const LARGE: u64 = if cfg!(test) { 1000 } else { 90_000_000 };
+const PART: u64 = if cfg!(test) { 400 } else { 32 << 20 };
+/// Failures in a row of one part before the upload is given up, a little longer apart each time.
+const TRIES: u32 = 5;
 
 /// Why the server did not do it.
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +158,33 @@ pub struct Link {
 /// The largest file a link may bring in.
 const MAX_FILE: u64 = 5 << 30;
 
+/// The server a `unisic://connect/<host>` link names, with its port when it has one. Any website
+/// can offer one, and whoever runs the server sees what is uploaded there, so nothing is asked
+/// of it before the user agrees.
+pub fn connect_host(rest: &str) -> Option<String> {
+    host(rest.strip_prefix("connect/")?.trim_end_matches('/'))
+}
+
+/// Letters, digits, dots and dashes with a port, or an IPv6 address: a name in another alphabet
+/// stays in its `xn--` form, so it can't pass for a server it only looks like.
+fn host(typed: &str) -> Option<String> {
+    let host = typed.to_ascii_lowercase();
+    let fine = !host.is_empty() && host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
+    (fine && url::Url::parse(&format!("https://{host}")).is_ok()).then_some(host)
+}
+
+/// Whether the server is Unisic's own: `unisic.app` or anything under it.
+pub fn ours(host: &str) -> bool {
+    let url = url::Url::parse(&address_of(host)).ok();
+    url.as_ref().and_then(|u| u.host_str()).is_some_and(|h| h == "unisic.app" || h.ends_with(".unisic.app"))
+}
+
+/// The address of a server a link names: over http only on this computer.
+pub fn address_of(host: &str) -> String {
+    let scheme = if crate::is_local_address(&format!("http://{host}")) { "http" } else { "https" };
+    format!("{scheme}://{host}")
+}
+
 impl Link {
     /// Reads what follows `unisic://`.
     pub fn parse(rest: &str) -> Option<Link> {
@@ -156,11 +194,10 @@ impl Link {
             "edit" => true,
             _ => return None,
         };
-        let (host, name) = (parts.next()?.to_ascii_lowercase(), parts.next()?);
-        if parts.next().is_some() || !valid_name(name) || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b)) {
+        let (host, name) = (host(parts.next()?)?, parts.next()?);
+        if parts.next().is_some() || !valid_name(name) || !media(name) {
             return None;
         }
-        url::Url::parse(&format!("https://{host}")).ok()?;
         Some(Link { edit, host, name: name.into() })
     }
 
@@ -170,8 +207,7 @@ impl Link {
 
     /// The file itself, not its page. Only a server on this computer is asked over http.
     fn address(&self) -> String {
-        let scheme = if crate::is_local_address(&format!("http://{}", self.host)) { "http" } else { "https" };
-        format!("{scheme}://{}/f/{}?raw", self.host, self.name)
+        format!("{}/f/{}?raw", address_of(&self.host), self.name)
     }
 
     /// Downloads the file to `to`. Redirects are not followed: the user agreed to this server.
@@ -270,6 +306,13 @@ pub struct Item {
     pub link: Option<String>,
 }
 
+impl Item {
+    /// Neither a picture nor a video: a document, an archive, anything.
+    pub fn other(&self) -> bool {
+        !media(&self.name)
+    }
+}
+
 /// The link an upload to a connected Funic gave on the account's own domain, if it has one.
 pub(crate) fn own_link(dest: &Destination, answer: &[u8]) -> Option<String> {
     Server::of(dest)?;
@@ -317,6 +360,90 @@ impl Server {
         let origin = dest.request_url.strip_suffix("/api/files?format=json")?;
         let key = dest.headers.get("Authorization")?.as_str()?.strip_prefix("Bearer ")?;
         (dest.deletion_url_path == format!("{origin}$json:delete$") && self::origin(origin).as_deref() == Ok(origin)).then(|| Server { origin: origin.into(), key: key.into() })
+    }
+
+    /// Sends a large file part by part and has the server put it together. The last request
+    /// and its answer, which is the one of any upload; None when the server is too old for parts.
+    pub(crate) fn send_parts(&self, file: &std::path::Path, name: &str, mime: &str, job: &Job) -> Result<Option<(curl::Request, curl::Output)>, String> {
+        let unread = |_| arg(tr("Cannot read %1"), &[&name]);
+        let mut source = std::fs::File::open(file).map_err(unread)?;
+        let size = source.metadata().map_err(unread)?.len();
+        let name = crate::encode(name);
+        let start = format!("{}/api/parts?name={name}&size={size}", self.origin);
+        let id = match send("POST", &start, Some(&self.key), None, job)? {
+            (200, answer) => serde_json::from_slice::<Value>(&answer).ok().and_then(|v| v["id"].as_str().filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())).map(str::to_string)),
+            (404 | 405, _) => return Ok(None),
+            (status, answer) => return Err(refused(status, &answer)),
+        };
+        let id = id.ok_or_else(|| tr("The server's answer was cut off").to_string())?;
+        let part = format!("{}/api/parts/{id}", self.origin);
+        let sent = self.send_each(&mut source, size, name.as_str(), &part, job).and_then(|()| self.finish(&name, &id, mime, job));
+        // Also after a cancel, which would stop a request made with `job`.
+        if !sent.as_ref().is_ok_and(|(_, out)| out.code == Some(0)) {
+            let _ = send("DELETE", &part, Some(&self.key), None, &Job::default());
+        }
+        sent.map(Some)
+    }
+
+    fn send_each(&self, source: &mut std::fs::File, size: u64, name: &str, part: &str, job: &Job) -> Result<(), String> {
+        use std::io::{Read, Seek, SeekFrom};
+        let (mut at, mut tries) = (0, 0);
+        while at < size {
+            let len = PART.min(size - at);
+            let mut bytes = Vec::with_capacity(len as usize);
+            source.seek(SeekFrom::Start(at)).and_then(|_| source.take(len).read_to_end(&mut bytes)).map_err(|_| arg(tr("Cannot read %1"), &[&name]))?;
+            let staged = curl::Staged::new(&bytes)?;
+            drop(bytes);
+            job.part(Some((at as f32 / size as f32, len as f32 / size as f32)));
+            let answer = self.put(&format!("{part}?at={at}"), &staged.0, job);
+            if job.canceled() {
+                return Err(tr("Upload canceled").into());
+            }
+            // Where the server's copy ends: after this part, or somewhere else (409) when an
+            // answer got lost on the way.
+            let end = match &answer {
+                Ok((200 | 409, said)) => std::str::from_utf8(said).ok().and_then(|s| s.trim().parse::<u64>().ok()),
+                _ => None,
+            };
+            if let Some(end) = end.filter(|end| *end > at && *end <= size) {
+                (at, tries) = (end, 0);
+                continue;
+            }
+            tries += 1;
+            match answer {
+                Ok((status @ (400..=407 | 410..=499 | 507), said)) => return Err(refused(status, &said)),
+                Ok((status, said)) if tries == TRIES => return Err(refused(status, &said)),
+                Err(e) if tries == TRIES => return Err(e),
+                _ => {}
+            }
+            at = end.filter(|end| *end <= size).unwrap_or(at);
+            for _ in 0..tries * if cfg!(test) { 1 } else { 20 } {
+                if job.canceled() {
+                    return Err(tr("Upload canceled").into());
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        Ok(())
+    }
+
+    fn put(&self, target: &str, file: &std::path::Path, job: &Job) -> Result<(u16, Vec<u8>), String> {
+        let config = self.config(target) + &curl::config_line("upload-file", &file.to_string_lossy());
+        let args = ["-S", "-#", "-g", "--proto", "=http,https", "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "60", "-w", "\n%{http_code}", "-K", "-"];
+        answered(curl::run(&curl::find_curl().ok_or(curl::NO_CURL)?, &args.map(String::from), &config, target, job, curl::CAPTURE_CEILING)?)
+    }
+
+    fn finish(&self, name: &str, id: &str, mime: &str, job: &Job) -> Result<(curl::Request, curl::Output), String> {
+        job.part(Some((1., 0.)));
+        let target = format!("{}/api/files?format=json&name={name}&parts={id}", self.origin);
+        let config = self.config(&target) + &curl::config_line("header", &format!("Content-Type: {mime}")) + &curl::config_line("data", "");
+        let args = ["-sS", "--fail-with-body", "-g", "--proto", "=http,https", "--connect-timeout", "30", "--max-time", "300", "-K", "-"].map(String::from).to_vec();
+        let out = curl::run(&curl::find_curl().ok_or(curl::NO_CURL)?, &args, &config, &target, job, Duration::from_secs(305))?;
+        Ok((curl::Request { args, config, target, s3: false, _body: None }, out))
+    }
+
+    fn config(&self, target: &str) -> String {
+        curl::config_line("url", target) + &curl::config_line("header", &format!("Authorization: Bearer {}", self.key))
     }
 
     pub fn host(&self) -> String {
@@ -461,14 +588,21 @@ pub fn file_of(delete_url: &str) -> Option<(&str, &str)> {
     (valid_name(name) && origin.starts_with("http")).then_some((origin, name))
 }
 
-/// Funic's own rule for a stored name: letters and digits, then a known extension.
+/// Funic's own rule for a stored name: letters and digits, then a short extension.
 fn valid_name(name: &str) -> bool {
     name.split_once('.').is_some_and(|(stem, ext)| {
         !stem.is_empty()
             && name.len() <= 64
             && stem.bytes().all(|b| b.is_ascii_alphanumeric())
-            && ["jpg", "jpeg", "png", "gif", "webp", "avif", "mp4", "webm", "mov", "m4v"].contains(&ext)
+            && (1..=10).contains(&ext.len())
+            && ext.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
     })
+}
+
+/// Whether a stored name is a picture's or a video's.
+fn media(name: &str) -> bool {
+    let ext = name.rsplit('.').next().unwrap_or_default();
+    ["jpg", "jpeg", "png", "gif", "webp", "avif", "mp4", "webm", "mov", "m4v"].contains(&ext)
 }
 
 /// This computer's name for the key Funic makes, so it can be told apart and revoked.

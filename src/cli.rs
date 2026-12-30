@@ -97,12 +97,15 @@ pub fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 /// The original's checks, in its order, with its messages; the message goes on
 /// stderr above the help, and the launch exits 2.
 pub fn parse(args: &[String]) -> Result<Cli, String> {
-    // The desktop opens a link of the theme gallery or of a Funic file with the link alone.
+    // The desktop opens a link of the theme gallery, of a Funic file or of a Funic server with the link alone.
     if let [link] = args
         && let Some(rest) = link.strip_prefix("unisic://")
     {
         if let Some(link) = unisic_upload::funic::Link::parse(rest) {
             return Ok(Cli::Launch(Command::File(link)));
+        }
+        if let Some(host) = unisic_upload::funic::connect_host(rest) {
+            return Ok(Cli::Launch(Command::Connect(host)));
         }
         let id = rest.strip_prefix("theme/").map(|id| id.trim_end_matches('/')).filter(|id| unisic_settings::themes::shared_id(id));
         return id.map(|id| Cli::Launch(Command::Theme(id.into()))).ok_or_else(|| format!("Not a Unisic link: {link}"));
@@ -228,7 +231,8 @@ mod tests {
         assert_eq!(parse(&["unisic://theme/nord-2/"]), Ok(Cli::Launch(Command::Theme("nord-2".into()))));
         let link = unisic_upload::funic::Link { edit: true, host: "img.example.com:8443".into(), name: "ab12.png".into() };
         assert_eq!(parse(&["unisic://edit/img.example.com:8443/ab12.png"]), Ok(Cli::Launch(Command::File(link))));
-        for bad in ["unisic://theme/../x", "unisic://theme/", "unisic://other/x", "unisic://copy/a@b.example/x.png", "unisic://copy/b.example/x.exe"] {
+        assert_eq!(parse(&["unisic://connect/IMG.example.com:8443/"]), Ok(Cli::Launch(Command::Connect("img.example.com:8443".into()))));
+        for bad in ["unisic://connect/", "unisic://connect/img.example.com@evil.example", "unisic://connect/a.example/x", "unisic://connect/аpple.example", "unisic://theme/../x", "unisic://theme/", "unisic://other/x", "unisic://copy/a@b.example/x.png", "unisic://copy/b.example/x.exe"] {
             assert_eq!(parse(&[bad]), Err(format!("Not a Unisic link: {bad}")));
         }
         assert_eq!(parse(&["--region"]), launch(Action::CaptureRegion));

@@ -1320,6 +1320,7 @@ fn main() {
             match cli::parse(&[url]) {
                 Ok(cli::Cli::Launch(Command::Theme(id))) => unisic_shell::send(unisic_shell::Event::Theme(id)),
                 Ok(cli::Cli::Launch(Command::File(link))) => unisic_shell::send(unisic_shell::Event::File(link)),
+                Ok(cli::Cli::Launch(Command::Connect(host))) => unisic_shell::send(unisic_shell::Event::Connect(host)),
                 Ok(_) => {}
                 Err(e) => eprintln!("unisic: {e}"),
             }
@@ -1464,12 +1465,20 @@ fn main() {
             }
         })
         .detach();
+        cx.observe_global::<unisic_shell::ConnectLink>(|cx| {
+            if cx.global::<unisic_shell::ConnectLink>().0.is_some() {
+                run_action(Action::Show, cx);
+                cx.refresh_windows();
+            }
+        })
+        .detach();
         let preview = cx.new(|_| page_settings::notif::NotifPreview::new(520.));
         cx.set_global(unisic_shell::welcome::CardPreview(preview.into()));
         match command {
             Command::Show => open_window(start, cx),
             Command::Theme(id) => cx.set_global(unisic_kit::kit::ThemeLink(Some(id))),
             Command::File(link) => cx.set_global(unisic_shell::FileLink(Some(link))),
+            Command::Connect(host) => cx.set_global(unisic_shell::ConnectLink(Some(host))),
             // The original shows its window for these too, and runs the action 300 ms in,
             // once the window is up for the capture to take it out of the shot.
             Command::Run(run) => {

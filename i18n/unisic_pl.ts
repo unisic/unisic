@@ -15726,6 +15726,34 @@ Wyłączone lub nieobsługiwane: zamiast niej pokazywane jest natywne powiadomie
         <translation>Skopiować ten plik do Unisic?</translation>
     </message>
     <message>
+        <source>Connect to this server?</source>
+        <translation>Połączyć z tym serwerem?</translation>
+    </message>
+    <message>
+        <source>A page in your browser asks Unisic to connect to this server:</source>
+        <translation>Strona w przeglądarce prosi Unisic o połączenie z tym serwerem:</translation>
+    </message>
+    <message>
+        <source>Whoever runs it sees everything you upload there. Connect only if it is yours or you trust them.</source>
+        <translation>Kto go prowadzi, widzi wszystko, co tam wyślesz. Połącz tylko, jeśli serwer jest Twój albo ufasz tej osobie.</translation>
+    </message>
+    <message>
+        <source>Your uploads keep going to %1 until you make this server the default.</source>
+        <translation>Twoje pliki dalej trafiają na %1, dopóki nie ustawisz tego serwera jako domyślnego.</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”. To upload there, make it the default.</source>
+        <translation>Połączono z „%1”. Aby tam wysyłać, ustaw go jako domyślny.</translation>
+    </message>
+    <message>
+        <source>The file is too large for this server or the proxy in front of it</source>
+        <translation>Plik jest za duży dla tego serwera albo pośrednika przed nim</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Plik</translation>
+    </message>
+    <message>
         <source>Unisic will download %1 from %2 and add it to your captures.</source>
         <translation>Unisic pobierze %1 z %2 i doda do Twoich zrzutów.</translation>
     </message>

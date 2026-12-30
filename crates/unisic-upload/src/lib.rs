@@ -577,6 +577,16 @@ impl Uploads {
         Ok((added, failed, switched))
     }
 
+    /// A Funic a link offered: a new key for one that is here already, or one more at the end of
+    /// the list. Never the top one because of the link, so uploads go where they went.
+    pub fn add_offered(&mut self, mut dest: Destination) -> Result<String, String> {
+        let origin = funic::Server::of(&dest).map(|s| s.origin);
+        let known = self.destinations.iter().find(|d| origin.is_some() && funic::Server::of(d).map(|s| s.origin) == origin);
+        let Some(name) = known.map(|d| d.name.clone()) else { return self.add_new(dest) };
+        dest.name.clone_from(&name);
+        self.save_destination(dest, &name).map(|()| name).map_err(|e| arg(tr("Couldn't save the upload servers: %1"), &[&e]))
+    }
+
     fn add_new(&mut self, mut dest: Destination) -> Result<String, String> {
         // Never onto another server: its config and credentials would be lost.
         let mut name = dest.name.clone();

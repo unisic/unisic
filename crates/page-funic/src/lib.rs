@@ -713,10 +713,14 @@ impl FunicPage {
         let left = item.expires.filter(|_| !self.trash).map(|e| time_left(e - now.timestamp().as_second()));
         let tags = item.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ");
         let meta = [time.clone(), label::size_text(item.size), left.unwrap_or_default(), tags].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-        let kind = if item.video { trc("HistoryPage", "Recording") } else { tr("Image") };
+        let (kind, glyph) = match () {
+            _ if item.video => (trc("HistoryPage", "Recording"), "camera-video"),
+            _ if item.other() => (tr("File"), "line-file-text"),
+            _ => (tr("Image"), "image"),
+        };
         let badge = match () {
             _ if item.pending => tr("Compressing").to_uppercase(),
-            _ if item.video => item.name.rsplit('.').next().unwrap_or("").to_uppercase(),
+            _ if item.video || item.other() => item.name.rsplit('.').next().unwrap_or("").to_uppercase(),
             _ => String::new(),
         };
         let button = |key: &'static str, glyph, name, run: fn(&mut Self, String, &mut Context<Self>), cx: &mut Context<Self>| {
@@ -740,7 +744,7 @@ impl FunicPage {
             ]
         };
         let (clicked, checked, starred) = (item.name.clone(), item.name.clone(), item.name.clone());
-        let thumb = mark(tile_box(id, grid, if item.video { "camera-video" } else { "image" }, false), "thumb", row)
+        let thumb = mark(tile_box(id, grid, glyph, false), "thumb", row)
             .cursor_pointer()
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 cx.stop_propagation();

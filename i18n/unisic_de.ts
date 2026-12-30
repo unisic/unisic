@@ -15717,6 +15717,34 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <translation>Diese Datei in Unisic kopieren?</translation>
     </message>
     <message>
+        <source>Connect to this server?</source>
+        <translation>Mit diesem Server verbinden?</translation>
+    </message>
+    <message>
+        <source>A page in your browser asks Unisic to connect to this server:</source>
+        <translation>Eine Seite in deinem Browser bittet Unisic, sich mit diesem Server zu verbinden:</translation>
+    </message>
+    <message>
+        <source>Whoever runs it sees everything you upload there. Connect only if it is yours or you trust them.</source>
+        <translation>Wer ihn betreibt, sieht alles, was du dort hochlädst. Verbinde nur, wenn er dir gehört oder du dieser Person vertraust.</translation>
+    </message>
+    <message>
+        <source>Your uploads keep going to %1 until you make this server the default.</source>
+        <translation>Deine Uploads gehen weiter an %1, bis du diesen Server zum Standard machst.</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”. To upload there, make it the default.</source>
+        <translation>Mit „%1“ verbunden. Um dort hochzuladen, mache ihn zum Standard.</translation>
+    </message>
+    <message>
+        <source>The file is too large for this server or the proxy in front of it</source>
+        <translation>Die Datei ist zu groß für diesen Server oder den Proxy davor</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Datei</translation>
+    </message>
+    <message>
         <source>Unisic will download %1 from %2 and add it to your captures.</source>
         <translation>Unisic lädt %1 von %2 herunter und fügt die Datei deinen Aufnahmen hinzu.</translation>
     </message>

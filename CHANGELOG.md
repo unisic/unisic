@@ -20,6 +20,8 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Shift for a square area
 - GIF recordings as animated WebP
 - Copy or open a Funic file in Unisic from its page
+- Connect to a Funic server from its panel
+- Large files to Funic in parts
 
 **Improved**
 - Buttons on recent captures: copy, upload, copy link, delete
@@ -46,6 +48,8 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Shift zaznacza kwadrat
 - Nagrania GIF jako animowany WebP
 - Plik z Funica skopiujesz albo otworzysz w Unisic prosto z jego strony
+- Połączenie z serwerem Funic z jego panelu
+- Duże pliki do Funica w częściach
 
 **Ulepszone**
 - Przyciski na ostatnich zrzutach: kopiuj, wyślij, kopiuj link, usuń

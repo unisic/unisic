@@ -15300,6 +15300,34 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>将此文件复制到 Unisic？</translation>
     </message>
     <message>
+        <source>Connect to this server?</source>
+        <translation>连接到此服务器？</translation>
+    </message>
+    <message>
+        <source>A page in your browser asks Unisic to connect to this server:</source>
+        <translation>浏览器中的一个页面请求 Unisic 连接到此服务器：</translation>
+    </message>
+    <message>
+        <source>Whoever runs it sees everything you upload there. Connect only if it is yours or you trust them.</source>
+        <translation>服务器的运营者能看到你上传到那里的所有内容。仅当它属于你或你信任对方时才连接。</translation>
+    </message>
+    <message>
+        <source>Your uploads keep going to %1 until you make this server the default.</source>
+        <translation>在你将此服务器设为默认之前，上传内容仍会发送到 %1。</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”. To upload there, make it the default.</source>
+        <translation>已连接到“%1”。若要上传到那里，请将其设为默认。</translation>
+    </message>
+    <message>
+        <source>The file is too large for this server or the proxy in front of it</source>
+        <translation>文件对于此服务器或其前面的代理来说太大</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>文件</translation>
+    </message>
+    <message>
         <source>Unisic will download %1 from %2 and add it to your captures.</source>
         <translation>Unisic 将从 %2 下载 %1，并添加到你的截图中。</translation>
     </message>

@@ -31,7 +31,7 @@ struct Server {
 
 /// One-request-per-connection HTTP on a free loopback port. `answer` gives the
 /// status and body; None holds the connection open without answering.
-fn serve(answer: impl Fn(&Seen) -> Option<(u16, String)> + Send + 'static) -> Server {
+fn serve(mut answer: impl FnMut(&Seen) -> Option<(u16, String)> + Send + 'static) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -807,6 +807,28 @@ fn funic_addresses_and_destination() {
     assert_eq!(d.name, "Funic (img.example.com)");
 }
 
+// A link of any page can offer a server: it must not take the uploads over, nor another server's name.
+#[test]
+fn an_offered_funic_joins_the_end_of_the_list() {
+    let mut up = Uploads::open(&scratch("offered"));
+    let first = up.names()[0].clone();
+    let name = up.add_offered(crate::funic::destination("https://img.example.com", "uk_1")).unwrap();
+    assert_eq!((up.names()[0].as_str(), up.names().last()), (first.as_str(), Some(&name)));
+
+    // The same server again brings its new key only, wherever the user has put it.
+    up.set_active(&name).unwrap();
+    let count = up.names().len();
+    assert_eq!(up.add_offered(crate::funic::destination("https://img.example.com", "uk_2")), Ok(name.clone()));
+    assert_eq!((up.names().len(), up.names()[0].as_str()), (count, name.as_str()));
+    assert!(up.json()[0].to_string().contains("uk_2"));
+
+    // Another address under the name of a server that is here gets a name of its own.
+    let mut other = crate::funic::destination("https://other.example.com", "uk_3");
+    other.name.clone_from(&name);
+    assert_eq!(up.add_offered(other), Ok(format!("{name} 2")));
+    assert!(up.json()[0].to_string().contains("uk_2"));
+}
+
 #[test]
 fn a_funic_link_uses_the_accounts_own_domain() {
     use crate::funic::{self, Item, Server};
@@ -832,6 +854,78 @@ fn a_funic_link_uses_the_accounts_own_domain() {
 }
 
 #[test]
+fn a_large_file_goes_to_funic_in_parts() {
+    use crate::funic;
+    let whole: Vec<u8> = (0..1100u32).map(|i| (i % 251) as u8).collect();
+    let big = |name: &str| Payload::Data { bytes: whole.clone(), name: name.into(), mime: "video/mp4".into() };
+    let got = Arc::new(Mutex::new(Vec::new()));
+    let (store, mut broke, mut lost) = (got.clone(), false, false);
+    let server = serve(move |seen| {
+        let mut file = store.lock().unwrap();
+        Some(match (seen.method.as_str(), seen.path.split('?').next().unwrap()) {
+            ("POST", "/api/parts") if seen.path.contains("exe") => (415, "no".into()),
+            ("POST", "/api/parts") => (200, r#"{"id":"abc123"}"#.into()),
+            ("PUT", "/api/parts/abc123") if file.len() == 400 && !broke => {
+                broke = true;
+                (502, "<html>".into())
+            }
+            ("PUT", "/api/parts/abc123") => {
+                let at: usize = seen.path.split("at=").nth(1).unwrap().parse().unwrap();
+                if at != file.len() {
+                    return Some((409, file.len().to_string()));
+                }
+                file.extend_from_slice(&seen.body);
+                // This part arrives and its answer does not.
+                if file.len() == 1100 && !lost {
+                    lost = true;
+                    return Some((502, String::new()));
+                }
+                (200, file.len().to_string())
+            }
+            ("POST", "/api/files") => (200, r#"{"url":"/f/a1.mp4","delete":"/app?delete=a1.mp4","thumbnail":"/t/a1.mp4"}"#.into()),
+            _ => (204, String::new()),
+        })
+    });
+    let to = funic::destination(&server.url, "uk_1");
+    assert_eq!(one(&to, &big("my clip.mp4")).unwrap().url, format!("{}/f/a1.mp4", server.url));
+    assert_eq!(*got.lock().unwrap(), whole);
+    let paths: Vec<String> = server.seen.lock().unwrap().drain(..).map(|s| {
+        assert_eq!(s.headers["authorization"], "Bearer uk_1");
+        format!("{} {}", s.method, s.path)
+    }).collect();
+    assert_eq!(paths, [
+        "POST /api/parts?name=my%20clip.mp4&size=1100",
+        "PUT /api/parts/abc123?at=0",
+        "PUT /api/parts/abc123?at=400",
+        "PUT /api/parts/abc123?at=400",
+        "PUT /api/parts/abc123?at=800",
+        "PUT /api/parts/abc123?at=800",
+        "POST /api/files?format=json&name=my%20clip.mp4&parts=abc123",
+    ]);
+    assert_eq!(one(&to, &big("x.exe")).unwrap_err(), "HTTP 415: no");
+
+    // A Funic from before parts gets the file in one request.
+    let old = serve(|seen| Some(if seen.path.starts_with("/api/parts") { (404, "<html>".into()) } else { (200, r#"{"url":"/f/a1.mp4"}"#.into()) }));
+    assert!(one(&funic::destination(&old.url, "uk_1"), &big("a.mp4")).is_ok());
+
+    // One that refuses a part: said once, and what it holds is dropped.
+    let full = serve(|seen| Some(match seen.method.as_str() {
+        "PUT" => (507, "the server is out of disk space".into()),
+        "POST" => (200, r#"{"id":"abc123"}"#.into()),
+        _ => (204, String::new()),
+    }));
+    assert_eq!(one(&funic::destination(&full.url, "uk_1"), &big("a.mp4")).unwrap_err(), "HTTP 507: the server is out of disk space");
+    assert_eq!(full.seen.lock().unwrap().iter().map(|s| s.method.clone()).collect::<Vec<_>>(), ["POST", "PUT", "DELETE"]);
+}
+
+#[test]
+fn a_proxys_413_page_is_put_in_words() {
+    let server = serve(|_| Some((413, "<html><head><title>413 Request Entity Too Large</title>".into())));
+    let d = dest(serde_json::json!({"name": "d", "requestUrl": server.url, "urlPath": "$text$"}));
+    assert_eq!(one(&d, &png("a.png")).unwrap_err(), "The file is too large for this server or the proxy in front of it");
+}
+
+#[test]
 fn a_connected_funic_is_managed_with_its_key() {
     use crate::funic::{self, Deleted, Fail, Query};
     let server = serve(|seen| {
@@ -842,7 +936,7 @@ fn a_connected_funic_is_managed_with_its_key() {
             ("GET", "/api/trash") => (200, trashed("mine.mp4")),
             ("GET", "/api/trash/mine.mp4") => (200, "RIFF....WEBPVP8 ".into()),
             ("GET", "/api/trash/odd.png") => (200, "<html>".into()),
-            ("GET", _) => (200, r#"[{"name":"a1.png","starred":true,"later":1},{"name":"../../x.png"},{"name":"a.b.png"}]"#.into()),
+            ("GET", _) => (200, r#"[{"name":"a1.png","starred":true,"later":1},{"name":"../../x.png"},{"name":"a.b.png"},{"name":"b2.tgz"},{"name":"b3.P/F"}]"#.into()),
             _ => (204, String::new()),
         })
     });
@@ -854,7 +948,8 @@ fn a_connected_funic_is_managed_with_its_key() {
     // The question is encoded, and names that are no stored names never get further.
     let query = Query { text: "a&b=c".into(), collection: Some(3), ..Default::default() };
     let items = funic.files(&query, 60, 60, &job).unwrap();
-    assert_eq!(items.iter().map(|i| (i.name.as_str(), i.starred)).collect::<Vec<_>>(), [("a1.png", true)]);
+    assert_eq!(items.iter().map(|i| (i.name.as_str(), i.starred)).collect::<Vec<_>>(), [("a1.png", true), ("b2.tgz", false)]);
+    assert_eq!(items.iter().map(funic::Item::other).collect::<Vec<_>>(), [false, true]);
     assert_eq!(server.seen.lock().unwrap()[0].path, "/api/files?limit=60&offset=60&q=a%26b%3Dc&collection=3");
 
     // 204 comes for every name, so what it did is looked up.
@@ -899,4 +994,15 @@ fn a_funic_file_link_names_one_file_and_brings_only_media() {
     assert_eq!(ask("a1.png"), Err("The server did not send a picture or a video".into()));
     assert!(ask("gone.png").unwrap_err().contains("404"));
     assert_eq!(server.seen.lock().unwrap().iter().map(|s| s.path.as_str()).collect::<Vec<_>>(), ["/f/a1.png?raw", "/f/gone.png?raw"]);
+}
+
+#[test]
+fn only_unisic_app_and_what_is_under_it_is_ours() {
+    use crate::funic::ours;
+    for host in ["unisic.app", "funic.unisic.app", "a.b.unisic.app:8443"] {
+        assert!(ours(host), "{host}");
+    }
+    for host in ["notunisic.app", "unisic.app.example.com", "funic-unisic.app", "unisic.app:x", "[::1]", "localhost"] {
+        assert!(!ours(host), "{host}");
+    }
 }

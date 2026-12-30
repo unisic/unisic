@@ -15717,6 +15717,34 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
         <translation>Copier ce fichier dans Unisic ?</translation>
     </message>
     <message>
+        <source>Connect to this server?</source>
+        <translation>Se connecter à ce serveur ?</translation>
+    </message>
+    <message>
+        <source>A page in your browser asks Unisic to connect to this server:</source>
+        <translation>Une page de votre navigateur demande à Unisic de se connecter à ce serveur :</translation>
+    </message>
+    <message>
+        <source>Whoever runs it sees everything you upload there. Connect only if it is yours or you trust them.</source>
+        <translation>La personne qui le gère voit tout ce que vous y envoyez. Connectez-vous seulement s'il est à vous ou si vous lui faites confiance.</translation>
+    </message>
+    <message>
+        <source>Your uploads keep going to %1 until you make this server the default.</source>
+        <translation>Vos envois continuent d'aller vers %1 tant que ce serveur n'est pas celui par défaut.</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”. To upload there, make it the default.</source>
+        <translation>Connecté à « %1 ». Pour y envoyer vos fichiers, faites-en le serveur par défaut.</translation>
+    </message>
+    <message>
+        <source>The file is too large for this server or the proxy in front of it</source>
+        <translation>Le fichier est trop volumineux pour ce serveur ou le proxy placé devant lui</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Fichier</translation>
+    </message>
+    <message>
         <source>Unisic will download %1 from %2 and add it to your captures.</source>
         <translation>Unisic va télécharger %1 depuis %2 et l'ajouter à vos captures.</translation>
     </message>

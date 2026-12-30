@@ -15717,6 +15717,34 @@ Disattivo o non supportato: viene mostrata invece una notifica nativa del deskto
         <translation>Copiare questo file in Unisic?</translation>
     </message>
     <message>
+        <source>Connect to this server?</source>
+        <translation>Collegarsi a questo server?</translation>
+    </message>
+    <message>
+        <source>A page in your browser asks Unisic to connect to this server:</source>
+        <translation>Una pagina nel tuo browser chiede a Unisic di collegarsi a questo server:</translation>
+    </message>
+    <message>
+        <source>Whoever runs it sees everything you upload there. Connect only if it is yours or you trust them.</source>
+        <translation>Chi lo gestisce vede tutto ciò che vi carichi. Collegati solo se è tuo o se ti fidi di quella persona.</translation>
+    </message>
+    <message>
+        <source>Your uploads keep going to %1 until you make this server the default.</source>
+        <translation>I tuoi caricamenti continuano ad andare su %1 finché non rendi predefinito questo server.</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”. To upload there, make it the default.</source>
+        <translation>Collegato a “%1”. Per caricare lì, rendilo predefinito.</translation>
+    </message>
+    <message>
+        <source>The file is too large for this server or the proxy in front of it</source>
+        <translation>Il file è troppo grande per questo server o per il proxy che lo precede</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>File</translation>
+    </message>
+    <message>
         <source>Unisic will download %1 from %2 and add it to your captures.</source>
         <translation>Unisic scaricherà %1 da %2 e lo aggiungerà alle tue catture.</translation>
     </message>

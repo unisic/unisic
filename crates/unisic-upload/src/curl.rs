@@ -28,7 +28,7 @@ const TEST_TILE_ACCENT: [u8; 4] = [0xC8, 0xAC, 0xD6, 0xFF];
 // Ceilings on a whole transfer, on top of curl's own stall check: some builds do not
 // apply --speed-time while stuck in a handshake. A test moves a few hundred bytes
 // with someone watching "Testing…", so it gives up sooner.
-const CAPTURE_CEILING: Duration = Duration::from_secs(30 * 60);
+pub(crate) const CAPTURE_CEILING: Duration = Duration::from_secs(30 * 60);
 const TEST_CEILING: Duration = Duration::from_secs(60);
 
 // An answer is a link or a short JSON document; more than this is not read.
@@ -52,6 +52,9 @@ pub struct Job {
     // Per mille plus one; 0 is "not known yet". IN_FLIGHT holds it while `upload_to` runs.
     progress: Arc<AtomicU32>,
     pid: AtomicU32,
+    // Where in the whole the running transfer starts and how much of it that is, for a
+    // file that goes in parts.
+    share: Mutex<Option<(f32, f32)>>,
 }
 
 // The capture uploads under way, by their jobs' progress. A server test is not one.
@@ -105,6 +108,16 @@ impl Job {
         self.progress.load(Ordering::Relaxed).checked_sub(1).map(|p| p as f32 / 1000.)
     }
 
+    /// Counts the transfers from here on as this much of the whole, from `start` on.
+    pub(crate) fn part(&self, share: Option<(f32, f32)>) {
+        *self.share.lock().unwrap_or_else(|e| e.into_inner()) = share;
+    }
+
+    fn moved(&self, percent: f32) {
+        let (start, len) = self.share.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or((0., 1.));
+        self.progress.store(((start + percent.clamp(0., 100.) / 100. * len) * 1000.) as u32 + 1, Ordering::Relaxed);
+    }
+
     /// The curl process of the last transfer, 0 before the first one.
     pub fn pid(&self) -> u32 {
         self.pid.load(Ordering::Relaxed)
@@ -146,10 +159,10 @@ pub(crate) fn config_line(option: &str, value: &str) -> String {
 }
 
 /// A file that lives as long as the transfer that reads it. Owner-only.
-struct Staged(PathBuf);
+pub(crate) struct Staged(pub(crate) PathBuf);
 
 impl Staged {
-    fn new(bytes: &[u8]) -> Result<Self, String> {
+    pub(crate) fn new(bytes: &[u8]) -> Result<Self, String> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
             "unisic-upload-{}-{}",
@@ -203,8 +216,8 @@ pub(crate) struct Request {
     pub config: String,
     /// Where the request goes, for the loopback checks.
     pub target: String,
-    s3: bool,
-    _body: Option<Staged>,
+    pub s3: bool,
+    pub _body: Option<Staged>,
 }
 
 /// The curl invocation for one destination and one file. Refuses what cannot be sent
@@ -383,7 +396,9 @@ pub(crate) fn run(
     die_with_parent(&mut command);
     let child = command.spawn().map_err(|e| arg(tr("Could not run curl (%1). Is it installed?"), &[&e]))?;
     job.pid.store(child.id(), Ordering::Relaxed);
-    job.progress.store(0, Ordering::Relaxed);
+    if job.share.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        job.progress.store(0, Ordering::Relaxed);
+    }
     let mut child = Reap(child);
     let (stdin, stdout, mut stderr) = (child.0.stdin.take(), child.0.stdout.take(), child.0.stderr.take());
     // curl reads the whole config before it writes anything, so this cannot deadlock;
@@ -406,7 +421,7 @@ pub(crate) fn run(
             while let Some(n) = stderr.as_mut().and_then(|e| e.read(&mut chunk).ok()).filter(|n| *n > 0) {
                 // The -# bar: the percentages are the progress, the rest the error.
                 if let Some(p) = percent_across(&mut cut, &chunk[..n]) {
-                    job.progress.store((p.clamp(0., 100.) * 10.) as u32 + 1, Ordering::Relaxed);
+                    job.moved(p);
                 }
                 if text.len() < MAX_ANSWER as usize {
                     text.extend_from_slice(&chunk[..n]);
@@ -484,6 +499,16 @@ fn send(dest: &Destination, payload: &Payload, job: &Job, test: bool) -> Result<
             staged.0.clone()
         }
     };
+    // Cloudflare ends a request at 100 MB, and a Funic behind it takes the file in parts.
+    if let Some(funic) = crate::funic::Server::of(dest)
+        && std::fs::metadata(&file).is_ok_and(|m| m.len() > crate::funic::LARGE)
+    {
+        let sent = funic.send_parts(&file, &sanitize_file_name(&name), &mime, job);
+        job.part(None);
+        if let Some((request, out)) = sent? {
+            return answer(dest, &request, &name, out);
+        }
+    }
     let request = build(dest, &file, &name, &mime, test)?;
     let ceiling = if test { TEST_CEILING } else { CAPTURE_CEILING };
     let out = run(&curl, &request.args, &request.config, &request.target, job, ceiling)?;
@@ -499,7 +524,15 @@ fn answer(dest: &Destination, request: &Request, name: &str, out: Output) -> Res
             err = code.map_or("curl was stopped".to_string(), |c| format!("curl exited with code {c}"));
         }
         let said = if request.s3 { s3_error(&body) } else { server_error_message(&body) };
-        let said = if said.is_empty() { head(&body, 300) } else { said };
+        let said = match said {
+            said if !said.is_empty() => said,
+            // A page made for a browser, as a proxy answers with: its markup says nothing here.
+            _ if body.trim_ascii_start().starts_with(b"<") => String::new(),
+            _ => head(&body, 300),
+        };
+        if said.is_empty() && err.trim_end().ends_with("413") {
+            return Err(tr("The file is too large for this server or the proxy in front of it").into());
+        }
         return Err(if said.is_empty() { err } else { format!("{err}: {said}") });
     }
     let extract = |spec: &str| {

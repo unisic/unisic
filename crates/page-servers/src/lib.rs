@@ -57,6 +57,11 @@ enum Funic {
     Waiting { typed: String, code: String, job: Arc<Job> },
 }
 
+/// The server a link offered, once the user agreed to it: the page connects to it right away.
+pub struct Offered(pub Option<String>);
+
+impl gpui::Global for Offered {}
+
 pub struct ServersPage {
     uploads: Uploads,
     editing: Option<Draft>,
@@ -147,6 +152,8 @@ impl ServersPage {
             dev_keys: std::env::var("UNISIC_SERVERS_KEYS").ok(),
         };
         this.dev(cx);
+        this.take_offered(cx);
+        cx.observe_global::<Offered>(Self::take_offered).detach();
         this
     }
 
@@ -225,6 +232,15 @@ impl ServersPage {
         cx.notify();
     }
 
+    fn take_offered(&mut self, cx: &mut Context<Self>) {
+        let Some(host) = cx.try_global::<Offered>().and_then(|o| o.0.clone()) else { return };
+        cx.set_global(Offered(None));
+        self.cancel_funic();
+        self.open_funic(cx);
+        self.funic = Some(Funic::Address(unisic_upload::funic::address_of(&host)));
+        self.connect_to(true, cx);
+    }
+
     fn cancel_funic(&mut self) {
         if let Some(Funic::Waiting { job, .. }) = self.funic.take() {
             job.cancel();
@@ -234,6 +250,11 @@ impl ServersPage {
     /// The browser opens the server's approval page; every 2 s, for as long as the
     /// server keeps the request (5 min), one curl asks whether it was approved.
     fn connect_funic(&mut self, cx: &mut Context<Self>) {
+        self.connect_to(false, cx);
+    }
+
+    /// A server typed here becomes the default one. One a link `offered` only joins the list.
+    fn connect_to(&mut self, offered: bool, cx: &mut Context<Self>) {
         use unisic_upload::funic;
         let Some(Funic::Address(typed)) = &self.funic else { return };
         let typed = typed.clone();
@@ -276,6 +297,17 @@ impl ServersPage {
                     }
                 };
                 let dest = funic::destination(&connect.origin, &key);
+                if offered {
+                    match this.uploads.add_offered(dest) {
+                        Ok(name) => {
+                            show_toast(arg(tr("Connected to “%1”. To upload there, make it the default."), &[&name]), cx);
+                            name_top(&this.uploads, cx);
+                            this.close_sheet(cx);
+                        }
+                        Err(e) => show_toast(e, cx),
+                    }
+                    return;
+                }
                 let name = dest.name.clone();
                 match this.uploads.save_destination(dest, "").and_then(|()| this.uploads.set_active(&name)) {
                     Ok(()) => {

@@ -268,12 +268,19 @@ pub enum Event {
     Theme(String),
     /// A link on the page of a Funic file: the main window asks whether to download it.
     File(unisic_upload::funic::Link),
+    /// A link in the panel of a Funic server: the main window asks whether to connect to it.
+    Connect(String),
 }
 
 /// The file link the main window asks about.
 pub struct FileLink(pub Option<unisic_upload::funic::Link>);
 
 impl gpui::Global for FileLink {}
+
+/// The Funic server a link offers and the main window asks about.
+pub struct ConnectLink(pub Option<String>);
+
+impl gpui::Global for ConnectLink {}
 
 fn events() -> &'static (async_channel::Sender<Event>, async_channel::Receiver<Event>) {
     static EVENTS: OnceLock<(async_channel::Sender<Event>, async_channel::Receiver<Event>)> = OnceLock::new();
@@ -587,6 +594,7 @@ pub fn run(cx: &mut App, supported: &'static [Action], handler: impl Fn(Action, 
                 Event::Message(click) => notify::clicked(click, cx),
                 Event::Theme(id) => cx.set_global(unisic_kit::kit::ThemeLink(Some(id))),
                 Event::File(link) => cx.set_global(FileLink(Some(link))),
+                Event::Connect(host) => cx.set_global(ConnectLink(Some(host))),
                 Event::Scheme(dark) => {
                     cx.global_mut::<Shell>().dark = Some(dark);
                     show_tray_icon(cx);

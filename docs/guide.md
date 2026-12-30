@@ -137,6 +137,11 @@ recording in the trim window. Unisic first shows the name of the file and the se
 nothing until you press **Download**. This works for any Funic server, also one you are not connected
 to. An AVIF picture is added, but the editor cannot open it.
 
+You can also connect from Funic itself: **Connect Unisic** on its API page opens Unisic, which shows the
+name of the server and asks before it sends anything there. Whoever runs a server sees what you upload to
+it, so connect only to one that is yours, is under `unisic.app` or that you trust. A server connected this way is added at the
+end of the list, and your uploads go where they went until you make it the default.
+
 ## Marking moments in a game
 
 With **Keep the whole session** on, a key or a controller button marks the moment while you play. When

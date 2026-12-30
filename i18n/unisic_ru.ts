@@ -15726,6 +15726,34 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>Скопировать этот файл в Unisic?</translation>
     </message>
     <message>
+        <source>Connect to this server?</source>
+        <translation>Подключиться к этому серверу?</translation>
+    </message>
+    <message>
+        <source>A page in your browser asks Unisic to connect to this server:</source>
+        <translation>Страница в браузере просит Unisic подключиться к этому серверу:</translation>
+    </message>
+    <message>
+        <source>Whoever runs it sees everything you upload there. Connect only if it is yours or you trust them.</source>
+        <translation>Владелец сервера видит всё, что вы туда загружаете. Подключайтесь, только если он ваш или вы доверяете владельцу.</translation>
+    </message>
+    <message>
+        <source>Your uploads keep going to %1 until you make this server the default.</source>
+        <translation>Ваши загрузки идут на %1, пока вы не сделаете этот сервер основным.</translation>
+    </message>
+    <message>
+        <source>Connected to “%1”. To upload there, make it the default.</source>
+        <translation>Подключено к «%1». Чтобы загружать туда, сделайте его основным.</translation>
+    </message>
+    <message>
+        <source>The file is too large for this server or the proxy in front of it</source>
+        <translation>Файл слишком большой для этого сервера или прокси перед ним</translation>
+    </message>
+    <message>
+        <source>File</source>
+        <translation>Файл</translation>
+    </message>
+    <message>
         <source>Unisic will download %1 from %2 and add it to your captures.</source>
         <translation>Unisic скачает %1 с %2 и добавит в ваши снимки.</translation>
     </message>

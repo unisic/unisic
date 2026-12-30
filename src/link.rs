@@ -1,14 +1,18 @@
-//! The question a link on the page of a Funic file brings up (`unisic://copy/…`,
-//! `unisic://edit/…`), and the download into the captures after a yes.
+//! The questions links of a Funic server bring up: one on the page of a file (`unisic://copy/…`,
+//! `unisic://edit/…`), with the download into the captures after a yes, and the one in the
+//! panel (`unisic://connect/…`), with Connect Funic on the Servers page after a yes.
 use crate::Main;
-use gpui::{AnyElement, App, FocusHandle, Global, ScrollHandle, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, FocusHandle, FontWeight, Global, ScrollHandle, Window, div, prelude::*, px};
 use page_edit::open::{Kind, editable_kind, load, open_path, show_toast};
 use std::path::{Path, PathBuf};
 use unisic_history::Entry;
 use unisic_i18n::{arg, tr};
 use unisic_kit::{kit::*, theme::*, tiles::sheet};
-use unisic_shell::FileLink;
-use unisic_upload::{Job, funic::Link};
+use unisic_shell::{ConnectLink, FileLink};
+use unisic_upload::{
+    Job,
+    funic::{Link, ours},
+};
 
 #[derive(Clone)]
 struct Sheet {
@@ -21,7 +25,11 @@ struct Sheet {
 impl Global for Sheet {}
 
 pub fn question(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-    let link = cx.try_global::<FileLink>()?.0.clone()?;
+    let link = cx.try_global::<FileLink>().and_then(|l| l.0.clone());
+    let server = cx.try_global::<ConnectLink>().and_then(|l| l.0.clone());
+    if link.is_none() && server.is_none() {
+        return None;
+    }
     if !cx.has_global::<Sheet>() {
         let sheet = Sheet { focus: cx.focus_handle(), scroll: ScrollHandle::new(), before: None };
         cx.set_global(sheet);
@@ -34,6 +42,8 @@ pub fn question(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         window.focus(&focus, cx);
     }
     let Sheet { focus, scroll, .. } = cx.global::<Sheet>().clone();
+    let height = f32::from(window.viewport_size().height);
+    let Some(link) = link else { return Some(connect(server?, (&focus, &scroll), height, cx)) };
     let (title, text) = match link.edit {
         true => (tr("Open this file in Unisic?"), tr("Unisic will download %1 from %2, add it to your captures and open it.")),
         false => (tr("Copy this file to Unisic?"), tr("Unisic will download %1 from %2 and add it to your captures.")),
@@ -48,12 +58,41 @@ pub fn question(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
             close(window, cx);
             download(link.clone(), cx);
         }));
-    let height = f32::from(window.viewport_size().height);
     Some(sheet(title, div().text_color(TEXT_SECONDARY).child(text), buttons, (&focus, &scroll), height, close))
 }
 
+/// Any page can carry the link, so the server's whole name stands alone and large, what it
+/// would get is said, and until a yes nothing is sent to it.
+fn connect(host: String, at: (&FocusHandle, &ScrollHandle), height: f32, cx: &App) -> AnyElement {
+    let now = unisic_kit::settings::text(cx, "activeDestination");
+    let line = |text: String| div().text_color(TEXT_SECONDARY).child(text);
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap(px(SPACING_M))
+        .child(line(tr("A page in your browser asks Unisic to connect to this server:").into()))
+        .child(div().text_size(px(FONT_XL)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT_PRIMARY)).child(host.clone()))
+        .when(!ours(&host), |body| body.child(line(tr("Whoever runs it sees everything you upload there. Connect only if it is yours or you trust them.").into())))
+        .when(!now.is_empty(), |body| body.child(line(arg(tr("Your uploads keep going to %1 until you make this server the default."), &[&now]))));
+    let buttons = div()
+        .flex()
+        .justify_end()
+        .gap(px(SPACING_S))
+        .child(button("link-cancel", tr("Cancel"), "", Variant::Ghost, true).on_click(|_, window, cx| close(window, cx)))
+        .child(button("link-ok", tr("Connect"), "", Variant::Filled, true).on_click(move |_, window, cx| {
+            close(window, cx);
+            cx.set_global(page_servers::Offered(Some(host.clone())));
+            show_page("Servers", window, cx);
+        }));
+    sheet(tr("Connect to this server?"), body, buttons, at, height, close)
+}
+
 fn close(window: &mut Window, cx: &mut App) {
-    cx.set_global(FileLink(None));
+    // One question at a time: the file's first, then the server's.
+    match cx.try_global::<FileLink>().is_some_and(|l| l.0.is_some()) {
+        true => cx.set_global(FileLink(None)),
+        false => cx.set_global(ConnectLink(None)),
+    }
     if let Some(before) = cx.global_mut::<Sheet>().before.take() {
         window.focus(&before, cx);
     }

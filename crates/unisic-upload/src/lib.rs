@@ -336,28 +336,12 @@ fn args(pairs: &[(&str, &str)]) -> Map<String, Value> {
     pairs.iter().map(|(k, v)| (k.to_string(), Value::from(*v))).collect()
 }
 
-/// The servers the C++ app ships (UploadManager::ensureBuiltins), all of them real
-/// public hosts. None carries a key: Imgur and vgy.me wait for the user's own.
+/// Public hosts that take a file with no account and no key.
 fn builtins() -> Vec<Destination> {
     vec![
         Destination {
             arguments: args(&[("reqtype", "fileupload")]),
             ..builtin("catbox.moe", "http", "https://catbox.moe/user/api.php", "fileToUpload", "$text$")
-        },
-        Destination {
-            deletion_url_path: "https://imgur.com/delete/$json:data.deletehash$".into(),
-            ..builtin("Imgur (anonymous)", "http", "https://api.imgur.com/3/image", "image", "$json:data.link$")
-        },
-        builtin("uguu.se (48h)", "http", "https://uguu.se/upload", "files[]", "$json:files[0].url$"),
-        Destination {
-            arguments: args(&[("reqtype", "fileupload"), ("time", "72h")]),
-            ..builtin(
-                "litterbox (72h)",
-                "http",
-                "https://litterbox.catbox.moe/resources/internals/api.php",
-                "fileToUpload",
-                "$text$",
-            )
         },
         Destination {
             // The API answers with a viewer page; this is the direct download.
@@ -367,12 +351,18 @@ fn builtins() -> Vec<Destination> {
         },
         // An anonymous PUT whose address ends in the file name; the answer holds the id.
         builtin("buzzheavier.com", "curl", "https://w.buzzheavier.com/%file%", "", "https://buzzheavier.com/$json:data.id$"),
-        Destination {
-            deletion_url_path: "$json:delete$".into(),
-            ..builtin("vgy.me", "http", "https://vgy.me/upload", "file", "$json:image$")
-        },
     ]
 }
+
+/// Built-in servers up to December 2026, by name, address and arguments: uguu.se lost its
+/// domain, Litterbox answers with errors, Imgur gives out no new Client-ID and vgy.me takes
+/// nothing without an account.
+const RETIRED: [(&str, &str, &[(&str, &str)]); 4] = [
+    ("Imgur (anonymous)", "https://api.imgur.com/3/image", &[]),
+    ("uguu.se (48h)", "https://uguu.se/upload", &[]),
+    ("litterbox (72h)", "https://litterbox.catbox.moe/resources/internals/api.php", &[("reqtype", "fileupload"), ("time", "72h")]),
+    ("vgy.me", "https://vgy.me/upload", &[]),
+];
 
 impl Uploads {
     /// Loads `dir/destinations.json` with the default options, adds the built-in servers
@@ -393,7 +383,13 @@ impl Uploads {
     /// set `options` from the settings in memory: they are ahead of the file.
     pub fn open_default() -> io::Result<Self> {
         let mut this = Self::open(unisic_settings::config_dir());
-        this.options = Options::of(&unisic_settings::Settings::load());
+        let settings = unisic_settings::Settings::load();
+        this.options = Options::of(&settings);
+        if this.drop_retired(&settings.active_destination())
+            && let Err(e) = this.persist()
+        {
+            this.problem = Some(arg(tr("Couldn't save the upload servers: %1"), &[&e]));
+        }
         Ok(this)
     }
 
@@ -468,6 +464,21 @@ impl Uploads {
         changed
     }
 
+    /// Takes the retired built-in servers off the list. The one in use (`active`, or the
+    /// top) and one the user changed, a key typed in for example, stay as the user's own.
+    fn drop_retired(&mut self, active: &str) -> bool {
+        let top = self.active().map(|d| d.name.clone()).unwrap_or_default();
+        let mut changed = false;
+        self.destinations.retain_mut(|d| {
+            let Some((name, url, arguments)) = RETIRED.iter().find(|(name, ..)| d.builtin && d.name == *name) else { return true };
+            changed = true;
+            d.builtin = false;
+            let untouched = d.request_url == *url && d.headers.is_empty() && d.arguments == args(arguments);
+            !untouched || *name == active || *name == top
+        });
+        changed
+    }
+
     pub fn names(&self) -> Vec<String> {
         self.destinations.iter().map(|d| d.name.clone()).collect()
     }
@@ -523,6 +534,7 @@ impl Uploads {
             self.destinations.insert(0, dest);
         }
         self.ensure_builtins();
+        self.drop_retired(active);
         self.persist()
     }
 

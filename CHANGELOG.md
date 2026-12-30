@@ -30,6 +30,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Buttons on recent captures: copy, upload, copy link, delete
 - Test builds move on to a newer beta or stable release
 - More names and values for screen readers
+- Built-in upload servers: only those that work without setup
 
 **Fixed**
 - A chosen application recorded twice next to the system sound
@@ -61,6 +62,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Przyciski na ostatnich zrzutach: kopiuj, wyślij, kopiuj link, usuń
 - Wydania testowe przechodzą na nowszą betę albo wersję stabilną
 - Więcej nazw i wartości dla czytników ekranu
+- Wbudowane serwery wysyłania: tylko te, które działają bez ustawiania
 
 **Naprawione**
 - Wybrana aplikacja nagrywana podwójnie obok dźwięku systemu

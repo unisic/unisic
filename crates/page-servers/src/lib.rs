@@ -1390,7 +1390,7 @@ mod tests {
         assert_eq!(cx.update(|cx| settings::text(cx, "activeDestination")), "catbox.moe");
         assert_eq!(uploads.names()[0], "catbox.moe");
         // A reorder: the setting follows the new top.
-        uploads.move_destination(3, 0).unwrap();
+        uploads.move_destination(2, 0).unwrap();
         cx.update(|cx| super::name_top(&uploads, cx));
         assert_eq!(cx.update(|cx| settings::text(cx, "activeDestination")), uploads.names()[0]);
         let _ = std::fs::remove_dir_all(&dir);

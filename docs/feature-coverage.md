@@ -2083,12 +2083,12 @@ The upload engine (`crates/unisic-upload`), the Servers page (`crates/page-serve
 | Damaged file reported, not overwritten | src/upload/UploadManager.cpp:362 | crates/unisic-upload/src/lib.rs:389-399, crates/page-servers/src/lib.rs:83 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:187) |
 | Unknown JSON keys survive an edit | src/upload/UploadManager.h:18-28 (schema comment) | crates/page-servers/src/draft.rs:8-10 | done | `round_trip_keeps_what_the_form_does_not_own` (crates/page-servers/src/draft.rs:180) |
 | Built-in catbox.moe | src/upload/UploadManager.cpp:397 | crates/unisic-upload/src/lib.rs:321 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:187) |
-| Built-in Imgur (anonymous), no shipped Client-ID | src/upload/UploadManager.cpp:84, src/upload/UploadManager.cpp:92 | crates/unisic-upload/src/lib.rs:325, crates/unisic-upload/src/lib.rs:30 | done | `old_config_is_cleaned` (crates/unisic-upload/src/tests.rs:265) |
-| Built-in uguu.se (48h) | src/upload/UploadManager.cpp:467 | crates/unisic-upload/src/lib.rs:327 | done | none |
-| Built-in litterbox (72h) | src/upload/UploadManager.cpp:480 | crates/unisic-upload/src/lib.rs:331 | done | none |
+| Built-in Imgur (anonymous), no shipped Client-ID | src/upload/UploadManager.cpp:84, src/upload/UploadManager.cpp:92 | crates/unisic-upload/src/lib.rs (`RETIRED`) | removed on purpose: no longer usable without an account or at all | `retired_servers_leave_unless_the_user_needs_them` (crates/unisic-upload/src/tests.rs) |
+| Built-in uguu.se (48h) | src/upload/UploadManager.cpp:467 | crates/unisic-upload/src/lib.rs (`RETIRED`) | removed on purpose: no longer usable without an account or at all | `retired_servers_leave_unless_the_user_needs_them` (crates/unisic-upload/src/tests.rs) |
+| Built-in litterbox (72h) | src/upload/UploadManager.cpp:480 | crates/unisic-upload/src/lib.rs (`RETIRED`) | removed on purpose: no longer usable without an account or at all | `retired_servers_leave_unless_the_user_needs_them` (crates/unisic-upload/src/tests.rs) |
 | Built-in tmpfiles.org (1h) with urlReplace | src/upload/UploadManager.cpp:495-506 | crates/unisic-upload/src/lib.rs:340-342 | done | none |
 | Built-in buzzheavier.com (curl PUT, %file%) | src/upload/UploadManager.cpp:517-522 | crates/unisic-upload/src/lib.rs:345 | done | none |
-| Built-in vgy.me (user key) | src/upload/UploadManager.cpp:527 | crates/unisic-upload/src/lib.rs:348 | done | `imgur_and_vgy_me_own_their_key` (crates/page-servers/src/draft.rs:236) |
+| Built-in vgy.me (user key) | src/upload/UploadManager.cpp:527 | crates/unisic-upload/src/lib.rs (`RETIRED`) | removed on purpose: no longer usable without an account or at all | `retired_servers_leave_unless_the_user_needs_them` (crates/unisic-upload/src/tests.rs) |
 | Old 0x0.st builtin removed | src/upload/UploadManager.cpp:417 | crates/unisic-upload/src/lib.rs:420 | done | `old_config_is_cleaned` (crates/unisic-upload/src/tests.rs:265) |
 | activeDestination reset from 0x0.st to catbox | src/upload/UploadManager.cpp:426-427 | crates/page-servers/src/lib.rs:79-82 | done | `the_setting_names_the_top_server` (crates/page-servers/src/lib.rs:1203) |
 | Save, rename in place (`replacing`) | src/upload/UploadManager.cpp:574 | crates/unisic-upload/src/lib.rs:442 | done | `chain_and_store` (crates/unisic-upload/src/tests.rs:187) |

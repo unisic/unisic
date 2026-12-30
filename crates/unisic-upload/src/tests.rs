@@ -195,8 +195,7 @@ fn chain_and_store() {
     let mut up = Uploads::open(&dir);
     assert!(up.problem.is_none() && up.options == Options::default());
     assert_eq!(up.names()[0], "catbox.moe");
-    assert_eq!(up.find("Imgur (anonymous)").unwrap().needs(), "Needs a Client-ID");
-    assert_eq!(up.find("vgy.me").unwrap().needs(), "Needs a user key");
+    assert!(up.destinations.iter().all(|d| d.needs().is_empty()), "every built-in server works with no setup");
     // No key of ours in what is written, and nobody else may read it.
     let raw = std::fs::read_to_string(up.file()).unwrap();
     assert!(!raw.contains("Client-ID") && !raw.contains("Authorization"), "{raw}");
@@ -209,6 +208,8 @@ fn chain_and_store() {
     let scratch_dest = |name: &str, url: &str| dest(serde_json::json!({"name": name, "requestUrl": url}));
     up.save_destination(scratch_dest("first", "https://api.imgur.com/3/image"), "").unwrap();
     up.save_destination(scratch_dest("second", "https://vgy.me/upload"), "").unwrap();
+    assert_eq!(up.find("first").unwrap().needs(), "Needs a Client-ID");
+    assert_eq!(up.find("second").unwrap().needs(), "Needs a user key");
     up.set_active("second").unwrap();
     assert_eq!(up.active().unwrap().name, "second");
     let at = up.names().iter().position(|n| n == "first").unwrap();
@@ -255,7 +256,7 @@ fn chain_and_store() {
     let broken = Uploads::open(&dir);
     let problem = broken.problem.unwrap();
     assert!(problem.contains("broken-") && !problem.contains("hunter2"), "{problem}");
-    assert_eq!(broken.destinations.len(), 7);
+    assert_eq!(broken.destinations.len(), 3);
     let kept = std::fs::read_dir(&dir).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains("broken-")).unwrap();
     assert!(std::fs::read_to_string(kept.path()).unwrap().contains("hunter2"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -302,6 +303,34 @@ fn old_config_is_cleaned() {
     assert!(up.find("Imgur (anonymous)").unwrap().headers.is_empty());
     assert_eq!(up.find("mine").unwrap().imgur_client_id(), "abc");
     assert_eq!(up.find("mine").unwrap().needs(), "");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn retired_servers_leave_unless_the_user_needs_them() {
+    let dir = scratch("retired");
+    let listed = |name: &str, url: &str, arguments: Value| serde_json::json!({"name": name, "builtin": true, "requestUrl": url, "arguments": arguments});
+    let litterbox = |time: &str| {
+        let url = "https://litterbox.catbox.moe/resources/internals/api.php";
+        listed("litterbox (72h)", url, serde_json::json!({"reqtype": "fileupload", "time": time}))
+    };
+    let uguu = || listed("uguu.se (48h)", "https://uguu.se/upload", serde_json::json!({}));
+    let vgy = |arguments: Value| listed("vgy.me", "https://vgy.me/upload", arguments);
+    let catbox = || listed("catbox.moe", "https://catbox.moe/user/api.php", serde_json::json!({"reqtype": "fileupload"}));
+    let left = |list: Vec<Value>, active: &str| {
+        let mut up = Uploads::open(&dir);
+        up.replace_all(list, active).unwrap();
+        assert_eq!(Uploads::open(&dir).names(), up.names(), "they do not come back");
+        assert!(RETIRED.iter().all(|(name, ..)| up.find(name).is_none_or(|d| !d.builtin)), "one that stays can be deleted");
+        up.names()
+    };
+    let now = ["catbox.moe", "tmpfiles.org (1h)", "buzzheavier.com"];
+    assert_eq!(left(vec![catbox(), uguu(), litterbox("72h"), vgy(serde_json::json!({}))], "catbox.moe"), now);
+    // The default server, a changed one, one with a key, and the user's own of that name.
+    assert_eq!(left(vec![catbox(), litterbox("72h"), uguu()], "litterbox (72h)")[..2], ["litterbox (72h)", "catbox.moe"]);
+    assert_eq!(left(vec![catbox(), litterbox("24h")], "")[1], "litterbox (72h)");
+    assert_eq!(left(vec![catbox(), vgy(serde_json::json!({"userkey": "k"}))], "")[1], "vgy.me");
+    assert_eq!(left(vec![catbox(), serde_json::json!({"name": "vgy.me", "requestUrl": "https://vgy.me/upload"})], "")[1], "vgy.me");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -556,7 +585,9 @@ fn a_sentence_is_no_link() {
 #[test]
 fn a_file_over_the_limit_is_not_sent() {
     let dir = scratch("limit");
-    let up = Uploads::open(&dir);
+    let mut up = Uploads::open(&dir);
+    let litterbox = "https://litterbox.catbox.moe/resources/internals/api.php";
+    up.save_destination(dest(serde_json::json!({"name": "litterbox (72h)", "requestUrl": litterbox})), "").unwrap();
     let file = dir.join("clip.mp4");
     let sized = |bytes: u64| std::fs::File::create(&file).unwrap().set_len(bytes).unwrap();
     let send = |names: &[&str]| {

@@ -440,10 +440,6 @@ fn vgy_me() -> String {
     if delete != "https://vgy.me/delete/del456" {
         fails.push(format!("deletionUrlPath extract failed: {delete}"));
     }
-    let builtin = unisic_upload::Uploads::open_default().is_ok_and(|u| u.destinations.iter().any(|d| d.is_vgy_me()));
-    if !builtin {
-        fails.push("vgy.me builtin destination missing".into());
-    }
     let dest = scratch_destination("unisic-smoke-vgy", "https://vgy.me/upload", "file", "$json:image$");
     match unisic_upload::upload_to(std::slice::from_ref(&dest), &["unisic-smoke-vgy".into()], &data_payload(), &Default::default()) {
         Ok(_) => fails.push("no user key: upload was attempted, not refused".into()),
@@ -456,7 +452,7 @@ fn vgy_me() -> String {
         Err(_) => {}
     }
     if fails.is_empty() {
-        "PASS (host match, user key extraction, response parsing, missing key guard, builtin present)".into()
+        "PASS (host match, user key extraction, response parsing, missing key guard)".into()
     } else {
         format!("FAIL ({})", fails.join("; "))
     }

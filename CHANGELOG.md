@@ -9,10 +9,12 @@ first one. What no release has yet stands on top under `## Not in any release ye
 that heading to the version when it is released. Within a section, the `### English` /
 `### Polski` block for the toggled language is shown. Keep the newest version at the top.
 
-## Not in any release yet
+## 0.9.0-beta1
 
 ### English
 **New**
+- Rounded corners for rectangular shapes in the editor (rectangles, spotlights, blur, pixelate, magnify, erase, bands, images) with Figma-style corner drag handles
+- Auto-detect windows and inner window areas on hover in the region overlay (Windows, Linux KDE/X11/Hyprland, macOS)
 - Automatic marks in Dota 2, Rocket League and War Thunder
 - Clips in a small window on top (picture in picture)
 - Compression in the editor and the trim window, or for every new file from Settings
@@ -24,6 +26,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Large files to Funic in parts
 
 **Improved**
+- Editor numeric controls replaced with scrubbable number fields (type, scroll, arrows, click-and-drag) and improved keyboard Tab navigation
 - Buttons on recent captures: copy, upload, copy link, delete
 - Test builds move on to a newer beta or stable release
 - More names and values for screen readers
@@ -41,6 +44,8 @@ that heading to the version when it is released. Within a section, the `### Engl
 
 ### Polski
 **Nowe**
+- Zaokrąglanie rogów prostokątnych kształtów w edytorze (prostokąty, spotlighty, rozmycie, pikselizacja, lupa, gumka, paski, obrazy) z uchwytami w narożnikach
+- Automatyczne wykrywanie okien i obszarów wewnątrz okien po najechaniu w nakładce zaznaczania (Windows, Linux KDE/X11/Hyprland, macOS)
 - Automatyczne znaczniki w Dota 2, Rocket League i War Thunder
 - Klipy w małym okienku na wierzchu (obraz w obrazie)
 - Kompresja w edytorze i w oknie przycinania
@@ -52,6 +57,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Duże pliki do Funica w częściach
 
 **Ulepszone**
+- Pola liczbowe z przeciąganiem myszą, kółkiem i strzałkami zamiast suwaków w edytorze oraz poprawiona nawigacja klawiaturą (Tab)
 - Przyciski na ostatnich zrzutach: kopiuj, wyślij, kopiuj link, usuń
 - Wydania testowe przechodzą na nowszą betę albo wersję stabilną
 - Więcej nazw i wartości dla czytników ekranu

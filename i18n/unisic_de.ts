@@ -11773,6 +11773,14 @@ Gilt ab der nächsten Aufnahme.</translation>
 <context>
     <name>ToolPropsBar</name>
     <message>
+        <source>Corners</source>
+        <translation>Ecken</translation>
+    </message>
+    <message>
+        <source>Corner radius</source>
+        <translation>Eckenradius</translation>
+    </message>
+    <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="729"/>
         <source>Freehand</source>
         <translation>Freihand</translation>
@@ -15934,6 +15942,42 @@ Mit Stern markierte (favorisierte) Aufnahmen bleiben erhalten, Eintrag und Datei
     <message>
         <source>Arrow keys move, Space selects, Return opens</source>
         <translation>Pfeiltasten bewegen, Leertaste wählt aus, Eingabe öffnet</translation>
+    </message>
+    <message>
+        <source>Auto-detect windows</source>
+        <translation>Fenster automatisch erkennen</translation>
+    </message>
+    <message>
+        <source>Hover a window in the selection overlay to highlight it, and click to capture it.</source>
+        <translation>Bewege den Zeiger im Auswahl-Overlay über ein Fenster, um es hervorzuheben, und klicke zum Aufnehmen.</translation>
+    </message>
+    <message>
+        <source>Auto-detect window areas</source>
+        <translation>Fensterbereiche automatisch erkennen</translation>
+    </message>
+    <message>
+        <source>Also highlight panels, toolbars and controls inside windows.</source>
+        <translation>Auch Panels, Werkzeugleisten und Steuerelemente innerhalb von Fenstern hervorheben.</translation>
+    </message>
+    <message>
+        <source>GNOME Wayland hides window geometry from apps. Supporting this on GNOME requires a GNOME Shell extension — contributions welcome.</source>
+        <translation>GNOME Wayland verbirgt die Fenstergeometrie vor Anwendungen. Dafür wird unter GNOME eine GNOME-Shell-Erweiterung benötigt — Beiträge sind willkommen.</translation>
+    </message>
+    <message>
+        <source>Accessibility (AT-SPI2) is off. Enable it in System Settings → Accessibility or run: gsettings set org.gnome.desktop.interface toolkit-accessibility true, then restart apps. Note: this lets other apps in your session read UI text and may slightly slow down browsers/Electron apps.</source>
+        <translation>Barrierefreiheit (AT-SPI2) ist deaktiviert. Aktiviere sie unter Systemeinstellungen → Barrierefreiheit oder führe aus: gsettings set org.gnome.desktop.interface toolkit-accessibility true und starte Apps neu. Hinweis: Dadurch können andere Apps deiner Sitzung UI-Text lesen und Browser/Electron-Apps etwas langsamer werden.</translation>
+    </message>
+    <message>
+        <source>Detecting controls inside windows is not yet supported on macOS.</source>
+        <translation>Das Erkennen von Bedienelementen in Fenstern wird unter macOS noch nicht unterstützt.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatisch</translation>
+    </message>
+    <message>
+        <source>Visual</source>
+        <translation>Visuell</translation>
     </message>
 </context>
 </TS>

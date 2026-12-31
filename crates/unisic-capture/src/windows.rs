@@ -26,7 +26,7 @@ use windows_sys::{
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext},
             WindowsAndMessaging::{
-                CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, EnumWindows, GW_OWNER, GetCursorInfo, GetCursorPos, GetIconInfo, ICONINFO, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow,
+                CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, EnumChildWindows, EnumWindows, GW_OWNER, GetCursorInfo, GetCursorPos, GetIconInfo, ICONINFO, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow,
                 GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
                 IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
                 WS_EX_TOOLWINDOW,
@@ -78,6 +78,52 @@ pub fn active_window(own: bool) -> Option<[i32; 4]> {
     let _dpi = DpiAware::enter();
     let r = active_window_rect(own).ok()?;
     Some([r.left, r.top, r.right - r.left, r.bottom - r.top])
+}
+
+/// Visible top-level windows' extended frame bounds — and with `controls`, visible child
+/// controls (`EnumChildWindows`) merged in front of their owning window.
+pub fn visible_regions(controls: bool) -> Vec<[i32; 4]> {
+    struct State {
+        controls: bool,
+        windows: Vec<[i32; 4]>,
+        inner: Vec<[i32; 4]>,
+    }
+    unsafe extern "system" fn collect_child(child: HWND, out: LPARAM) -> BOOL {
+        unsafe {
+            let inner = &mut *(out as *mut Vec<[i32; 4]>);
+            if inner.len() >= 256 {
+                return 0;
+            }
+            if IsWindowVisible(child) != 0 {
+                let mut r = RECT::default();
+                if GetWindowRect(child, &mut r) != 0 {
+                    let (w, h) = (r.right - r.left, r.bottom - r.top);
+                    if w >= 16 && h >= 16 {
+                        inner.push([r.left, r.top, w, h]);
+                    }
+                }
+            }
+            1
+        }
+    }
+    unsafe extern "system" fn collect(window: HWND, out: LPARAM) -> BOOL {
+        unsafe {
+            let state = &mut *(out as *mut State);
+            if is_user_window(window, false)
+                && let Some(r) = frame_rect(window)
+            {
+                state.windows.push([r.left, r.top, r.right - r.left, r.bottom - r.top]);
+                if state.controls && state.inner.len() < 256 {
+                    EnumChildWindows(window, Some(collect_child), &raw mut state.inner as LPARAM);
+                }
+            }
+            1
+        }
+    }
+    let _dpi = DpiAware::enter();
+    let mut state = State { controls, windows: Vec::new(), inner: Vec::new() };
+    unsafe { EnumWindows(Some(collect), &raw mut state as LPARAM) };
+    if controls { crate::merge_controls(&state.windows, state.inner) } else { state.windows }
 }
 
 pub fn capture_monitors(Show { cursor, .. }: Show) -> Result<Vec<Monitor>, CaptureError> {
@@ -189,8 +235,7 @@ fn monitors() -> Vec<(String, RECT)> {
     monitors
 }
 
-fn active_window_rect(own: bool) -> Result<RECT, String> {
-    let window = capture_target(own).ok_or("no active window")?;
+fn frame_rect(window: HWND) -> Option<RECT> {
     let mut frame = RECT::default();
     unsafe {
         // The extended frame bounds leave out the invisible resize border that
@@ -199,15 +244,17 @@ fn active_window_rect(own: bool) -> Result<RECT, String> {
         if DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&raw mut frame).cast(), size) < 0
             && GetWindowRect(window, &mut frame) == 0
         {
-            return Err("could not read the active window's frame".into());
+            return None;
         }
         // A maximised window reaches past its monitor; keep the part on screen.
         let mut visible = RECT::default();
-        if IntersectRect(&mut visible, &frame, &virtual_screen()) == 0 {
-            return Err("active window is off screen".into());
-        }
-        Ok(visible)
+        (IntersectRect(&mut visible, &frame, &virtual_screen()) != 0).then_some(visible)
     }
+}
+
+fn active_window_rect(own: bool) -> Result<RECT, String> {
+    let window = capture_target(own).ok_or("no active window")?;
+    frame_rect(window).ok_or_else(|| "could not read the active window's frame".into())
 }
 
 /// What `pick_top` looks for and finds.
@@ -272,33 +319,36 @@ fn is_shell(window: HWND) -> bool {
     }
 }
 
-/// Stops at a window a user would call one: shown, not minimised, not a tool window or
-/// an owned popup, not cloaked (a suspended UWP app or one on another virtual desktop
-/// stays "visible" to Win32), and on a screen (not a helper parked at -32000).
-unsafe extern "system" fn pick_top(window: HWND, out: LPARAM) -> BOOL {
+/// Whether `window` is a window a user would call one: shown, not minimised, not a tool
+/// window or an owned popup, not cloaked (a suspended UWP app or one on another virtual
+/// desktop stays "visible" to Win32), and on a screen (not a helper parked at -32000).
+fn is_user_window(window: HWND, own: bool) -> bool {
     unsafe {
-        let search = &mut *(out as *mut Top);
         if IsWindowVisible(window) == 0
             || IsIconic(window) != 0
             || !GetWindow(window, GW_OWNER).is_null()
             || is_shell(window)
-            || (!search.own && is_own(window))
+            || (!own && is_own(window))
             || GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0
         {
-            return 1;
+            return false;
         }
         let mut cloaked = 0u32;
         let size = size_of::<u32>() as u32;
         if DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast::<c_void>(), size) >= 0
             && cloaked != 0
         {
-            return 1;
+            return false;
         }
         let mut rect = RECT::default();
-        if GetWindowRect(window, &mut rect) == 0
-            || IsRectEmpty(&rect) != 0
-            || MonitorFromRect(&rect, MONITOR_DEFAULTTONULL).is_null()
-        {
+        GetWindowRect(window, &mut rect) != 0 && IsRectEmpty(&rect) == 0 && !MonitorFromRect(&rect, MONITOR_DEFAULTTONULL).is_null()
+    }
+}
+
+unsafe extern "system" fn pick_top(window: HWND, out: LPARAM) -> BOOL {
+    unsafe {
+        let search = &mut *(out as *mut Top);
+        if !is_user_window(window, search.own) {
             return 1;
         }
         search.found = window;

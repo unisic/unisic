@@ -57,13 +57,15 @@ pub struct Selection {
     pub click_selects_all: bool,
     /// The windows a bare click picks, the front one first, in image pixels.
     pub windows: Vec<Rect>,
+    /// Live hovered control or window rect updated as the pointer moves before a selection.
+    pub hovered: Option<Rect>,
     /// The window the last bare click picked; the selection is that window while it equals it.
     pub picked: Option<Rect>,
 }
 
 impl Selection {
     pub fn new(width: u32, height: u32) -> Self {
-        Self { size: (width as i32, height as i32), rect: Rect::default(), drag: None, click_selects_all: true, windows: Vec::new(), picked: None }
+        Self { size: (width as i32, height as i32), rect: Rect::default(), drag: None, click_selects_all: true, windows: Vec::new(), hovered: None, picked: None }
     }
 
     /// hasSelection: anything 2 px or thinner is not one.
@@ -207,7 +209,7 @@ impl Selection {
         if let Drag::New { had, .. } = drag
             && !self.exists()
         {
-            if let Some(window) = self.window_at(start) {
+            if let Some(window) = self.hovered.filter(|w| w.contains(start)).or_else(|| self.window_at(start)) {
                 (self.rect, self.picked) = (window, Some(window));
             } else if !had && self.click_selects_all {
                 self.select_all();

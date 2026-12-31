@@ -219,6 +219,8 @@ pub struct Item {
     /// Degrees clockwise about the middle of its box. Only what `can_rotate` accepts holds
     /// one: the effect marks sample the image through an axis-aligned box.
     pub angle: f32,
+    /// Corner radius in image pixels, for rectangular marks (`can_round`).
+    pub radius: f32,
     /// What `fill` paints the inside with.
     pub fill_color: Color,
     /// A text's font and dressing. A callout keeps the default: only its size is its own.
@@ -293,7 +295,7 @@ pub fn resized_box([l, t, r, b]: [f32; 4], handle: usize, d: Point, mods: Mods) 
 
 impl Item {
     pub fn new(shape: Shape, color: Color, width: f32) -> Item {
-        Item { shape, color, width, size: SIZE, fill: false, head: Head::Filled, bend: [0., 0.], angle: 0., fill_color: FILL_COLOR, style: TextStyle::default(), redact: None }
+        Item { shape, color, width, size: SIZE, fill: false, head: Head::Filled, bend: [0., 0.], angle: 0., radius: 0., fill_color: FILL_COLOR, style: TextStyle::default(), redact: None }
     }
 
     /// A bent line's or arrow's curve, a quadratic: tail, control point, tip.
@@ -316,6 +318,54 @@ impl Item {
 
     pub fn can_rotate(&self) -> bool {
         matches!(self.shape, Shape::Rect(..) | Shape::Ellipse(..) | Shape::Callout { .. } | Shape::Image { .. })
+    }
+
+    /// Whether this mark's corners can be rounded.
+    pub fn can_round(&self) -> bool {
+        match self.shape {
+            Shape::Rect(..) | Shape::Blur(..) | Shape::Pixelate(..) | Shape::Magnify { .. } | Shape::Erase(..) | Shape::Image { .. } => true,
+            Shape::Spotlight { round: false, .. } => true,
+            Shape::Band(..) => !self.fill,
+            _ => false,
+        }
+    }
+
+    /// The largest corner radius that fits this mark (half its shorter side).
+    pub fn max_radius(&self) -> f32 {
+        let [l, t, r, b] = self.bounds();
+        ((r - l).min(b - t) / 2.).max(0.)
+    }
+
+    /// The four corner-radius handles inside the box (TL, TR, BR, BL) in image pixels.
+    /// Empty when the mark cannot be rounded or is too small for them not to crowd the
+    /// resize handles.
+    pub fn corner_handles(&self, inset: f32) -> Vec<Point> {
+        if !self.can_round() {
+            return Vec::new();
+        }
+        let [l, t, r, b] = self.bounds();
+        let (w, h) = (r - l, b - t);
+        if w.min(h) < inset * 2.5 {
+            return Vec::new();
+        }
+        let d = self.radius.max(inset).min(w / 2.).min(h / 2.);
+        [[l + d, t + d], [r - d, t + d], [r - d, b - d], [l + d, b - d]].map(|p| self.turned(p, false)).to_vec()
+    }
+
+    /// The corner radius of the mark (as it was at `start`, on `corner` 0..=3) with the
+    /// pointer dragged to `p`. Dragging inward along the diagonal grows it smoothly from
+    /// where it stood; `snap` steps by 4 px.
+    pub fn rounded(&self, corner: usize, start: Point, p: Point, snap: bool) -> f32 {
+        if !self.can_round() || corner > 3 {
+            return self.radius;
+        }
+        let (q0, q) = (self.turned(start, true), self.turned(p, true));
+        let sx = if matches!(corner, 0 | 3) { 1. } else { -1. };
+        let sy = if matches!(corner, 0 | 1) { 1. } else { -1. };
+        let delta = ((q[0] - q0[0]) * sx + (q[1] - q0[1]) * sy) / 2.;
+        let max = self.max_radius();
+        let raw = (self.radius.min(max) + delta).clamp(0., max.floor());
+        if snap { (raw / 4.).round() * 4. } else { raw.round() }
     }
 
     pub fn center(&self) -> Point {

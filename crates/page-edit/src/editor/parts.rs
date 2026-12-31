@@ -19,7 +19,7 @@ use unisic_tools::{
     draw::Listed,
     presets,
     props::{self, Act, Bar},
-    tools::{EDITOR_GROUPS, Icons, context_props},
+    tools::{EDITOR_GROUPS, Icons},
 };
 
 const BOLD: FontWeight = FontWeight::BOLD;
@@ -185,7 +185,7 @@ impl Editor {
             Layout::Top => props::Variant::Bar,
             _ => props::Variant::Inspector,
         };
-        let shown = context_props(self.drawing.tools.active, self.drawing.selected_tool(&self.marks));
+        let shown = self.drawing.context_props(&self.marks);
         let quick = presets::quick_stickers();
         // Only for the row that shows it: the first picture unpacks every sticker's drawing.
         let art: Vec<_> = if shown.contains(&Prop::Sticker) { quick.iter().map(|s| stickers::cell_art(s, window)).collect() } else { Vec::new() };
@@ -219,7 +219,10 @@ impl Editor {
             .cursor(CursorStyle::IBeam)
             .role(Role::Button)
             .aria_label(tr("Rename"))
+            .rounded(px(6.))
             .on_click(cx.listener(|this, _, window, cx| this.start_rename(window, cx)))
+            .fade("editor-file-name", 0., ANIM_FAST, |d, _, h| d.bg(anim::mix(anim::clear(ACCENT_10.rgba()), ACCENT_10.rgba(), h)))
+            .tab_stop(0., 6.)
             .into_any_element()
     }
 
@@ -353,7 +356,8 @@ impl Editor {
             .child(icon("line-trash", 18.).text_color(rgb(DANGER)))
             .fade("editorDeleteShape", 0., ANIM_FAST, move |d, _, t| {
                 d.bg(anim::mix(anim::clear(ACCENT_18.rgba()), ACCENT_18.rgba(), t)).when(t > 0., |d| d.child(hover_tip_over(label.into(), t, s)))
-            });
+            })
+            .tab_stop(2., r - 2.);
         div()
             .id("editorSelActions")
             .flex()
@@ -533,41 +537,51 @@ impl Editor {
             }
         };
         let percent = (zoom * 100.).round();
-        let pct = div()
-            .id("editorZoomPct")
-            .role(Role::Button)
-            .aria_label(arg(tr("Zoom %1%"), &[&percent]))
-            .w(px(self.percent_width(cx)))
-            .h(px(h))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(px(r))
-            .cursor_pointer()
-            .hover_fade(|d| d.bg(control_fill(rgb(SURFACE_TOP))))
-            .map(|d| if floating { d.text_size(px(FONT_S + 1.)).font_weight(FontWeight::EXTRA_BOLD) } else { d.font_family(FONT_MONO).text_size(px(FONT_S)) })
-            .child(format!("{percent}%"));
-        // TextChip.
-        let text_chip = |id: &'static str, label: &'static str, active: bool, command, cx: &mut Context<Self>| {
-            let chip = div()
-                .id(id)
+        let pct = self.on(
+            div()
+                .id("editorZoomPct")
                 .role(Role::Button)
-                .aria_label(label)
-                .h(px(26.))
-                .px(px(10.))
+                .aria_label(arg(tr("Zoom %1%"), &[&percent]))
+                .w(px(self.percent_width(cx)))
+                .h(px(h))
                 .flex()
                 .flex_none()
                 .items_center()
-                .rounded(px(6.))
+                .justify_center()
+                .rounded(px(r))
                 .cursor_pointer()
-                .text_size(px(FONT_S))
-                .font_weight(MEDIUM)
-                .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY.rgba() })
-                .when(active, |d| d.bg(control_fill(rgb(SECONDARY))))
-                .hover_fade(move |d| if active { d } else { d.bg(control_fill(rgb(SURFACE_TOP))) })
-                .child(label);
-            self.on(chip, command, cx)
+                .map(|d| if floating { d.text_size(px(FONT_S + 1.)).font_weight(FontWeight::EXTRA_BOLD) } else { d.font_family(FONT_MONO).text_size(px(FONT_S)) })
+                .child(format!("{percent}%")),
+            Command::ToggleZoom,
+            cx,
+        )
+        .fade("editorZoomPct", 0., ANIM_FAST, |d, _, t| d.bg(anim::mix(anim::clear(control_fill(rgb(SURFACE_TOP))), control_fill(rgb(SURFACE_TOP)), t)))
+        .tab_stop(1., r);
+        // TextChip.
+        let text_chip = |id: &'static str, label: &'static str, active: bool, command, cx: &mut Context<Self>| {
+            let chip = self.on(
+                div()
+                    .id(id)
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .h(px(26.))
+                    .px(px(10.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(FONT_S))
+                    .font_weight(MEDIUM)
+                    .text_color(if active { rgb(TEXT_PRIMARY) } else { TEXT_SECONDARY.rgba() })
+                    .child(label),
+                command,
+                cx,
+            );
+            chip.fade(id, f32::from(u8::from(active)), ANIM_FAST, |d, a, h| {
+                d.bg(anim::state_bg(a, h, control_fill(rgb(SECONDARY)), control_fill(rgb(SURFACE_TOP))))
+            })
+            .tab_stop(1., 6.)
         };
         div()
             .id("editorZoom")
@@ -577,7 +591,7 @@ impl Editor {
             .items_center()
             .gap(px(2.))
             .child(step("editorZoomOut", "minus", tr("Zoom out (Ctrl+-)"), can_out, Command::ZoomOut, cx))
-            .child(self.on(pct, Command::ToggleZoom, cx))
+            .child(pct)
             .child(step("editorZoomIn", "plus", tr("Zoom in (Ctrl++)"), can_in, Command::ZoomIn, cx))
             .when(!floating, |d| {
                 d.child(sep(18., false)).child(text_chip("editorZoomFit", tr("Fit"), fitted, Command::Fit, cx)).child(text_chip("editorZoom100", tr("1:1"), actual, Command::Actual, cx))
@@ -604,14 +618,26 @@ impl Editor {
         }
         let pill = self.layout.floating();
         let b = div().id(id).role(Role::Button).aria_label(text).flex().flex_none().items_center().whitespace_nowrap().text_size(px(FONT_S + 1.));
-        let b = if pill {
-            b.h(px(CHIP)).pl(px(12.)).pr(px(14.)).gap(px(8.)).rounded(px(14.)).font_weight(BOLD).hover_fade(|d| d.bg(ACCENT_18)).child(icon(glyph, 18.).text_color(rgb(ACCENT)))
+        let (r, rest, hover) = if pill {
+            (14., anim::clear(ACCENT_18.rgba()), ACCENT_18.rgba())
         } else {
-            let edge = div().absolute().inset_0().rounded(px(8.)).border_1().border_color(ACCENT_12);
-            b.relative().w_full().h(px(36.)).px(px(12.)).gap(px(10.)).rounded(px(8.)).font_weight(MEDIUM).bg(control_fill(rgb(PRIMARY))).hover_fade(|d| d.bg(control_fill(rgb(SURFACE_TOP)))).child(edge).child(icon(glyph, 16.).text_color(rgb(ACCENT)))
+            (8., control_fill(rgb(PRIMARY)), control_fill(rgb(SURFACE_TOP)))
+        };
+        let b = if pill {
+            b.h(px(CHIP)).pl(px(12.)).pr(px(14.)).gap(px(8.)).rounded(px(r)).font_weight(BOLD).child(icon(glyph, 18.).text_color(rgb(ACCENT)))
+        } else {
+            let edge = div().absolute().inset_0().rounded(px(r)).border_1().border_color(ACCENT_12);
+            b.relative().w_full().h(px(36.)).px(px(12.)).gap(px(10.)).rounded(px(r)).font_weight(MEDIUM).child(edge).child(icon(glyph, 16.).text_color(rgb(ACCENT)))
         };
         let b = b.child(text);
-        if enabled { self.on(b.cursor_pointer(), command, cx).into_any_element() } else { b.opacity(0.4).into_any_element() }
+        if enabled {
+            self.on(b.cursor_pointer(), command, cx)
+                .fade(id, 0., ANIM_FAST, move |d, _, h| d.bg(anim::mix(rest, hover, h)))
+                .tab_stop(1., r)
+                .into_any_element()
+        } else {
+            b.bg(rest).opacity(0.4).into_any_element()
+        }
     }
 
     /// The whole-picture actions; Remove background only where the remover is offered (Linux).
@@ -769,11 +795,6 @@ impl Editor {
                     .gap(px(8.))
                     .rounded(px(7.))
                     .cursor_pointer()
-                    .when(a.selected, |d| d.bg(control_fill(rgb(SECONDARY))))
-                    .hover_fade({
-                        let selected = a.selected;
-                        move |d| if selected { d } else { d.bg(control_fill(rgb(SURFACE_TOP))) }
-                    })
                     .child(icon(glyph, 16.))
                     .child(txt(FONT_S + 1.).flex_1().min_w_0().truncate().when(a.selected, |d| d.font_weight(SEMI)).child(name))
                     .when(ca > 0, |d| d.child(div().size(px(10.)).flex_none().rounded(px(3.)).bg(gpui::rgba(u32::from_be_bytes([cr, cg, cb, ca])))))
@@ -782,6 +803,10 @@ impl Editor {
                         let m = e.modifiers();
                         this.command(Command::Row(row, unisic_kit::kit::cmd(&m) || m.shift), window, cx)
                     }))
+                    .fade(("shape-row", row), f32::from(u8::from(a.selected)), ANIM_FAST, |d, s, h| {
+                        d.bg(anim::state_bg(s, h, control_fill(rgb(SECONDARY)), control_fill(rgb(SURFACE_TOP))))
+                    })
+                    .tab_stop(1., 7.)
             });
             let rows: Vec<_> = rows.collect();
             let count = txt(11.).font_family(FONT_MONO).text_color(TEXT_TERTIARY).child(list.len().to_string());

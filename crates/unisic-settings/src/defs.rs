@@ -92,6 +92,7 @@ settings! {
     int editor_step_size set_editor_step_size "editorStepSize" "editor/stepSize" = 22, 0..=i32::MAX;
     int editor_magnify_zoom set_editor_magnify_zoom "editorMagnifyZoom" "editor/magnifyZoom" = 2, 2..=10;
     int editor_blur_strength set_editor_blur_strength "editorBlurStrength" "editor/blurStrength" = 10, 10..=100;
+    int editor_corner_radius set_editor_corner_radius "editorCornerRadius" "editor/cornerRadius" = 0, 0..=200;
     str editor_fill_color set_editor_fill_color "editorFillColor" "editor/fillColor" = "#66C8ACD6";
     bool editor_fill_enabled set_editor_fill_enabled "editorFillEnabled" "editor/fillEnabled" = false;
     str editor_font_family set_editor_font_family "editorFontFamily" "editor/fontFamily" = "";
@@ -114,6 +115,8 @@ settings! {
     bool pixel_loupe set_pixel_loupe "pixelLoupe" "capture/pixelLoupe" = true;
     int pixel_loupe_zoom set_pixel_loupe_zoom "pixelLoupeZoom" "capture/pixelLoupeZoom" = 8, 0..=i32::MAX;
     bool capture_on_release set_capture_on_release "captureOnRelease" "capture/captureOnRelease" = false;
+    bool detect_windows set_detect_windows "detectWindows" "capture/detectWindows" = true;
+    str detect_controls set_detect_controls "detectControls" "capture/detectControls" = "auto";
     bool overlay_mode_badge set_overlay_mode_badge "overlayModeBadge" "capture/overlayModeBadge" = true;
     str overlay_mode_style set_overlay_mode_style "overlayModeStyle" "capture/overlayModeStyle" = "badge";
     int overlay_icon_size set_overlay_icon_size "overlayIconSize" "capture/overlayIconSize" = 24, 16..=26;

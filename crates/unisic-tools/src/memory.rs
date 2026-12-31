@@ -25,6 +25,7 @@ fn options(d: &Drawing) -> Vec<(&'static str, Value)> {
         ("editorStepSize", Value::from(d.step_size.round() as i64)),
         ("editorMagnifyZoom", Value::from(d.zoom.round() as i64)),
         ("editorBlurStrength", Value::from(d.blur.round() as i64)),
+        ("editorCornerRadius", Value::from(d.radius.round() as i64)),
         ("editorFillColor", Value::from(to_hex(d.fill_color))),
         ("editorFillEnabled", Value::from(d.fill)),
         ("editorFontFamily", Value::from(t.family.clone())),
@@ -72,6 +73,7 @@ impl Memory {
         d.step_size = int("editorStepSize").max(1) as f32;
         d.zoom = int("editorMagnifyZoom").clamp(2, 10) as f32;
         d.blur = int("editorBlurStrength").clamp(10, 100) as f32;
+        d.radius = int("editorCornerRadius").clamp(0, 200) as f32;
         d.fill_color = color("editorFillColor", d.fill_color);
         d.fill = flag("editorFillEnabled");
         let t = &mut d.text_style;

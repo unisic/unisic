@@ -114,7 +114,7 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform, ink: BlendMode) {
         }
         Shape::Rect(a, b) | Shape::Ellipse(a, b) | Shape::Callout { a, b, .. } => {
             let path = match (box_of(*a, *b), &item.shape) {
-                (Some(r), Shape::Rect(..)) => rounded_rect(r, 2., None),
+                (Some(r), Shape::Rect(..)) => rounded_rect(r, item.radius, None),
                 (Some(r), Shape::Callout { .. }) => callout_path(r),
                 (Some(r), _) => PathBuilder::from_oval(r),
                 // Flat: Qt still draws the line it collapses to.
@@ -171,14 +171,14 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform, ink: BlendMode) {
             let line = sk::Rect::from_xywh(r.left(), r.bottom() + t * 0.5, r.width(), t).map(PathBuilder::from_rect);
             fill(pixmap, line, &self::paint([item.color[0], item.color[1], item.color[2], 255]), at);
         }
-        Shape::Band(a, b) => fill(pixmap, box_of(*a, *b).map(PathBuilder::from_rect), &marker(item.color), at),
-        Shape::Image { a, b, picture, src } => picture_into(pixmap, at, box_of(*a, *b), picture, *src),
+        Shape::Band(a, b) => fill(pixmap, box_of(*a, *b).and_then(|r| rounded_rect(r, item.radius, None)), &marker(item.color), at),
+        Shape::Image { a, b, picture, src } => picture_into(pixmap, at, box_of(*a, *b), picture, *src, item.radius),
         Shape::Sticker { a, b, picture } => {
             // fitCentred: the largest box of the picture's aspect inside the drag, centred.
             let ((pw, ph), Some(r)) = (picture.size(), box_of(*a, *b)) else { return };
             let k = (r.width() / pw as f32).min(r.height() / ph as f32);
             let (w, h) = (pw as f32 * k, ph as f32 * k);
-            picture_into(pixmap, at, sk::Rect::from_xywh(r.left() + (r.width() - w) / 2., r.top() + (r.height() - h) / 2., w, h), picture, None);
+            picture_into(pixmap, at, sk::Rect::from_xywh(r.left() + (r.width() - w) / 2., r.top() + (r.height() - h) / 2., w, h), picture, None, 0.);
         }
         Shape::CutOut(a, b) => {
             // The whole height (or width) of the canvas between the drag's two edges.
@@ -205,7 +205,7 @@ fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform, ink: BlendMode) {
 }
 
 /// drawImage: the `src` part of the picture (all of it when None) scaled into `r`.
-fn picture_into(pixmap: &mut PixmapMut, at: Transform, r: Option<sk::Rect>, picture: &crate::Picture, src: Option<[f32; 4]>) {
+fn picture_into(pixmap: &mut PixmapMut, at: Transform, r: Option<sk::Rect>, picture: &crate::Picture, src: Option<[f32; 4]>, radius: f32) {
     let (pw, ph) = picture.size();
     let [sl, st, sr, sb] = src.unwrap_or([0., 0., pw as f32, ph as f32]);
     let (Some(r), Some(pixels)) = (r, sk::PixmapRef::from_bytes(picture.data(), pw, ph)) else { return };
@@ -215,7 +215,12 @@ fn picture_into(pixmap: &mut PixmapMut, at: Transform, r: Option<sk::Rect>, pict
     let (kx, ky) = (r.width() / (sr - sl), r.height() / (sb - st));
     let fit = Transform::from_row(kx, 0., 0., ky, r.left() - sl * kx, r.top() - st * ky);
     let shader = sk::Pattern::new(pixels, sk::SpreadMode::Pad, sk::FilterQuality::Bilinear, 1., fit);
-    pixmap.fill_rect(r, &Paint { shader, anti_alias: true, ..Default::default() }, at, None);
+    let paint = Paint { shader, anti_alias: true, ..Default::default() };
+    if radius > 0. {
+        fill(pixmap, rounded_rect(r, radius, None), &paint, at);
+    } else {
+        pixmap.fill_rect(r, &paint, at, None);
+    }
 }
 
 /// Measure's label: white bold text on a dark rounded plate, centred on `center`.
@@ -316,9 +321,12 @@ fn callout_path(r: sk::Rect) -> Option<sk::Path> {
 }
 
 /// Clockwise from the top left; `tail` is a detour on the way back along the bottom edge.
-fn rounded_rect(r: sk::Rect, radius: f32, tail: Option<[Point; 3]>) -> Option<sk::Path> {
+pub(super) fn rounded_rect(r: sk::Rect, radius: f32, tail: Option<[Point; 3]>) -> Option<sk::Path> {
+    if radius <= 0. && tail.is_none() {
+        return Some(PathBuilder::from_rect(r));
+    }
     let (l, t, rt, b) = (r.left(), r.top(), r.right(), r.bottom());
-    let q = radius.min(r.width() / 2.).min(r.height() / 2.);
+    let q = radius.max(0.).min(r.width() / 2.).min(r.height() / 2.);
     // Cubic handle length for a quarter circle.
     let k = q * (1. - 0.552_284_8);
     let mut p = PathBuilder::new();
@@ -888,5 +896,58 @@ mod tests {
             let b = (y * 50 * 4) as usize;
             assert_eq!(&sub_row[b..b + 50 * 4], &full_row[a..a + 50 * 4]);
         }
+    }
+
+    #[test]
+    fn rounded_corners_apply_to_all_rectangular_marks() {
+        let mut rect = item(Shape::Rect([20., 20.], [100., 100.]), 4.);
+        (rect.fill, rect.fill_color, rect.radius) = (true, [0, 0, 255, 255], 24.);
+        let img = drawn(&[rect], [0., 0.]);
+        assert_eq!(px(&img, 22, 22), [255; 4], "rounded rect misses its outer corner");
+        assert_eq!(px(&img, 60, 20), DEFAULT_COLOR, "edge midpoint is stroked");
+        assert_eq!(px(&img, 60, 60), [0, 0, 255, 255], "interior is filled");
+
+        // Spotlight (rectangular) with rounded corners: the corner stays dimmed.
+        let mut spot = item(Shape::Spotlight { a: [20., 20.], b: [100., 100.], round: false, outside: Outside::default() }, 4.);
+        spot.radius = 24.;
+        let img = drawn(&[spot], [0., 0.]);
+        assert_eq!(px(&img, 22, 22), [105, 105, 105, 255], "rounded spotlight dims the corner");
+        assert_eq!(px(&img, 60, 60), [255; 4], "spotlight center stays bright");
+
+        // Blur & Pixelate with rounded corners: corner pixel keeps original unblurred color.
+        let stripes = |x, _| if x % 2 == 0 { 0 } else { 250 };
+        let mut blur = item(Shape::Blur([20., 20.], [100., 100.], BLUR), 4.);
+        blur.radius = 24.;
+        let img = painted(stripes, &[blur]);
+        assert_eq!(px(&img, 21, 21)[0], 250, "blur corner is clipped");
+        assert!((80..170).contains(&px(&img, 60, 60)[0]), "blur center is averaged");
+
+        let mut pix = item(Shape::Pixelate([20., 20.], [100., 100.]), 4.);
+        pix.radius = 24.;
+        let img = painted(stripes, &[pix]);
+        assert_eq!((px(&img, 20, 20)[0], px(&img, 21, 20)[0]), (0, 250), "pixelate corner is clipped");
+
+        // Band (rect highlighter) with rounded corners.
+        let mut band = item(Shape::Band([20., 20.], [100., 100.]), 4.);
+        (band.color, band.radius) = (HIGHLIGHT_COLOR, 24.);
+        let img = drawn(&[band], [0., 0.]);
+        assert_eq!(px(&img, 22, 22), [255; 4], "band corner is clipped");
+        assert_eq!(px(&img, 60, 60), HIGHLIGHT_COLOR, "band center is highlighted");
+
+        // Pasted Image with rounded corners.
+        let picture = std::sync::Arc::new(crate::Picture::new(1, 1, vec![0, 200, 0, 255]).unwrap());
+        let mut pic = item(Shape::Image { a: [20., 20.], b: [100., 100.], picture, src: None }, 1.);
+        pic.radius = 24.;
+        let img = drawn(&[pic], [0., 0.]);
+        assert_eq!(px(&img, 22, 22), [255; 4], "image corner is clipped");
+        assert_eq!(px(&img, 60, 60), [0, 200, 0, 255], "image center is drawn");
+
+        // Magnifier with rounded corners.
+        let mut loupe = item(Shape::Magnify { a: [40., 40.], b: [80., 80.], src: None }, 2.);
+        loupe.place([0., 0., 120., 120.], 2.);
+        loupe.radius = 24.;
+        let img = painted(|_, _| 50, &[loupe]);
+        assert_eq!(px(&img, 21, 21), [50, 0, 0, 255], "magnifier corner is clipped");
+        assert_eq!(px(&img, 60, 20), DEFAULT_COLOR, "magnifier border at midpoint");
     }
 }

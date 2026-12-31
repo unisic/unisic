@@ -196,7 +196,7 @@ impl Overlay {
         let view = window.viewport_size();
         let s = self.session.read(cx);
         let marks = &s.screens[self.index].marks;
-        let props = unisic_tools::tools::context_props(s.drawing.tools.active, s.drawing.selected_tool(marks));
+        let props = s.drawing.context_props(marks);
         let (hidden, position) = (settings::text(cx, "hiddenTools"), settings::text(cx, "overlayToolbarPosition"));
         let state = toolbar::State {
             drawing: &s.drawing,

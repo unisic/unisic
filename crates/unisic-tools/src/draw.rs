@@ -20,14 +20,16 @@ enum Hold {
     /// A press on the selection's body: a move once the pointer goes 4 px.
     Move,
     Handle(usize),
+    Corner(usize),
     Rotate,
 }
 
-/// What the pointer is over on the selection: the rotation grip, or a handle with the
-/// direction it drags along, in degrees (0 points right, 90 down).
+/// What the pointer is over on the selection: the rotation grip, a corner-radius handle,
+/// or a resize handle with the direction it drags along, in degrees (0 points right, 90 down).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Over {
     Grip,
+    Corner,
     Handle(f32),
     /// A mark the Edit tool would pick up and move.
     Body,
@@ -38,10 +40,10 @@ impl Over {
     pub fn cursor(self, held: bool) -> gpui::CursorStyle {
         use gpui::CursorStyle as C;
         match self {
-            Over::Grip if !held => C::PointingHand,
+            Over::Grip | Over::Corner if !held => C::PointingHand,
             // gpui has no four-way move cursor (Qt's SizeAll); the open hand says "grab".
             Over::Body if !held => C::OpenHand,
-            Over::Grip | Over::Body => C::ClosedHand,
+            Over::Grip | Over::Corner | Over::Body => C::ClosedHand,
             // The axis the handle drags along, in steps of 45 degrees; y grows downwards.
             Over::Handle(deg) => match (deg.rem_euclid(180.) / 45.).round() as u32 % 4 {
                 0 => C::ResizeLeftRight,
@@ -145,6 +147,10 @@ pub struct Chrome {
     /// The lines a drag has snapped to.
     pub guides: Vec<[Point; 2]>,
     pub handles: Vec<Point>,
+    /// Figma/Paper-style corner-radius handles inside a single selected rectangular mark.
+    pub corners: Vec<Point>,
+    /// While dragging a corner-radius handle: its position and current radius in px.
+    pub radius_badge: Option<(Point, f32)>,
     pub grip: Option<Point>,
     pub marquee: Option<[f32; 4]>,
     pub uncovered: Vec<[Point; 4]>,
@@ -199,6 +205,7 @@ pub enum Set {
     StepSize(f32),
     Zoom(f32),
     Blur(f32),
+    Radius(f32),
     Head(Head),
 }
 
@@ -227,6 +234,7 @@ struct Style {
     step_size: f32,
     zoom: f32,
     blur: f32,
+    radius: f32,
     head: Head,
     text: TextStyle,
 }
@@ -318,6 +326,8 @@ pub struct Drawing {
     pub zoom: f32,
     /// A new blur's strength, from `BLUR` up.
     pub blur: f32,
+    /// Corner radius in image pixels for new rectangular marks.
+    pub radius: f32,
     /// A text's and a callout's font size in pixels.
     pub font_size: f32,
     /// What a new text is set in.
@@ -402,6 +412,7 @@ impl Default for Drawing {
             step_size: SIZE,
             zoom: 2.,
             blur: BLUR,
+            radius: 0.,
             font_size: SIZE,
             text_style: TextStyle::default(),
             highlight_mode: HighlightMode::default(),
@@ -446,6 +457,10 @@ const SNAP: f32 = 5.;
 const SIDE: f32 = 24.;
 /// How far, in screen pixels, a press travels before it is a drag.
 const DRAG: f32 = 4.;
+/// Visual inset of the corner-radius handles from each corner, in screen pixels.
+const CORNER_INSET: f32 = 14.;
+/// Hit radius of a corner-radius handle, in screen pixels.
+const CORNER_REACH: f32 = 10.;
 
 fn dist(a: Point, b: Point) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
@@ -740,6 +755,7 @@ impl Drawing {
             Action::StepSize(size) => self.set(marks, Set::StepSize(size)),
             Action::Zoom(zoom) => self.set(marks, Set::Zoom(zoom)),
             Action::Blur(blur) => self.set(marks, Set::Blur(blur)),
+            Action::Radius(radius) => self.set(marks, Set::Radius(radius.clamp(0., 200.))),
         }
     }
 
@@ -782,11 +798,12 @@ impl Drawing {
             Set::Blur(_) => 16,
             Set::Opacity(_) => 17,
             Set::FillOpacity(_) => 18,
+            Set::Radius(_) => 19,
         };
         let before = self.style();
         self.apply(&set);
         let now = self.style();
-        let same = |a: &Style, b: &Style| (a.color, a.opacity, a.fill_color, a.fill, a.width, a.font_size, a.step_size, a.zoom, a.blur, a.head, &a.text) == (b.color, b.opacity, b.fill_color, b.fill, b.width, b.font_size, b.step_size, b.zoom, b.blur, b.head, &b.text);
+        let same = |a: &Style, b: &Style| (a.color, a.opacity, a.fill_color, a.fill, a.width, a.font_size, a.step_size, a.zoom, a.blur, a.radius, a.head, &a.text) == (b.color, b.opacity, b.fill_color, b.fill, b.width, b.font_size, b.step_size, b.zoom, b.blur, b.radius, b.head, &b.text);
         if same(&before, &now) {
             return;
         }
@@ -833,17 +850,18 @@ impl Drawing {
             Set::StepSize(s) => self.step_size = s,
             Set::Zoom(z) => self.zoom = z,
             Set::Blur(b) => self.blur = b,
+            Set::Radius(r) => self.radius = r.clamp(0., 200.),
             Set::Head(h) => self.head = h,
         }
     }
 
     fn style(&self) -> Style {
-        Style { color: self.color, opacity: self.opacity, fill_color: self.fill_color, fill: self.fill, width: self.width, font_size: self.font_size, step_size: self.step_size, zoom: self.zoom, blur: self.blur, head: self.head, text: self.text_style.clone() }
+        Style { color: self.color, opacity: self.opacity, fill_color: self.fill_color, fill: self.fill, width: self.width, font_size: self.font_size, step_size: self.step_size, zoom: self.zoom, blur: self.blur, radius: self.radius, head: self.head, text: self.text_style.clone() }
     }
 
     /// Options alone, for dressing a mark.
     fn styled(s: &Style) -> Drawing {
-        Drawing { color: s.color, opacity: s.opacity, fill_color: s.fill_color, fill: s.fill, width: s.width, font_size: s.font_size, step_size: s.step_size, zoom: s.zoom, blur: s.blur, head: s.head, text_style: s.text.clone(), ..Default::default() }
+        Drawing { color: s.color, opacity: s.opacity, fill_color: s.fill_color, fill: s.fill, width: s.width, font_size: s.font_size, step_size: s.step_size, zoom: s.zoom, blur: s.blur, radius: s.radius, head: s.head, text_style: s.text.clone(), ..Default::default() }
     }
 
     /// applyStyleToSelected: the options onto a mark. A redaction bar keeps its black
@@ -865,6 +883,9 @@ impl Drawing {
         if let Shape::Blur(.., block) = &mut item.shape {
             *block = self.blur;
         }
+        if item.can_round() {
+            item.radius = self.radius;
+        }
     }
 
     /// The options a mark would seed (selectAnnot).
@@ -881,6 +902,7 @@ impl Drawing {
             step_size: if step { item.size } else { d.step_size },
             zoom: item.zoom().unwrap_or(d.zoom),
             blur: if let Shape::Blur(.., block) = item.shape { block } else { d.blur },
+            radius: if item.can_round() { item.radius } else { d.radius },
             head: item.head,
             text: item.style.clone(),
         }
@@ -934,12 +956,15 @@ impl Drawing {
         if let Shape::Blur(.., block) = item.shape {
             self.blur = block;
         }
+        if item.can_round() {
+            self.radius = s.radius;
+        }
     }
 
     fn restore(&mut self) {
         if let Some(s) = self.backup.take() {
             (self.color, self.opacity, self.fill_color, self.fill, self.width, self.head, self.text_style) = (s.color, s.opacity, s.fill_color, s.fill, s.width, s.head, s.text);
-            (self.font_size, self.step_size, self.zoom, self.blur) = (s.font_size, s.step_size, s.zoom, s.blur);
+            (self.font_size, self.step_size, self.zoom, self.blur, self.radius) = (s.font_size, s.step_size, s.zoom, s.blur, s.radius);
         }
     }
 
@@ -1018,6 +1043,16 @@ impl Drawing {
             return tool_of(&item.shape);
         }
         self.selected.last().and_then(|&i| marks.items().get(i)).and_then(|i| tool_of(&i.shape))
+    }
+
+    /// The properties bar's options for the active tool or selected mark, including corner
+    /// radius for a selected pasted picture (which has no tool of its own).
+    pub fn context_props<B: Clone>(&self, marks: &Annotations<B>) -> &'static [crate::Prop] {
+        let selected = self.selected_tool(marks);
+        if selected.is_none() && self.selected.last().and_then(|&i| marks.items().get(i)).is_some_and(Item::can_round) {
+            return &[crate::Prop::Radius];
+        }
+        crate::tools::context_props(self.tools.active, selected)
     }
 
     /// annotationList: the marks bottom first.
@@ -1423,11 +1458,22 @@ impl Drawing {
             padded.shape = Shape::Rect([l - pad, top - pad], [r + pad, bottom + pad]);
             Some((padded.outline(), [x, t, b]))
         });
+        let rounding = self.grab.as_ref().and_then(|g| match g.hold {
+            Hold::Corner(c) => Some(c),
+            _ => None,
+        });
+        let corners = frame.as_ref().map(|f| self.corners(f)).unwrap_or_default();
+        let radius_badge = rounding.and_then(|c| {
+            let item = &frame.as_ref()?.item;
+            Some((*corners.get(c)?, item.radius.min(item.max_radius()).round()))
+        });
         (!outlines.is_empty() || marquee.is_some() || !uncovered.is_empty() || typing.is_some()).then(|| Chrome {
             outlines,
             guides: self.guides.clone(),
-            grip: frame.as_ref().and_then(|f| self.grip(f)),
-            handles: frame.map(|f| f.handles.into_iter().map(|(_, p)| p).collect()).unwrap_or_default(),
+            grip: if rounding.is_some() { None } else { frame.as_ref().and_then(|f| self.grip(f)) },
+            handles: if rounding.is_some() { Vec::new() } else { frame.map(|f| f.handles.into_iter().map(|(_, p)| p).collect()).unwrap_or_default() },
+            corners,
+            radius_badge,
             marquee,
             uncovered,
             typing,
@@ -1542,10 +1588,18 @@ impl Drawing {
         frame.around.is_none().then(|| frame.item.grip(self.px(GRIP_DISTANCE))).flatten()
     }
 
-    /// The selection's handle or grip at `p`; the nearest of them wins.
+    /// The Figma/Paper-style corner-radius handles, which only a single roundable mark has.
+    fn corners(&self, frame: &Frame) -> Vec<Point> {
+        if frame.around.is_some() {
+            return Vec::new();
+        }
+        frame.item.corner_handles(self.px(CORNER_INSET))
+    }
+
+    /// The selection's handle, corner-radius handle or grip at `p`; the nearest of them wins.
     fn hold_at<B: Clone>(&self, marks: &Annotations<B>, p: Point) -> Option<Hold> {
         let (reach, frame) = (self.px(HANDLE_REACH), self.frame(marks)?);
-        let grip = self.grip(&frame).map(|g| dist(g, p)).filter(|d| *d <= reach);
+        let grip = self.grip(&frame).map(|g| (Hold::Rotate, dist(g, p))).filter(|(_, d)| *d <= reach);
         // A small box's handles would cover all of it: inside, they reach a quarter of its
         // shorter side, so its middle still moves it.
         let [l, t, r, b] = frame.item.bounds();
@@ -1555,13 +1609,10 @@ impl Drawing {
         // With only the two ends of a flat stroke shown, a quarter of its length.
         let side = if corners { (r - l).min(b - t) } else { (r - l).max(b - t) };
         let reach_in = if inside { reach.min(side / 4.) } else { reach };
-        let near = frame.handles.iter().map(|(i, h)| (*i, dist(*h, p))).filter(|(_, d)| *d <= reach_in);
-        match (grip, near.min_by(|a, b| a.1.total_cmp(&b.1))) {
-            (Some(g), Some((_, d))) if g <= d => Some(Hold::Rotate),
-            (_, Some((h, _))) => Some(Hold::Handle(h)),
-            (Some(_), None) => Some(Hold::Rotate),
-            (None, None) => None,
-        }
+        let near = frame.handles.iter().map(|(i, h)| (Hold::Handle(*i), dist(*h, p))).filter(|(_, d)| *d <= reach_in);
+        let corner_reach = self.px(CORNER_REACH);
+        let round = self.corners(&frame).into_iter().enumerate().map(|(i, h)| (Hold::Corner(i), dist(h, p))).filter(|(_, d)| *d <= corner_reach);
+        grip.into_iter().chain(near).chain(round).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(hold, _)| hold)
     }
 
     /// Whether a press at `p` takes the selection to move: on one of its marks, or anywhere
@@ -1587,6 +1638,7 @@ impl Drawing {
         match hold {
             Hold::Move => Some(Over::Body),
             Hold::Rotate => Some(Over::Grip),
+            Hold::Corner(_) => Some(Over::Corner),
             Hold::Handle(h) => {
                 let handles = item.handles();
                 if let [a, b] | [a, b, _] = handles[..] {
@@ -1746,6 +1798,9 @@ impl Drawing {
         };
         let mut item = Item::new(shape, self.color(), self.width);
         (item.fill, item.fill_color, item.head, item.size) = (self.fill && tool.has_fill(), self.fill_color, self.head, self.font_size);
+        if item.can_round() {
+            item.radius = self.radius;
+        }
         (self.current, self.straight) = (Some((start, item)), None);
         self.rev += 1;
     }
@@ -1835,6 +1890,10 @@ impl Drawing {
                             Some((frame, ratio)) => original.fitted(frame, resized_box(frame, h, d, Mods { shift: mods.shift || ratio, ..mods })),
                         }
                     }
+                    Hold::Corner(c) => {
+                        item.radius = original.rounded(c, grab.start, p, mods.shift);
+                        self.radius = item.radius;
+                    }
                     Hold::Rotate => item.angle = original.rotated(grab.start, p, mods.shift),
                     Hold::Move => item.move_by(d),
                 }
@@ -1909,9 +1968,9 @@ impl Drawing {
                 } else {
                     self.drawn = false;
                 }
-            } else if let (true, Hold::Handle(_), Some(item)) = (grab.changed, grab.hold, self.selected.last().and_then(|&i| marks.items().get(i))) {
-                // Words and step markers took a new size: the options follow, or the next
-                // style change would write the old one back.
+            } else if let (true, Hold::Handle(_) | Hold::Corner(_), Some(item)) = (grab.changed, grab.hold, self.selected.last().and_then(|&i| marks.items().get(i))) {
+                // Words, step markers and rounded corners took a new value: the options
+                // follow, or the next style change would write the old one back.
                 self.seed(item);
             }
             return true;
@@ -2166,6 +2225,15 @@ pub fn paint_chrome(chrome: &Chrome, to: impl Fn(Point) -> gpui::Point<gpui::Pix
         dot(grip, window);
     }
     chrome.handles.iter().for_each(|&h| dot(h, window));
+    // Figma/Paper-style corner-radius handles: hollow ring with an accent center dot,
+    // visually distinct from the solid resize handles.
+    for &p in &chrome.corners {
+        let (c, d, core) = (to(p), px(10.), px(3.));
+        let ring = Bounds::new(gpui::point(c.x - d / 2., c.y - d / 2.), size(d, d));
+        window.paint_quad(quad(ring, d / 2., rgb(PRIMARY), px(1.5), rgb(ACCENT), BorderStyle::Solid));
+        let inner = Bounds::new(gpui::point(c.x - core / 2., c.y - core / 2.), size(core, core));
+        window.paint_quad(gpui::fill(inner, rgb(ACCENT)).corner_radii(core / 2.));
+    }
 }
 
 /// `ctrl` is Command on macOS, where a Ctrl press of the mouse is a secondary click.
@@ -3136,5 +3204,55 @@ mod tests {
         d.act(Action::Eyedrop, &mut marks, b);
         assert!(d.back_to_picker() && d.picking().is_none() && d.picker().is_some());
         assert!(!d.back_to_picker(), "only while the eyedropper waits");
+    }
+
+    #[test]
+    fn corner_handles_round_rectangular_marks_smoothly_and_update_props() {
+        let (mut d, mut marks, b) = (Drawing::default(), <Annotations>::default(), [0., 0., 300., 300.]);
+        let mut rect = Item::new(Shape::Rect([20., 20.], [120., 120.]), DEFAULT_COLOR, 4.);
+        marks.add(rect.clone());
+        d.act(Action::Pick(Tool::Edit), &mut marks, b);
+        d.select(&mut marks, Some(0));
+
+        // Corner handles appear inside the 4 corners, inset by CORNER_INSET.
+        let chrome = d.chrome(&marks).unwrap();
+        assert_eq!(chrome.corners.len(), 4);
+        assert_eq!(chrome.corners[0], [34., 34.]);
+        assert_eq!(d.over(&marks, [34., 34.]), Some(Over::Corner));
+
+        // Dragging TL corner handle inward by (16, 16) sets radius to 16 px without jumping,
+        // hides resize handles during the drag, and exposes the live radius badge.
+        assert!(d.press(&mut marks, b, [34., 34.], Mods::default(), |_| None));
+        assert!(d.move_to(&mut marks, b, [50., 50.], true, Mods::default()));
+        assert_eq!((marks.items()[0].radius, d.radius), (16., 16.));
+        let dragging = d.chrome(&marks).unwrap();
+        assert!(dragging.handles.is_empty() && dragging.grip.is_none());
+        assert_eq!(dragging.radius_badge, Some(([36., 36.], 16.)));
+
+        // Shift snaps to 4 px steps.
+        assert!(d.move_to(&mut marks, b, [53., 53.], true, Mods { shift: true, ..Mods::default() }));
+        assert_eq!(marks.items()[0].radius, 20.);
+
+        assert!(d.release(&mut marks, b, [53., 53.], Mods { shift: true, ..Mods::default() }));
+        assert_eq!(d.radius, 20.);
+        assert!(d.chrome(&marks).unwrap().radius_badge.is_none());
+
+        // Undo restores radius to 0.
+        d.act(Action::Undo, &mut marks, b);
+        assert_eq!(marks.items()[0].radius, 0.);
+
+        // Tiny boxes hide corner handles so they do not crowd resize handles.
+        rect.shape = Shape::Rect([10., 10.], [30., 30.]);
+        marks.add(rect);
+        d.select(&mut marks, Some(1));
+        assert!(d.chrome(&marks).unwrap().corners.is_empty());
+
+        // A pasted image has no tool of its own, yet still exposes Radius in context_props.
+        let pic = std::sync::Arc::new(unisic_annotate::Picture::new(2, 2, vec![255; 16]).unwrap());
+        marks.add(Item::new(Shape::Image { a: [20., 20.], b: [120., 120.], picture: pic, src: None }, DEFAULT_COLOR, 1.));
+        d.select(&mut marks, Some(2));
+        assert_eq!(d.context_props(&marks), [crate::Prop::Radius]);
+        d.act(Action::Radius(12.), &mut marks, b);
+        assert_eq!(marks.items()[2].radius, 12.);
     }
 }

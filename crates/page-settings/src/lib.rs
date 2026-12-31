@@ -319,6 +319,7 @@ fn probe(what: &str, s: &Settings) -> bool {
     static PACKS: OnceLock<bool> = OnceLock::new();
     static TESSERACT: OnceLock<bool> = OnceLock::new();
     static WINDOWS: OnceLock<bool> = OnceLock::new();
+    static CONTROLS: OnceLock<bool> = OnceLock::new();
     static CURSOR: OnceLock<bool> = OnceLock::new();
     #[cfg(target_os = "linux")]
     static CURSOR_DATA: OnceLock<bool> = OnceLock::new();
@@ -353,6 +354,10 @@ fn probe(what: &str, s: &Settings) -> bool {
         "notifier" => dev::capable("notifications") || probe("custom-card", s),
         // App.capDoNotDisturb (NotificationInhibitor::supportedDesktop).
         "dnd" => unisic_shell::notify::can_hold(),
+        // GNOME Wayland (Mutter) hides window geometry from apps without a Shell extension.
+        "window-detect" => !gnome_wayland(),
+        // Inner window controls: EnumChildWindows on Windows, AT-SPI2 on Linux when enabled.
+        "controls-detect" => *CONTROLS.get_or_init(unisic_capture::controls_available),
         // A build whose UNISIC_DISCORD_CLIENT_ID was not "".
         "discord" => unisic_shell::discord::available(),
         // A Linux compositor and Windows draw a title bar on request; macOS windows have
@@ -363,6 +368,13 @@ fn probe(what: &str, s: &Settings) -> bool {
     }
 }
 
+// GNOME Wayland (Mutter) hides window geometry from apps without a GNOME Shell extension.
+fn gnome_wayland() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_lowercase().contains("gnome"))
+}
+
 // What this copy is and who updates it; it does not change while the app runs.
 fn install() -> &'static Install {
     static INSTALL: OnceLock<Install> = OnceLock::new();
@@ -370,6 +382,10 @@ fn install() -> &'static Install {
 }
 
 const STORE_HINT: &str = "Microsoft Store installs are updated by the Store - Unisic does not check on its own.";
+const CONTROLS_ATSPI_HINT: &str = "Accessibility (AT-SPI2) is off. Enable it in System Settings → Accessibility or run: gsettings set org.gnome.desktop.interface toolkit-accessibility true, then restart apps. Note: this lets other apps in your session read UI text and may slightly slow down browsers/Electron apps.";
+const CONTROLS_MACOS_HINT: &str = "Detecting controls inside windows is not yet supported on macOS.";
+const DETECT_CONTROLS: &[&str] = &["Off", "Automatic", "System", "Visual"];
+const DETECT_CONTROLS_IDS: &[&str] = &["off", "auto", "system", "visual"];
 
 // A greyed row's reason. SettingsPage.qml's externalUpdateHint goes before the row's own
 // on every row an outside updater turns off.
@@ -1780,6 +1796,13 @@ impl SettingsPage {
                 tr("This desktop's screen-cast portal cannot deliver the cursor separately, which this needs.").into()
             }
             (_, Bind::Ids("ocrEngine", _)) if s.ocr_engine() == "paddle" && ocr_engine(s) != "paddle" => t(PADDLE_MISSING).into(),
+            (_, Bind::Ids("detectControls", _))
+                if !warn
+                    && matches!(text(s, "detectControls").as_str(), "system" | "auto")
+                    && !probe("controls-detect", s) =>
+            {
+                t(if cfg!(target_os = "macos") { CONTROLS_MACOS_HINT } else { CONTROLS_ATSPI_HINT }).into()
+            }
             _ if r.label == "Instant replay status" && replay_active(cx) => tr("Running: the last moments are kept, ready to save as a clip.").into(),
             _ if r.label == "Test the microphone" && !self.monitor_error.is_empty() => arg(tr("Could not play the microphone: %1"), &[&self.monitor_error]).into(),
             _ => summary,
@@ -3570,6 +3593,20 @@ const CAPTURE: &[Group] = &[
             )
             .more().set(Bind::Flag("captureOnRelease")),
             row(
+                "window",
+                "Auto-detect windows",
+                "Hover a window in the selection overlay to highlight it, and click to capture it.",
+                Ctl::Switch(true),
+            )
+            .more().set(Bind::Flag("detectWindows")).needs("?window-detect").hint("GNOME Wayland hides window geometry from apps. Supporting this on GNOME requires a GNOME Shell extension — contributions welcome."),
+            row(
+                "select-rectangular",
+                "Auto-detect window areas",
+                "Also highlight panels, toolbars and controls inside windows.",
+                Ctl::Combo(DETECT_CONTROLS, 1, 130.),
+            )
+            .more().set(Bind::Ids("detectControls", DETECT_CONTROLS_IDS)).needs("detectWindows,?window-detect").hint("GNOME Wayland hides window geometry from apps. Supporting this on GNOME requires a GNOME Shell extension — contributions welcome."),
+            row(
                 "line-rect",
                 "Remember the last selected area",
                 "The selection overlay opens with your last region already selected.",
@@ -4851,6 +4888,7 @@ mod tests {
         let mut texts: Vec<&'static str> = TABS.iter().map(|t| t.0).collect();
         texts.extend(PANES.iter().flat_map(|pane| pane.iter()).map(|grp| grp.title));
         texts.extend(DND_OFF.iter().chain(&WINDOW_VIDEO));
+        texts.extend([CONTROLS_ATSPI_HINT, CONTROLS_MACOS_HINT]);
         let mut missing = vec![];
         let mut same = |text: &str, ours: &str, theirs: &str| {
             let source = text.replace(ours, theirs);

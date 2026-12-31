@@ -1321,8 +1321,9 @@ impl Editor {
         if let Some(command) = shortcut.filter(|c| self.review.is_none() || !matches!(c, Command::Pick(_) | Command::Tool(_))) {
             return self.command(command, window, cx);
         }
-        // Held Space turns any tool into the hand.
-        if key.key == "space" && !key.modifiers.modified() {
+        // Held Space turns any tool into the hand, only when the canvas itself has focus
+        // (otherwise Space activates the focused toolbar/inspector control).
+        if key.key == "space" && !key.modifiers.modified() && self.focus.is_focused(window) {
             self.space = true;
         }
     }

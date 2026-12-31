@@ -48,6 +48,8 @@ pub enum Prop {
     Zoom,
     /// The blur's strength.
     Blur,
+    /// Corner radius for rectangular shapes.
+    Radius,
     Sticker,
 }
 
@@ -92,17 +94,17 @@ pub const TOOLS: [Spec; 21] = [
     spec(Tool::Line, "line", "Line", 'l', ["draw-line", "line-line"], true, &[Stroke, Width]),
     spec(Tool::Arrow, "arrow", "Arrow", 'a', ["draw-arrow", "line-arrow"], true, &[Stroke, Width, Arrowhead]),
     spec(Tool::Measure, "measure", "Measure", 'm', ["measure", "line-ruler"], true, &[MeasureMode, Stroke, Width]),
-    spec(Tool::Rect, "rect", "Rectangle", 'r', ["draw-rectangle", "line-rect"], true, &[Stroke, Width, Fill]),
+    spec(Tool::Rect, "rect", "Rectangle", 'r', ["draw-rectangle", "line-rect"], true, &[Stroke, Width, Fill, Radius]),
     spec(Tool::Ellipse, "ellipse", "Ellipse", 'o', ["draw-ellipse", "line-ellipse"], true, &[Stroke, Width, Fill]),
     // Not "dialog-information": a system icon theme would take that name over.
     spec(Tool::Callout, "callout", "Callout", 'd', ["callout", "line-callout"], true, &[Stroke, Width, Fill]),
     spec(Tool::Text, "text", "Text", 't', ["draw-text", "line-text"], false, &[Stroke, Font]),
-    spec(Tool::Highlight, "highlight", "Highlight", 'h', ["draw-highlight", "line-highlight"], false, &[HighlightMode, Stroke, Width]),
-    spec(Tool::Blur, "blur", "Blur", 'b', ["blur", "line-blur"], false, &[Blur]),
-    spec(Tool::Pixelate, "pixelate", "Pixelate", 'x', ["pixelate", "line-pixelate"], false, &[Width]),
-    spec(Tool::SmartErase, "smarterase", "Smart eraser", 'e', ["draw-eraser", "line-eraser"], false, &[]),
-    spec(Tool::Magnify, "magnify", "Magnifier", 'z', ["magnify", "line-magnify"], false, &[Stroke, Width, Zoom]),
-    spec(Tool::Spotlight, "spotlight", "Spotlight", 's', ["spotlight", "line-spotlight"], false, &[SpotlightShape]),
+    spec(Tool::Highlight, "highlight", "Highlight", 'h', ["draw-highlight", "line-highlight"], false, &[HighlightMode, Stroke, Width, Radius]),
+    spec(Tool::Blur, "blur", "Blur", 'b', ["blur", "line-blur"], false, &[Blur, Radius]),
+    spec(Tool::Pixelate, "pixelate", "Pixelate", 'x', ["pixelate", "line-pixelate"], false, &[Width, Radius]),
+    spec(Tool::SmartErase, "smarterase", "Smart eraser", 'e', ["draw-eraser", "line-eraser"], false, &[Radius]),
+    spec(Tool::Magnify, "magnify", "Magnifier", 'z', ["magnify", "line-magnify"], false, &[Stroke, Width, Zoom, Radius]),
+    spec(Tool::Spotlight, "spotlight", "Spotlight", 's', ["spotlight", "line-spotlight"], false, &[SpotlightShape, Radius]),
     spec(Tool::Eyedropper, "eyedropper", "Eyedropper", 'i', ["color-picker", "line-eyedropper"], false, &[Stroke]),
     spec(Tool::Step, "step", "Step marker", 'n', ["number", "line-step"], false, &[Stroke, StepSize]),
     spec(Tool::Crop, "crop", "Crop", 'c', ["transform-crop", "line-crop"], false, &[]),
@@ -444,8 +446,9 @@ mod tests {
         assert!(is_hidden("pen", "blur,pen") && !is_hidden("pen", "pencil") && !is_hidden("pen", ""));
         assert_eq!((Tool::for_key("c"), Tool::editor_key("C"), Tool::editor_key("k"), Tool::editor_key("g")), (None, Some(Tool::Crop), Some(Tool::CutOut), Some(Tool::Sticker)));
         assert_eq!(Tool::Arrow.spec().props, [Prop::Stroke, Prop::Width, Prop::Arrowhead]);
-        assert_eq!(Tool::Highlight.spec().props, [Prop::HighlightMode, Prop::Stroke, Prop::Width]);
-        assert!([Tool::SmartErase, Tool::Crop, Tool::CutOut, Tool::Edit, Tool::Select].iter().all(|t| t.spec().props.is_empty()));
+        assert_eq!(Tool::Highlight.spec().props, [Prop::HighlightMode, Prop::Stroke, Prop::Width, Prop::Radius]);
+        assert!([Tool::Crop, Tool::CutOut, Tool::Edit, Tool::Select].iter().all(|t| t.spec().props.is_empty()));
+        assert_eq!(Tool::SmartErase.spec().props, [Prop::Radius]);
         assert!(Tool::Pixelate.has_width() && !Tool::Pixelate.has_stroke() && Tool::Callout.has_fill() && !Tool::Step.has_width());
         assert_eq!(context_props(Tool::Edit, None), []);
         assert_eq!(context_props(Tool::Pen, Some(Tool::Text)), [Prop::Stroke, Prop::Font]);

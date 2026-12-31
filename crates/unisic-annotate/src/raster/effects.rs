@@ -1,7 +1,7 @@
 //! The marks that work on the picture itself: blur, pixelate and the magnifier read the
 //! untouched image (m_base), never the other marks, and the spotlights share one dim.
 
-use super::{box_of, paint, stroke};
+use super::{box_of, fill, paint, rounded_rect, stroke};
 use crate::{BLUR, Item, Outside, Point, Shape};
 use resvg::tiny_skia::{
     BlendMode, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapRef,
@@ -26,7 +26,7 @@ pub(super) fn spotlights(pixmap: &mut PixmapMut, items: &[&Item], at: Transform,
     let holes = items.iter().filter_map(|i| match i.shape {
         Shape::Spotlight { a, b, round, .. } => {
             let r = box_of(a, b)?;
-            if round { PathBuilder::from_oval(r) } else { Some(PathBuilder::from_rect(r)) }
+            if round { PathBuilder::from_oval(r) } else { rounded_rect(r, i.radius, None) }
         }
         _ => None,
     });
@@ -67,26 +67,26 @@ pub(super) fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform, base: Opt
             let Some((small, mut mid)) = small.zip(Pixmap::new((w / (block / 2)).max(1), (h / (block / 2)).max(1))) else { return };
             let (mw, mh) = (mid.width(), mid.height());
             blit(&mut mid.as_mut(), small.as_ref(), [0, 0, mw, mh], FilterQuality::Bilinear);
-            blit(pixmap, mid.as_ref(), [x, y, w, h], FilterQuality::Bilinear);
+            blit_rounded(pixmap, mid.as_ref(), [x, y, w, h], box_of(a, b), item.radius, at, FilterQuality::Bilinear);
         }
         Shape::Pixelate(a, b) => {
             let Some((base, [x, y, w, h])) = base.zip(aligned(a, b, origin, pixmap, 5.)) else { return };
             let cell = (item.width as u32 * 3).max(8);
             if let Some(small) = shrink(base, [x, y, w, h], ((w / cell).max(1), (h / cell).max(1)), false) {
-                blit(pixmap, small.as_ref(), [x, y, w, h], FilterQuality::Nearest);
+                blit_rounded(pixmap, small.as_ref(), [x, y, w, h], box_of(a, b), item.radius, at, FilterQuality::Nearest);
             }
         }
         Shape::Erase(a, b) => {
-            let Some((base, at)) = base.zip(aligned(a, b, origin, pixmap, 2.)) else { return };
-            if let Some(patch) = erase_patch(base, at) {
-                blit(pixmap, patch.as_ref(), at, FilterQuality::Bilinear);
+            let Some((base, rect)) = base.zip(aligned(a, b, origin, pixmap, 2.)) else { return };
+            if let Some(patch) = erase_patch(base, rect) {
+                blit_rounded(pixmap, patch.as_ref(), rect, box_of(a, b), item.radius, at, FilterQuality::Bilinear);
             }
         }
         Shape::Magnify { a, b, src: None } => {
             // Still being dragged: the rect is the source being picked out.
             let dash = StrokeDash::new(vec![4. * item.width, 2. * item.width], 0.);
             let dashed = Stroke { width: item.width, line_cap: LineCap::Round, line_join: LineJoin::Round, dash, ..Default::default() };
-            stroke(pixmap, box_of(a, b).map(PathBuilder::from_rect), &paint(item.color), &dashed, at);
+            stroke(pixmap, box_of(a, b).and_then(|r| rounded_rect(r, item.radius, None)), &paint(item.color), &dashed, at);
         }
         Shape::Magnify { a, b, src: Some([l, t, r, btm]) } => {
             let Some((base, dest)) = base.zip(box_of(a, b)) else { return };
@@ -98,11 +98,17 @@ pub(super) fn draw(pixmap: &mut PixmapMut, item: &Item, at: Transform, base: Opt
             let from_src = Transform::from_translate(origin[0] - l, origin[1] - t)
                 .post_scale(dest.width() / (r - l), dest.height() / (btm - t))
                 .post_translate(dest.left(), dest.top());
-            let loupe = Paint { shader: Pattern::new(base, SpreadMode::Pad, quality, 1., from_src), ..Default::default() };
-            pixmap.fill_rect(dest, &loupe, at, None);
+            let edge = rounded_rect(dest, item.radius, None);
+            if item.radius > 0. {
+                let loupe = Paint { shader: Pattern::new(base, SpreadMode::Pad, quality, 1., from_src), anti_alias: true, ..Default::default() };
+                fill(pixmap, edge.clone(), &loupe, at);
+            } else {
+                let loupe = Paint { shader: Pattern::new(base, SpreadMode::Pad, quality, 1., from_src), ..Default::default() };
+                pixmap.fill_rect(dest, &loupe, at, None);
+            }
             // A halo under the border separates the loupe from identical content.
-            let frame = |width| Stroke { width, line_join: LineJoin::Miter, ..Default::default() };
-            let edge = Some(PathBuilder::from_rect(dest));
+            let join = if item.radius > 0. { LineJoin::Round } else { LineJoin::Miter };
+            let frame = |width| Stroke { width, line_join: join, ..Default::default() };
             stroke(pixmap, edge.clone(), &paint([0, 0, 0, 90]), &frame(item.width + 2.), at);
             stroke(pixmap, edge, &paint(item.color), &frame(item.width), at);
         }
@@ -253,6 +259,23 @@ fn blit(dst: &mut PixmapMut, src: PixmapRef, [x, y, w, h]: [u32; 4], quality: Fi
     if let Some(rect) = Rect::from_xywh(x as f32, y as f32, w as f32, h as f32) {
         dst.fill_rect(rect, &paint, Transform::identity(), None);
     }
+}
+
+/// `blit` clipped to `rect` with rounded corners when `radius > 0`.
+fn blit_rounded(dst: &mut PixmapMut, src: PixmapRef, [x, y, w, h]: [u32; 4], rect: Option<Rect>, radius: f32, at: Transform, quality: FilterQuality) {
+    if radius <= 0. {
+        return blit(dst, src, [x, y, w, h], quality);
+    }
+    let Some(path) = rect.and_then(|r| rounded_rect(r, radius, None)) else { return };
+    let scale = Transform::from_scale(w as f32 / src.width() as f32, h as f32 / src.height() as f32)
+        .post_translate(x as f32 - at.tx, y as f32 - at.ty);
+    let paint = Paint {
+        shader: Pattern::new(src, SpreadMode::Pad, quality, 1., scale),
+        blend_mode: BlendMode::SourceOver,
+        anti_alias: true,
+        ..Default::default()
+    };
+    dst.fill_path(&path, &paint, FillRule::Winding, at, None);
 }
 
 #[cfg(test)]

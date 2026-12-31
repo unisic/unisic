@@ -63,6 +63,63 @@ pub fn focused_window() -> Option<(String, Option<u32>, String)> {
     Some((title, pid, class))
 }
 
+/// Every visible top-level client window on the current desktop, front-most first, in root
+/// pixels, from EWMH `_NET_CLIENT_LIST_STACKING`. Excludes our own windows.
+pub fn visible_windows() -> Vec<[i32; 4]> {
+    use x11rb::protocol::xproto::{AtomEnum, MapState};
+    let Ok((conn, n)) = RustConnection::connect(None) else { return Vec::new() };
+    let root = conn.setup().roots[n].root;
+    let atom = |name: &[u8]| conn.intern_atom(false, name).ok()?.reply().ok().map(|r| r.atom);
+    let prop = |win: u32, a: Option<u32>, len: u32| conn.get_property(false, win, a?, AtomEnum::ANY, 0, len).ok()?.reply().ok();
+
+    let (stacking, current_desk, wm_desk, wm_pid, wm_state, state_hidden) = (
+        atom(b"_NET_CLIENT_LIST_STACKING"),
+        atom(b"_NET_CURRENT_DESKTOP"),
+        atom(b"_NET_WM_DESKTOP"),
+        atom(b"_NET_WM_PID"),
+        atom(b"_NET_WM_STATE"),
+        atom(b"_NET_WM_STATE_HIDDEN"),
+    );
+    let Some(ids): Option<Vec<u32>> = prop(root, stacking, 4096).and_then(|p| p.value32().map(|v| v.collect())) else {
+        return Vec::new();
+    };
+    let desk = prop(root, current_desk, 1).and_then(|p| p.value32()?.next());
+    let own_pid = std::process::id();
+
+    let mut out = Vec::new();
+    for win in ids.into_iter().rev() {
+        if prop(win, wm_pid, 1).and_then(|p| p.value32()?.next()) == Some(own_pid) {
+            continue;
+        }
+        if let (Some(cur), Some(w_desk)) = (desk, prop(win, wm_desk, 1).and_then(|p| p.value32()?.next()))
+            && w_desk != u32::MAX
+            && w_desk != cur
+        {
+            continue;
+        }
+        if let (Some(hidden), Some(states)) = (state_hidden, prop(win, wm_state, 64))
+            && states.value32().is_some_and(|mut v| v.any(|a| a == hidden))
+        {
+            continue;
+        }
+        let Ok(attrs) = conn.get_window_attributes(win).and_then(|c| Ok(c.reply())) else { continue };
+        if attrs.ok().is_none_or(|a| a.map_state != MapState::VIEWABLE) {
+            continue;
+        }
+        let (Ok(geom), Ok(pos)) = (
+            conn.get_geometry(win).and_then(|c| Ok(c.reply())),
+            conn.translate_coordinates(win, root, 0, 0).and_then(|c| Ok(c.reply())),
+        ) else {
+            continue;
+        };
+        let (Ok(g), Ok(p)) = (geom, pos) else { continue };
+        if g.width > 0 && g.height > 0 {
+            out.push([i32::from(p.dst_x), i32::from(p.dst_y), i32::from(g.width), i32::from(g.height)]);
+        }
+    }
+    out
+}
+
 fn pointer_first(mut monitors: Vec<(bool, String, [i32; 4])>, pointer: Option<(i32, i32)>) -> Vec<(String, [i32; 4])> {
     let under = |[x, y, w, h]: [i32; 4]| pointer.is_some_and(|(px, py)| (x..x + w).contains(&px) && (y..y + h).contains(&py));
     monitors.sort_by_key(|(primary, _, rect)| (!under(*rect), !primary));

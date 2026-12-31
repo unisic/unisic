@@ -160,6 +160,86 @@ pub fn active_window(own: bool) -> Option<[i32; 4]> {
     }
 }
 
+/// Visible top-level windows' frames (`[x, y, width, height]` in the desktop pixels
+/// `capture_monitors` reports monitor geometry in), front-most first, excluding our own
+/// windows. Empty where the desktop does not expose window geometry (e.g. GNOME Wayland).
+pub fn visible_windows() -> Vec<[i32; 4]> {
+    visible_regions(false)
+}
+
+/// Whether inner window controls can be queried on this system: always on Windows
+/// (`EnumChildWindows`), on Linux when AT-SPI2 accessibility is enabled, and not yet on macOS.
+pub fn controls_available() -> bool {
+    #[cfg(windows)]
+    return true;
+    #[cfg(target_os = "linux")]
+    return linux::controls_available();
+    #[cfg(not(any(windows, target_os = "linux")))]
+    false
+}
+
+/// Visible top-level windows — and with `controls`, inner UI panels/controls inside them —
+/// ordered front-to-back with each window's innermost controls right before that window.
+/// macOS currently returns top-level windows only (no Accessibility prompt).
+pub fn visible_regions(controls: bool) -> Vec<[i32; 4]> {
+    #[cfg(windows)]
+    return windows::visible_regions(controls);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = controls;
+        return macos::windows();
+    }
+    #[cfg(target_os = "linux")]
+    return linux::visible_regions(controls);
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        let _ = controls;
+        Vec::new()
+    }
+}
+
+/// Merges inner `controls` into Z-ordered `windows` (front-most first): each control is
+/// assigned to the topmost window containing its center, clipped to that window, sorted
+/// smallest-area first, and placed right before its owning window so hit-testing picks
+/// the deepest control without ever leaking through to windows behind it.
+pub(crate) fn merge_controls(windows: &[[i32; 4]], controls: Vec<[i32; 4]>) -> Vec<[i32; 4]> {
+    let area = |r: &[i32; 4]| i64::from(r[2].max(0)) * i64::from(r[3].max(0));
+    let clip = |c: [i32; 4], w: [i32; 4]| -> Option<[i32; 4]> {
+        let (x0, y0) = (c[0].max(w[0]), c[1].max(w[1]));
+        let (x1, y1) = ((c[0] + c[2]).min(w[0] + w[2]), (c[1] + c[3]).min(w[1] + w[3]));
+        let (rw, rh) = (x1 - x0, y1 - y0);
+        // Skip tiny fragments and rects nearly identical to the whole window.
+        let same = (rw - w[2]).abs() <= 6 && (rh - w[3]).abs() <= 6;
+        (rw >= 16 && rh >= 16 && !same).then_some([x0, y0, rw, rh])
+    };
+    if windows.is_empty() {
+        let mut out: Vec<[i32; 4]> = controls.into_iter().filter(|r| r[2] >= 16 && r[3] >= 16).collect();
+        out.sort_by_key(|r| area(r));
+        out.dedup();
+        return out;
+    }
+    let mut buckets: Vec<Vec<[i32; 4]>> = vec![Vec::new(); windows.len()];
+    for c in controls {
+        if c[2] < 16 || c[3] < 16 {
+            continue;
+        }
+        let (cx, cy) = (c[0] + c[2] / 2, c[1] + c[3] / 2);
+        if let Some((i, &w)) = windows.iter().enumerate().find(|(_, w)| cx >= w[0] && cx < w[0] + w[2] && cy >= w[1] && cy < w[1] + w[3])
+            && let Some(clipped) = clip(c, w)
+            && !buckets[i].contains(&clipped)
+        {
+            buckets[i].push(clipped);
+        }
+    }
+    let mut out = Vec::with_capacity(windows.len() + buckets.iter().map(Vec::len).sum::<usize>());
+    for (w, mut own) in windows.iter().copied().zip(buckets) {
+        own.sort_by_key(|r| area(r));
+        out.extend(own);
+        out.push(w);
+    }
+    out
+}
+
 /// The window in front when a capture begins, for %window% and %process% in its file name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Focused {
@@ -373,6 +453,23 @@ mod tests {
     fn file_stem_follows_the_default_template() {
         let now = jiff::civil::date(2025, 6, 2).at(8, 5, 9, 0);
         assert_eq!(file_stem(now), "Unisic_2025-06-02_08-05-09");
+    }
+
+    #[test]
+    fn merge_controls_places_innermost_controls_before_their_owning_window() {
+        let front = [100, 100, 400, 300];
+        let back = [0, 0, 800, 600];
+        let controls = vec![
+            [110, 110, 380, 50], // toolbar in front
+            [120, 120, 40, 30],  // button in front (smaller -> should come first)
+            [100, 100, 398, 298], // nearly identical to front -> skipped
+            [10, 10, 200, 100],  // panel in back (outside front)
+            [10, 10, 10, 10],    // tiny -> skipped
+        ];
+        assert_eq!(
+            merge_controls(&[front, back], controls),
+            vec![[120, 120, 40, 30], [110, 110, 380, 50], front, [10, 10, 200, 100], back]
+        );
     }
 
     #[test]

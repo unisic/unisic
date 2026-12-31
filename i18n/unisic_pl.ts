@@ -11780,6 +11780,14 @@ Dotyczy następnego przechwycenia.</translation>
 <context>
     <name>ToolPropsBar</name>
     <message>
+        <source>Corners</source>
+        <translation>Narożniki</translation>
+    </message>
+    <message>
+        <source>Corner radius</source>
+        <translation>Zaokrąglenie rogów</translation>
+    </message>
+    <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="1125"/>
         <source>Bold</source>
         <translation>Pogrubienie</translation>
@@ -15943,6 +15951,42 @@ Oznaczone (ulubione) zrzuty są zachowywane, zarówno wpis, jak i plik.</transla
     <message>
         <source>Arrow keys move, Space selects, Return opens</source>
         <translation>Strzałki przesuwają, spacja zaznacza, Enter otwiera</translation>
+    </message>
+    <message>
+        <source>Auto-detect windows</source>
+        <translation>Automatyczne wykrywanie okien</translation>
+    </message>
+    <message>
+        <source>Hover a window in the selection overlay to highlight it, and click to capture it.</source>
+        <translation>Najedź na okno w nakładce zaznaczania, aby je podświetlić, i kliknij, aby je przechwycić.</translation>
+    </message>
+    <message>
+        <source>Auto-detect window areas</source>
+        <translation>Automatyczne wykrywanie obszarów w oknie</translation>
+    </message>
+    <message>
+        <source>Also highlight panels, toolbars and controls inside windows.</source>
+        <translation>Podświetlaj także panele, paski narzędzi i kontrolki wewnątrz okien.</translation>
+    </message>
+    <message>
+        <source>GNOME Wayland hides window geometry from apps. Supporting this on GNOME requires a GNOME Shell extension — contributions welcome.</source>
+        <translation>GNOME Wayland ukrywa geometrię okien przed aplikacjami. Obsługa tej funkcji na GNOME wymaga rozszerzenia GNOME Shell — pomoc społeczności mile widziana.</translation>
+    </message>
+    <message>
+        <source>Accessibility (AT-SPI2) is off. Enable it in System Settings → Accessibility or run: gsettings set org.gnome.desktop.interface toolkit-accessibility true, then restart apps. Note: this lets other apps in your session read UI text and may slightly slow down browsers/Electron apps.</source>
+        <translation>Dostępność (AT-SPI2) jest wyłączona. Włącz ją w Ustawieniach systemu → Dostępność lub uruchom: gsettings set org.gnome.desktop.interface toolkit-accessibility true, a następnie uruchom ponownie aplikacje. Uwaga: pozwala to innym aplikacjom w sesji odczytywać tekst z interfejsu i może lekko spowolnić przeglądarki oraz aplikacje Electron.</translation>
+    </message>
+    <message>
+        <source>Detecting controls inside windows is not yet supported on macOS.</source>
+        <translation>Wykrywanie kontrolek wewnątrz okien nie jest jeszcze obsługiwane w systemie macOS.</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatyczne</translation>
+    </message>
+    <message>
+        <source>Visual</source>
+        <translation>Wizualne</translation>
     </message>
 </context>
 </TS>

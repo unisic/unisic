@@ -11366,6 +11366,14 @@ Applies to the next capture.</source>
 <context>
     <name>ToolPropsBar</name>
     <message>
+        <source>Corners</source>
+        <translation>圆角</translation>
+    </message>
+    <message>
+        <source>Corner radius</source>
+        <translation>圆角半径</translation>
+    </message>
+    <message>
         <location filename="../qml/components/ToolPropsBar.qml" line="+729"/>
         <source>Freehand</source>
         <translation>手绘</translation>
@@ -15517,6 +15525,42 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
     <message>
         <source>Arrow keys move, Space selects, Return opens</source>
         <translation>方向键移动，空格选择，回车打开</translation>
+    </message>
+    <message>
+        <source>Auto-detect windows</source>
+        <translation>自动检测窗口</translation>
+    </message>
+    <message>
+        <source>Hover a window in the selection overlay to highlight it, and click to capture it.</source>
+        <translation>在选区界面将指针悬停在窗口上即可高亮显示，点击即可截取。</translation>
+    </message>
+    <message>
+        <source>Auto-detect window areas</source>
+        <translation>自动检测窗口区域</translation>
+    </message>
+    <message>
+        <source>Also highlight panels, toolbars and controls inside windows.</source>
+        <translation>同时高亮显示窗口内的面板、工具栏和控件。</translation>
+    </message>
+    <message>
+        <source>GNOME Wayland hides window geometry from apps. Supporting this on GNOME requires a GNOME Shell extension — contributions welcome.</source>
+        <translation>GNOME Wayland 会向应用隐藏窗口几何信息。在 GNOME 上支持此功能需要 GNOME Shell 扩展，欢迎社区贡献。</translation>
+    </message>
+    <message>
+        <source>Accessibility (AT-SPI2) is off. Enable it in System Settings → Accessibility or run: gsettings set org.gnome.desktop.interface toolkit-accessibility true, then restart apps. Note: this lets other apps in your session read UI text and may slightly slow down browsers/Electron apps.</source>
+        <translation>无障碍功能（AT-SPI2）未启用。请在系统设置 → 无障碍中开启，或运行：gsettings set org.gnome.desktop.interface toolkit-accessibility true，然后重启应用。注意：启用后，同一会话中的其他应用可以读取界面文本，并可能略微降低浏览器和 Electron 应用的性能。</translation>
+    </message>
+    <message>
+        <source>Detecting controls inside windows is not yet supported on macOS.</source>
+        <translation>macOS 暂不支持检测窗口内的控件。</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>自动</translation>
+    </message>
+    <message>
+        <source>Visual</source>
+        <translation>视觉</translation>
     </message>
 </context>
 </TS>

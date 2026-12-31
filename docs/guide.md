@@ -174,6 +174,12 @@ to unisic.app". Recordings carry it too, along with the names of their sound tra
 their own tracks are named there) and the moments marked in a game. You can turn the line off in
 **Settings > After capture > Advanced**.
 
+**Window area detection on Linux (AT-SPI2).** Auto-detecting inner controls via System mode on Linux
+uses AT-SPI2 accessibility. Turning AT-SPI2 on system-wide (`toolkit-accessibility`) allows other
+applications in the same desktop session to read UI text and may slightly increase memory/CPU usage
+in browsers and Electron apps. If you prefer not to enable it, choose **Visual** or **Off** in
+**Settings > Capture**.
+
 ## File dialogs on niri
 
 If buttons that choose a file say the dialog could not be opened, install Nautilus, or copy the

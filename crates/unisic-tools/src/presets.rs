@@ -120,6 +120,7 @@ impl Drawing {
             "width": num(self.width),
             "fill": to_hex(self.fill_color),
             "fillOn": self.fill,
+            "cornerRadius": num(self.radius),
             "arrowHead": HEADS.iter().position(|&h| h == self.head),
             "hlMode": MODES.iter().position(|&m| m == self.highlight_mode),
             "stepSize": num(self.step_size),
@@ -152,6 +153,7 @@ impl Drawing {
                 "width" => n().map(Set::Width),
                 "fill" => color().map(Set::FillColor),
                 "fillOn" => v.as_bool().map(Set::Fill),
+                "cornerRadius" => n().map(Set::Radius),
                 "arrowHead" => index().map(|i| Set::Head(HEADS[i.min(HEADS.len() - 1)])),
                 "hlMode" => {
                     if let Some(i) = index() {
@@ -193,11 +195,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_preset_has_the_sixteen_keys_and_round_trips_as_json() {
+    fn a_preset_has_the_seventeen_keys_and_round_trips_as_json() {
         let d = Drawing::default();
         let p = d.preset();
-        let keys = ["stroke", "width", "fill", "fillOn", "arrowHead", "hlMode", "stepSize", "fontSize", "fontFamily", "fontBold", "fontItalic", "fontUnderline", "textOutline", "textOutlineColor", "textBg", "textBgColor"];
-        assert_eq!(p.len(), 16);
+        let keys = ["stroke", "width", "fill", "fillOn", "cornerRadius", "arrowHead", "hlMode", "stepSize", "fontSize", "fontFamily", "fontBold", "fontItalic", "fontUnderline", "textOutline", "textOutlineColor", "textBg", "textBgColor"];
+        assert_eq!(p.len(), 17);
         assert!(keys.iter().all(|k| p.contains_key(*k)));
         assert_eq!((&p["stroke"], &p["width"], &p["fill"], &p["textBgColor"], &p["hlMode"]), (&json!("#ff4757"), &json!(4), &json!("#3cff4757"), &json!("#b3000000"), &json!(2)));
         let text = serde_json::to_string(&[p.clone()]).unwrap();

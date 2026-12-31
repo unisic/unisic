@@ -1,7 +1,9 @@
-## Not in any release yet
+## 0.9.0-beta1
 
 ### English
 **New**
+- **Rounded corners for rectangular shapes**: rectangles, spotlights, blur, pixelate, magnify, erase, bands and pasted images now support corner radius via the Inspector or Figma-style drag handles on the canvas.
+- **Auto-detect windows and window areas**: hover a window in the region overlay to highlight and click-capture it (Windows, Linux KDE/X11/Hyprland, macOS; GNOME Wayland requires a GNOME Shell extension). Inner window areas can be configured in Settings as Off, Automatic, System (Win32 / Linux AT-SPI2) or Visual.
 - **Automatic marks in Dota 2, Rocket League and War Thunder**: the clip settings now mark your kills and deaths in Dota 2 and War Thunder and your team's goals in Rocket League, next to Counter-Strike 2 and League of Legends. Dota 2 needs `-gamestateintegration` in its launch options in Steam, War Thunder your name in the game typed in the clip settings. Not tried in a real match yet.
 - **Clips in a small window on top**: picture in picture for clips and recordings, opened from the Clips page or the History menu. It plays in a loop with play, seek and mute and stays above the other windows. On GNOME with Wayland it is an ordinary window.
 - **Compression in the editor and the trim window**: pick None, Low, Medium, High or Highest before you save. In the editor it is in the Save menu and counts for saving, Save as and Upload; a PNG then gets fewer colors. In the trim window it is under Saving and lowers the picture and the sound, for MP4, WebM and GIF. At High a clip usually ends up at a third of its size or less.
@@ -18,6 +20,7 @@
 - **Any file on the Funic page**: documents, archives and other files on your server are listed next to pictures and videos.
 
 **Improved**
+- **Scrubbable number fields & keyboard accessibility in the editor**: Inspector sliders are replaced by compact number fields supporting typing, scroll wheel, arrow keys and horizontal click-and-drag scrubbing, with improved Tab focus navigation across editor controls.
 - **Buttons on recent captures**: point at one on the Capture, Record or Edit page to open it in a small window, copy, upload or delete it, without going to History. An uploaded one, clips too, has Copy link in place of Upload.
 - **From a test build to the release**: a test build now moves to a beta or a stable release as soon as that is newer than the build, and stays on the Test builds channel. Before, a beta counted as older than every test build of the same version. Works from the first build that has this change.
 - **Screen readers get more**: the buttons, switches, sliders, lists and text fields have names, sliders and lists say their value, and a text field gives its text and cursor. A password field never gives its text. Not tried with a screen reader yet, only by reading what the app hands to it on Linux.
@@ -36,6 +39,8 @@
 
 ### Polski
 **Nowe**
+- **Zaokrąglanie rogów prostokątnych kształtów**: prostokąty, spotlighty, rozmycie, pikselizacja, lupa, gumka, paski i wklejone obrazy mają teraz promień zaokrąglenia w inspektorze oraz uchwyty narożne na płótnie.
+- **Automatyczne wykrywanie okien i obszarów okien**: najechanie kursorem na okno w nakładce zaznaczania podświetla je i pozwala złapać jednym kliknięciem (Windows, Linux KDE/X11/Hyprland, macOS; GNOME Wayland wymaga rozszerzenia GNOME Shell). Wykrywanie obszarów wewnątrz okien ma w Ustawieniach tryby: Wyłączone, Automatyczne, System (Win32 / Linux AT-SPI2) i Wizualne.
 - **Automatyczne znaczniki w Dota 2, Rocket League i War Thunder**: ustawienia klipów oznaczają teraz także Twoje zabójstwa i śmierci w Dota 2 i War Thunder oraz gole Twojej drużyny w Rocket League, obok Counter-Strike 2 i League of Legends. Dota 2 wymaga `-gamestateintegration` w opcjach uruchamiania na Steamie, a War Thunder Twojej nazwy z gry wpisanej w ustawieniach klipów. Jeszcze niesprawdzone w prawdziwym meczu.
 - **Klipy w małym okienku na wierzchu**: obraz w obrazie dla klipów i nagrań, otwierany ze strony Klipy albo z menu w Historii. Odtwarza w pętli, ma pauzę, przewijanie i wyciszenie i zostaje nad innymi oknami. W GNOME na Waylandzie to zwykłe okno.
 - **Kompresja w edytorze i w oknie przycinania**: przed zapisem wybierz Brak, Mała, Średnia, Duża albo Największa. W edytorze jest w menu zapisu i działa przy zapisie, Zapisz jako i wysyłaniu; PNG dostaje wtedy mniej kolorów. W oknie przycinania jest w części Zapis i obniża jakość obrazu i dźwięku, dla MP4, WebM i GIF. Przy Dużej klip ma zwykle jedną trzecią rozmiaru albo mniej.
@@ -52,6 +57,7 @@
 - **Dowolne pliki na stronie Funic**: dokumenty, archiwa i inne pliki z serwera są na liście obok obrazów i wideo.
 
 **Ulepszone**
+- **Pola liczbowe z przeciąganiem i lepsza dostępność z klawiatury w edytorze**: suwaki w inspektorze zastąpiono polami liczbowymi z wpisywaniem, kółkiem myszy, strzałkami i przeciąganiem w poziomie oraz poprawiono nawigację klawiszem Tab.
 - **Przyciski na ostatnich zrzutach i nagraniach**: wskaż jeden na stronie Zrzuty, Nagrywaj albo Edytuj, żeby otworzyć go w małym okienku, skopiować, wysłać albo usunąć, bez wchodzenia do Historii. Wysłany, także klip, ma w miejscu wysyłania kopiowanie linku.
 - **Z wydania testowego na betę i wersję stabilną**: wydanie testowe przechodzi teraz na betę albo wersję stabilną, gdy tylko jest od niego nowsza, i zostaje w kanale wydań testowych. Wcześniej beta uchodziła za starszą od każdego wydania testowego tej samej wersji. Działa od pierwszego wydania z tą zmianą.
 - **Więcej dla czytników ekranu**: przyciski, przełączniki, suwaki, listy i pola tekstowe mają nazwy, suwaki i listy podają wartość, a pole tekstowe swój tekst i kursor. Pole hasła nigdy nie podaje tekstu. Jeszcze niesprawdzone z czytnikiem ekranu, tylko przez odczyt tego, co aplikacja mu przekazuje na Linuksie.

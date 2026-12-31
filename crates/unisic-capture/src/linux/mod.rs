@@ -1,6 +1,7 @@
 // Linux: the original's capture chain per desktop (CaptureManager.cpp), each backend
 // tried in turn until one returns an image.
 
+mod atspi;
 mod gnome;
 mod kwin;
 mod niri;
@@ -401,6 +402,83 @@ pub fn active_window() -> Option<[i32; 4]> {
     Session::detect(Some(&bus)).kwin.then(|| kwin::active_window().inspect_err(|e| eprintln!("unisic: KWin script: {e}")).ok().flatten())?
 }
 
+/// Visible top-level windows in desktop pixels, front-most first: KWin script on KDE,
+/// EWMH on X11, or `hyprctl clients` on Hyprland. Empty on GNOME Wayland.
+pub fn visible_windows() -> Vec<[i32; 4]> {
+    let bus = Connection::session().ok();
+    let session = Session::detect(bus.as_ref());
+    if session.kwin {
+        return kwin::visible_windows().inspect_err(|e| eprintln!("unisic: KWin script: {e}")).unwrap_or_default();
+    }
+    if session.x11 {
+        return x11::visible_windows();
+    }
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        return hyprland_windows();
+    }
+    Vec::new()
+}
+
+/// Whether AT-SPI2 accessibility is enabled so inner window controls can be queried.
+pub fn controls_available() -> bool {
+    atspi::is_enabled()
+}
+
+/// Top-level windows and, with `controls`, inner UI elements from AT-SPI2 merged in front
+/// of their owning windows.
+pub fn visible_regions(controls: bool) -> Vec<[i32; 4]> {
+    let windows = visible_windows();
+    if !controls {
+        return windows;
+    }
+    let inner = atspi::visible_controls(&windows);
+    crate::merge_controls(&windows, inner)
+}
+
+/// Queries `hyprctl clients` (plain text, zero extra dependencies) for mapped visible
+/// windows on Hyprland, sorted by `focusHistoryID` (front-most first).
+fn hyprland_windows() -> Vec<[i32; 4]> {
+    let Ok(out) = std::process::Command::new("hyprctl").arg("clients").output() else { return Vec::new() };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    parse_hyprctl_clients(&String::from_utf8_lossy(&out.stdout), std::process::id())
+}
+
+fn parse_hyprctl_clients(text: &str, own_pid: u32) -> Vec<[i32; 4]> {
+    let mut found: Vec<(i32, [i32; 4])> = Vec::new();
+    let pair = |s: &str| -> Option<(i32, i32)> {
+        let (a, b) = s.split_once(',')?;
+        Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+    };
+    for block in text.split("\nWindow ") {
+        let (mut mapped, mut hidden, mut pid, mut focus, mut at, mut size) = (false, false, 0u32, i32::MAX, None, None);
+        for line in block.lines().map(str::trim) {
+            if let Some(v) = line.strip_prefix("mapped:") {
+                mapped = v.trim() == "1";
+            } else if let Some(v) = line.strip_prefix("hidden:") {
+                hidden = v.trim() == "1";
+            } else if let Some(v) = line.strip_prefix("pid:") {
+                pid = v.trim().parse().unwrap_or(0);
+            } else if let Some(v) = line.strip_prefix("focusHistoryID:") {
+                focus = v.trim().parse().unwrap_or(i32::MAX);
+            } else if let Some(v) = line.strip_prefix("at:") {
+                at = pair(v);
+            } else if let Some(v) = line.strip_prefix("size:") {
+                size = pair(v);
+            }
+        }
+        if mapped && !hidden && pid != own_pid
+            && let (Some((x, y)), Some((w, h))) = (at, size)
+            && w > 0 && h > 0
+        {
+            found.push((focus, [x, y, w, h]));
+        }
+    }
+    found.sort_by_key(|(focus, _)| *focus);
+    found.into_iter().map(|(_, rect)| rect).collect()
+}
+
 /// `crate::focused_app` here: KWin's script where KWin runs, else EWMH on an X11 session.
 pub fn focused_app(own: bool) -> Option<crate::Focused> {
     let bus = Connection::session().ok();
@@ -452,4 +530,47 @@ pub fn pointer_screen() -> Option<(String, [i32; 4], f32)> {
     let active = kwin::active_output();
     let i = active.and_then(|name| outputs.iter().position(|(n, ..)| *n == name)).unwrap_or(0);
     (i < outputs.len()).then(|| outputs.swap_remove(i))
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    #[test]
+    fn hyprctl_parser_sorts_by_focus_and_filters_hidden_and_own() {
+        let sample = "\
+Window 111 -> Firefox:
+\tmapped: 1
+\thidden: 0
+\tat: 100,200
+\tsize: 1200,800
+\tpid: 42
+\tfocusHistoryID: 2
+
+Window 222 -> Unisic:
+\tmapped: 1
+\thidden: 0
+\tat: 0,0
+\tsize: 1920,1080
+\tpid: 999
+\tfocusHistoryID: 0
+
+Window 333 -> Terminal:
+\tmapped: 1
+\thidden: 0
+\tat: 50,60
+\tsize: 640,480
+\tpid: 77
+\tfocusHistoryID: 1
+
+Window 444 -> Hidden:
+\tmapped: 1
+\thidden: 1
+\tat: 10,10
+\tsize: 200,200
+\tpid: 88
+\tfocusHistoryID: 0
+";
+        assert_eq!(parse_hyprctl_clients(sample, 999), vec![[50, 60, 640, 480], [100, 200, 1200, 800]]);
+    }
 }

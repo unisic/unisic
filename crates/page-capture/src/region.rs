@@ -15,6 +15,7 @@ use unisic_i18n::{arg, tr};
 use unisic_kit::{settings, theme::*};
 use uuid::Uuid;
 
+mod detect;
 mod dev;
 mod drawing;
 mod keys;
@@ -220,6 +221,16 @@ pub fn handoff_check(owner: Option<WindowId>, cx: &mut App) -> String {
     "PASS (one callback per path, tiny selection refused, window back up)".into()
 }
 
+/// Converts desktop-space window frames to image-pixel rects on one monitor.
+fn monitor_windows(windows: &[[i32; 4]], geometry: [i32; 4], size: (u32, u32)) -> Vec<crate::selection::Rect> {
+    windows
+        .iter()
+        .map(|&w| window_selection(w, geometry, size))
+        .filter(|[l, t, r, b]| r - l > 2 && b - t > 2)
+        .map(|[left, top, right, bottom]| crate::selection::Rect { left, top, right, bottom })
+        .collect()
+}
+
 /// `done` also gets where the selection was when the session ended on a spot, not a crop.
 fn open_with(
     purpose: Purpose,
@@ -230,6 +241,8 @@ fn open_with(
     cx: &mut App,
     done: impl FnOnce(Picked, Option<crate::scroll::Spot>, &mut App) + 'static,
 ) {
+    let detect_windows = windows.is_empty() && purpose != Purpose::Measure && settings::flag(cx, "detectWindows");
+    let detect_controls = detect_windows && matches!(settings::text(cx, "detectControls").as_str(), "auto" | "system");
     let screens: Vec<Screen> = monitors
         .into_iter()
         .map(|Monitor { name, geometry, mut image }| {
@@ -239,12 +252,7 @@ fn open_with(
             let size = image.dimensions();
             let mut selection = Selection::new(size.0, size.1);
             selection.click_selects_all = purpose.tools();
-            selection.windows = windows
-                .iter()
-                .map(|&w| window_selection(w, geometry, size))
-                .filter(|[l, t, r, b]| r - l > 2 && b - t > 2)
-                .map(|[left, top, right, bottom]| crate::selection::Rect { left, top, right, bottom })
-                .collect();
+            selection.windows = monitor_windows(&windows, geometry, size);
             // The ruler starts on the whole screen, so the first drag measures.
             if purpose == Purpose::Measure {
                 selection.select_all();
@@ -263,6 +271,22 @@ fn open_with(
     });
     cx.set_global(CopyAsked(false));
     cx.set_global(ReadTextAsked(false));
+    if detect_windows {
+        let session = session.downgrade();
+        cx.spawn(async move |cx| {
+            let found = cx.background_spawn(async move { unisic_capture::visible_regions(detect_controls) }).await;
+            if found.is_empty() {
+                return;
+            }
+            let _ = session.update(cx, |s, cx| {
+                for screen in &mut s.screens {
+                    screen.selection.windows = monitor_windows(&found, screen.geometry, screen.size);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
     if let Some(asked) = ACTIVE_WINDOW.lock().ok().and_then(|mut slot| slot.take()) {
         let session = session.downgrade();
         cx.spawn(async move |cx| {
@@ -750,10 +774,24 @@ impl Overlay {
         self.session.update(cx, |s, cx| s.draw_here(self.index, cx));
         let over_bar = self.over_bar(cx);
         let was = self.pointer.replace((f32::from(p.x), f32::from(p.y)));
-        // The window a click would pick is drawn: a redraw when the pointer reaches another.
-        let selection = &self.session.read(cx).screens[self.index].selection;
-        let window_at = |at: Option<(f32, f32)>| at.and_then(|(x, y)| selection.window_at(self.at(point(px(x), px(y)))));
-        let other_window = !selection.exists() && window_at(was) != window_at(self.pointer);
+        let img_p = self.at(p);
+        let visual = settings::flag(cx, "detectWindows")
+            && matches!(settings::text(cx, "detectControls").as_str(), "auto" | "visual");
+        let index = self.index;
+        let other_window = self.session.update(cx, |s, _| {
+            let screen = &mut s.screens[index];
+            if screen.selection.exists() || screen.selection.dragging() {
+                return false;
+            }
+            let base = screen.selection.window_at(img_p);
+            let next = if visual && !over_bar {
+                let bounds = base.unwrap_or_else(|| screen.selection.whole());
+                screen.image.as_bytes(0).and_then(|b| detect::box_at(b, screen.size, bounds, img_p)).or(base)
+            } else {
+                base
+            };
+            std::mem::replace(&mut screen.selection.hovered, next) != next
+        });
         if was.is_none() || other_window || over_bar != self.over_bar(cx) || (!self.loupe_hidden && self.loupe_active(cx)) {
             cx.notify();
         }
@@ -903,8 +941,11 @@ impl Render for Overlay {
         let shown = (part.is_some() || selection.exists())
             .then(|| [r.left as f32 / sx, r.top as f32 / sy, r.right as f32 / sx, r.bottom as f32 / sy]);
         let outline = session.outline(self.index).map(|[l, t, r, b]| [l as f32 / sx, t as f32 / sy, r as f32 / sx, b as f32 / sy]);
-        // With nothing selected, the window a click would pick shows as if it were.
-        let picks = self.pointer.filter(|_| !self.over_bar(cx) && !selection.exists() && !selection.dragging()).and_then(|(x, y)| selection.window_at((f64::from(x * sx), f64::from(y * sy))));
+        // With nothing selected, the control or window a click would pick shows as if it were.
+        let picks = self
+            .pointer
+            .filter(|_| !self.over_bar(cx) && !selection.exists() && !selection.dragging())
+            .and_then(|(x, y)| selection.hovered.or_else(|| selection.window_at((f64::from(x * sx), f64::from(y * sy)))));
         let painted = outline.or(shown).or(picks.map(|w| [w.left as f32 / sx, w.top as f32 / sy, w.right as f32 / sx, w.bottom as f32 / sy]));
         let r = picks.unwrap_or(r);
         // A span has its size and its bar on one screen, and no handles.

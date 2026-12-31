@@ -92,6 +92,31 @@ try {{
     Ok(parse_rect(&rect))
 }
 
+/// Every visible top-level window on the current desktop, front-most first, in logical
+/// desktop pixels, excluding our own windows and KWin's own surfaces.
+pub fn visible_windows() -> Result<Vec<[i32; 4]>, String> {
+    let pid = std::process::id();
+    let list = ask_script("windows", |answer| {
+        format!(
+            r#"var out = [];
+try {{
+    var order = workspace.stackingOrder;
+    for (var i = order.length - 1; i >= 0; --i) {{
+        var w = order[i];
+        var here = w.onAllDesktops || w.desktops.indexOf(workspace.currentDesktop) >= 0;
+        if (w.pid != {pid} && (w.normalWindow || w.dialog) && !w.minimized && here && w.resourceClass != "kwin_wayland") {{
+            var f = w.frameGeometry;
+            out.push([f.x, f.y, f.width, f.height].map(Math.round).join(","));
+        }}
+    }}
+}} catch (e) {{}}
+{answer}(out.join("\n"));
+"#
+        )
+    })?;
+    Ok(parse_rects(&list))
+}
+
 /// The caption, program pid and window class of the active window, or where that is
 /// KWin's own, or ours without `own`, of the topmost normal window under it; None when there is none.
 pub fn focused_window(own: bool) -> Result<Option<(String, Option<u32>, String)>, String> {
@@ -124,6 +149,10 @@ fn parse_rect(text: &str) -> Option<[i32; 4]> {
     let v: Vec<i32> = text.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
     let [x, y, w, h] = v[..] else { return None };
     (w > 0 && h > 0).then_some([x, y, w, h])
+}
+
+fn parse_rects(text: &str) -> Vec<[i32; 4]> {
+    text.lines().filter_map(parse_rect).collect()
 }
 
 /// Runs a script in KWin and returns the string it hands to the function named in the
@@ -529,6 +558,12 @@ mod tests {
         }
         let _ = daemon.kill();
         let _ = daemon.wait();
+    }
+
+    #[test]
+    fn parse_rects_reads_stacking_lines_and_skips_empty_or_degenerate() {
+        let raw = "10,20,800,600\n\n0,0,0,100\n-1920,0,1920,1080\nbad\n";
+        assert_eq!(parse_rects(raw), vec![[10, 20, 800, 600], [-1920, 0, 1920, 1080]]);
     }
 }
 

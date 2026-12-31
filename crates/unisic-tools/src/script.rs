@@ -127,6 +127,7 @@ fn parse_op(w: &str) -> Result<Option<Op>, String> {
         "outline" => Op::Set(Set::Outline(true)),
         "plate" => Op::Set(Set::TextBg(true)),
         "font" => Op::Set(Set::FontSize(value.parse().map_err(|_| bad())?)),
+        "radius" => Op::Set(Set::Radius(value.parse().map_err(|_| bad())?)),
         "rotate" => Op::Rotate(value.parse().map_err(|_| bad())?),
         "mode" => Op::Mode(match value {
             "freehand" => HighlightMode::Freehand,

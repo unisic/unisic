@@ -107,7 +107,7 @@ impl Editor {
         // The hand everywhere, and any tool on the margin round the picture, but for a
         // selected mark's handle or rotation grip reaching out there.
         self.drawing.reach = 1. / self.stage().place(&self.view).scale;
-        let grabs = || matches!(self.drawing.over(&self.marks, p), Some(draw::Over::Grip | draw::Over::Handle(_)));
+        let grabs = || matches!(self.drawing.over(&self.marks, p), Some(draw::Over::Grip | draw::Over::Corner | draw::Over::Handle(_)));
         if self.hand() || (!self.on_picture(p) && !grabs()) {
             if e.click_count == 2 {
                 self.pan = None;
@@ -333,6 +333,7 @@ impl Editor {
             chrome.caret = self.caret_blink(window, cx);
         }
         let placed = stage.place(&view);
+        let radius_badge = chrome.as_ref().and_then(|c| c.radius_badge).map(|(p, r)| ((placed.origin.0 + p[0] * placed.scale, placed.origin.1 + p[1] * placed.scale), r));
         let floating = self.layout == Layout::Floating;
         let cursor = if self.pan.is_some() {
             CursorStyle::ClosedHand
@@ -523,6 +524,23 @@ impl Editor {
                 .absolute()
                 .inset_0(),
             )
+            // Live radius readout pill while dragging a corner-radius handle (Figma/Paper style).
+            .when_some(radius_badge, |d, ((x, y), r)| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(x + 14.))
+                        .top(px(y + 14.))
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded(px(6.))
+                        .bg(rgb(SURFACE_HI))
+                        .border_1()
+                        .border_color(ACCENT_18)
+                        .shadow(drop_shadow(SHADOW, 2., 8.))
+                        .child(txt(12.).font_family(FONT_MONO).text_color(rgb(TEXT_PRIMARY)).child(arg(tr("%1 px"), &[&r]))),
+                )
+            })
             // The Eyedropper says what it would pick, by the pointer.
             .when_some(self.sample.filter(|_| self.drawing.tools.active == Tool::Eyedropper), |d, ((x, y), [r, g, b, _])| {
                 let hex = format!("#{r:02X}{g:02X}{b:02X}");

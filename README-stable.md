@@ -60,11 +60,11 @@ Unisic speaks English, Polish, Spanish, Italian, French, Russian, German and Sim
 | --- | --- |
 | **Windows 11** | Get it from the [Microsoft Store](https://apps.microsoft.com/detail/9P0CQJRCG99P), or download the installer or the zip from the [latest release](https://github.com/unisic/unisic/releases/latest). Everything recording needs is included. The downloaded files are not signed yet, so Windows may warn you: choose **More info**, then **Run anyway**. |
 | **Linux** | Pick one of the ways below. |
-| **macOS** (Apple silicon) | Download the `.dmg` from the [latest release](https://github.com/unisic/unisic/releases/latest) and open Unisic from it. macOS blocks it the first time: go to **System Settings > Privacy & Security** and choose **Open Anyway**. Allow Screen Recording when asked, then start Unisic again. |
+| **macOS** (Apple silicon) | Download the `.dmg` from the [latest release](https://github.com/unisic/unisic/releases/latest), open it, drag Unisic to Applications and start it from there. macOS blocks it the first time: go to **System Settings > Privacy & Security** and choose **Open Anyway**. Allow Screen Recording when asked, then start Unisic again. |
 
 **On Linux**, any of these works:
 
-- **AppImage**, one file that updates itself. Download it from the [latest release](https://github.com/unisic/unisic/releases/latest), allow it to run (`chmod +x Unisic*.AppImage`) and open it. It needs a system from 2024 or newer and `ffmpeg` for recording.
+- **AppImage**, one file that updates itself. Download it from the [latest release](https://github.com/unisic/unisic/releases/latest), allow it to run (`chmod +x Unisic*.AppImage`) and open it. It needs a system from 2024 or newer and `ffmpeg` for recording. The `.tar.gz` holds the same files: unpack it and run `AppRun`.
 - **Flatpak**, with everything included: `flatpak install --user https://unisic.github.io/unisic/unisic-stable.flatpakref`. There are a few things [it cannot do](docs/guide.md#the-flatpak), such as noticing games.
 - **Fedora**: `sudo dnf copr enable deandark/Unisic && sudo dnf install unisic`
 - **Arch**: `unisic` or `unisic-bin` from the AUR.

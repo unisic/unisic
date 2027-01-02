@@ -266,8 +266,9 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   area can be wider and such an encoder works. A moving 5120x1440 screen under a nested KWin
   (RTX 4060 Ti, dev build, Unisic and ffmpeg together): 2.1 cores and 58 frames a second
   instead of 5.0 cores and 35. On X11 and through the portal the processor shrinks the frames,
-  on up to four threads, 6 ms each. macOS has no hardware encoder in the ring, so nothing
-  changes there.
+  on up to four threads, 6 ms each. There it saves processor time but not frames: the same
+  screen under Cinnamon X11 took 1.2 cores at 19 frames a second instead of 2.4 cores at 22.
+  macOS has no hardware encoder in the ring, so nothing changes there.
 - **A WebM is encoded once on an NVIDIA card.** The original always records a lossless
   intermediate on the processor and converts it at the stop; beside a busy processor that
   intermediate drops frames. Where AV1 NVENC works, the port encodes a WebM straight to AV1

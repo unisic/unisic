@@ -1,0 +1,117 @@
+# packaging/flatpak/build.sh puts the contents of the Linux archive into tree/ beside this.
+id: app.unisic.Unisic
+runtime: org.freedesktop.Platform
+# Its ffmpeg has x264, AAC, VP9, NVENC and VAAPI through codecs-extra, which Flatpak installs
+# along with the runtime.
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: unisic
+
+# Screenshots, recording, file dialogs, shortcuts outside KDE and autostart go through portals.
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  # Not fallback-x11: the frame and card helpers need XWayland in a GNOME session.
+  - --socket=x11
+  # Sound cues, the microphone and the system's sound.
+  - --socket=pulseaudio
+  # Hardware encoders and the drawing of the windows.
+  - --device=dri
+  # Pressed keys and click ripples in a recording, controllers.
+  - --require-version=1.16.0
+  - --device=input
+  # The list of applications whose sound can be recorded.
+  - --filesystem=xdg-run/pipewire-0
+  # The default folders; others come through the file dialog.
+  - --filesystem=xdg-pictures:create
+  - --filesystem=xdg-videos:create
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.kglobalaccel
+  # Grants Unisic screenshots once, so the portal does not ask at every capture.
+  - --talk-name=org.freedesktop.impl.portal.PermissionStore
+
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /lib/*.a
+  - /lib/*.la
+  - /share/man
+  - /share/doc
+  - /bin/curl-config
+  # The AppImage's second copy; Flatpak exports only files named after the app.
+  - /share/icons/hicolor/scalable/apps/unisic.svg
+
+modules:
+  # Runs PaddleOCR, the only text recognition here, and the background removal. The app fetches
+  # this itself elsewhere; in the sandbox only a bundled one loads.
+  - name: onnxruntime
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 -t /app/lib lib/libonnxruntime.so.1.31.1
+      - ln -s libonnxruntime.so.1.31.1 /app/lib/libonnxruntime.so.1
+      - install -Dm644 -t /app/share/licenses/onnxruntime LICENSE ThirdPartyNotices.txt
+    sources:
+      - type: archive
+        url: https://github.com/unisic/unisic-models/releases/download/onnxruntime-1.31.1/onnxruntime-linux-x64-1.31.1.tgz
+        sha256: 8b5b171ec86280789101de7ad7c762b65054aa24790a057d7950b41c1d01a490
+
+  - name: wl-clipboard
+    buildsystem: meson
+    config-opts:
+      - -Dzshcompletiondir=no
+      - -Dfishcompletiondir=no
+    sources:
+      - type: archive
+        url: https://github.com/bugaevc/wl-clipboard/archive/refs/tags/v2.2.1.tar.gz
+        sha256: 6eb8081207fb5581d1d82c4bcd9587205a31a3d47bea3ebeb7f41aa1143783eb
+
+  # The runtime's curl has no SFTP and SCP. Static, so only this program uses the two.
+  - name: libssh2
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DBUILD_EXAMPLES=OFF
+      - -DBUILD_TESTING=OFF
+    sources:
+      - type: archive
+        url: https://libssh2.org/download/libssh2-1.11.1.tar.xz
+        sha256: 9954cb54c4f548198a7cbebad248bdc87dd64bd26185708a294b2b50771e3769
+
+  - name: curl
+    config-opts:
+      - --disable-shared
+      - --enable-static
+      - --with-openssl
+      - --with-libssh2
+      - --disable-manual
+      - --disable-ldap
+      - --disable-ldaps
+      - --without-libpsl
+    sources:
+      - type: archive
+        url: https://curl.se/download/curl-8.15.0.tar.xz
+        sha256: 6cd0a8a5b126ddfda61c94dc2c3fc53481ba7a35461cf7c5ab66aa9d6775b609
+
+  - name: unisic
+    buildsystem: simple
+    build-commands:
+      - cp -r usr/. /app/
+      - sed -i 's|^Exec=/usr/bin/|Exec=|' /app/share/applications/app.unisic.Unisic.desktop
+      - unisic --version
+      # Everything the app starts or opens, from /app or the runtime.
+      - |
+        for tool in ffmpeg ffprobe wl-copy curl zip pw-dump; do
+          command -v "$tool" > /dev/null || { echo "missing in the sandbox: $tool" >&2; exit 1; }
+        done
+        /app/bin/curl --version | grep -qw sftp
+        test "$(ls /app/share/unisic/models/*.onnx | wc -l)" = 2
+        ldd /app/bin/unisic /app/lib/libonnxruntime.so.1 > ldd.txt
+        ! grep 'not found' ldd.txt
+    sources:
+      - type: dir
+        path: tree

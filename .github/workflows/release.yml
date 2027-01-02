@@ -93,7 +93,33 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unisic-linux
-          path: dist/*.AppImage
+          path: |
+            dist/*.AppImage
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  # The same program as in the archive, in Flatpak's sandbox.
+  flatpak:
+    needs: [check, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      # freedesktop-26.08: flatpak, flatpak-builder and that Sdk.
+      image: ghcr.io/flathub-infra/flatpak-github-actions@sha256:769eb9674d06c35e088f35176206cd811330be3576a5f1ead44dba7e7adc2e03
+      options: --privileged
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unisic-linux
+          path: dist
+      - run: packaging/flatpak/build.sh "dist/unisic-$VERSION-x86_64.tar.gz" "$VERSION" dist
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unisic-flatpak
+          path: dist/*.flatpak
           if-no-files-found: error
 
   macos:
@@ -207,7 +233,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [check, linux, macos, windows]
+    needs: [check, linux, flatpak, macos, windows]
     if: ${{ needs.check.outputs.release == 'true' }}
     runs-on: ubuntu-24.04
     permissions:

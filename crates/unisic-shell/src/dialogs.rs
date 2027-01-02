@@ -78,9 +78,9 @@ pub fn report(path: &std::ffi::OsStr) -> Vec<(&'static str, bool, String)> {
         (label, missing.is_empty(), detail)
     };
     let mut rows: Vec<_> = TOOLS.iter().copied().map(row).collect();
-    // Windows runs PaddleOCR only, from the bundle, and macOS Vision, part of the system: a
-    // missing Tesseract pack is no gap there.
-    if cfg!(any(windows, target_os = "macos")) {
+    // Windows and the Flatpak run PaddleOCR only, from the bundle, and macOS Vision, part of the
+    // system: a missing Tesseract pack is no gap there.
+    if cfg!(any(windows, target_os = "macos")) || std::env::var_os("FLATPAK_ID").is_some() {
         return rows;
     }
     let packs = tessdata();

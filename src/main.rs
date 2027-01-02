@@ -801,6 +801,10 @@ fn cli_output(run: unisic_shell::instance::Run, output: PathBuf, format: String)
 }
 
 fn install_desktop_file() {
+    // Flatpak exports its own, and the desktop sees no file of the sandbox.
+    if std::env::var_os("FLATPAK_ID").is_some() {
+        return;
+    }
     match unisic_capture::ensure_desktop_file(&unisic_update::stage::launcher(), unisic_shell::replace::wanted()) {
         Ok(Some(path)) => eprintln!("installed {}", path.display()),
         Ok(None) => {}

@@ -14,6 +14,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 ### English
 **Improved**
 - Built-in upload servers: only those that work without setup
+- Linux: a Flatpak and a tar.gz archive beside the AppImage
 
 **Fixed**
 - Shortcuts on keys that only other keyboard layouts have, such as ^ on a French one
@@ -24,6 +25,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 ### Polski
 **Ulepszone**
 - Wbudowane serwery wysyłania: tylko te, które działają bez ustawiania
+- Linux: Flatpak i archiwum tar.gz obok AppImage
 
 **Naprawione**
 - Skróty na klawiszach, które mają tylko inne układy klawiatury, jak ^ na francuskiej

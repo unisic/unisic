@@ -180,6 +180,16 @@ applications in the same desktop session to read UI text and may slightly increa
 in browsers and Electron apps. If you prefer not to enable it, choose **Visual** or **Off** in
 **Settings > Capture**.
 
+## The Flatpak
+
+Flatpak keeps Unisic apart from the rest of the system. So in the Flatpak:
+
+- Unisic does not notice games: instant replay does not start with one, clips are not sorted by game and Discord does not show what you play. Starting the replay yourself, or together with the system, works.
+- Files go to your Pictures and Videos folders. For another place, pick the folder in Unisic's settings.
+- On KDE Plasma screenshots go through the system's permission, as on other desktops.
+- Text recognition uses PaddleOCR only, which reads Chinese and languages written in the Latin alphabet. There is no Tesseract to choose, so Russian, Arabic and other scripts are not read.
+- Unisic does not update itself. When you installed it from a file, download the newer file and install that the same way.
+
 ## File dialogs on niri
 
 If buttons that choose a file say the dialog could not be opened, install Nautilus, or copy the

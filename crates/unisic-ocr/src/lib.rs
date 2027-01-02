@@ -191,15 +191,20 @@ pub fn paddle_usable() -> Result<(), String> {
     setup().map(|_| ())
 }
 
+/// Windows and the Flatpak carry PaddleOCR's runtime and models, and no Tesseract.
+pub fn paddle_only() -> bool {
+    cfg!(windows) || (cfg!(target_os = "linux") && std::env::var_os("FLATPAK_ID").is_some())
+}
+
 /// The engine a stored `ocrEngine` id runs (OcrEngines::resolve and effective): an id this build
 /// cannot run means Tesseract, and so does "paddle" while ONNX Runtime or its model is missing.
-/// The stored id stays, so the engine comes back once it can run. Windows has PaddleOCR only
-/// (the zip carries the runtime and the models), so any id there, "windows" of older settings
-/// included, is PaddleOCR, whose failure is then the message. macOS has Apple Vision only.
+/// The stored id stays, so the engine comes back once it can run. Where [`paddle_only`], any id,
+/// "windows" of older settings included, is PaddleOCR, whose failure is then the message. macOS
+/// has Apple Vision only.
 pub fn effective_engine(id: &str) -> &'static str {
     match id {
         _ if cfg!(target_os = "macos") => "vision",
-        _ if cfg!(windows) => "paddle",
+        _ if paddle_only() => "paddle",
         "paddle" if paddle_usable().is_ok() => "paddle",
         _ => "tesseract",
     }

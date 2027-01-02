@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Linux x86_64 AppImage around a release binary:
+# Builds the Linux x86_64 AppImage, and the same files as an archive, around a release binary:
 #
 #   packaging/linux/build-appimage.sh <unisic binary> <version> [out dir]
 #
@@ -57,6 +57,11 @@ cat > "$APP/AppRun" <<'EOF'
 exec "$(dirname "$(readlink -f "$0")")/usr/bin/unisic" "$@"
 EOF
 chmod +x "$APP/AppRun"
+
+# install.sh on unisic.app looks for this name and the folder in it, and links to its AppRun.
+ARCHIVE=$OUT/unisic-$VERSION-x86_64.tar.gz
+tar -czf "$ARCHIVE" --owner=0 --group=0 --transform "s,^\.,unisic-$VERSION-x86_64," -C "$APP" .
+echo "$ARCHIVE"
 
 # The name the updater looks for (feed.rs).
 FILE=$OUT/Unisic-$VERSION-x86_64.AppImage

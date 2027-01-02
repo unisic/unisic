@@ -450,7 +450,7 @@ fn monitor_args(device: &str, volume: i32) -> Vec<String> {
 }
 
 // OcrEngines::available, the default first.
-// One engine hides the choice: Windows ships PaddleOCR, macOS has Vision (effective_engine).
+// One engine hides the choice: Windows and the Flatpak ship PaddleOCR, macOS has Vision (effective_engine).
 pub const OCR_ENGINES: &[&str] = if cfg!(any(windows, target_os = "macos")) { &["paddle"] } else { &["paddle", "tesseract"] };
 const PADDLE_MISSING: &str = "PaddleOCR cannot run: ONNX Runtime or its model is missing. Tesseract reads the text instead.";
 const INPUT_GROUP: &str = "sudo usermod -aG input $USER";
@@ -3460,7 +3460,7 @@ fn shown(g: &Group, cx: &gpui::App) -> bool {
     if g.title == NO_HOTKEYS {
         binder::unavailable(cx)
     } else if g.title == OCR_GROUP {
-        OCR_ENGINES.len() > 1
+        OCR_ENGINES.len() > 1 && !unisic_ocr::paddle_only()
     } else if g.title == BG_REMOVAL {
         // macOS: Vision does it, so there is nothing to download or set.
         background::available() && !background::system()

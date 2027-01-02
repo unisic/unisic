@@ -54,7 +54,7 @@ Download the newest version marked **Pre-release** from **[GitHub releases](http
 | System | What to do |
 | --- | --- |
 | **Windows 11** | Run the installer, or unpack the zip. Everything recording needs is included. The builds are not signed yet, so Windows may warn you: choose **More info**, then **Run anyway**. |
-| **Linux** | Download the AppImage, allow it to run (`chmod +x Unisic*.AppImage`) and open it. It needs a system from 2024 or newer, such as Ubuntu 24.04, Fedora 40, Arch or openSUSE Tumbleweed. Recording needs `ffmpeg` installed. |
+| **Linux** | Download the AppImage, allow it to run (`chmod +x Unisic*.AppImage`) and open it. It needs a system from 2024 or newer, such as Ubuntu 24.04, Fedora 40, Arch or openSUSE Tumbleweed. Recording needs `ffmpeg` installed.<br>Releases after 0.9.0-beta1 also have a **Flatpak** and a **`.tar.gz`**. The Flatpak brings ffmpeg, text recognition and the rest with it: `flatpak install --user ./unisic-*.flatpak`. [What it cannot do](docs/guide.md#the-flatpak). The archive holds the same as the AppImage: unpack it and run `AppRun`. |
 | **macOS** (Apple silicon) | Unpack the zip and open Unisic. macOS blocks it the first time: go to **System Settings > Privacy & Security** and choose **Open Anyway**. Allow Screen Recording when asked, then start Unisic again. |
 
 **Already using Unisic?** The beta takes the old version's place and keeps your settings and history. Finish any recording first: the Windows installer closes the old Unisic right away. [How the move works, and how to go back](docs/guide.md#moving-from-the-old-unisic).

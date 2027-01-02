@@ -36,7 +36,7 @@ use windows::core::Interface;
 use super::gpu::{GpuShrink, read_back, texture};
 use super::{Rect, contains, cursor_id, cursor_pixels, holds, patch_area, pointer_extent, recorded};
 use crate::overlay::{PointerSample, Sprite, now_ns};
-use crate::shrink::{Shrink, fit, shrink_pointer};
+use crate::shrink::{Limits, Shrink, fit, shrink_pointer};
 use crate::source::{Frame, FrameSource, PixelFormat};
 
 fn virtual_desktop() -> Rect {
@@ -368,12 +368,12 @@ pub struct Grab {
 impl Grab {
     /// `rect` in physical desktop pixels; the part of it on the virtual desktop is recorded.
     /// With `pointer` the pointer is sampled for the recorder to draw. Opened and used on
-    /// one thread: the DCs belong to it. `side` as in `source::open`.
-    pub fn open(rect: Rect, pointer: bool, fps: u32, side: u32) -> Result<Self, String> {
+    /// one thread: the DCs belong to it. `limits` as in `source::open`.
+    pub fn open(rect: Rect, pointer: bool, fps: u32, limits: Limits) -> Result<Self, String> {
         // SAFETY: sets this thread's DPI awareness, so every coordinate is a physical pixel.
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let rect = recorded(rect, virtual_desktop())?;
-        let small = fit(rect[2] as u32, rect[3] as u32, side);
+        let small = fit(rect[2] as u32, rect[3] as u32, limits);
         let (dxgi, dxgi_possible) = match Dxgi::open(rect, small) {
             Opened::Yes(d) => (Some(d), true),
             Opened::NotNow => (None, true),

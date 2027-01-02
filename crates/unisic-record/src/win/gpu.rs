@@ -153,7 +153,7 @@ impl GpuShrink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shrink::{Shrink, fit};
+    use crate::shrink::{Limits, Shrink, fit};
     use windows::Win32::Foundation::HMODULE;
     use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
     use windows::Win32::Graphics::Direct3D11::{D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION, D3D11CreateDevice};
@@ -172,14 +172,14 @@ mod tests {
         let picture = texture(&device, desktop, D3D11_BIND_SHADER_RESOURCE.0).unwrap();
         // SAFETY: `all` holds the rows of the whole texture.
         unsafe { ctx.UpdateSubresource(&picture, 0, None, all.as_ptr().cast(), desktop[0] * 4, 0) };
-        for side in [144, 108, 72] {
-            let to = fit(area[0], area[1], side).unwrap();
+        for limits in [(144, 0), (108, 0), (72, 0), (0, 308)].map(|(short, long)| Limits { short, long }) {
+            let to = fit(area[0], area[1], limits).unwrap();
             let (mut card, mut cpu) = (Vec::new(), Vec::new());
             GpuShrink::new(&device, area, to.into()).unwrap().run(&ctx, &picture, 8, 4, &mut card).unwrap();
             Shrink::default().run(&cut, area.into(), &mut cpu, to);
             assert_eq!(card.len(), cpu.len());
             let worst = card.iter().zip(&cpu).map(|(a, b)| a.abs_diff(*b)).max();
-            assert!(worst <= Some(2), "{side}: off by {worst:?}");
+            assert!(worst <= Some(2), "{limits:?}: off by {worst:?}");
         }
     }
 }

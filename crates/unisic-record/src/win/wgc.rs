@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 use windows::core::{Interface, factory};
 
 use super::gpu::{self, GpuShrink};
-use crate::shrink::fit;
+use crate::shrink::{Limits, fit};
 use crate::source::{Frame, FrameSource, PixelFormat};
 
 /// Two buffers: one being read back while the compositor fills the other.
@@ -40,8 +40,8 @@ pub struct Wgc {
     pool_size: SizeInt32,
     /// Reused while the window keeps its size; remade only when it changes.
     staging: Option<(ID3D11Texture2D, [u32; 2])>,
-    /// The shorter side asked for, 0 for the window's own; `small` while the card does it.
-    side: u32,
+    /// What the frames must keep within; `small` while the card does it.
+    limits: Limits,
     card_shrinks: bool,
     small: Option<GpuShrink>,
     min_gap: Duration,
@@ -51,8 +51,8 @@ pub struct Wgc {
 impl Wgc {
     /// `window` is an HWND. Fails where the API is missing (before Windows 10 1903) or the
     /// window cannot be captured; the caller then records the window's place on the desktop.
-    /// Frames the card cannot bring down to `side` come whole.
-    pub fn open(window: usize, cursor: bool, fps: u32, side: u32) -> Result<Self, String> {
+    /// Frames the card cannot bring within `limits` come whole.
+    pub fn open(window: usize, cursor: bool, fps: u32, limits: Limits) -> Result<Self, String> {
         let window = HWND(window as *mut _);
         let fail = |what: &str, e: windows::core::Error| format!("{what}: {e}");
         if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
@@ -83,7 +83,7 @@ impl Wgc {
             // (pointer in, yellow border on), which is no reason to give up the window.
             let _ = session.SetIsCursorCaptureEnabled(cursor);
             let _ = session.SetIsBorderRequired(false);
-            let this = Self { window, device, ctx, winrt_device, pool, session, pool_size, staging: None, side, card_shrinks: side > 0, small: None, min_gap: Duration::from_secs(1) / fps.clamp(1, 60) / 2, last: None };
+            let this = Self { window, device, ctx, winrt_device, pool, session, pool_size, staging: None, limits, card_shrinks: limits != Limits::default(), small: None, min_gap: Duration::from_secs(1) / fps.clamp(1, 60) / 2, last: None };
             this.session.StartCapture().map_err(|e| fail("StartCapture", e))?;
             Ok(this)
         }
@@ -99,7 +99,7 @@ impl Wgc {
         if w == 0 || h == 0 {
             return Ok(false);
         }
-        let to = fit(w, h, self.side).filter(|_| self.card_shrinks);
+        let to = fit(w, h, self.limits).filter(|_| self.card_shrinks);
         if let Some(to) = to {
             let to = <[u32; 2]>::from(to);
             if self.small.as_ref().is_none_or(|s| (s.from, s.to) != ([w, h], to)) {

@@ -16,6 +16,7 @@ use unisic_record::{
     events,
     marks::{self, MarkKind},
     overlay::OwnFrame,
+    shrink::Limits,
     source::{self, Backend, Target},
     trim::{self, Clip, Export},
 };
@@ -383,7 +384,18 @@ fn begin(auto: bool, cx: &mut App) {
                 Target::Area { rect, screen, .. } if rect == screen => Some(*screen),
                 _ => None,
             };
-            Ok::<_, String>((Recorder::start(move || source::open(&target, Backend::Auto, cursor, fps, short_side), Output::Replay, clips, options), screen))
+            // Only a picture that can be that wide asks for the encoder's limit, as asking
+            // starts ffmpeg. A window can reach across all the screens.
+            let widest = match &target {
+                Target::Area { rect, scale, .. } => (f64::from(rect[2].max(rect[3])) * scale).round() as u32,
+                _ => monitors.iter().map(|m| m.image.width() * m.geometry[2].max(m.geometry[3]) as u32 / m.geometry[2].max(1) as u32).sum(),
+            };
+            let encoder = options.video_encoder.clone();
+            let open = move || {
+                let long = unisic_record::replay::longest_side(&encoder, widest);
+                source::open(&target, Backend::Auto, cursor, fps, Limits { short: short_side, long })
+            };
+            Ok::<_, String>((Recorder::start(open, Output::Replay, clips, options), screen))
         }
         .await;
         let (recorder, screen) = match started {

@@ -25,6 +25,12 @@ pub fn hardware_encoder(choice: &str, size: (u32, u32)) -> &'static str {
     ffmpeg::HARDWARE.into_iter().find(|id| (choice == "auto" || choice == *id) && ffmpeg::hw_fits(id, size) && ffmpeg::hw_available(id) && ffmpeg::encodes(&video_args(50, id), size)).unwrap_or("")
 }
 
+/// The longest side the ring may have so that a hardware encoder takes it; 0 for any, when
+/// none works here, the processor was chosen or the picture has at most `widest` pixels.
+pub fn longest_side(choice: &str, widest: u32) -> u32 {
+    if widest <= ffmpeg::H264_LONGEST || hardware_encoder(choice, (1920, 1080)).is_empty() { 0 } else { ffmpeg::H264_LONGEST }
+}
+
 /// The video encoder of the ring: fast H.264, since it runs for hours beside a game.
 /// `hw` as `hardware_encoder` names it. None reorders frames or queues deep (that
 /// deadlocks against -shortest at the start), and each turns a forced keyframe into an

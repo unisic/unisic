@@ -15910,8 +15910,8 @@ Oznaczone (ulubione) zrzuty są zachowywane, zarówno wpis, jak i plik.</transla
         <translation>Mniejszy obraz to mniej pracy dla komputera i mniej miejsca na dysku.</translation>
     </message>
     <message>
-        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
-        <translation>To krótszy bok obrazu, więc szeroki ekran zostaje szeroki. Ekran lub okno, które już jest mniejsze, zachowuje swój rozmiar. Klip nie odzyska szczegółów, które mniejszy obraz pomija. Zmiana uruchamia powtórki od nowa, a to, co dotąd zebrały, przepada.</translation>
+        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. One too wide for the encoder of the graphics card (over 4096 pixels) is made only as much smaller as the card needs. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>To krótszy bok obrazu, więc szeroki ekran zostaje szeroki. Ekran lub okno, które już jest mniejsze, zachowuje swój rozmiar. Zbyt szeroki dla kodera karty graficznej (ponad 4096 pikseli) jest zmniejszany tylko tyle, ile karta wymaga. Klip nie odzyska szczegółów, które mniejszy obraz pomija. Zmiana uruchamia powtórki od nowa, a to, co dotąd zebrały, przepada.</translation>
     </message>
 </context>
 <context>

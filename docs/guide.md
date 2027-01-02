@@ -107,6 +107,8 @@ trash in your system for that. macOS does not let apps list the trash, so there 
 With instant replay on, Unisic keeps the last moments of your screen, and a key saves them as a clip.
 If a game runs slower with it, set **Replay resolution** on the Clips page to 1080p or 720p: a smaller
 picture is less work for the computer and takes less disk space. Changing it restarts the replay.
+A screen wider than 4096 pixels is more than most graphics cards can compress, so on Windows and Linux the
+replay makes it that wide by itself and the card does the work: 5120x1440 becomes 4096x1152.
 On the Clips page, point at a clip to copy, upload or delete it, or to play it in a small window that
 stays on top of the others. On GNOME with Wayland it is an ordinary window.
 

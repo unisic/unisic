@@ -1,8 +1,9 @@
 use crate::overlay::PointerSample;
 #[cfg(target_os = "linux")]
-use crate::shrink::fit;
+use crate::shrink::cast_scale;
 #[cfg(any(target_os = "linux", windows))]
 use crate::shrink::Scaled;
+use crate::shrink::Limits;
 use unisic_i18n::tr;
 
 // Where frames come from. A source hands over its newest frame when asked; the recorder
@@ -143,38 +144,35 @@ pub fn spans() -> bool {
     cfg!(windows)
 }
 
-/// `source`, brought down to `side` pixels unless that is 0.
+/// `source`, brought within `limits`.
 #[cfg(any(target_os = "linux", windows))]
-fn sized(source: impl FrameSource + 'static, side: u32) -> Box<dyn FrameSource> {
-    if side == 0 { Box::new(source) } else { Box::new(Scaled::new(source, side)) }
+fn sized(source: impl FrameSource + 'static, limits: Limits) -> Box<dyn FrameSource> {
+    if limits == Limits::default() { Box::new(source) } else { Box::new(Scaled::new(source, limits)) }
 }
 
 /// Opens the first frame source that works for `target`. May block on the portal's dialog.
-/// With `side` the frames are made smaller, so their shorter side has that many pixels
-/// (on KWin up to a few more); 0 keeps their size.
+/// Frames over `limits` are made smaller (on KWin the shorter side may keep a few pixels
+/// more).
 #[cfg(target_os = "linux")]
-pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32, side: u32) -> Result<Box<dyn FrameSource>, String> {
+pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32, limits: Limits) -> Result<Box<dyn FrameSource>, String> {
     use crate::{kwin_cast, kwin_window, portal, x11};
     // GifRecorder::start: an X11 session grabs the screen straight from the X server; a
     // window still goes to the portal.
     if let (Target::Area { rect, screen, scale, .. }, Backend::Auto, true) = (target, backend, x11::session()) {
         let px = |r: &[i32; 4]| r.map(|v| (v as f64 * scale).round() as i32);
-        return Ok(sized(x11::Grab::open(None, px(rect), px(screen), cursor != Pointer::Hidden, fps)?, side));
+        return Ok(sized(x11::Grab::open(None, px(rect), px(screen), cursor != Pointer::Hidden, fps)?, limits));
     }
-    let boxed = |s: crate::pw::Stream| sized(s, side);
+    let boxed = |s: crate::pw::Stream| sized(s, limits);
     let cast = || match target {
         Target::Area { rect, scale, .. } => {
-            // KWin renders the region at any scale, so it is small from the start. It takes the
-            // scale in 1/256 and cuts the rest: rounded up, 720p is not 716 lines.
-            let px = |v: i32| (f64::from(v) * scale).round() as u32;
-            let scale = fit(px(rect[2]), px(rect[3]), side).map_or(*scale, |_| (f64::from(side) / f64::from(rect[2].min(rect[3])) * 256.).ceil() / 256.);
-            kwin_cast::open(kwin_cast::What::Region(*rect, scale), cursor, fps).map(|s| Box::new(s) as Box<dyn FrameSource>)
+            // KWin renders the region at any scale, so it is small from the start.
+            kwin_cast::open(kwin_cast::What::Region(*rect, cast_scale([rect[2], rect[3]], *scale, limits)), cursor, fps).map(|s| Box::new(s) as Box<dyn FrameSource>)
         }
         Target::Window { of, skip, .. } => kwin_cast::open(kwin_cast::What::Window(kwin_window::query(of, *skip)?.uuid), cursor, fps).map(boxed),
         Target::Picked => kwin_cast::open(kwin_cast::What::Picked, cursor, fps).map(boxed),
     };
     let shot = || match target {
-        Target::Area { rect, .. } => KwinArea::open(*rect, cursor != Pointer::Hidden).map(|s| sized(s, side)),
+        Target::Area { rect, .. } => KwinArea::open(*rect, cursor != Pointer::Hidden).map(|s| sized(s, limits)),
         // shortcut: stills of a window's rectangle would show whatever covers it; the screencast follows the window itself.
         Target::Window { .. } | Target::Picked => Err("KWin stills cannot follow a window".to_string()),
     };
@@ -209,7 +207,7 @@ pub fn open(target: &Target, backend: Backend, cursor: Pointer, fps: u32, side: 
             // a region that ends at the screen's edge by a pixel, and the recording failed.
             let (x, y) = (rect[0] - screen[0], rect[1] - screen[1]);
             let crop = [px(x), px(y), px(x + rect[2]) - px(x), px(y + rect[3]) - px(y)];
-            Ok(if rect == screen { boxed(stream) } else { sized(Cropped { inner: stream, crop, whole: Frame::default() }, side) })
+            Ok(if rect == screen { boxed(stream) } else { sized(Cropped { inner: stream, crop, whole: Frame::default() }, limits) })
         }
         // A window the app named (a game's) is not the user's pick: it keeps no token.
         Target::Window { of, .. } => portal::open(true, cursor, fps, of.is_empty().then_some("record/portalRestoreTokenWindow"), true).map(|(s, _)| boxed(s)),
@@ -241,7 +239,7 @@ fn auto<T>(cast: impl FnOnce() -> Result<T, String>, shot: impl FnOnce() -> Resu
 /// is missing (before 1903) or refuses the window, the window's place on the desktop is
 /// recorded as before (AppContext::startVideoWindowArea), with whatever covers it.
 #[cfg(windows)]
-pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32, side: u32) -> Result<Box<dyn FrameSource>, String> {
+pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32, limits: Limits) -> Result<Box<dyn FrameSource>, String> {
     let (window, rect) = match target {
         Target::Area { rect, screen, scale, .. } => (None, crate::win::physical(*rect, *screen, *scale)),
         Target::Window { of, .. } => unisic_capture::window_target(of).map(|(w, r)| (Some(w), r))?,
@@ -250,20 +248,20 @@ pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32, side: u32) -
     // The cursor highlight needs the pointer sampled apart from the picture, which only the
     // desktop source does; with it the window's place is recorded.
     if let Some(window) = window.filter(|_| cursor != Pointer::Metadata) {
-        match crate::win::wgc::Wgc::open(window, cursor != Pointer::Hidden, fps, side) {
+        match crate::win::wgc::Wgc::open(window, cursor != Pointer::Hidden, fps, limits) {
             // What the card could not shrink, the wrapper does; a small frame passes it untouched.
-            Ok(source) => return Ok(sized(source, side)),
+            Ok(source) => return Ok(sized(source, limits)),
             Err(e) => eprintln!("unisic-record: no window capture, recording the window's place instead: {e}"),
         }
     }
-    Ok(Box::new(crate::win::grab::Grab::open(rect, cursor != Pointer::Hidden, fps, side)?))
+    Ok(Box::new(crate::win::grab::Grab::open(rect, cursor != Pointer::Hidden, fps, limits)?))
 }
 
 /// macOS records the area, or a window by itself, through ScreenCaptureKit, which draws
 /// the pointer itself and leaves Unisic's own windows out.
 #[cfg(target_os = "macos")]
-pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32, side: u32) -> Result<Box<dyn FrameSource>, String> {
-    Ok(Box::new(crate::mac::Sck::open(target, cursor != Pointer::Hidden, fps, side)?))
+pub fn open(target: &Target, _: Backend, cursor: Pointer, fps: u32, limits: Limits) -> Result<Box<dyn FrameSource>, String> {
+    Ok(Box::new(crate::mac::Sck::open(target, cursor != Pointer::Hidden, fps, limits)?))
 }
 
 #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]

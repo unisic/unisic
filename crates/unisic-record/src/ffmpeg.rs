@@ -468,6 +468,9 @@ pub fn hw_available(id: &str) -> bool {
     !codec.is_empty() && encoders().contains(codec) && (id != "vaapi" || Path::new(VAAPI_DEVICE).exists())
 }
 
+/// The longest side of an H.264 picture the hardware encoders take.
+pub(crate) const H264_LONGEST: u32 = 4096;
+
 /// NVENC refuses a frame under its minimum ("Frame Dimension less than the minimum
 /// supported value") and the whole recording is lost. Measured on an RTX 4060 Ti: H.264
 /// 145x49, AV1 129x65. It refuses one over its maximum the same way: H.264 took 4096x2304
@@ -476,10 +479,10 @@ pub fn hw_available(id: &str) -> bool {
 pub fn hw_fits(id: &str, (w, h): (u32, u32)) -> bool {
     // The maximums of the others are H.264's usual one in hardware, not measured.
     let ((min_w, min_h), max) = match id {
-        "nvenc" => ((145, 49), 4096),
+        "nvenc" => ((145, 49), H264_LONGEST),
         "av1-nvenc" => ((129, 65), 8192),
         // Their own minimums were not measured: what `probe_hw` encodes is known to pass.
-        "amf" | "qsv" | "vaapi" => ((320, 240), 4096),
+        "amf" | "qsv" | "vaapi" => ((320, 240), H264_LONGEST),
         _ => return true,
     };
     w & !1 >= min_w && h & !1 >= min_h && w.max(h) & !1 <= max

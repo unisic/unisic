@@ -15484,8 +15484,8 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
         <translation>画面越小，电脑的负担越轻，占用的磁盘空间也越少。</translation>
     </message>
     <message>
-        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
-        <translation>这是画面较短的一边，因此宽屏仍是宽屏。本来就更小的屏幕或窗口保持自己的大小。较小的画面舍去的细节无法在剪辑中恢复。更改后即时回放会重新启动，之前保留的内容会丢失。</translation>
+        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. One too wide for the encoder of the graphics card (over 4096 pixels) is made only as much smaller as the card needs. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>这是画面较短的一边，因此宽屏仍是宽屏。本来就更小的屏幕或窗口保持自己的大小。画面宽度超出显卡编码器的上限（4096 像素）时，只会缩小到显卡能接受的大小。较小的画面舍去的细节无法在剪辑中恢复。更改后即时回放会重新启动，之前保留的内容会丢失。</translation>
     </message>
 </context>
 <context>

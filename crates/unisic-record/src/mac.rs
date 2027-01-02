@@ -245,7 +245,7 @@ pub struct Sck {
 }
 
 impl Sck {
-    pub fn open(target: &Target, cursor: bool, fps: u32, side: u32) -> Result<Self, String> {
+    pub fn open(target: &Target, cursor: bool, fps: u32, limits: crate::shrink::Limits) -> Result<Self, String> {
         unisic_capture::screen_access()?;
         let content = content()?;
         // A window by itself, whatever covers it or wherever it goes; its frame sizes it.
@@ -264,7 +264,7 @@ impl Sck {
         };
         let px = |v: i32| ((v as f64) * scale).round().max(2.) as u32;
         let (width, height) = (px(rect[2]), px(rect[3]));
-        let small = crate::shrink::fit(width, height, side);
+        let small = crate::shrink::fit(width, height, limits);
         let (width, height) = small.unwrap_or((width, height));
         let config = config(width as usize, height as usize, cursor, fps);
         if let Target::Area { .. } = target {

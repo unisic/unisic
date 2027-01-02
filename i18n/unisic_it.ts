@@ -15901,8 +15901,8 @@ Le catture con stella (preferite) vengono conservate, sia la voce che il file.</
         <translation>Un’immagine più piccola dà meno lavoro al computer e occupa meno spazio su disco.</translation>
     </message>
     <message>
-        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
-        <translation>È il lato più corto dell’immagine, quindi uno schermo largo resta largo. Uno schermo o una finestra già più piccoli mantengono la loro dimensione. Una clip non recupera i dettagli che un’immagine più piccola tralascia. Una modifica riavvia la riproduzione istantanea, e quanto conservato fino a quel momento va perso.</translation>
+        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. One too wide for the encoder of the graphics card (over 4096 pixels) is made only as much smaller as the card needs. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>È il lato più corto dell’immagine, quindi uno schermo largo resta largo. Uno schermo o una finestra già più piccoli mantengono la loro dimensione. Un’immagine troppo larga per il codificatore della scheda grafica (oltre 4096 pixel) viene ridotta solo di quanto serve alla scheda. Una clip non recupera i dettagli che un’immagine più piccola tralascia. Una modifica riavvia la riproduzione istantanea, e quanto conservato fino a quel momento va perso.</translation>
     </message>
 </context>
 <context>

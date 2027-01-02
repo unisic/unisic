@@ -15901,8 +15901,8 @@ Mit Stern markierte (favorisierte) Aufnahmen bleiben erhalten, Eintrag und Datei
         <translation>Ein kleineres Bild macht dem Computer weniger Arbeit und braucht weniger Speicherplatz.</translation>
     </message>
     <message>
-        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
-        <translation>Gemeint ist die kürzere Seite des Bildes, ein breiter Bildschirm bleibt also breit. Ein Bildschirm oder Fenster, das schon kleiner ist, behält seine Größe. Details, die ein kleineres Bild weglässt, bekommt ein Clip nicht zurück. Eine Änderung startet die Sofortwiedergabe neu, und das bisher Aufgezeichnete geht verloren.</translation>
+        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. One too wide for the encoder of the graphics card (over 4096 pixels) is made only as much smaller as the card needs. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Gemeint ist die kürzere Seite des Bildes, ein breiter Bildschirm bleibt also breit. Ein Bildschirm oder Fenster, das schon kleiner ist, behält seine Größe. Ist das Bild zu breit für den Encoder der Grafikkarte (über 4096 Pixel), wird es nur so weit verkleinert, wie die Karte es braucht. Details, die ein kleineres Bild weglässt, bekommt ein Clip nicht zurück. Eine Änderung startet die Sofortwiedergabe neu, und das bisher Aufgezeichnete geht verloren.</translation>
     </message>
 </context>
 <context>

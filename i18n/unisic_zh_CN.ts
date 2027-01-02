@@ -8965,6 +8965,10 @@ Applies to the next capture.</source>
         <translation>%1 已被其他应用占用。请选择其他按键。</translation>
     </message>
     <message>
+        <source>No key on this keyboard layout types %1. Pick another key.</source>
+        <translation>此键盘布局上没有可输入 %1 的按键。请选择其他按键。</translation>
+    </message>
+    <message>
         <location line="+334"/>
         <source>Browse by category, or search every option at once.</source>
         <translation>按类别浏览，或一次搜索所有选项。</translation>

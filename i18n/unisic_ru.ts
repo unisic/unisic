@@ -7417,6 +7417,10 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>Сочетание %1 занято другим приложением. Выберите другую клавишу.</translation>
     </message>
     <message>
+        <source>No key on this keyboard layout types %1. Pick another key.</source>
+        <translation>Ни одна клавиша этой раскладки не вводит %1. Выберите другую клавишу.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1034"/>
         <source>Browse by category, or search every option at once.</source>
         <translation>Просматривайте по категориям или ищите сразу во всех параметрах.</translation>

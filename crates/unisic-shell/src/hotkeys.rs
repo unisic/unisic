@@ -332,7 +332,13 @@ pub(crate) fn observe_recording(cx: &mut App) {
         let key = event.keystroke.key.as_str();
         let plain = !event.keystroke.modifiers.modified();
         if !(plain && matches!(key, "escape" | "backspace" | "delete")) {
-            let Some(chord) = keys::from_keystroke(&event.keystroke, event.scan_code).filter(|_| keys_shown) else {
+            #[cfg(target_os = "macos")]
+            let chord = keys::from_keystroke(&carbon::with_shift(&event.keystroke), carbon::NO_US_PLACE);
+            #[cfg(windows)]
+            let chord = keys::from_keystroke(&win32::with_shift(&event.keystroke, event.scan_code), event.scan_code);
+            #[cfg(not(any(windows, target_os = "macos")))]
+            let chord = keys::from_keystroke(&event.keystroke, event.scan_code);
+            let Some(chord) = chord.filter(|_| keys_shown) else {
                 // A key that cannot be bound: keep listening, like the original.
                 return cx.stop_propagation();
             };
@@ -468,6 +474,21 @@ pub(crate) fn taken_elsewhere(action: Action, k: &str) -> String {
     }
 }
 
+/// Why none of `action`'s chords work: another application has them, or `reached` is false
+/// and no key here types them.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn refusal(action: Action, k: &str, reached: bool) -> String {
+    if reached { taken_elsewhere(action, k) } else { arg(tr("No key on this keyboard layout types %1. Pick another key."), &[&k]) }
+}
+
+/// The chord of a macOS key code and its Carbon modifiers, for an import.
+pub fn mac_chord(code: u32, mods: u32) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return carbon::named(code, mods);
+    #[cfg(not(target_os = "macos"))]
+    keys::from_mac(code, mods, |_| None)
+}
+
 /// What is grabbed: everything, or the emergency stop alone while a recorder
 /// listens, so the chord it waits for reaches the window.
 fn wanted(bindings: &HashMap<Action, String>, listening: bool) -> HashMap<Action, String> {
@@ -480,7 +501,7 @@ fn wanted(bindings: &HashMap<Action, String>, listening: bool) -> HashMap<Action
 /// that key (it registers and never fires, and starts to the moment the user turns the
 /// switch off).
 #[cfg(any(windows, test))]
-fn win32_bind(bindings: &HashMap<Action, String>, snipping: bool, layout: impl Fn(char) -> Option<u32>, mut register: impl FnMut(i32, u32, u32) -> bool) -> (HashMap<i32, Action>, Vec<Action>) {
+fn win32_bind(bindings: &HashMap<Action, String>, snipping: bool, layout: impl Fn(char) -> Option<(u32, bool)>, mut register: impl FnMut(i32, u32, u32) -> bool) -> (HashMap<i32, Action>, Vec<Action>) {
     let (mut ids, mut refused) = (HashMap::new(), Vec::new());
     for (&action, list) in bindings {
         let mut ok = false;
@@ -503,7 +524,7 @@ fn win32_bind(bindings: &HashMap<Action, String>, snipping: bool, layout: impl F
 /// events arrive through the application's event loop, which gpui runs there.
 #[cfg(target_os = "macos")]
 mod carbon {
-    use super::{Backend, Update, taken_elsewhere, wanted};
+    use super::{Backend, Update, refusal, wanted};
     use crate::{Action, Event, keys, send};
     use std::{cell::RefCell, collections::HashMap, ffi::c_void, ptr::null_mut};
 
@@ -532,7 +553,98 @@ mod carbon {
         fn RegisterEventHotKey(code: u32, modifiers: u32, id: EventHotKeyID, target: Ref, options: u32, out: *mut Ref) -> OSStatus;
         fn UnregisterEventHotKey(hotkey: Ref) -> OSStatus;
         fn GetEventParameter(event: Ref, name: u32, wanted: u32, actual: *mut u32, size: usize, actual_size: *mut usize, data: *mut c_void) -> OSStatus;
+        fn TISCopyCurrentKeyboardLayoutInputSource() -> Ref;
+        fn TISGetInputSourceProperty(source: Ref, key: *const c_void) -> Ref;
+        fn UCKeyTranslate(layout: *const c_void, code: u16, action: u16, modifiers: u32, keyboard: u32, options: u32, dead: *mut u32, max: usize, len: *mut usize, out: *mut u16) -> OSStatus;
+        fn LMGetKbdType() -> u8;
+        static kTISPropertyUnicodeKeyLayoutData: *const c_void;
     }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDataGetBytePtr(data: Ref) -> *const c_void;
+        fn CFRelease(object: Ref);
+    }
+
+    /// A scan code no US key has: gpui gives none here, and `with_shift` has already named
+    /// the key itself, so no symbol may be read as a US digit with Shift.
+    pub const NO_US_PLACE: u32 = 0xffff;
+
+    /// The character keys of the active layout: what each types, its code, and whether with
+    /// Shift. Plain ones first. Main thread only, like everything of this API.
+    fn layout_keys() -> Vec<(char, u32, bool)> {
+        let (none, command, shift) = (0, 1, 2);
+        let mut keys = Vec::new();
+        unsafe {
+            let source = TISCopyCurrentKeyboardLayoutInputSource();
+            if source.is_null() {
+                return keys;
+            }
+            let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+            let layout = if data.is_null() { std::ptr::null() } else { CFDataGetBytePtr(data) };
+            if !layout.is_null() {
+                let keyboard = u32::from(LMGetKbdType());
+                let types = |code: u16, modifiers: u32| -> Option<char> {
+                    let (mut dead, mut out) = (0, [0u16; 4]);
+                    let mut press = |code| {
+                        let mut len = 0;
+                        (UCKeyTranslate(layout, code, 0, modifiers, keyboard, 0, &mut dead, out.len(), &mut len, out.as_mut_ptr()) == 0).then_some(len)
+                    };
+                    let mut len = press(code)?;
+                    if len == 0 {
+                        // A dead key: the space after it gives its own character.
+                        len = press(SPACE)?;
+                    }
+                    let text = String::from_utf16(out.get(..len)?).ok()?;
+                    let mut chars = text.chars();
+                    chars.next().filter(|c| chars.next().is_none() && !c.is_control() && !c.is_whitespace()).map(keys::capital)
+                };
+                for with_shift in [false, true] {
+                    // The main block, up to kVK_ANSI_Grave, and not its keys that type nothing.
+                    for code in (0..=0x32).filter(|code| !matches!(code, 0x24 | 0x30 | 0x31)) {
+                        // A layout of other letters has the Latin ones under Command, which is
+                        // how gpui names its keys too.
+                        let plain = types(code, none);
+                        let latin = types(code, command).filter(|c| c.is_ascii_alphabetic() && plain.is_some_and(|p| !p.is_ascii()));
+                        if let Some(c) = if with_shift { types(code, shift) } else { latin.or(plain) } {
+                            keys.push((c, u32::from(code), with_shift));
+                        }
+                    }
+                }
+            }
+            CFRelease(source);
+        }
+        keys
+    }
+
+    const SPACE: u16 = 0x31;
+
+    fn place(keys: &[(char, u32, bool)], c: char) -> Option<(u32, bool)> {
+        keys.iter().find(|(typed, ..)| *typed == c).map(|(_, code, shift)| (*code, *shift))
+    }
+
+    /// `keys::from_mac` on the layout the keys were bound with last: an import reads its file
+    /// off the main thread.
+    pub fn named(code: u32, mods: u32) -> Option<String> {
+        let keys = LAYOUT.lock().unwrap();
+        keys::from_mac(code, mods, |c| place(&keys, c))
+    }
+
+    /// gpui names a symbol key pressed with Shift by what Shift makes of it, and drops the
+    /// Shift. The chord is the key itself with Shift, which is what gets registered.
+    pub fn with_shift(k: &gpui::Keystroke) -> gpui::Keystroke {
+        let mut k = k.clone();
+        let event = objc2::MainThreadMarker::new().and_then(|main| objc2_app_kit::NSApplication::sharedApplication(main).currentEvent());
+        if let Some(event) = event.filter(|event| event.r#type() == objc2_app_kit::NSEventType::KeyDown && event.modifierFlags().contains(objc2_app_kit::NSEventModifierFlags::Shift) && !k.modifiers.shift)
+            && let Some((c, ..)) = layout_keys().into_iter().find(|(_, code, shift)| *code == u32::from(event.keyCode()) && !shift)
+        {
+            k.key = c.to_string();
+            k.modifiers.shift = true;
+        }
+        k
+    }
+
+    static LAYOUT: std::sync::Mutex<Vec<(char, u32, bool)>> = std::sync::Mutex::new(Vec::new());
 
     const SIGNATURE: u32 = u32::from_be_bytes(*b"unsc");
     const CLASS_KEYBOARD: u32 = u32::from_be_bytes(*b"keyb");
@@ -582,7 +694,10 @@ mod carbon {
     }
 
     /// Registers what is wanted now and reports `report`'s rows. False before `start`.
+    // ponytail: the keys follow the layout of the moment they are bound, not a later switch;
+    // kTISNotifySelectedKeyboardInputSourceChanged would say when to bind again.
     fn bind(report: Vec<Action>) -> bool {
+        let layout = layout_keys();
         let refused = STATE.with(|s| {
             let mut s = s.borrow_mut();
             let s = s.as_mut()?;
@@ -593,7 +708,7 @@ mod carbon {
             let mut refused = Vec::new();
             for (action, list) in wanted(&s.bindings, s.listening) {
                 let mut ok = false;
-                for (code, mods) in keys::mac(&list) {
+                for (code, mods) in keys::mac(&list, |c| place(&layout, c)) {
                     let id = EventHotKeyID { signature: SIGNATURE, id: s.ids.len() as u32 + 1 };
                     let mut hotkey = null_mut();
                     if unsafe { RegisterEventHotKey(code, mods, id, GetApplicationEventTarget(), 0, &mut hotkey) } == 0 {
@@ -611,9 +726,10 @@ mod carbon {
         let Some((refused, bindings)) = refused else { return false };
         for action in report {
             let keys = bindings.get(&action).cloned().unwrap_or_default();
-            let conflict = refused.contains(&action).then(|| taken_elsewhere(action, &keys));
+            let conflict = refused.contains(&action).then(|| refusal(action, &keys, !keys::mac(&keys, |c| place(&layout, c)).is_empty()));
             send(Event::Hotkeys(Update::Bound { action, keys, conflict }));
         }
+        *LAYOUT.lock().unwrap() = layout;
         true
     }
 
@@ -644,7 +760,7 @@ mod carbon {
 
 #[cfg(windows)]
 mod win32 {
-    use super::{Backend, Cmd, Update, taken_elsewhere, wanted, win32_bind};
+    use super::{Backend, Cmd, Update, refusal, wanted, win32_bind};
     use crate::{Action, Event, keys, send};
     use std::{
         collections::HashMap,
@@ -658,7 +774,10 @@ mod win32 {
         Foundation::{LPARAM, LRESULT, WPARAM},
         System::Threading::GetCurrentThreadId,
         UI::{
-            Input::KeyboardAndMouse::{GetKeyState, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VkKeyScanW},
+            Input::KeyboardAndMouse::{
+                GetKeyState, GetKeyboardLayout, GetKeyboardLayoutList, HKL, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK, MOD_NOREPEAT, MapVirtualKeyExW, RegisterHotKey, UnregisterHotKey,
+                VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VkKeyScanExW,
+            },
             WindowsAndMessaging::{
                 CallNextHookEx, GetMessageW, MSG, PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_GETMESSAGE, WM_APP, WM_HOTKEY,
                 WM_KEYUP, WM_QUIT, WM_SYSKEYUP, WM_USER,
@@ -677,10 +796,43 @@ mod win32 {
         }
     }
 
-    /// The key that types `c` on the active layout, None when it needs a modifier there.
-    fn layout(c: char) -> Option<u32> {
-        let scan = unsafe { VkKeyScanW(c as u16) };
-        (scan != -1 && scan & !0xff == 0).then_some(scan as u32 & 0xff)
+    /// What the key `vk` types on `layout` without a modifier, a dead key's own character too.
+    fn types(vk: u32, layout: HKL) -> Option<char> {
+        // The high bit marks a dead key.
+        let c = char::from_u32(unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, layout) } & 0xffff)?;
+        (!c.is_control()).then(|| keys::capital(c))
+    }
+
+    /// The key that types `c` and whether it takes Shift, None when it takes more than that.
+    /// This thread's layout first, then the user's others: a chord is recorded on the layout
+    /// of the window, which can be another one.
+    fn layout(c: char) -> Option<(u32, bool)> {
+        // VK_0 to VK_9 and the VK_OEM ones.
+        const KEYS: [std::ops::RangeInclusive<u32>; 4] = [0x30..=0x39, 0xBA..=0xC2, 0xDB..=0xDF, 0xE2..=0xE2];
+        let mut all: [HKL; 16] = [null_mut(); 16];
+        let count = unsafe { GetKeyboardLayoutList(all.len() as i32, all.as_mut_ptr()) }.clamp(0, 16) as usize;
+        let layouts = || std::iter::once(unsafe { GetKeyboardLayout(0) }).chain(all[..count].iter().copied());
+        let plain = layouts().find_map(|hkl| KEYS.into_iter().flatten().find(|vk| types(*vk, hkl) == Some(c)));
+        plain.map(|vk| (vk, false)).or_else(|| {
+            let unit = u16::try_from(c as u32).ok()?;
+            // The high byte is the modifiers: 1 is Shift alone.
+            layouts().map(|hkl| unsafe { VkKeyScanExW(unit, hkl) }).find(|scan| scan >> 8 == 1).map(|scan| (scan as u32 & 0xff, true))
+        })
+    }
+
+    /// gpui names a digit or symbol key pressed with Shift by what Shift makes of it, and
+    /// drops the Shift. The chord is the key itself with Shift, which is what gets registered.
+    pub fn with_shift(k: &gpui::Keystroke, scan_code: u32) -> gpui::Keystroke {
+        let mut k = k.clone();
+        // Shift is still held for the message being processed.
+        if !k.modifiers.shift && unsafe { GetKeyState(VK_SHIFT as i32) } < 0 {
+            let hkl = unsafe { GetKeyboardLayout(0) };
+            if let Some(c) = types(unsafe { MapVirtualKeyExW(scan_code, MAPVK_VSC_TO_VK, hkl) }, hkl) {
+                k.key = c.to_string();
+                k.modifiers.shift = true;
+            }
+        }
+        k
     }
 
     /// Registers on this thread and waits on its message queue, which the system posts
@@ -719,7 +871,7 @@ mod win32 {
                     let report: Vec<Action> = if listening { vec![Action::StopRecording] } else { bindings.keys().copied().chain(changed.drain(..)).collect() };
                     for action in report {
                         let keys = bindings.get(&action).cloned().unwrap_or_default();
-                        let conflict = refused.contains(&action).then(|| taken_elsewhere(action, &keys));
+                        let conflict = refused.contains(&action).then(|| refusal(action, &keys, !keys::win32(&keys, layout).is_empty()));
                         send(Event::Hotkeys(Update::Bound { action, keys, conflict }));
                     }
                     if first {
@@ -810,7 +962,7 @@ pub use linux::alternates_check;
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Backend, Cmd, Update, taken_elsewhere};
+    use super::{Backend, Cmd, Update, refusal, taken_elsewhere};
     use crate::{Action, Event, keys, replace::beta_runs, send};
     use unisic_i18n::{arg, tr};
     use std::{
@@ -1484,7 +1636,7 @@ mod linux {
 
     /// XGrabKey on the root window (X11Hotkeys.cpp, AppContext::bindX11Hotkeys).
     pub(super) mod x11 {
-        use super::{Action, Cmd, Event, Update, keys, send, taken_elsewhere};
+        use super::{Action, Cmd, Event, Update, keys, refusal, send};
         use std::{
             collections::HashMap,
             sync::{
@@ -1523,9 +1675,21 @@ mod linux {
 
             /// XKeysymToKeycode: the first column that has it, then the lowest keycode.
             pub fn keycode(&self, sym: u32) -> Option<u8> {
-                (0..self.per)
-                    .find_map(|column| self.syms.chunks(self.per).position(|row| row.get(column) == Some(&sym)))
-                    .map(|i| self.min + i as u8)
+                self.key(sym, self.per).map(|(keycode, _)| keycode)
+            }
+
+            fn key(&self, sym: u32, columns: usize) -> Option<(u8, usize)> {
+                (0..columns).find_map(|column| self.syms.chunks(self.per).position(|row| row.get(column) == Some(&sym)).map(|i| (self.min + i as u8, column)))
+            }
+
+            /// The key and modifiers to grab for one of `keys::x11`'s chords.
+            pub fn chord(&self, (sym, mods): (u32, u16)) -> Option<(u8, u16)> {
+                if !keys::layout_symbol(sym) {
+                    return Some((self.keycode(sym)?, mods));
+                }
+                // Two groups of a plain and a shifted column; those after them take AltGr.
+                let (keycode, column) = self.key(sym, self.per.min(4))?;
+                Some((keycode, if column % 2 == 1 { mods | u16::from(ModMask::SHIFT) } else { mods }))
             }
         }
 
@@ -1559,8 +1723,7 @@ mod linux {
                 let mut refused = Vec::new();
                 for (&action, list) in bindings {
                     let mut ok = false;
-                    for (sym, mods) in keys::x11(list) {
-                        let Some(kc) = keymap.keycode(sym) else { continue };
+                    for (kc, mods) in keys::x11(list).into_iter().filter_map(|chord| keymap.chord(chord)) {
                         self.map.insert((kc, mods), action);
                         let cookies = [0, LOCK, num, LOCK | num]
                             .map(|lock| conn.grab_key(false, self.root, ModMask::from(mods | lock), kc, GrabMode::ASYNC, GrabMode::ASYNC));
@@ -1579,6 +1742,11 @@ mod linux {
                     }
                 }
                 Ok(refused)
+            }
+
+            /// Whether any chord of `list` is on a key here.
+            fn reaches(&self, list: &str) -> bool {
+                Keymap::get(&self.conn).is_ok_and(|keymap| keys::x11(list).into_iter().any(|chord| keymap.chord(chord).is_some()))
             }
 
             pub fn action(&self, keycode: u8, state: u16) -> Option<Action> {
@@ -1637,7 +1805,7 @@ mod linux {
                     };
                     for action in report {
                         let keys = bindings.get(&action).cloned().unwrap_or_default();
-                        let conflict = refused.contains(&action).then(|| taken_elsewhere(action, &keys));
+                        let conflict = refused.contains(&action).then(|| refusal(action, &keys, grabs.reaches(&keys)));
                         send(Event::Hotkeys(Update::Bound { action, keys, conflict }));
                     }
                     if first {
@@ -2183,8 +2351,12 @@ mod tests {
         assert!(presses > 1, "the server never repeated the key");
         assert_eq!(runs, 1);
 
-        // A chord with no keysym is no key.
-        assert_eq!(grabs.bind(&HashMap::from([(Action::CaptureRegion, "Ctrl+:".to_owned())])).unwrap(), [Action::CaptureRegion]);
+        // A symbol is on the key the layout has it on, here with Shift.
+        assert!(grabs.bind(&HashMap::from([(Action::CaptureRegion, "Ctrl+:".to_owned())])).unwrap().is_empty());
+        tap(&[ctrl, 0xffe1, 0x3b]);
+        assert_eq!(pressed(&grabs), Some((Some(Action::CaptureRegion), 0x4 | shift)));
+        // One it does not have is no key.
+        assert_eq!(grabs.bind(&HashMap::from([(Action::CaptureRegion, "Ctrl+\u{a7}".to_owned())])).unwrap(), [Action::CaptureRegion]);
         drop(nested);
     }
 }

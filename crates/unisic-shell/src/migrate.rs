@@ -31,7 +31,7 @@ fn app(name: &str) -> (Find, Read, &'static str) {
         "ksnip" if cfg!(target_os = "macos") => (foreign::ksnip_file, foreign::ksnip, "ksnip (*.plist)"),
         "ksnip" => (foreign::ksnip_file, foreign::ksnip, "ksnip (*.conf)"),
         "Satty" => (foreign::satty_file, foreign::satty, "Satty (*.toml)"),
-        "CleanShot X" => (foreign::cleanshot_file, |at| foreign::cleanshot(at, crate::keys::from_mac), "CleanShot X (*.plist)"),
+        "CleanShot X" => (foreign::cleanshot_file, |at| foreign::cleanshot(at, crate::hotkeys::mac_chord), "CleanShot X (*.plist)"),
         "macOS Screenshot" => (foreign::screencapture_file, foreign::screencapture, ""),
         _ => (foreign::sharex_dir, foreign::sharex, "ShareX (*.json)"),
     }

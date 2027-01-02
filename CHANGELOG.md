@@ -9,6 +9,24 @@ first one. What no release has yet stands on top under `## Not in any release ye
 that heading to the version when it is released. Within a section, the `### English` /
 `### Polski` block for the toggled language is shown. Keep the newest version at the top.
 
+## Not in any release yet
+
+### English
+**Improved**
+- Built-in upload servers: only those that work without setup
+
+**Fixed**
+- Shortcuts on keys that only other keyboard layouts have, such as ^ on a French one
+- Instant replay with a graphics card that refuses its settings
+
+### Polski
+**Ulepszone**
+- Wbudowane serwery wysyłania: tylko te, które działają bez ustawiania
+
+**Naprawione**
+- Skróty na klawiszach, które mają tylko inne układy klawiatury, jak ^ na francuskiej
+- Powtórki przy karcie graficznej, która odrzuca ich ustawienia
+
 ## 0.9.0-beta1
 
 ### English
@@ -30,7 +48,6 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Buttons on recent captures: copy, upload, copy link, delete
 - Test builds move on to a newer beta or stable release
 - More names and values for screen readers
-- Built-in upload servers: only those that work without setup
 
 **Fixed**
 - A chosen application recorded twice next to the system sound
@@ -62,7 +79,6 @@ that heading to the version when it is released. Within a section, the `### Engl
 - Przyciski na ostatnich zrzutach: kopiuj, wyślij, kopiuj link, usuń
 - Wydania testowe przechodzą na nowszą betę albo wersję stabilną
 - Więcej nazw i wartości dla czytników ekranu
-- Wbudowane serwery wysyłania: tylko te, które działają bez ustawiania
 
 **Naprawione**
 - Wybrana aplikacja nagrywana podwójnie obok dźwięku systemu

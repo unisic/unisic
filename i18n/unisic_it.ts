@@ -9475,6 +9475,10 @@ Si applica alla prossima cattura.</translation>
         <translation>La scorciatoia %1 è occupata da un&apos;altra applicazione. Scegli un altro tasto.</translation>
     </message>
     <message>
+        <source>No key on this keyboard layout types %1. Pick another key.</source>
+        <translation>Nessun tasto di questo layout di tastiera produce %1. Scegli un altro tasto.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1034"/>
         <source>Browse by category, or search every option at once.</source>
         <translation>Sfoglia per categoria oppure cerca in tutte le opzioni insieme.</translation>

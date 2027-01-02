@@ -19,9 +19,10 @@ pub fn segment_count(seconds: u32) -> usize {
 /// replayHardwareEncoder: the ring's hardware H.264 encoder, or "" for software. The ring
 /// encodes for as long as it runs, so "auto" takes the first that really encodes here, and
 /// an explicit choice is used only when it encodes too: a broken one would stop the ring.
-/// Neither takes one whose minimum frame is larger than `size`.
+/// Asked with the ring's own options and frame: a GPU can take a small default encode and
+/// refuse these ("No capable devices found"). The quality changes nothing about that.
 pub fn hardware_encoder(choice: &str, size: (u32, u32)) -> &'static str {
-    ffmpeg::HARDWARE.into_iter().find(|id| (choice == "auto" || choice == *id) && ffmpeg::hw_fits(id, size) && ffmpeg::hw_works(id)).unwrap_or("")
+    ffmpeg::HARDWARE.into_iter().find(|id| (choice == "auto" || choice == *id) && ffmpeg::hw_fits(id, size) && ffmpeg::hw_available(id) && ffmpeg::encodes(&video_args(50, id), size)).unwrap_or("")
 }
 
 /// The video encoder of the ring: fast H.264, since it runs for hours beside a game.

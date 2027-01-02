@@ -8113,6 +8113,10 @@ Dotyczy następnego zrzutu.</translation>
         <translation>Skrót %1 jest zajęty przez inną aplikację. Wybierz inny klawisz.</translation>
     </message>
     <message>
+        <source>No key on this keyboard layout types %1. Pick another key.</source>
+        <translation>Żaden klawisz w tym układzie klawiatury nie daje %1. Wybierz inny klawisz.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1034"/>
         <source>Browse by category, or search every option at once.</source>
         <translation>Przeglądaj według kategorii albo przeszukaj wszystkie opcje naraz.</translation>

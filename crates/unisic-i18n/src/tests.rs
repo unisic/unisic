@@ -9,16 +9,16 @@ fn every_catalogue_parses_and_keeps_its_placeholders() {
             "zh_CN" => 1,
             _ => 2,
         };
-        // 2556 finished entries each, 8 of them plurals; lrelease drops the vanished ones.
-        // The port's own 465 stand in every file but the English one.
-        let finished = if code == "en" { 2556 } else { 3021 };
+        // 2557 finished entries each, 8 of them plurals; lrelease drops the vanished ones.
+        // The port's own 466 stand in every file but the English one.
+        let finished = if code == "en" { 2557 } else { 3022 };
         let dropped = if code == "zh_CN" { 122 } else { 221 };
         assert_eq!(line, format!("catalogue {code} finished={finished} unfinished=0 dropped={dropped} plural=8 forms={forms}"));
     }
     // A translation names the %1, %2 and %n of its source, no more and no fewer.
     assert_eq!(REPORT.lines().filter(|l| l.starts_with("placeholders ")).collect::<Vec<_>>(), Vec::<&str>::new());
-    assert!(REPORT.lines().any(|l| l == "keys 2806 ambiguous 34"), "{REPORT}");
-    assert_eq!(KEYS.len(), 8 * 2806);
+    assert!(REPORT.lines().any(|l| l == "keys 2807 ambiguous 34"), "{REPORT}");
+    assert_eq!(KEYS.len(), 8 * 2807);
 }
 
 #[test]

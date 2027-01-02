@@ -403,7 +403,7 @@ fn capped(args: &[String], kbps: u32) -> Vec<String> {
 pub fn with_ceiling(args: Vec<String>, kbps: Option<u32>) -> Vec<String> {
     let Some(kbps) = kbps else { return args };
     // Asked with one fixed ceiling: whether the mode exists does not depend on the number.
-    if args.iter().any(|a| HARDWARE.iter().any(|id| a == hw_codec(id))) && !encodes(&capped(&args, 8000)) {
+    if args.iter().any(|a| HARDWARE.iter().any(|id| a == hw_codec(id))) && !encodes(&capped(&args, 8000), SMALL) {
         eprintln!("unisic-record: the encoder takes no bitrate ceiling, encoding without one");
         return args;
     }
@@ -493,19 +493,22 @@ pub fn hw_works(id: &str) -> bool {
         "qsv" => vec!["-vf", "format=nv12"],
         _ => vec!["-pix_fmt", "yuv420p"],
     };
-    hw_available(id) && encodes(&strings(&[&input[..], &["-c:v", hw_codec(id)]].concat()))
+    hw_available(id) && encodes(&strings(&[&input[..], &["-c:v", hw_codec(id)]].concat()), SMALL)
 }
 
-/// Whether ffmpeg encodes three frames with `args`. Asked once per run; up to 8 s the
-/// first time, so never from the UI thread.
-fn encodes(args: &[String]) -> bool {
+/// The frame for a question that does not depend on the size.
+const SMALL: (u32, u32) = (320, 240);
+
+/// Whether ffmpeg encodes three frames of `size` with `args`. Asked once per run; up to 8 s
+/// the first time, so never from the UI thread.
+pub(crate) fn encodes(args: &[String], (w, h): (u32, u32)) -> bool {
     static CACHE: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
-    let key = args.join(" ");
+    let key = format!("{w}x{h} {}", args.join(" "));
     if let Some(known) = CACHE.lock().unwrap().get_or_insert_default().get(&key) {
         return *known;
     }
     // Probed outside the lock: two at once only find the same answer twice.
-    let works = probe_encode(args);
+    let works = probe_encode(args, (w, h));
     if !works {
         eprintln!("unisic-record: ffmpeg does not encode here with {key}");
     }
@@ -513,12 +516,12 @@ fn encodes(args: &[String]) -> bool {
     works
 }
 
-fn probe_encode(args: &[String]) -> bool {
+fn probe_encode(args: &[String], (w, h): (u32, u32)) -> bool {
     let Ok(ffmpeg) = find() else { return false };
     let mut command = Command::new(ffmpeg);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
-    command.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=0.1"]);
+    command.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", &format!("testsrc2=size={w}x{h}:rate=30:duration=0.1")]);
     command.args(args).args(["-f", "null", "-"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let Ok(mut child) = command.spawn() else { return false };
     let began = Instant::now();
@@ -703,7 +706,7 @@ mod tests {
             assert!(["-qp", "cqp", "-q:v"].iter().all(|fixed| !joined.contains(fixed)), "{joined}");
             assert_eq!(joined.contains("-b:v 8100k -qmin 20"), matches!(hw, "vaapi" | "amf" | "qsv"), "{joined}");
             if find().is_ok() && (hw.is_empty() || hw_works(hw)) {
-                assert!(probe_encode(&with_ceiling(args, Some(9000))), "{hw}");
+                assert!(probe_encode(&with_ceiling(args, Some(9000)), SMALL), "{hw}");
             }
         }
         // A driver without the mode keeps the arguments that worked.

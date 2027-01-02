@@ -51,6 +51,25 @@ const SHIFTED: &[(char, char)] = &[
     ('=', '+'),
 ];
 
+/// The symbols with a key of their own on a US keyboard, which every backend knows the place
+/// of. A layout that types one only with a modifier keeps it there.
+const US_SYMBOLS: &str = "/\\,.;'[]-=`";
+
+/// A character that names the key typing it: any but a space, a control and the private
+/// ones some systems number their function keys with.
+fn names_a_key(c: char) -> bool {
+    c.is_ascii_graphic() || c > '\u{a0}' && !c.is_whitespace() && !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(&c)
+}
+
+/// Qt's case of a key: the capital, when it is one character.
+pub(crate) fn capital(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(one), None) => one,
+        _ => c,
+    }
+}
+
 fn key_code(name: &str) -> Option<i32> {
     // QKeySequence also reads Qt's long name of Esc: the emergency stop's default
     // (UNISIC_HOTKEY_EMERGENCY_STOP) is "Ctrl+Escape".
@@ -65,7 +84,7 @@ fn key_code(name: &str) -> Option<i32> {
     }
     let mut chars = name.chars();
     match (chars.next(), chars.next()) {
-        (Some(c), None) if c.is_ascii_graphic() => Some(c.to_ascii_uppercase() as i32),
+        (Some(c), None) if names_a_key(c) => Some(capital(c) as i32),
         _ => None,
     }
 }
@@ -77,7 +96,7 @@ fn key_name(code: i32) -> Option<String> {
     if (F1..F1 + 35).contains(&code) {
         return Some(format!("F{}", code - F1 + 1));
     }
-    u8::try_from(code).ok().filter(u8::is_ascii_graphic).map(|c| (c as char).to_string())
+    u32::try_from(code).ok().and_then(char::from_u32).filter(|c| names_a_key(*c)).map(String::from)
 }
 
 /// One chord ("Meta+Shift+1") as a combined Qt key, None when it does not parse.
@@ -182,9 +201,18 @@ pub fn from_keystroke(k: &Keystroke, scan_code: u32) -> Option<String> {
             name
         }
         _ => {
-            let mut chars = key.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) if c.is_ascii_graphic() => {
+            let one = |text: &str| {
+                let mut chars = text.chars();
+                chars.next().filter(|_| chars.next().is_none())
+            };
+            // On Linux gpui names a key like AZERTY's "é" by its US place; what it types is
+            // the key there. Latin-1 alone: an X server has those as their own keysyms. Not on a
+            // letter's place, where only AltGr types one (Polish "ó").
+            let letter = one(key).is_some_and(|c| c.is_ascii_alphabetic());
+            let typed = k.key_char.as_deref().and_then(one).filter(|c| cfg!(target_os = "linux") && !letter && ('\u{a1}'..='\u{ff}').contains(c));
+            m.shift |= typed.is_some_and(char::is_uppercase);
+            match typed.or_else(|| one(key)) {
+                Some(c) if names_a_key(c) => {
                     // gpui drops Shift from a shifted symbol; the daemon matches physical
                     // keys and KDE's own settings store "Meta+Shift+1", never "Meta+!".
                     // Only on the US key of that symbol though (ShortcutFormat::portable):
@@ -198,7 +226,7 @@ pub fn from_keystroke(k: &Keystroke, scan_code: u32) -> Option<String> {
                             m.shift = true;
                             base.to_string()
                         }
-                        None => c.to_ascii_uppercase().to_string(),
+                        None => capital(c).to_string(),
                     }
                 }
                 _ => key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).map(|n| format!("F{n}"))?,
@@ -214,7 +242,8 @@ pub fn from_keystroke(k: &Keystroke, scan_code: u32) -> Option<String> {
 /// ("CTRL+SHIFT+a"), empty when there is none.
 pub fn portal_trigger(list: &str) -> String {
     let Some(&key) = parse(list).first() else { return String::new() };
-    let Some(name) = key_name(key & !MODS) else { return String::new() };
+    // ponytail: the portal wants keysym names, and no key past ASCII has one here.
+    let Some(name) = key_name(key & !MODS).filter(|name| name.is_ascii()) else { return String::new() };
     let name = match name.as_str() {
         "Esc" => "Escape",
         "PgUp" => "Prior",
@@ -249,7 +278,8 @@ pub fn portal_trigger(list: &str) -> String {
 
 /// ShortcutKeyMap::parseAll for XGrabKey: each chord of a ", " list as an X keysym and
 /// its modifier mask (Shift 0x1, Control 0x4, Mod1 0x8, Mod4 0x40). A key with no keysym
-/// here is skipped, a shifted symbol among them: which key types it is the layout's.
+/// here is skipped. Which key types a symbol, and whether with Shift, is the layout's: see
+/// `layout_symbol`.
 pub fn x11(list: &str) -> Vec<(u32, u16)> {
     let keysym = |key: i32| -> Option<u32> {
         let named = match key {
@@ -278,9 +308,10 @@ pub fn x11(list: &str) -> Vec<(u32, u16)> {
         if named != 0 {
             return Some(named);
         }
+        // Latin-1 characters are their own keysyms, letters lowercase.
+        // ponytail: no keysyms past Latin-1; their names are a table of their own.
         let c = u8::try_from(key).ok()? as char;
-        // Letters, digits and these keys are their own Latin-1 keysyms, letters lowercase.
-        (c.is_ascii_alphanumeric() || "/\\,.;'[]-=`".contains(c)).then(|| c.to_ascii_lowercase() as u32)
+        c.to_lowercase().next().map(u32::from)
     };
     parse(list)
         .into_iter()
@@ -291,15 +322,27 @@ pub fn x11(list: &str) -> Vec<(u32, u16)> {
         .collect()
 }
 
+/// Whether `x11`'s keysym is a character with no place on a US keyboard of its own: it is
+/// on whichever key the layout has it, and with Shift when it has it there.
+pub fn layout_symbol(sym: u32) -> bool {
+    u8::try_from(sym).is_ok_and(|c| c > b' ' && !c.is_ascii_alphanumeric() && !US_SYMBOLS.contains(c as char))
+}
+
+/// The key a Windows or macOS layout has for the character `c`: its code and whether it
+/// takes Shift. `known` is the US place, which holds when the layout types `c` only with a
+/// modifier, since those chords are stored as the digit or symbol of the US key.
+fn on_layout(c: char, known: Option<u32>, layout: &impl Fn(char) -> Option<(u32, bool)>) -> Option<(u32, bool)> {
+    layout(c).filter(|(_, shift)| known.is_none() || !shift).or(known.map(|code| (code, false)))
+}
+
 pub const VK_SNAPSHOT: u32 = 0x2C;
 
 /// X11Hotkeys_win.cpp's vkFor and modsFor for RegisterHotKey: each chord of a ", " list
 /// as a virtual-key code and its modifiers (MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4,
-/// MOD_WIN 8). `layout` is the key that types a punctuation character on the active
-/// layout without a modifier; None falls back to the US position, since a hotkey cannot
-/// carry a hidden modifier. A key Windows cannot register is skipped.
-pub fn win32(list: &str, layout: impl Fn(char) -> Option<u32>) -> Vec<(u32, u32)> {
-    let vk = |key: i32| -> Option<u32> {
+/// MOD_WIN 8). `layout` is the key that types a character and whether it takes Shift, see
+/// `on_layout`. A key Windows cannot register is skipped.
+pub fn win32(list: &str, layout: impl Fn(char) -> Option<(u32, bool)>) -> Vec<(u32, u32)> {
+    let vk = |key: i32| -> Option<(u32, bool)> {
         let named = match key {
             0x0100_0009 => VK_SNAPSHOT,
             0x0100_0008 => 0x13,
@@ -324,24 +367,24 @@ pub fn win32(list: &str, layout: impl Fn(char) -> Option<u32>) -> Vec<(u32, u32)
             _ => 0,
         };
         if named != 0 {
-            return Some(named);
+            return Some((named, false));
         }
-        let c = u8::try_from(key).ok()? as char;
+        let c = char::from_u32(key as u32)?;
         if c.is_ascii_alphanumeric() {
-            return Some(c.to_ascii_uppercase() as u32);
+            return Some((c as u32, false));
         }
         // VK_OEM_2, 5, COMMA, PERIOD, 1, 7, 4, 6, MINUS, PLUS and 3.
         const US: &[(char, u32)] =
             &[('/', 0xBF), ('\\', 0xDC), (',', 0xBC), ('.', 0xBE), (';', 0xBA), ('\'', 0xDE), ('[', 0xDB), (']', 0xDD), ('-', 0xBD), ('=', 0xBB), ('`', 0xC0)];
-        US.iter().find(|(ch, _)| *ch == c).map(|(_, us)| layout(c).unwrap_or(*us))
+        on_layout(c, US.iter().find(|(ch, _)| *ch == c).map(|(_, us)| *us), &layout)
     };
     parse(list)
         .into_iter()
         .filter_map(|k| {
             let mods = [(ALT, 0x1), (CTRL, 0x2), (SHIFT, 0x4), (META, 0x8)].iter().filter(|(bit, _)| k & bit != 0).fold(0, |m, (_, w)| m | w);
             // Ctrl+Pause is Break: the keyboard sends VK_CANCEL for it.
-            let vk = if k & !(MODS & !CTRL) == CTRL | 0x0100_0008 { 0x03 } else { vk(k & !MODS)? };
-            Some((vk, mods))
+            let (vk, shift) = if k & !(MODS & !CTRL) == CTRL | 0x0100_0008 { (0x03, false) } else { vk(k & !MODS)? };
+            Some((vk, if shift { mods | 0x4 } else { mods }))
         })
         .collect()
 }
@@ -349,15 +392,14 @@ pub fn win32(list: &str, layout: impl Fn(char) -> Option<u32>) -> Vec<(u32, u32)
 /// RegisterEventHotKey's virtual key codes (Events.h kVK_*) and Carbon modifiers (cmdKey
 /// 0x100, shiftKey 0x200, optionKey 0x800, controlKey 0x1000) for each chord of a ", "
 /// list. Meta is Command, as gpui reports it. Print and Pause are F13 and F15, the keys
-/// a PC keyboard's Print Screen and Pause send on a Mac. A key with no code is skipped.
-// ponytail: the codes are ANSI positions, so a letter on AZERTY binds the US key there;
-// UCKeyTranslate over the current layout if that matters.
-pub fn mac(list: &str) -> Vec<(u32, u32)> {
+/// a PC keyboard's Print Screen and Pause send on a Mac. `layout` as `win32`'s. A key with
+/// no code is skipped.
+pub fn mac(list: &str, layout: impl Fn(char) -> Option<(u32, bool)>) -> Vec<(u32, u32)> {
     const LETTERS: [u32; 26] = [0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22, 0x26, 0x28, 0x25, 0x2E, 0x2D, 0x1F, 0x23, 0x0C, 0x0F, 0x01, 0x11, 0x20, 0x09, 0x0D, 0x07, 0x10, 0x06];
     const DIGITS: [u32; 10] = [0x1D, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19];
     const FKEYS: [u32; 20] = [0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F, 0x69, 0x6B, 0x71, 0x6A, 0x40, 0x4F, 0x50, 0x5A];
     const PUNCT: &[(char, u32)] = &[('=', 0x18), ('-', 0x1B), (']', 0x1E), ('[', 0x21), ('\'', 0x27), (';', 0x29), ('\\', 0x2A), (',', 0x2B), ('/', 0x2C), ('.', 0x2F), ('`', 0x32)];
-    let code = |key: i32| -> Option<u32> {
+    let code = |key: i32| -> Option<(u32, bool)> {
         let named = match key {
             0x0100_0009 => 0x69,
             0x0100_0008 => 0x71,
@@ -381,29 +423,31 @@ pub fn mac(list: &str) -> Vec<(u32, u32)> {
             _ => u32::MAX,
         };
         if named != u32::MAX {
-            return Some(named);
+            return Some((named, false));
         }
-        let c = u8::try_from(key).ok()? as char;
-        match c {
+        let c = char::from_u32(key as u32)?;
+        let ansi = match c {
             'A'..='Z' => Some(LETTERS[c as usize - 'A' as usize]),
             '0'..='9' => Some(DIGITS[c as usize - '0' as usize]),
             _ => PUNCT.iter().find(|(p, _)| *p == c).map(|(_, code)| *code),
-        }
+        };
+        on_layout(c, ansi, &layout)
     };
     parse(list)
         .into_iter()
         .filter_map(|k| {
             let mods = [(META, 0x100), (SHIFT, 0x200), (ALT, 0x800), (CTRL, 0x1000)].iter().filter(|(bit, _)| k & bit != 0).fold(0, |m, (_, c)| m | c);
-            Some((code(k & !MODS)?, mods))
+            let (code, shift) = code(k & !MODS)?;
+            Some((code, if shift { mods | 0x200 } else { mods }))
         })
         .collect()
 }
 
 /// The chord of one of `mac`'s key codes and Carbon modifiers, None for a key it has not.
-pub fn from_mac(code: u32, mods: u32) -> Option<String> {
+pub fn from_mac(code: u32, mods: u32, layout: impl Fn(char) -> Option<(u32, bool)>) -> Option<String> {
     let held = [(0x100, "Meta+"), (0x1000, "Ctrl+"), (0x800, "Alt+"), (0x200, "Shift+")].iter().filter(|(bit, _)| mods & bit != 0).map(|(_, name)| *name).collect::<String>();
-    let keys = NAMED.iter().map(|(name, _)| name.to_string()).chain((1..=20).map(|n| format!("F{n}"))).chain(('!'..='~').map(String::from));
-    keys.into_iter().map(|key| held.clone() + &key).find(|chord| mac(chord).first().is_some_and(|(c, _)| *c == code))
+    let keys = NAMED.iter().map(|(name, _)| name.to_string()).chain((1..=20).map(|n| format!("F{n}"))).chain(('!'..='ÿ').filter(|c| names_a_key(*c)).map(String::from));
+    keys.into_iter().map(|key| held.clone() + &key).find(|chord| mac(chord, &layout).first() == Some(&(code, mods)))
 }
 
 /// Print Screen with the modifiers held at its release, as the recorder stores a chord.
@@ -418,16 +462,16 @@ mod tests {
 
     #[test]
     fn mac_codes_follow_the_ansi_keyboard() {
-        assert_eq!(mac("Meta+Shift+4"), vec![(0x15, 0x300)]);
+        assert_eq!(mac("Meta+Shift+4", |_| None), vec![(0x15, 0x300)]);
         for chord in ["Meta+Shift+4", "Meta+Ctrl+Alt+A", "Alt+F7", "Shift+Space", "Ctrl+,"] {
-            let (code, mods) = mac(chord)[0];
-            assert_eq!(from_mac(code, mods).as_deref(), Some(chord));
+            let (code, mods) = mac(chord, |_| None)[0];
+            assert_eq!(from_mac(code, mods, |_| None).as_deref(), Some(chord));
         }
-        assert_eq!(from_mac(0xFF, 0), None);
-        assert_eq!(mac("Ctrl+Alt+A, Print, F12"), vec![(0x00, 0x1800), (0x69, 0), (0x6F, 0)]);
-        assert_eq!(mac("Meta+/"), vec![(0x2C, 0x100)]);
-        assert!(mac("Menu").is_empty());
-        assert_eq!(mac("Ctrl+Escape"), vec![(0x35, 0x1000)]);
+        assert_eq!(from_mac(0xFF, 0, |_| None), None);
+        assert_eq!(mac("Ctrl+Alt+A, Print, F12", |_| None), vec![(0x00, 0x1800), (0x69, 0), (0x6F, 0)]);
+        assert_eq!(mac("Meta+/", |_| None), vec![(0x2C, 0x100)]);
+        assert!(mac("Menu", |_| None).is_empty());
+        assert_eq!(mac("Ctrl+Escape", |_| None), vec![(0x35, 0x1000)]);
     }
 
     #[test]
@@ -444,7 +488,40 @@ mod tests {
         assert_eq!(win32("Pause, Alt+Pause, Ctrl+Pause, Ctrl+Shift+Pause", us), [(0x13, 0), (0x13, 0x1), (0x03, 0x2), (0x03, 0x6)]);
         // Punctuation is the key that types it here, the US position when it needs a modifier.
         assert_eq!(win32("Ctrl+/, Ctrl+`", us), [(0xBF, 0x2), (0xC0, 0x2)]);
-        assert_eq!(win32("Ctrl+/, Ctrl+-", |c| (c == '/').then_some(0xBD)), [(0xBD, 0x2), (0xBD, 0x2)]);
+        assert_eq!(win32("Ctrl+/, Ctrl+-", |c| (c == '/').then_some((0xBD, false))), [(0xBD, 0x2), (0xBD, 0x2)]);
+    }
+
+    #[test]
+    fn the_keys_of_a_french_keyboard_bind() {
+        // What MapVirtualKeyExW and VkKeyScanW answer for AZERTY: "^" is a dead key there.
+        let azerty = |c| {
+            [('^', 0xDD, false), ('$', 0xBA, false), ('Ù', 0xC0, false), ('É', 0x32, false), ('&', 0x31, false), ('!', 0xDF, false), ('/', 0xBF, true), ('?', 0xBC, true)]
+                .into_iter()
+                .find_map(|(ch, vk, shift)| (ch == c).then_some((vk, shift)))
+        };
+        assert_eq!(win32("^, Alt+^, Ctrl+$, Alt+ù, Ctrl+É, Ctrl+Shift+&, !", azerty), [(0xDD, 0), (0xDD, 0x1), (0xBA, 0x2), (0xC0, 0x1), (0x32, 0x2), (0x31, 0x6), (0xDF, 0)]);
+        // A symbol on no key of its own takes the Shift it needs; one of the US keys stays there.
+        assert_eq!(win32("Ctrl+?, Ctrl+/, Ctrl+~", azerty), [(0xBC, 0x6), (0xBF, 0x2)]);
+        // A letter is the key that types it, a digit typed with Shift keeps its US place.
+        let mac_azerty = |c| [('A', 0x0C, false), ('Q', 0x00, false), ('4', 0x15, true), ('^', 0x21, false)].into_iter().find_map(|(ch, code, shift)| (ch == c).then_some((code, shift)));
+        assert_eq!(mac("Meta+A, Meta+Shift+4, Alt+^", mac_azerty), [(0x0C, 0x100), (0x15, 0x300), (0x21, 0x800)]);
+        assert_eq!(from_mac(0x0C, 0x100, mac_azerty).as_deref(), Some("Meta+A"));
+        // Recorded as the key and read back.
+        let press = |key: &str, scan| from_keystroke(&Keystroke { modifiers: Modifiers { alt: true, ..Default::default() }, key: key.into(), key_char: None }, scan);
+        for (key, scan, chord) in [("^", 0x1A, "Alt+^"), ("é", 0x03, "Alt+É"), ("&", 0x02, "Alt+&"), ("$", 0x1B, "Alt+$")] {
+            assert_eq!(press(key, scan).as_deref(), Some(chord));
+            assert_eq!(format(&parse(chord)), chord);
+        }
+        assert_eq!(press("\u{f704}", 0), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_records_the_character_a_key_types() {
+        let press = |key: &str, typed: &str| from_keystroke(&Keystroke { modifiers: Modifiers::default(), key: key.into(), key_char: Some(typed.into()) }, 11);
+        assert_eq!(press("2", "é").as_deref(), Some("É"));
+        assert_eq!(press("'", "Ä").as_deref(), Some("Shift+Ä"));
+        assert_eq!(press("o", "ó").as_deref(), Some("O"));
     }
 
     #[test]
@@ -465,7 +542,7 @@ mod tests {
             assert_eq!(parse(&list), [CTRL | SHIFT | digit as i32]);
             assert_eq!(x11(&list), [(digit as u32, 0x5)]);
             assert_eq!(win32(&list, |_| None), [(digit as u32, 0x6)]);
-            assert_eq!(mac(&list), [(mac_code, 0x1200)]);
+            assert_eq!(mac(&list, |_| None), [(mac_code, 0x1200)]);
             assert_eq!(portal_trigger(&list), format!("CTRL+SHIFT+{digit}"));
         }
     }
@@ -476,8 +553,9 @@ mod tests {
         assert_eq!(x11("Ctrl+Esc, Alt+F35, Ctrl+Alt+PgDown"), [(0xff1b, 0x4), (0xffe0, 0x8), (0xff56, 0xc)]);
         assert_eq!(x11("Ctrl+Escape"), [(0xff1b, 0x4)]);
         assert_eq!(x11("Meta+1, Ctrl+/, Space, Return, Enter"), [(0x31, 0x40), (0x2f, 0x4), (0x20, 0), (0xff0d, 0), (0xff0d, 0)]);
-        // No keysym here: skipped, the rest kept.
-        assert_eq!(x11("Meta+!, Ctrl+:, Pause, F9"), [(0xff13, 0), (0xffc6, 0)]);
+        // A symbol is its own keysym; the key and its Shift are the layout's.
+        assert_eq!(x11("Meta+!, Ctrl+É, Ctrl+Ě, Pause, F9"), [(0x21, 0x40), (0xe9, 0x4), (0xff13, 0), (0xffc6, 0)]);
+        assert!(layout_symbol(0x21) && layout_symbol(0xe9) && !layout_symbol(0x31) && !layout_symbol(0x2f) && !layout_symbol(0xff13));
     }
 
     #[test]

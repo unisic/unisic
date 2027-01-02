@@ -9475,6 +9475,10 @@ Se aplica a la próxima captura.</translation>
         <translation>%1 está ocupado por otra aplicación. Elige otra tecla.</translation>
     </message>
     <message>
+        <source>No key on this keyboard layout types %1. Pick another key.</source>
+        <translation>Ninguna tecla de esta distribución de teclado escribe %1. Elige otra tecla.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1034"/>
         <source>Browse by category, or search every option at once.</source>
         <translation>Navega por categorías o busca en todas las opciones a la vez.</translation>

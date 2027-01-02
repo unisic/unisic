@@ -7410,6 +7410,10 @@ Aus oder nicht unterstützt: Stattdessen erscheint eine native Desktop-Benachric
         <translation>%1 ist von einer anderen Anwendung belegt. Wählen Sie eine andere Taste.</translation>
     </message>
     <message>
+        <source>No key on this keyboard layout types %1. Pick another key.</source>
+        <translation>Keine Taste dieser Tastaturbelegung erzeugt %1. Wähle eine andere Taste.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1034"/>
         <source>Browse by category, or search every option at once.</source>
         <translation>Nach Kategorie stöbern oder alle Optionen auf einmal durchsuchen.</translation>

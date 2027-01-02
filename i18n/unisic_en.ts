@@ -7410,6 +7410,10 @@ Off or unsupported: a native desktop notification is shown instead. The capture 
         <translation>%1 is taken by another application. Pick another key.</translation>
     </message>
     <message>
+        <source>No key on this keyboard layout types %1. Pick another key.</source>
+        <translation>No key on this keyboard layout types %1. Pick another key.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1034"/>
         <source>Browse by category, or search every option at once.</source>
         <translation>Browse by category, or search every option at once.</translation>

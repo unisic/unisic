@@ -7410,6 +7410,10 @@ Désactivé ou non pris en charge : une notification native du bureau s&apos;aff
         <translation>Le raccourci %1 est pris par une autre application. Choisissez une autre touche.</translation>
     </message>
     <message>
+        <source>No key on this keyboard layout types %1. Pick another key.</source>
+        <translation>Aucune touche de cette disposition de clavier ne produit %1. Choisissez une autre touche.</translation>
+    </message>
+    <message>
         <location filename="../qml/pages/SettingsPage.qml" line="1034"/>
         <source>Browse by category, or search every option at once.</source>
         <translation>Parcourez par catégorie, ou cherchez dans toutes les options à la fois.</translation>

@@ -1,0 +1,71 @@
+name: Flatpak repository
+
+# Publishes https://unisic.github.io/unisic, the repository `flatpak update` reads: branch stable
+# is the Flatpak of the newest stable release, branch beta that of the newest release of any kind.
+# It is made from the release files every time, so nothing is stored between runs. release.yml
+# calls this after a release; a change to the files below publishes the same releases again.
+# Needs the secret FLATPAK_GPG_KEY in the environment github-pages: the armored secret key whose
+# public half is packaging/flatpak/unisic.gpg.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main, rust]
+    paths:
+      - .github/workflows/flatpak-repo.yml
+      - packaging/flatpak/repo.sh
+      - packaging/flatpak/unisic.gpg
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: flatpak-repo
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak
+      - name: Download the newest stable and the newest Flatpak
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '
+            map(select((.draft | not) and any(.assets[]; .name | endswith(".flatpak"))))
+            | sort_by(.published_at) | reverse
+            | (map(select(.prerelease | not))[0].tag_name), .[0].tag_name')
+          { read -r stable; read -r beta; } <<< "$tags"
+          [[ -n "$stable" && -n "$beta" ]]
+          echo "stable: $stable, beta: $beta"
+          gh release download "$stable" -p '*.flatpak' -O stable.flatpak
+          gh release download "$beta" -p '*.flatpak' -O beta.flatpak
+      - name: Make the repository
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+        run: |
+          [[ -n "$FLATPAK_GPG_KEY" ]] || { echo "::error::the secret FLATPAK_GPG_KEY is not set"; exit 1; }
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          gpg --batch --quiet --import <<< "$FLATPAK_GPG_KEY"
+          packaging/flatpak/repo.sh stable.flatpak beta.flatpak https://unisic.github.io/unisic site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy

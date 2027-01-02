@@ -267,6 +267,17 @@ jobs:
       version: ${{ needs.check.outputs.version }}
     secrets: inherit
 
+  # The Flatpak repository on GitHub Pages: its branch beta takes pre-releases too.
+  flatpak-repo:
+    needs: [check, release]
+    if: ${{ needs.check.outputs.release == 'true' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/flatpak-repo.yml
+    secrets: inherit
+
   # Debian, Ubuntu, openSUSE and Arch repositories: OBS fetches the archive this release has.
   obs:
     needs: [check, release]

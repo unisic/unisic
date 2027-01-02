@@ -188,7 +188,15 @@ Flatpak keeps Unisic apart from the rest of the system. So in the Flatpak:
 - Files go to your Pictures and Videos folders. For another place, pick the folder in Unisic's settings.
 - On KDE Plasma screenshots go through the system's permission, as on other desktops.
 - Text recognition uses PaddleOCR only, which reads Chinese and languages written in the Latin alphabet. There is no Tesseract to choose, so Russian, Arabic and other scripts are not read.
-- Unisic does not update itself. When you installed it from a file, download the newer file and install that the same way.
+- Unisic does not update itself. `flatpak update` or your software center does it, when you install from Unisic's own Flatpak repository:
+
+```sh
+flatpak install --user https://unisic.github.io/unisic/unisic-stable.flatpakref
+```
+
+That is the stable version. For betas as well, use `unisic-beta.flatpakref` in the same address. Until 0.9.0 is out, the stable one is 0.8.11, the last version before Unisic was rewritten, and the beta one is the same until the next beta.
+
+A copy installed from a downloaded `.flatpak` file gets no updates. Remove it with `flatpak uninstall app.unisic.Unisic`, which keeps your settings and files, then install from the address above.
 
 ## File dialogs on niri
 

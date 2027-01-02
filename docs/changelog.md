@@ -4,6 +4,7 @@
 **Improved**
 - **Only upload servers that work without setup are built in**: catbox.moe, tmpfiles.org and buzzheavier.com stay. uguu.se is gone, its domain no longer works. Litterbox kept answering with errors, Imgur no longer gives out the Client-ID it asks for, and vgy.me takes nothing without an account. If one of these is your default server, or you changed it or gave it a key, it stays in your list and you can now delete it.
 - **Linux: a Flatpak and an archive beside the AppImage**: the Flatpak brings ffmpeg, text recognition and the background removal library with it, so nothing else has to be installed. It cannot see running games, so the replay does not start with them there. The `.tar.gz` holds the same as the AppImage, for systems where AppImages do not run.
+- **Linux: `flatpak update` updates Unisic**: Unisic has its own Flatpak repository, with a stable and a beta version, so an installed Flatpak is kept up to date by `flatpak update` or the software center. The guide says how to install from it.
 
 **Fixed**
 - **Shortcuts on every key of your keyboard layout**: keys a US keyboard does not have, such as `^`, `ù`, `é` or `²` on a French one, could be picked for a shortcut but were then reported as taken by another application. They work now. When no key on your layout types the character, the message says that. On Linux a dead key such as `^` still goes by the name of the US key in its place. Not tried on a real Windows PC or a Mac yet.
@@ -17,6 +18,7 @@
 **Ulepszone**
 - **Wbudowane są tylko serwery, które działają bez ustawiania**: zostają catbox.moe, tmpfiles.org i buzzheavier.com. Znika uguu.se, bo jego domena już nie działa. Litterbox stale odpowiadał błędami, Imgur nie wydaje już Client-ID, którego wymaga, a vgy.me nic nie przyjmie bez konta. Jeśli któryś z nich jest Twoim domyślnym serwerem albo go zmieniono lub ma wpisany klucz, zostaje na liście i można go teraz usunąć.
 - **Linux: Flatpak i archiwum obok AppImage**: Flatpak ma w sobie ffmpeg, rozpoznawanie tekstu i bibliotekę do usuwania tła, więc nic więcej nie trzeba instalować. Nie widzi uruchomionych gier, więc powtórka nie włącza się tam razem z nimi. Plik `.tar.gz` zawiera to samo co AppImage, dla systemów, na których AppImage nie działa.
+- **Linux: `flatpak update` aktualizuje Unisic**: Unisic ma własne repozytorium Flatpaka, z wersją stabilną i beta, więc zainstalowanego Flatpaka aktualizuje `flatpak update` albo sklep z programami. Jak z niego zainstalować, mówi przewodnik.
 
 **Naprawione**
 - **Skróty na każdym klawiszu Twojego układu**: klawisze, których nie ma klawiatura amerykańska, jak `^`, `ù`, `é` czy `²` na francuskiej, dało się wybrać do skrótu, ale potem pojawiał się komunikat, że zajął je inny program. Teraz działają. Gdy żaden klawisz w układzie nie daje danego znaku, komunikat mówi właśnie to. Na Linuksie martwy klawisz, jak `^`, dalej nosi nazwę klawisza amerykańskiego z tego samego miejsca. Jeszcze niesprawdzone na prawdziwym Windowsie ani Macu.

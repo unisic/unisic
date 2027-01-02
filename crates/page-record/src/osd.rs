@@ -35,6 +35,10 @@ const DOT_EDGE: f32 = 12.;
 const DOT_SIZE: f32 = 44.;
 #[cfg(windows)]
 const DOT_EDGE: f32 = 1.;
+/// A dot that did not open, as at login with the desktop still loading, is tried again this
+/// often and at most so many times.
+const DOT_RETRY: Duration = Duration::from_secs(2);
+const DOT_TRIES: u8 = 10;
 const FADE: Duration = Duration::from_millis(200);
 /// How long the pill's helper stays after its last flash faded.
 #[cfg(target_os = "linux")]
@@ -94,6 +98,9 @@ struct Shown {
     dot: Option<WindowHandle<Dot>>,
     /// The corner and color of the dot shown or being opened; None while off.
     dot_look: Option<(String, u32)>,
+    dot_tries: u8,
+    /// Waits to open the dot again; a newer wait takes its place.
+    dot_retry: Option<Task<()>>,
     /// The helper processes that draw them instead, and the count of flashes sent to the
     /// pill's: it goes when the last one is over.
     #[cfg(target_os = "linux")]
@@ -343,8 +350,45 @@ pub fn set_status_dot(look: Option<(String, u32)>, cx: &mut App) {
     if shown.dot_look == look {
         return;
     }
-    shown.dot_look.clone_from(&look);
-    // Off, or changed: the old surface goes first.
+    shown.dot_look = look;
+    (shown.dot_tries, shown.dot_retry) = (0, None);
+    open_dot(cx);
+}
+
+/// The dot goes with its monitor, and one placed once stays where the corner was.
+pub fn follow_displays(cx: &mut App) {
+    cx.observe_displays(|_, cx| {
+        cx.default_global::<Shown>().dot_tries = 0;
+        retry_dot(cx);
+    })
+    .detach();
+    // Closed by the desktop: one closed here is out of `Shown` already.
+    cx.on_window_closed(|cx, id| {
+        let shown = cx.default_global::<Shown>();
+        if shown.dot.take_if(|dot| dot.window_id() == id).is_some() {
+            retry_dot(cx);
+        }
+    })
+    .detach();
+}
+
+fn retry_dot(cx: &mut App) {
+    let shown = cx.default_global::<Shown>();
+    if shown.dot_look.is_none() || shown.dot_tries >= DOT_TRIES {
+        return;
+    }
+    shown.dot_tries += 1;
+    let retry = cx.spawn(async move |cx| {
+        cx.background_executor().timer(DOT_RETRY).await;
+        cx.update(open_dot);
+    });
+    cx.default_global::<Shown>().dot_retry = Some(retry);
+}
+
+/// Opens the dot `dot_look` asks for in place of the one there.
+fn open_dot(cx: &mut App) {
+    let shown = cx.default_global::<Shown>();
+    let look = shown.dot_look.clone();
     #[cfg(target_os = "linux")]
     {
         shown.dot_helper = None;
@@ -358,15 +402,30 @@ pub fn set_status_dot(look: Option<(String, u32)>, cx: &mut App) {
         let args = std::iter::once(HELPER.to_string()).chain(helper::screen_args(None)).chain(["dot".to_string(), corner, color.to_string()]);
         let helper = Helper::spawn(args).inspect_err(|e| eprintln!("unisic: the replay dot: {e}")).ok();
         cx.default_global::<Shown>().dot_helper = helper;
+        // One that cannot show its window ends on its own.
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(DOT_RETRY).await;
+            cx.update(|cx| {
+                if !cx.default_global::<Shown>().dot_helper.as_ref().is_some_and(|helper| helper.poll().1) {
+                    retry_dot(cx);
+                }
+            });
+        })
+        .detach();
         return;
     }
     let opened = surface(&corner, DOT_EDGE, (DOT_SIZE, DOT_SIZE), cx, move |cx| cx.new(|_| Dot(color)));
     cx.spawn(async move |cx| {
-        let Some(dot) = opened.await else { return };
+        let Some(dot) = opened.await else {
+            eprintln!("unisic: the replay dot did not open");
+            return cx.update(retry_dot);
+        };
         cx.update(|cx| {
             // Turned off or changed while it opened.
             if cx.default_global::<Shown>().dot_look == Some((corner, color)) {
-                cx.default_global::<Shown>().dot = Some(dot);
+                if let Some(old) = cx.default_global::<Shown>().dot.replace(dot) {
+                    let _ = old.update(cx, |_, window, _| window.remove_window());
+                }
             } else {
                 let _ = dot.update(cx, |_, window, _| window.remove_window());
             }

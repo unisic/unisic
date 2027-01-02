@@ -191,13 +191,15 @@ pub fn dev_options(cx: &mut App) {
 /// Tells the tray what only this crate knows: whether there is a region to repeat,
 /// and the screens for its "Capture monitor" submenu.
 fn tray_state(cx: &mut App) {
-    let has_last_region = options(cx).last_region.is_some();
-    let Recording(recording, encoding, replay) = cx.try_global::<Recording>().copied().unwrap_or(Recording(false, false, false));
     let screens = cx.background_spawn(async { unisic_capture::screens() });
     cx.spawn(async move |cx| {
         // shortcut: logical sizes, so the submenu's label is off on a scaled screen.
         let screens = screens.await;
         cx.update(|cx| {
+            // Read only now: of two calls close together the older may end last, and would
+            // put back the state from before the replay started.
+            let has_last_region = options(cx).last_region.is_some();
+            let Recording(recording, encoding, replay) = cx.try_global::<Recording>().copied().unwrap_or(Recording(false, false, false));
             unisic_shell::set_tray_state(unisic_shell::tray::Dynamic { recording, encoding, replay, has_last_region, screens }, cx)
         });
     })

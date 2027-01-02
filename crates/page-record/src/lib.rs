@@ -57,14 +57,22 @@ static ISOLATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 pub fn init(cx: &mut gpui::App) {
     // AppContext's ScreenCast probe: optimistic until the portal answers.
     cx.spawn(async |cx| {
-        let present = cx.background_spawn(async { unisic_shell::dialogs::screencast_portal() }).await;
-        cx.update(|cx| {
-            if !present && !unisic_shell::dialogs::x11_session() {
+        // Started with the session, Unisic may be up before the portal: asked again for a while.
+        for attempt in 0..10 {
+            let present = cx.background_spawn(async { unisic_shell::dialogs::screencast_portal() }).await;
+            let settled = present || unisic_shell::dialogs::x11_session();
+            if attempt == 0 && !settled {
                 eprintln!("unisic: no ScreenCast portal backend on this desktop, recording disabled (install a backend such as xdg-desktop-portal-wlr, -kde or -gnome)");
             }
-            cx.set_global(Portal(present));
-            cx.refresh_windows();
-        });
+            cx.update(|cx| {
+                cx.set_global(Portal(present));
+                cx.refresh_windows();
+            });
+            if settled {
+                break;
+            }
+            cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
+        }
     })
     .detach();
     // Recordings opened anywhere (History, a drop, Open) land in the trim window.
@@ -81,6 +89,7 @@ pub fn init(cx: &mut gpui::App) {
     })
     .detach();
     replay::follow_games(cx);
+    osd::follow_displays(cx);
     // The tray's Stop and Save rows follow the recorder and the ring.
     let tray = |cx: &mut gpui::App| {
         let (status, replay) = (session::status(cx), replay::replay(cx).read(cx).active());

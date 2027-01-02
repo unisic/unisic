@@ -18,6 +18,8 @@ that heading to the version when it is released. Within a section, the `### Engl
 **Fixed**
 - Shortcuts on keys that only other keyboard layouts have, such as ^ on a French one
 - Instant replay with a graphics card that refuses its settings
+- Instant replay that starts with the system: tried again when the computer was not ready yet
+- The red dot of a running replay missing after a start with the system
 
 ### Polski
 **Ulepszone**
@@ -26,6 +28,8 @@ that heading to the version when it is released. Within a section, the `### Engl
 **Naprawione**
 - Skróty na klawiszach, które mają tylko inne układy klawiatury, jak ^ na francuskiej
 - Powtórki przy karcie graficznej, która odrzuca ich ustawienia
+- Powtórki uruchamiane razem z systemem: kolejne próby, gdy komputer nie był jeszcze gotowy
+- Brak czerwonej kropki działającej powtórki po starcie z systemem
 
 ## 0.9.0-beta1
 

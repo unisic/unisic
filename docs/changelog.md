@@ -9,6 +9,8 @@
 - **Instant replay with a graphics card that refuses its settings**: Unisic now tries the encoder of the card with the same settings and picture size the replay uses, and takes another one or the processor when that fails. Before, a short small test could pass and the replay then stop with an error such as "No capable devices found".
 - **Settings explain how window areas are detected**: the question mark beside "Auto-detect window areas" opened an empty window. It now says what System, Visual and Automatic do.
 - **Editor options in the side panel line up**: the size of a step marker, the zoom of the magnifier and the font of a text were pushed 7 pixels to the right, past the edge of the panel for the first two.
+- **Instant replay that starts with the system**: when the screen, the encoder or the desktop was not ready yet, the automatic start failed once and the replay stayed off. Unisic now tries again every 5 seconds, up to 10 times, and tells you only when the last try fails. Recording no longer stays switched off when the desktop's screen sharing service starts later than Unisic.
+- **The red dot of a running replay always shows**: after a start with the system the dot on the tray icon or in the corner of the screen could be missing although the replay ran. The corner dot now also comes back after a monitor is plugged in, unplugged or changed.
 
 ### Polski
 **Ulepszone**
@@ -19,6 +21,8 @@
 - **Powtórki przy karcie graficznej, która odrzuca ich ustawienia**: Unisic sprawdza teraz koder karty z tymi samymi ustawieniami i rozmiarem obrazu, których używa powtórka, a gdy to się nie uda, bierze inny koder albo procesor. Wcześniej krótka próba na małym obrazie mogła się udać, a powtórka potem kończyła się błędem, na przykład „No capable devices found”.
 - **Ustawienia wyjaśniają wykrywanie obszarów w oknie**: znak zapytania przy „Automatyczne wykrywanie obszarów w oknie” otwierał puste okno. Teraz mówi, co robią opcje Systemowy, Wizualne i Automatyczne.
 - **Opcje edytora w panelu bocznym są równo ułożone**: rozmiar znacznika kroku, powiększenie lupy i czcionka tekstu były przesunięte o 7 pikseli w prawo, a dwa pierwsze wychodziły poza krawędź panelu.
+- **Powtórki uruchamiane razem z systemem**: gdy ekran, koder albo pulpit nie był jeszcze gotowy, automatyczny start raz się nie udawał i powtórka zostawała wyłączona. Unisic próbuje teraz ponownie co 5 sekund, do 10 razy, a o błędzie mówi dopiero po ostatniej próbie. Nagrywanie nie zostaje już wyłączone, gdy usługa udostępniania ekranu wstaje później niż Unisic.
+- **Czerwona kropka działającej powtórki zawsze się pokazuje**: po starcie z systemem na ikonie w zasobniku albo w rogu ekranu mogło jej nie być, choć powtórka działała. Kropka w rogu wraca też po podłączeniu, odłączeniu lub zmianie monitora.
 
 ## 0.9.0-beta1
 

@@ -26,6 +26,11 @@ pub const LENGTHS: [u32; 9] = [10, 15, 30, 60, 120, 300, 600, 1800, 3600];
 /// How far the clip of a mark reaches either way, in seconds.
 const AROUND_MARK: f64 = 15.;
 
+/// An automatic start that failed is tried again this often and at most so many times: at
+/// login the screens, the portal or the encoder may not be ready yet.
+const AUTO_RETRY: Duration = Duration::from_secs(5);
+const AUTO_TRIES: u8 = 10;
+
 pub struct Replay {
     recorder: Option<Arc<Recorder>>,
     starting: bool,
@@ -36,6 +41,8 @@ pub struct Replay {
     /// Started by Settings::instantReplayAuto, not by the user: only such a ring is
     /// stopped when the game ends or the mode is switched off.
     auto: bool,
+    /// The failed automatic starts since something asked for one.
+    auto_tries: u8,
     /// Counts the stops, so a start still waiting for its window knows it was cancelled.
     stops: u64,
     /// The logical geometry of the screen the running ring records whole.
@@ -141,6 +148,7 @@ pub fn replay(cx: &mut App) -> Entity<Replay> {
         saving: false,
         ring_seconds: 0,
         auto: false,
+        auto_tries: 0,
         stops: 0,
         screen: None,
         frame: Vec::new(),
@@ -260,7 +268,39 @@ pub fn start(cx: &mut App) {
 
 /// Settings::instantReplayAuto asks for the ring: nobody pressed anything.
 pub fn start_auto(cx: &mut App) {
+    replay(cx).update(cx, |r, _| r.auto_tries = 0);
     begin(true, cx)
+}
+
+fn no_window() -> &'static str {
+    tr("No window to record: instant replay did not start")
+}
+
+/// The ring did not start, or ended in an error: says so, or for an automatic one tries again
+/// in a moment. `stops` is from when it began, so a stop since then ends the tries.
+fn failed(e: &str, stops: u64, cx: &mut App) {
+    // Nothing to say about a start the user cancelled.
+    if e.is_empty() || e == "cancelled" {
+        return;
+    }
+    eprintln!("unisic: instant replay: {e}");
+    let replay = replay(cx);
+    let r = replay.read(cx);
+    if !(r.auto && r.stops == stops && r.auto_tries < AUTO_TRIES && game::auto_wanted(cx)) {
+        return show_error(if e == no_window() { e.into() } else { arg(tr("Instant replay failed: %1"), &[&e]) }, cx);
+    }
+    replay.update(cx, |r, _| r.auto_tries += 1);
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(AUTO_RETRY).await;
+        cx.update(|cx| {
+            // Stopped, started by hand, switched off, or the game ended while waiting.
+            let r = replay.read(cx);
+            if r.auto && r.stops == stops && game::auto_wanted(cx) {
+                begin(true, cx);
+            }
+        });
+    })
+    .detach();
 }
 
 /// The mode was switched off or the game ended: stops the ring it started, no other.
@@ -323,29 +363,15 @@ fn begin(auto: bool, cx: &mut App) {
             let mut target = Target::Area { rect: dev_area().unwrap_or(monitor.geometry), screen: monitor.geometry, scale, name, monitors: all };
             if window && cx.background_spawn(async { windows_known() }).await {
                 if ours {
-                    cx.update(|cx| show_error(tr("No window to record: instant replay did not start"), cx));
-                    return Err(String::new());
+                    return Err(no_window().into());
                 }
-                // An automatic start waits up to 30 s for a game still loading to open its window.
-                let mut tries = 0;
-                target = loop {
-                    let pids = cx.background_spawn(async move { root.map(unisic_record::game::with_descendants).unwrap_or_default() }).await;
-                    let asked = pids.clone();
-                    let Err(e) = cx.background_spawn(async move { window_exists(&asked) }).await else {
-                        break Target::Window { of: pids, skip: Some(std::process::id()), at: None };
-                    };
-                    tries += 1;
-                    if !auto || pids.is_empty() || tries > 10 {
-                        eprintln!("unisic: instant replay: no window to record: {e}");
-                        cx.update(|cx| show_error(tr("No window to record: instant replay did not start"), cx));
-                        return Err(String::new());
-                    }
-                    cx.background_executor().timer(Duration::from_secs(3)).await;
-                    // Stopped, switched off, or the game ended while waiting.
-                    if replay.read_with(cx, |r, _| r.stops != stops) || !cx.update(game::auto_wanted) {
-                        return Err(String::new());
-                    }
-                };
+                let pids = cx.background_spawn(async move { root.map(unisic_record::game::with_descendants).unwrap_or_default() }).await;
+                let asked = pids.clone();
+                if let Err(e) = cx.background_spawn(async move { window_exists(&asked) }).await {
+                    eprintln!("unisic: instant replay: no window to record: {e}");
+                    return Err(no_window().into());
+                }
+                target = Target::Window { of: pids, skip: Some(std::process::id()), at: None };
             }
             let clips = clips.ok_or("no pictures folder")?;
             let (cursor, fps) = (options.pointer(), options.fps(Output::Replay));
@@ -367,10 +393,7 @@ fn begin(auto: bool, cx: &mut App) {
                         r.starting = false;
                         cx.notify();
                     });
-                    // Nothing to say about a start the user cancelled.
-                    if !e.is_empty() && e != "cancelled" {
-                        show_error(arg(tr("Instant replay failed: %1"), &[&e]), cx);
-                    }
+                    failed(&e, stops, cx);
                 });
             }
         };
@@ -474,11 +497,7 @@ fn begin(auto: bool, cx: &mut App) {
                 });
             }
             Ok(None) => {}
-            Err(e) if e == "cancelled" => {}
-            Err(e) => {
-                eprintln!("unisic: instant replay: {e}");
-                cx.update(|cx| show_error(arg(tr("Instant replay failed: %1"), &[&e]), cx));
-            }
+            Err(e) => cx.update(|cx| failed(&e, stops, cx)),
         }
     })
     .detach();
@@ -745,6 +764,36 @@ mod tests {
             }
             // The next clip goes to the folder chosen now.
             assert_eq!(clip_folder(cx), Some("/c".into()));
+        });
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[gpui::test]
+    fn a_failed_automatic_start_is_tried_again_until_someone_decides_otherwise(cx: &mut gpui::TestAppContext) {
+        let _turn = crate::stamp::TURN.lock().unwrap();
+        let file = std::env::temp_dir().join(format!("unisic-replay-auto-{}.conf", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        cx.update(|cx| {
+            settings::init_with(cx, unisic_settings::Settings::open(file.clone()));
+            settings::set(cx, "instantReplayAuto", "launch".to_string());
+            let replay = replay(cx);
+            let tries = |auto: bool, stops: u64, e: &str, cx: &mut App| {
+                let before = replay.update(cx, |r, _| {
+                    r.auto = auto;
+                    r.auto_tries
+                });
+                failed(e, stops, cx);
+                replay.read(cx).auto_tries - before
+            };
+            assert_eq!(tries(true, 0, "no screen", cx), 1);
+            assert_eq!(tries(true, 0, "cancelled", cx), 0);
+            assert_eq!(tries(false, 0, "no screen", cx), 0, "started by hand");
+            stop(cx);
+            assert_eq!(tries(true, 0, "no screen", cx), 0, "stopped since");
+            assert_eq!((0..20).map(|_| tries(true, 1, "no screen", cx)).sum::<u8>(), AUTO_TRIES - 1);
+            replay.update(cx, |r, _| r.auto_tries = 0);
+            settings::set(cx, "instantReplayAuto", "off".to_string());
+            assert_eq!(tries(true, 1, "no screen", cx), 0, "switched off");
         });
         let _ = std::fs::remove_file(&file);
     }

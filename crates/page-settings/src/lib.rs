@@ -4030,6 +4030,7 @@ const CLIPS: &[Group] = &[
                 Ctl::Combo(SOURCE, 0, 220.),
             )
             .more().set(Bind::Ids("clipSource", &["screen", "window"])),
+            row("line-resize", "Replay resolution", "A smaller picture is less work for the computer and takes less disk space.", Ctl::Combo(REPLAY_SIZE, 0, 220.)).more().set(Bind::Num("replayShortSide")),
             chord("line-power", Action::ReplayToggle, "Hotkey: start instant replay, or stop it."),
             chord("line-save", Action::InstantReplay, "Hotkey: a clip of what just happened, as long as Clip length. Starts instant replay when it is off."),
             chord("line-tag", Action::Mark, "Hotkey: marks what just happened in the session being kept. Needs Keep the whole session."),
@@ -4799,6 +4800,7 @@ const SOURCE: &[&str] = &["Whole screen", "Game window"];
 const CORNER: &[&str] = &["Off", "Top left", "Top right", "Bottom left", "Bottom right"];
 const INDICATOR: &[&str] = &["Off", "Pill", "Compact", "Dot", "Colored", "Card", "At the top edge"];
 const FRAME: &[&str] = &["As recorded", "Landscape 16:9", "Vertical 9:16", "Square 1:1"];
+const REPLAY_SIZE: &[&str] = &["Original size", "1080p", "720p"];
 const CLIP_SIZE: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 const LAYOUT: &[&str] = &["Panels", "Top bar", "Bottom bar", "Floating"];
 const GLASS: &[&str] = &["Off", "Frosted glass", "Liquid Glass", "Custom"];

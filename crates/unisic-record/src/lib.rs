@@ -29,6 +29,7 @@ pub mod preview;
 #[cfg(target_os = "linux")]
 pub mod pw;
 pub mod replay;
+pub mod shrink;
 pub mod source;
 pub mod trim;
 #[cfg(any(windows, test))]

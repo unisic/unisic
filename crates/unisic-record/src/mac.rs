@@ -245,7 +245,7 @@ pub struct Sck {
 }
 
 impl Sck {
-    pub fn open(target: &Target, cursor: bool, fps: u32) -> Result<Self, String> {
+    pub fn open(target: &Target, cursor: bool, fps: u32, side: u32) -> Result<Self, String> {
         unisic_capture::screen_access()?;
         let content = content()?;
         // A window by itself, whatever covers it or wherever it goes; its frame sizes it.
@@ -262,12 +262,19 @@ impl Sck {
             Target::Window { of, at, .. } => window(of, *at)?,
             Target::Picked => window(&[], Some(unisic_capture::active_window(false).ok_or("no active window")?))?,
         };
-        let px = |v: i32| ((v as f64) * scale).round().max(2.) as usize;
-        let config = config(px(rect[2]), px(rect[3]), cursor, fps);
+        let px = |v: i32| ((v as f64) * scale).round().max(2.) as u32;
+        let (width, height) = (px(rect[2]), px(rect[3]));
+        let small = crate::shrink::fit(width, height, side);
+        let (width, height) = small.unwrap_or((width, height));
+        let config = config(width as usize, height as usize, cursor, fps);
         if let Target::Area { .. } = target {
             let points = CGRect::new(CGPoint::new(f64::from(rect[0] - monitor[0]), f64::from(rect[1] - monitor[1])), CGSize::new(f64::from(rect[2]), f64::from(rect[3])));
             // SAFETY: a setter of the new configuration.
             unsafe { config.setSourceRect(points) };
+            if small.is_some() {
+                // SAFETY: as above.
+                unsafe { config.setScalesToFit(true) };
+            }
         } else {
             // A window resized keeps the recording's size: its picture is fitted in.
             // SAFETY: a setter of the new configuration.

@@ -12,17 +12,16 @@ use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_BOX, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{IDXGIAdapter, IDXGIDevice};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 use windows::core::{Interface, factory};
 
-use super::pack_rows;
+use super::gpu::{self, GpuShrink};
+use crate::shrink::fit;
 use crate::source::{Frame, FrameSource, PixelFormat};
 
 /// Two buffers: one being read back while the compositor fills the other.
@@ -41,6 +40,10 @@ pub struct Wgc {
     pool_size: SizeInt32,
     /// Reused while the window keeps its size; remade only when it changes.
     staging: Option<(ID3D11Texture2D, [u32; 2])>,
+    /// The shorter side asked for, 0 for the window's own; `small` while the card does it.
+    side: u32,
+    card_shrinks: bool,
+    small: Option<GpuShrink>,
     min_gap: Duration,
     last: Option<Instant>,
 }
@@ -48,7 +51,8 @@ pub struct Wgc {
 impl Wgc {
     /// `window` is an HWND. Fails where the API is missing (before Windows 10 1903) or the
     /// window cannot be captured; the caller then records the window's place on the desktop.
-    pub fn open(window: usize, cursor: bool, fps: u32) -> Result<Self, String> {
+    /// Frames the card cannot bring down to `side` come whole.
+    pub fn open(window: usize, cursor: bool, fps: u32, side: u32) -> Result<Self, String> {
         let window = HWND(window as *mut _);
         let fail = |what: &str, e: windows::core::Error| format!("{what}: {e}");
         if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
@@ -79,7 +83,7 @@ impl Wgc {
             // (pointer in, yellow border on), which is no reason to give up the window.
             let _ = session.SetIsCursorCaptureEnabled(cursor);
             let _ = session.SetIsBorderRequired(false);
-            let this = Self { window, device, ctx, winrt_device, pool, session, pool_size, staging: None, min_gap: Duration::from_secs(1) / fps.clamp(1, 60) / 2, last: None };
+            let this = Self { window, device, ctx, winrt_device, pool, session, pool_size, staging: None, side, card_shrinks: side > 0, small: None, min_gap: Duration::from_secs(1) / fps.clamp(1, 60) / 2, last: None };
             this.session.StartCapture().map_err(|e| fail("StartCapture", e))?;
             Ok(this)
         }
@@ -95,46 +99,37 @@ impl Wgc {
         if w == 0 || h == 0 {
             return Ok(false);
         }
+        let to = fit(w, h, self.side).filter(|_| self.card_shrinks);
+        if let Some(to) = to {
+            let to = <[u32; 2]>::from(to);
+            if self.small.as_ref().is_none_or(|s| (s.from, s.to) != ([w, h], to)) {
+                // The old one goes first: only one set of textures is ever held.
+                self.small = None;
+                self.small = GpuShrink::new(&self.device, [w, h], to).inspect_err(|e| unisic_log::warn(&format!("recording: the graphics card does not shrink the frames: {e}"))).ok();
+            }
+            match self.small.as_ref().map(|s| s.run(&self.ctx, texture, 0, 0, &mut frame.data)) {
+                Some(Ok(())) => {
+                    (frame.width, frame.height, frame.format) = (to[0], to[1], PixelFormat::Bgrx);
+                    return Ok(true);
+                }
+                // From here on the frames go out whole, for `Scaled` around this source.
+                _ => (self.small, self.card_shrinks) = (None, false),
+            }
+        }
         let staging = match &self.staging {
             Some((staging, size)) if *size == [w, h] => staging.clone(),
             _ => {
-                let desc = D3D11_TEXTURE2D_DESC {
-                    Width: w,
-                    Height: h,
-                    MipLevels: 1,
-                    ArraySize: 1,
-                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                    Usage: D3D11_USAGE_STAGING,
-                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                    ..Default::default()
-                };
                 // The old one goes first: only one staging texture is ever held.
                 self.staging = None;
-                let mut made = None;
-                // SAFETY: `desc` describes a valid staging texture; the out-pointer is a local.
-                unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut made)) }.map_err(|e| format!("CreateTexture2D: {e}"))?;
-                let made = made.ok_or("CreateTexture2D made no texture")?;
+                let made = gpu::texture(&self.device, [w, h], 0).map_err(|e| format!("CreateTexture2D: {e}"))?;
                 self.staging = Some((made.clone(), [w, h]));
                 made
             }
         };
         let area = D3D11_BOX { left: 0, top: 0, front: 0, right: w, bottom: h, back: 1 };
-        let row = w as usize * 4;
-        frame.data.resize(row * h as usize, 0);
-        // SAFETY: the mapped rows are read inside Map/Unmap, RowPitch bytes apart, `h` of them.
-        unsafe {
-            self.ctx.CopySubresourceRegion(&staging, 0, 0, 0, 0, texture, 0, Some(&area));
-            let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-            self.ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map)).map_err(|e| format!("Map: {e}"))?;
-            if map.pData.is_null() {
-                self.ctx.Unmap(&staging, 0);
-                return Err("Map gave no pixels".into());
-            }
-            let pitch = map.RowPitch as usize;
-            pack_rows(&mut frame.data, std::slice::from_raw_parts(map.pData.cast::<u8>(), pitch * (h as usize - 1) + row), pitch, row);
-            self.ctx.Unmap(&staging, 0);
-        }
+        // SAFETY: both textures are of this device; the area lies in the frame's.
+        unsafe { self.ctx.CopySubresourceRegion(&staging, 0, 0, 0, 0, texture, 0, Some(&area)) };
+        gpu::read_back(&self.ctx, &staging, [w, h], &mut frame.data).map_err(|e| format!("Map: {e}"))?;
         // The alpha of a window's picture is not always opaque (rounded corners); the recording is.
         (frame.width, frame.height, frame.format) = (w, h, PixelFormat::Bgrx);
         Ok(true)

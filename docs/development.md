@@ -343,6 +343,12 @@ crates/page-*           one crate per page: capture, record, clips, edit, histor
   it to be stopped and started again. The port restarts a running ring with the change
   once it settles (600 ms); the seconds the old ring held are dropped, since its tracks
   differ from the new ring's.
+- **Instant replay in 1080p or 720p.** The original always keeps the full size and only the
+  trim window makes a clip smaller. The port makes the frames smaller before the encoder
+  gets them (`source::open`'s `side`). KWin's region cast and ScreenCaptureKit render them
+  smaller. On Windows a shader does it, so only the small picture is read back from the
+  card; a frame the card cannot do, or one GDI had a part in, is averaged on the processor.
+  X11, the portal (GNOME) and a window's cast on KDE are always averaged there.
 - **Clips of several lengths.** The original saves one length. The port has four more
   hotkeys (`clip-1` to `clip-4`), each with a length of its own, and the ring keeps as
   much as the longest one with keys needs; the ring is on disk, so this costs no memory.

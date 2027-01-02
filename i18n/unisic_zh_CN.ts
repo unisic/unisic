@@ -15471,6 +15471,22 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
 
 星标（收藏）的截图会保留，记录和文件都保留。</translation>
     </message>
+    <message>
+        <source>Replay resolution</source>
+        <translation>回放分辨率</translation>
+    </message>
+    <message>
+        <source>Original size</source>
+        <translation>原始大小</translation>
+    </message>
+    <message>
+        <source>A smaller picture is less work for the computer and takes less disk space.</source>
+        <translation>画面越小，电脑的负担越轻，占用的磁盘空间也越少。</translation>
+    </message>
+    <message>
+        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>这是画面较短的一边，因此宽屏仍是宽屏。本来就更小的屏幕或窗口保持自己的大小。较小的画面舍去的细节无法在剪辑中恢复。更改后即时回放会重新启动，之前保留的内容会丢失。</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

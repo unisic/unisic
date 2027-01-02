@@ -15,10 +15,9 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{E_ACCESSDENIED, HMODULE, POINT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_FLAG, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_BOX, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE, DXGI_ERROR_SESSION_DISCONNECTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
     IDXGIAdapter1, IDXGIFactory1, IDXGIOutput, IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
@@ -34,8 +33,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::Interface;
 
-use super::{Rect, contains, cursor_id, cursor_pixels, holds, pack_rows, patch_area, pointer_extent, recorded};
+use super::gpu::{GpuShrink, read_back, texture};
+use super::{Rect, contains, cursor_id, cursor_pixels, holds, patch_area, pointer_extent, recorded};
 use crate::overlay::{PointerSample, Sprite, now_ns};
+use crate::shrink::{Shrink, fit, shrink_pointer};
 use crate::source::{Frame, FrameSource, PixelFormat};
 
 fn virtual_desktop() -> Rect {
@@ -151,6 +152,8 @@ enum Opened {
 
 enum Grabbed {
     NewFrame,
+    /// Already as small as the recording is to be.
+    Small,
     Unchanged,
     Lost,
 }
@@ -165,10 +168,12 @@ struct Dxgi {
     ctx: ID3D11DeviceContext,
     dup: IDXGIOutputDuplication,
     staging: ID3D11Texture2D,
+    shrink: Option<GpuShrink>,
 }
 
 impl Dxgi {
-    fn open(rect: Rect) -> Opened {
+    /// With `small` the card makes the frames that size, where it can.
+    fn open(rect: Rect, small: Option<(u32, u32)>) -> Opened {
         // SAFETY: COM calls on objects this function owns; every result is checked.
         unsafe {
             let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return Opened::Never };
@@ -184,14 +189,14 @@ impl Dxgi {
                     if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY && desc.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
                         return Opened::Never;
                     }
-                    return Self::open_output(&adapter, &output, rect, [d.left, d.top]);
+                    return Self::open_output(&adapter, &output, rect, [d.left, d.top], small);
                 }
             }
         }
         Opened::Never
     }
 
-    unsafe fn open_output(adapter: &IDXGIAdapter1, output: &IDXGIOutput, rect: Rect, origin: [i32; 2]) -> Opened {
+    unsafe fn open_output(adapter: &IDXGIAdapter1, output: &IDXGIOutput, rect: Rect, origin: [i32; 2], small: Option<(u32, u32)>) -> Opened {
         // SAFETY: the caller's objects are live; out-pointers are locals.
         unsafe {
             // The device must live on the output's own adapter, or DuplicateOutput fails on hybrid-GPU laptops.
@@ -207,32 +212,21 @@ impl Dxgi {
             if dup.GetDesc().ModeDesc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
                 return Opened::Never;
             }
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: rect[2] as u32,
-                Height: rect[3] as u32,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                Usage: D3D11_USAGE_STAGING,
-                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                ..Default::default()
-            };
-            let mut staging = None;
-            match (dev.CreateTexture2D(&desc, None, Some(&mut staging)), staging) {
-                (Ok(()), Some(staging)) => Opened::Yes(Dxgi { rect, origin, pointer_visible: false, ctx, dup, staging }),
-                _ => Opened::Never,
+            let size = [rect[2] as u32, rect[3] as u32];
+            let shrink = small.and_then(|to| GpuShrink::new(&dev, size, to.into()).inspect_err(|e| unisic_log::warn(&format!("recording: the graphics card does not shrink the frames: {e}"))).ok());
+            match texture(&dev, size, 0) {
+                Ok(staging) => Opened::Yes(Dxgi { rect, origin, pointer_visible: false, ctx, dup, staging, shrink }),
+                Err(_) => Opened::Never,
             }
         }
     }
 
     /// Duplication hands out a frame only when the desktop presented; the very first acquire
     /// is a pointer-only update with an all-black image, so frames without a present are
-    /// skipped and the caller seeds from GDI.
-    fn grab(&mut self, dst: &mut [u8]) -> Grabbed {
+    /// skipped and the caller seeds from GDI. `whole` asks for the full size in any case.
+    fn grab(&mut self, dst: &mut Vec<u8>, whole: bool) -> Grabbed {
         let [x, y, w, h] = self.rect;
-        // SAFETY: the frame is released on every path after a successful acquire; the mapped
-        // rows are read inside Map/Unmap, RowPitch bytes apart, `h` of them.
+        // SAFETY: the frame is released on every path after a successful acquire.
         unsafe {
             let (mut info, mut resource) = (DXGI_OUTDUPL_FRAME_INFO::default(), None::<IDXGIResource>);
             match self.dup.AcquireNextFrame(0, &mut info, &mut resource) {
@@ -249,17 +243,15 @@ impl Dxgi {
             let texture = resource.and_then(|r| r.cast::<ID3D11Texture2D>().ok()).filter(|_| info.LastPresentTime != 0);
             if let Some(texture) = texture {
                 let (left, top) = ((x - self.origin[0]) as u32, (y - self.origin[1]) as u32);
-                let area = D3D11_BOX { left, top, front: 0, right: left + w as u32, bottom: top + h as u32, back: 1 };
-                self.ctx.CopySubresourceRegion(&self.staging, 0, 0, 0, 0, &texture, 0, Some(&area));
-                let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-                if self.ctx.Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut map)).is_err() || map.pData.is_null() {
-                    let _ = self.dup.ReleaseFrame();
-                    return Grabbed::Lost;
-                }
-                let (pitch, row) = (map.RowPitch as usize, w as usize * 4);
-                pack_rows(dst, std::slice::from_raw_parts(map.pData.cast::<u8>(), pitch * (h as usize - 1) + row), pitch, row);
-                self.ctx.Unmap(&self.staging, 0);
-                out = Grabbed::NewFrame;
+                let (read, grabbed) = match self.shrink.as_ref().filter(|_| !whole) {
+                    Some(shrink) => (shrink.run(&self.ctx, &texture, left, top, dst), Grabbed::Small),
+                    None => {
+                        let area = D3D11_BOX { left, top, front: 0, right: left + w as u32, bottom: top + h as u32, back: 1 };
+                        self.ctx.CopySubresourceRegion(&self.staging, 0, 0, 0, 0, &texture, 0, Some(&area));
+                        (read_back(&self.ctx, &self.staging, [w as u32, h as u32], dst), Grabbed::NewFrame)
+                    }
+                };
+                out = if read.is_ok() { grabbed } else { Grabbed::Lost };
             }
             let _ = self.dup.ReleaseFrame();
             out
@@ -343,6 +335,9 @@ fn render_cursor(cursor: HCURSOR) -> Option<(Sprite, [i32; 2])> {
 
 pub struct Grab {
     rect: Rect,
+    /// The size the frames go out in when it is not the area's own.
+    small: Option<(u32, u32)>,
+    shrink: Shrink,
     gdi: Option<Gdi>,
     dxgi: Option<Dxgi>,
     /// Duplication served this area, or may once the desktop is back.
@@ -373,12 +368,13 @@ pub struct Grab {
 impl Grab {
     /// `rect` in physical desktop pixels; the part of it on the virtual desktop is recorded.
     /// With `pointer` the pointer is sampled for the recorder to draw. Opened and used on
-    /// one thread: the DCs belong to it.
-    pub fn open(rect: Rect, pointer: bool, fps: u32) -> Result<Self, String> {
+    /// one thread: the DCs belong to it. `side` as in `source::open`.
+    pub fn open(rect: Rect, pointer: bool, fps: u32, side: u32) -> Result<Self, String> {
         // SAFETY: sets this thread's DPI awareness, so every coordinate is a physical pixel.
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let rect = recorded(rect, virtual_desktop())?;
-        let (dxgi, dxgi_possible) = match Dxgi::open(rect) {
+        let small = fit(rect[2] as u32, rect[3] as u32, side);
+        let (dxgi, dxgi_possible) = match Dxgi::open(rect, small) {
             Opened::Yes(d) => (Some(d), true),
             Opened::NotNow => (None, true),
             Opened::Never => (None, false),
@@ -390,6 +386,8 @@ impl Grab {
         let min_gap = Duration::from_secs(1) / fps.clamp(1, 60) / 2;
         Ok(Self {
             rect,
+            small,
+            shrink: Shrink::default(),
             gdi,
             dxgi,
             dxgi_possible,
@@ -429,7 +427,7 @@ impl FrameSource for Grab {
 
         if self.dxgi.is_none() && self.dxgi_possible && now >= self.dxgi_retry_at {
             let mut wait = DXGI_WAIT;
-            match Dxgi::open(self.rect) {
+            match Dxgi::open(self.rect, self.small) {
                 Opened::Yes(d) => {
                     if self.dxgi_wait > DXGI_WAIT {
                         unisic_log::info("recording: desktop duplication is back");
@@ -471,15 +469,15 @@ impl FrameSource for Grab {
         let patch = patch.filter(|_| !self.dxgi.as_ref().is_some_and(|d| d.pointer_visible));
 
         let mut back = std::mem::take(&mut self.back);
-        back.resize(w as usize * h as usize * 4, 0);
-        let mut fresh = false;
+        let (mut fresh, mut is_small) = (false, false);
         if let Some(dxgi) = &mut self.dxgi {
-            match dxgi.grab(&mut back) {
+            match dxgi.grab(&mut back, patch.is_some()) {
                 // A frame that cannot be patched would carry the pointer: the previous one is kept.
                 Grabbed::NewFrame => match patch {
                     Some(area) => fresh = self.gdi().is_some_and(|g| g.grab_area(&mut back, area)),
                     None => (fresh, self.gdi) = (true, None),
                 },
+                Grabbed::Small => (fresh, is_small, self.gdi) = (true, true, None),
                 Grabbed::Unchanged => {}
                 Grabbed::Lost => {
                     // A mode switch is usually over by the next tick.
@@ -488,12 +486,19 @@ impl FrameSource for Grab {
             }
         }
         if !fresh && (self.dxgi.is_none() || !self.seeded) {
+            back.resize(w as usize * h as usize * 4, 0);
             fresh = self.gdi().is_some_and(|g| g.grab(&mut back));
         }
         if fresh {
             self.seeded = true;
-            std::mem::swap(&mut frame.data, &mut back);
-            (frame.width, frame.height, frame.format) = (w as u32, h as u32, PixelFormat::Bgrx);
+            let whole = (w as u32, h as u32);
+            match self.small.filter(|_| !is_small) {
+                // GDI took part in this one, or the card could not shrink it.
+                Some(small) => self.shrink.run(&back, whole, &mut frame.data, small),
+                None => std::mem::swap(&mut frame.data, &mut back),
+            }
+            (frame.width, frame.height) = self.small.unwrap_or(whole);
+            frame.format = PixelFormat::Bgrx;
         }
         self.back = back;
 
@@ -521,7 +526,9 @@ impl FrameSource for Grab {
     }
 
     fn pointer(&mut self) -> Vec<PointerSample> {
-        std::mem::take(&mut self.samples)
+        let mut samples = std::mem::take(&mut self.samples);
+        shrink_pointer(&mut samples, self.small.map_or(1., |(w, _)| f64::from(w) / f64::from(self.rect[2])));
+        samples
     }
 
     fn pointer_apart(&self) -> bool {

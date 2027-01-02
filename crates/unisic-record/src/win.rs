@@ -6,6 +6,8 @@
 #[cfg(windows)]
 pub mod audio;
 #[cfg(windows)]
+mod gpu;
+#[cfg(windows)]
 pub mod grab;
 #[cfg(windows)]
 pub mod hooks;

@@ -15897,6 +15897,22 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
 
 Oznaczone (ulubione) zrzuty są zachowywane, zarówno wpis, jak i plik.</translation>
     </message>
+    <message>
+        <source>Replay resolution</source>
+        <translation>Rozdzielczość powtórki</translation>
+    </message>
+    <message>
+        <source>Original size</source>
+        <translation>Oryginalny rozmiar</translation>
+    </message>
+    <message>
+        <source>A smaller picture is less work for the computer and takes less disk space.</source>
+        <translation>Mniejszy obraz to mniej pracy dla komputera i mniej miejsca na dysku.</translation>
+    </message>
+    <message>
+        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>To krótszy bok obrazu, więc szeroki ekran zostaje szeroki. Ekran lub okno, które już jest mniejsze, zachowuje swój rozmiar. Klip nie odzyska szczegółów, które mniejszy obraz pomija. Zmiana uruchamia powtórki od nowa, a to, co dotąd zebrały, przepada.</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

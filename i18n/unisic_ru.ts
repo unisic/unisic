@@ -15897,6 +15897,22 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
 
 Снимки со звёздочкой (избранные) сохраняются вместе с файлами.</translation>
     </message>
+    <message>
+        <source>Replay resolution</source>
+        <translation>Разрешение повтора</translation>
+    </message>
+    <message>
+        <source>Original size</source>
+        <translation>Исходный размер</translation>
+    </message>
+    <message>
+        <source>A smaller picture is less work for the computer and takes less disk space.</source>
+        <translation>Чем меньше изображение, тем меньше нагрузка на компьютер и место на диске.</translation>
+    </message>
+    <message>
+        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Это короткая сторона изображения, поэтому широкий экран остаётся широким. Экран или окно, которые и так меньше, сохраняют свой размер. Детали, которых нет в уменьшенном изображении, в клипе не вернуть. Изменение перезапускает мгновенный повтор, и всё, что он хранил, пропадает.</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

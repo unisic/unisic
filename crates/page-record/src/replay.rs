@@ -178,7 +178,7 @@ fn window_exists(pids: &[u32]) -> Result<(), String> {
 }
 
 /// What the ring takes from the settings when it starts and cannot change while it runs.
-const RING_KEYS: [&str; 12] = ["clipSystemAudio", "clipMicrophone", "clipSystemVolume", "clipMicrophoneVolume", "microphoneSource", "recordAppAudioApps", "separateAudioTracks", "clipKeystrokes", "clipSource", "videoQualityPercent", "videoCompression", "videoEncoder"];
+const RING_KEYS: [&str; 13] = ["clipSystemAudio", "clipMicrophone", "clipSystemVolume", "clipMicrophoneVolume", "microphoneSource", "recordAppAudioApps", "separateAudioTracks", "clipKeystrokes", "clipSource", "replayShortSide", "videoQualityPercent", "videoCompression", "videoEncoder"];
 
 fn ring_settings(cx: &App) -> Vec<String> {
     let mut all: Vec<String> = RING_KEYS.iter().map(|name| format!("{:?}", settings::get(cx).get(name))).collect();
@@ -351,6 +351,7 @@ fn begin(auto: bool, cx: &mut App) {
     crate::warn_silent_mic(&options.audio, cx);
     options.keystrokes = settings::flag(cx, "clipKeystrokes");
     options.replay_secs = ring_need(cx);
+    let short_side = settings::int(cx, "replayShortSide").max(0) as u32;
     let (keep_session, auto_marks) = (settings::flag(cx, "clipKeepSession"), settings::flag(cx, "clipAutoMarks"));
     let (clips, sessions) = (clip_folder(cx), session_folder(cx));
     let seconds = if keep_session { 3600 } else { options.replay_secs };
@@ -382,7 +383,7 @@ fn begin(auto: bool, cx: &mut App) {
                 Target::Area { rect, screen, .. } if rect == screen => Some(*screen),
                 _ => None,
             };
-            Ok::<_, String>((Recorder::start(move || source::open(&target, Backend::Auto, cursor, fps), Output::Replay, clips, options), screen))
+            Ok::<_, String>((Recorder::start(move || source::open(&target, Backend::Auto, cursor, fps, short_side), Output::Replay, clips, options), screen))
         }
         .await;
         let (recorder, screen) = match started {
@@ -745,6 +746,8 @@ mod tests {
                 ("cursorHighlight", "true", true),
                 ("cursorHighlightColor", "#0000ff", true),
                 ("videoQualityPercent", "71", true),
+                ("replayShortSide", "720", true),
+                ("clipShortSide", "720", false),
                 ("videoCompression", "3", true),
                 ("videoEncoder", "software", true),
                 ("clipSessionDirectory", "/a", false),

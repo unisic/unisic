@@ -15888,6 +15888,22 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
 
 Las capturas destacadas (favoritas) se conservan, tanto la entrada como el archivo.</translation>
     </message>
+    <message>
+        <source>Replay resolution</source>
+        <translation>Resolución de la repetición</translation>
+    </message>
+    <message>
+        <source>Original size</source>
+        <translation>Tamaño original</translation>
+    </message>
+    <message>
+        <source>A smaller picture is less work for the computer and takes less disk space.</source>
+        <translation>Una imagen más pequeña da menos trabajo al ordenador y ocupa menos espacio en disco.</translation>
+    </message>
+    <message>
+        <source>This is the shorter side of the picture, so a wide screen stays wide. A screen or window that is already smaller keeps its own size. A clip cannot get back the detail a smaller picture leaves out. A change restarts instant replay, and what it held so far is dropped.</source>
+        <translation>Es el lado más corto de la imagen, así que una pantalla ancha sigue siendo ancha. Una pantalla o ventana que ya es más pequeña conserva su tamaño. Un clip no recupera los detalles que una imagen más pequeña deja fuera. Un cambio reinicia la repetición instantánea y se pierde lo que guardaba hasta entonces.</translation>
+    </message>
 </context>
 <context>
     <name>Compression</name>

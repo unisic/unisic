@@ -461,7 +461,7 @@ async fn run(request: Request, owner: Option<AnyWindowHandle>, session: &Entity<
     let (cursor, fps, countdown) = (options.pointer(), options.fps(output), options.countdown_secs.min(10));
     let cue = cx.update(|cx| unisic_shell::sound::has_start_cue(cx));
     let options = Options { hold: cue, ..options };
-    let recorder = Recorder::start(move || source::open(&target, backend, cursor, fps), output, path, options);
+    let recorder = Recorder::start(move || source::open(&target, backend, cursor, fps, 0), output, path, options);
     session.update(cx, |s, cx| {
         (s.preparing, s.recorder) = (false, Some(recorder));
         cx.notify();

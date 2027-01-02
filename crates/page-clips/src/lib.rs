@@ -16,6 +16,7 @@ const SOURCES: &[&str] = &["Whole screen", "Game window"];
 const AUTO: &[&str] = &["Off", "When Unisic starts", "While a game is running"];
 const STYLES: &[&str] = &["Pill", "Compact", "Dot", "Colored", "Card", "At the top edge"];
 const FRAMES: &[&str] = &["As recorded", "16:9", "9:16", "1:1"];
+const REPLAY_SIZES: &[&str] = &["Original size", "1080p", "720p"];
 const SIZES: &[&str] = &["As recorded", "1080p", "720p", "480p"];
 // The value each combo entry stores, in the order of the lists above.
 const SOURCE_IDS: &[&str] = &["screen", "window"];
@@ -75,7 +76,19 @@ impl ClipsPage {
                 mini_switch(id, settings::flag(cx, name)).aria_label(label).on_click(|_: &ClickEvent, _, cx| settings::toggle(cx, name)),
             )
         };
-        let size = SIZE_IDS.iter().position(|&v| v == settings::int(cx, "clipShortSide")).unwrap_or(0);
+        // `options` start as SIZE_IDS does.
+        let size_row = |id: &'static str, label: &'static str, options: &'static [&'static str], name: &'static str| {
+            let at = SIZE_IDS.iter().position(|&v| v == settings::int(cx, name)).unwrap_or(0);
+            inspector_row(
+                label,
+                "",
+                combo_box(id, options, at)
+                    .label(|_, o| option(o))
+                    .on_select(move |&ix: &usize, _, cx| settings::set(cx, name, SIZE_IDS[ix]))
+                    .aria_label(label)
+                    .w(px(combo_w(options, 130.))),
+            )
+        };
 
         inspector("clipsAside")
             .aria_label(tr("Clip options"))
@@ -95,6 +108,7 @@ impl ClipsPage {
                         SOURCE_IDS,
                         combo_w(SOURCES, 150.),
                     ))
+                    .child(size_row("replaySize", tr("Replay resolution"), REPLAY_SIZES, "replayShortSide"))
                     .child(labeled(tr("Start instant replay automatically"), combo("auto", tr("Start instant replay automatically"), AUTO, "instantReplayAuto", AUTO_IDS).w_full()))
                     .child(switch("systemAudio", tr("System audio in clips"), "clipSystemAudio"))
                     .child(switch("mic", tr("Microphone in clips"), "clipMicrophone"))
@@ -126,15 +140,7 @@ impl ClipsPage {
                         FRAME_IDS,
                         combo_w(FRAMES, 130.),
                     ))
-                    .child(inspector_row(
-                        tr("Default clip size"),
-                        "",
-                        combo_box("size", SIZES, size)
-                            .label(|_, o| option(o))
-                            .on_select(|&ix: &usize, _, cx| settings::set(cx, "clipShortSide", SIZE_IDS[ix]))
-                            .aria_label(tr("Default clip size"))
-                            .w(px(combo_w(SIZES, 130.))),
-                    ))
+                    .child(size_row("size", tr("Default clip size"), SIZES, "clipShortSide"))
                     .child(button("allClipSettings", tr("All clip settings"), "", Variant::Tonal, true).w_full().on_click(|_, window, cx| open_settings("Clips", "", window, cx))),
             )
     }

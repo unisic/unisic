@@ -13,6 +13,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 
 ### English
 **Improved**
+- Instant replay in 1080p or 720p
 - Built-in upload servers: only those that work without setup
 - Linux: a Flatpak and a tar.gz archive beside the AppImage
 - Linux: a Flatpak repository, so `flatpak update` updates Unisic
@@ -25,6 +26,7 @@ that heading to the version when it is released. Within a section, the `### Engl
 
 ### Polski
 **Ulepszone**
+- Powtórki w 1080p albo 720p
 - Wbudowane serwery wysyłania: tylko te, które działają bez ustawiania
 - Linux: Flatpak i archiwum tar.gz obok AppImage
 - Linux: repozytorium Flatpaka, więc `flatpak update` aktualizuje Unisic

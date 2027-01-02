@@ -25,7 +25,7 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | CLI | Command line and batch modes | 126 | 98 | 0 | 0 | 28 | 85 | 11 |
 | Pages A | Main window and the Capture and Edit pages | 71 | 69 | 0 | 0 | 2 | 32 | 21 |
 | Pages B | Record and Clips pages | 87 | 86 | 0 | 0 | 1 | 23 | 24 |
-| Settings A | Settings: General, Capture, Recording, Clips panes | 109 | 103 | 0 | 0 | 6 | 94 | 3 |
+| Settings A | Settings: General, Capture, Recording, Clips panes | 110 | 103 | 0 | 0 | 7 | 95 | 3 |
 | Settings B | Settings: page chrome, Editor, After capture, Notifications, Appearance, Hotkeys panes, hidden settings | 156 | 156 | 0 | 0 | 0 | 112 | 18 |
 | Editor | Editor and annotation tools | 131 | 130 | 0 | 0 | 1 | 114 | 10 |
 | Overlay | Region overlay | 102 | 99 | 1 | 0 | 2 | 73 | 25 |
@@ -38,7 +38,7 @@ Sizes in the gap list: **S** is up to a day, **M** a few days, **L** a new subsy
 | Notify | Capture card, notifications, toasts and sounds | 80 | 78 | 0 | 0 | 2 | 35 | 24 |
 | Shell | Shell: tray, first run, updates, themes, languages, accessibility, settings files, diagnostics | 103 | 101 | 0 | 0 | 2 | 75 | 28 |
 | Developer | Developer pane and smoke tests | 203 | 201 | 0 | 0 | 2 | 139 | 114 |
-| **All parts** | | **1799** | **1732** | **1** | **0** | **66** | **1155** | **414** |
+| **All parts** | | **1800** | **1732** | **1** | **0** | **67** | **1156** | **414** |
 
 Of 1799 rows, 96% are done, 1 is partial, none missing and 4% not applicable. 64% name a test and 23% need a manual run on a real desktop. The partial row: scrolling capture on GNOME Shell, which was never run there. The not applicable rows are the port's own additions and what Qt alone had. Recounted on 2026-12-17 after sound from every output and a track per application, again after the parts of a track in the trim window, after the ring's restart on a settings change, and after the Discord presence and the game controller. Recounted on 2026-12-25 after the Windows rows were run in a Windows 11 VM.
 
@@ -695,6 +695,7 @@ The first four Settings panes: every setting row (the setting, its default, the 
 | Start automatically (instantReplayAuto, off, launch or game) | src/Settings.h:686, qml/pages/SettingsPage.qml:2648-2657 | crates/unisic-settings/src/defs.rs:124, crates/page-settings/src/lib.rs:3127-3133, crates/page-record/src/game.rs:61, crates/page-record/src/game.rs:70 | done | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:4075) |
 | Replay length (instantReplaySeconds, 30 s, 10 to 3600) | src/Settings.h:682, qml/pages/SettingsPage.qml:2661-2665 | crates/unisic-settings/src/defs.rs:123, crates/page-settings/src/lib.rs:3134, crates/page-record/src/replay.rs:95 | done | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:4075) |
 | What to record (clipSource, screen or window) | src/Settings.h:738, qml/pages/SettingsPage.qml:2668-2677 | crates/unisic-settings/src/defs.rs:148, crates/page-settings/src/lib.rs:3135-3141, crates/page-record/src/replay.rs:158 | done | `every_bound_row_names_a_setting_its_control_can_hold` (crates/page-settings/src/lib.rs:4075) |
+| Replay resolution (replayShortSide, the original size, 1080p or 720p; also on the Clips page) | none | crates/unisic-settings/src/defs.rs, crates/page-settings/src/lib.rs, crates/page-clips/src/lib.rs, crates/page-record/src/replay.rs, crates/unisic-record/src/shrink.rs, crates/unisic-record/src/win/gpu.rs | not applicable (port-only addition) | `the_shorter_side_gets_the_size_and_nothing_grows` (crates/unisic-record/src/shrink.rs) |
 | Save clip hotkey (hotkeyInstantReplay) | src/Settings.h:751-752, qml/pages/SettingsPage.qml:2680-2688 | crates/unisic-settings/src/defs.rs:153 (Meta+Shift+I), crates/unisic-shell/src/hotkeys.rs:84 (bound from the setting), crates/page-settings/src/lib.rs:3142-3147, crates/page-settings/src/lib.rs:2620-2633 (without a shortcut backend or a desktop store only the hotkey rows go, the replay status above them stays) | done | `hotkeys_default_to_the_originals_and_an_unbound_one_stays_unbound` (crates/unisic-settings/src/tests.rs:29), `without_a_hotkey_backend_only_the_hotkey_rows_go` (crates/page-settings/src/lib.rs:4273) |
 | Instant replay on/off hotkey (hotkeyReplayToggle, none) | src/Settings.h:750, qml/pages/SettingsPage.qml:2689-2697 | crates/unisic-settings/src/defs.rs:152, crates/page-settings/src/lib.rs:3148, crates/unisic-shell/src/lib.rs:88 | done | manual: needs the portal or a desktop shortcut backend |
 | Controller buttons among the Save clip shortcuts (gamepadInstantReplay, Home+RB, on Windows Select+RB) | none | crates/unisic-settings/src/defs.rs:206, crates/page-settings/src/lib.rs:3367-3373, crates/unisic-shell/src/gamepad.rs:69-108 | not applicable (port-only addition) | `a_chord_fires_on_the_press_that_completes_it` (crates/unisic-shell/src/gamepad.rs:547) |

@@ -133,6 +133,8 @@ settings! {
     bool separate_audio_tracks set_separate_audio_tracks "separateAudioTracks" "audio/separateTracks" = true;
     str video_encoder set_video_encoder "videoEncoder" "video/encoder" = "auto";
     int instant_replay_seconds set_instant_replay_seconds "instantReplaySeconds" "video/instantReplaySeconds" = 30, 10..=3600;
+    // The shorter side of the replay's picture in pixels, 0 for the screen's own.
+    int replay_short_side set_replay_short_side "replayShortSide" "video/replayShortSide" = 0, 0..=i32::MAX;
     // The lengths of the clips the four clip hotkeys save.
     int clip_length_1 set_clip_length_1 "clipLength1" "clips/length1" = 30, 10..=3600;
     int clip_length_2 set_clip_length_2 "clipLength2" "clips/length2" = 60, 10..=3600;

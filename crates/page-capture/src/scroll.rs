@@ -469,7 +469,7 @@ impl Frames {
             }
             let scale = spot.size.0 as f64 / spot.geometry[2].max(1) as f64;
             let target = Target::Area { rect: area, screen: spot.geometry, scale, name: spot.name.clone(), monitors: spot.monitors.clone() };
-            match source::open(&target, Backend::Portal, Pointer::Hidden, FPS) {
+            match source::open(&target, Backend::Portal, Pointer::Hidden, FPS, 0) {
                 Ok(s) => Ok(stream(s)),
                 Err(e) if e == "cancelled" => Ok(None),
                 Err(e) => Err(e),
@@ -479,7 +479,7 @@ impl Frames {
         #[cfg(windows)]
         {
             let _ = (x11, spot);
-            unisic_record::win::grab::Grab::open(area, false, FPS).map(|g| Some(Frames::Stream(Box::new(g), Received::default())))
+            unisic_record::win::grab::Grab::open(area, false, FPS, 0).map(|g| Some(Frames::Stream(Box::new(g), Received::default())))
         }
         #[cfg(not(any(target_os = "linux", windows)))]
         {

@@ -15960,6 +15960,10 @@ Les captures en favori (étoilées) sont conservées, aussi bien l’entrée que
         <translation>Détection automatique des zones de fenêtre</translation>
     </message>
     <message>
+        <source>“System” asks the system where the panels and controls of an app are. Not every app tells it, and on a Mac it finds whole windows only. “Visual” looks for boxes in the picture under the pointer, so it works with any app but can miss one or pick a wrong one. “Automatic” uses both.</source>
+        <translation>« Système » demande au système où se trouvent les panneaux et les contrôles d’une application. Toutes ne l’indiquent pas, et sur un Mac seules les fenêtres entières sont trouvées. « Visuel » cherche des cadres dans l’image sous le pointeur : cela marche avec toute application, mais peut en manquer un ou choisir le mauvais. « Automatique » utilise les deux.</translation>
+    </message>
+    <message>
         <source>Also highlight panels, toolbars and controls inside windows.</source>
         <translation>Met également en surbrillance les panneaux, barres d’outils et contrôles dans les fenêtres.</translation>
     </message>

@@ -7,6 +7,8 @@
 **Fixed**
 - **Shortcuts on every key of your keyboard layout**: keys a US keyboard does not have, such as `^`, `ù`, `é` or `²` on a French one, could be picked for a shortcut but were then reported as taken by another application. They work now. When no key on your layout types the character, the message says that. On Linux a dead key such as `^` still goes by the name of the US key in its place. Not tried on a real Windows PC or a Mac yet.
 - **Instant replay with a graphics card that refuses its settings**: Unisic now tries the encoder of the card with the same settings and picture size the replay uses, and takes another one or the processor when that fails. Before, a short small test could pass and the replay then stop with an error such as "No capable devices found".
+- **Settings explain how window areas are detected**: the question mark beside "Auto-detect window areas" opened an empty window. It now says what System, Visual and Automatic do.
+- **Editor options in the side panel line up**: the size of a step marker, the zoom of the magnifier and the font of a text were pushed 7 pixels to the right, past the edge of the panel for the first two.
 
 ### Polski
 **Ulepszone**
@@ -15,6 +17,8 @@
 **Naprawione**
 - **Skróty na każdym klawiszu Twojego układu**: klawisze, których nie ma klawiatura amerykańska, jak `^`, `ù`, `é` czy `²` na francuskiej, dało się wybrać do skrótu, ale potem pojawiał się komunikat, że zajął je inny program. Teraz działają. Gdy żaden klawisz w układzie nie daje danego znaku, komunikat mówi właśnie to. Na Linuksie martwy klawisz, jak `^`, dalej nosi nazwę klawisza amerykańskiego z tego samego miejsca. Jeszcze niesprawdzone na prawdziwym Windowsie ani Macu.
 - **Powtórki przy karcie graficznej, która odrzuca ich ustawienia**: Unisic sprawdza teraz koder karty z tymi samymi ustawieniami i rozmiarem obrazu, których używa powtórka, a gdy to się nie uda, bierze inny koder albo procesor. Wcześniej krótka próba na małym obrazie mogła się udać, a powtórka potem kończyła się błędem, na przykład „No capable devices found”.
+- **Ustawienia wyjaśniają wykrywanie obszarów w oknie**: znak zapytania przy „Automatyczne wykrywanie obszarów w oknie” otwierał puste okno. Teraz mówi, co robią opcje Systemowy, Wizualne i Automatyczne.
+- **Opcje edytora w panelu bocznym są równo ułożone**: rozmiar znacznika kroku, powiększenie lupy i czcionka tekstu były przesunięte o 7 pikseli w prawo, a dwa pierwsze wychodziły poza krawędź panelu.
 
 ## 0.9.0-beta1
 

@@ -15969,6 +15969,10 @@ Oznaczone (ulubione) zrzuty są zachowywane, zarówno wpis, jak i plik.</transla
         <translation>Automatyczne wykrywanie obszarów w oknie</translation>
     </message>
     <message>
+        <source>“System” asks the system where the panels and controls of an app are. Not every app tells it, and on a Mac it finds whole windows only. “Visual” looks for boxes in the picture under the pointer, so it works with any app but can miss one or pick a wrong one. “Automatic” uses both.</source>
+        <translation>„Systemowy” pyta system, gdzie są panele i kontrolki programu. Nie każdy program je podaje, a na Macu znajduje tylko całe okna. „Wizualne” szuka ramek na obrazie pod wskaźnikiem, więc działa z każdym programem, ale może coś pominąć albo wybrać źle. „Automatyczne” korzysta z obu sposobów.</translation>
+    </message>
+    <message>
         <source>Also highlight panels, toolbars and controls inside windows.</source>
         <translation>Podświetlaj także panele, paski narzędzi i kontrolki wewnątrz okien.</translation>
     </message>

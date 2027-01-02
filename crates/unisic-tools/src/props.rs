@@ -261,7 +261,7 @@ pub fn dividers(cell: Cell, props: &[Prop], variant: Variant, mode: HighlightMod
         Cell::Color => (false, false),
         Cell::Opacity => (false, !inspector && (show_width(props, mode) || has(Prop::Fill))),
         Cell::PillStroke | Cell::BarStroke => (false, has(Prop::Width) && has(Prop::Fill)),
-        Cell::StepSize | Cell::Zoom | Cell::Font => (has(Prop::Stroke), false),
+        Cell::StepSize | Cell::Zoom | Cell::Font => (!inspector && has(Prop::Stroke), false),
         Cell::Presets => (!inspector, false),
         Cell::WidthSlider | Cell::ArrowSegments | Cell::Blur | Cell::Fill | Cell::Radius | Cell::TextDress => (false, false),
     }
@@ -1266,6 +1266,7 @@ mod tests {
         assert_eq!(dividers(Color, context_props(Tool::Highlight, None), Pill, Mode::Rect, false), (false, true));
         assert_eq!((of(Tool::Pen, BarStroke, Bar), of(Tool::Rect, BarStroke, Bar), of(Tool::Rect, PillStroke, Pill)), ((false, false), (false, true), (false, true)));
         assert_eq!((of(Tool::Step, StepSize, Bar), of(Tool::Text, Font, Bar)), ((true, false), (true, false)));
+        assert_eq!((of(Tool::Step, StepSize, Inspector), of(Tool::Magnify, Zoom, Inspector), of(Tool::Text, Font, Inspector)), ((false, false), (false, false), (false, false)));
         assert_eq!((of(Tool::Pen, Presets, Bar), of(Tool::Pen, Presets, Pill), of(Tool::Pen, Presets, Inspector)), ((true, false), (true, false), (false, false)));
         assert_eq!(of(Tool::Spotlight, SpotlightShape, Bar), (false, true));
     }

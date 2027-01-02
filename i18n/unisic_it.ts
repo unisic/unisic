@@ -15960,6 +15960,10 @@ Le catture con stella (preferite) vengono conservate, sia la voce che il file.</
         <translation>Rileva automaticamente le aree della finestra</translation>
     </message>
     <message>
+        <source>“System” asks the system where the panels and controls of an app are. Not every app tells it, and on a Mac it finds whole windows only. “Visual” looks for boxes in the picture under the pointer, so it works with any app but can miss one or pick a wrong one. “Automatic” uses both.</source>
+        <translation>«Sistema» chiede al sistema dove si trovano i pannelli e i controlli di un’app. Non tutte lo indicano, e su un Mac trova solo finestre intere. «Visivo» cerca riquadri nell’immagine sotto il puntatore, quindi funziona con qualsiasi app, ma può saltarne uno o scegliere quello sbagliato. «Automatico» usa entrambi.</translation>
+    </message>
+    <message>
         <source>Also highlight panels, toolbars and controls inside windows.</source>
         <translation>Evidenzia anche pannelli, barre degli strumenti e controlli all’interno delle finestre.</translation>
     </message>

@@ -15543,6 +15543,10 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
         <translation>自动检测窗口区域</translation>
     </message>
     <message>
+        <source>“System” asks the system where the panels and controls of an app are. Not every app tells it, and on a Mac it finds whole windows only. “Visual” looks for boxes in the picture under the pointer, so it works with any app but can miss one or pick a wrong one. “Automatic” uses both.</source>
+        <translation>“系统”会向系统查询应用的面板和控件位置。并非所有应用都会提供，在 Mac 上只能找到整个窗口。“视觉”在指针下方的画面中查找方框，因此适用于任何应用，但可能漏掉或选错。“自动”同时使用两种方式。</translation>
+    </message>
+    <message>
         <source>Also highlight panels, toolbars and controls inside windows.</source>
         <translation>同时高亮显示窗口内的面板、工具栏和控件。</translation>
     </message>

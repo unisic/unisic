@@ -15969,6 +15969,10 @@ Starred (favorite) captures are kept, both the entry and the file.</source>
         <translation>Автоопределение областей в окне</translation>
     </message>
     <message>
+        <source>“System” asks the system where the panels and controls of an app are. Not every app tells it, and on a Mac it finds whole windows only. “Visual” looks for boxes in the picture under the pointer, so it works with any app but can miss one or pick a wrong one. “Automatic” uses both.</source>
+        <translation>«Система» спрашивает у системы, где находятся панели и элементы управления программы. Не каждая программа их сообщает, а на Mac находятся только целые окна. «Визуально» ищет рамки на изображении под указателем, поэтому работает с любой программой, но может что-то пропустить или выбрать не то. «Автоматически» использует оба способа.</translation>
+    </message>
+    <message>
         <source>Also highlight panels, toolbars and controls inside windows.</source>
         <translation>Подсвечивать также панели, панели инструментов и элементы внутри окон.</translation>
     </message>

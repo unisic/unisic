@@ -15960,6 +15960,10 @@ Mit Stern markierte (favorisierte) Aufnahmen bleiben erhalten, Eintrag und Datei
         <translation>Fensterbereiche automatisch erkennen</translation>
     </message>
     <message>
+        <source>“System” asks the system where the panels and controls of an app are. Not every app tells it, and on a Mac it finds whole windows only. “Visual” looks for boxes in the picture under the pointer, so it works with any app but can miss one or pick a wrong one. “Automatic” uses both.</source>
+        <translation>„System“ fragt das System, wo die Bereiche und Bedienelemente einer App liegen. Nicht jede App meldet sie, und auf einem Mac werden nur ganze Fenster gefunden. „Visuell“ sucht im Bild unter dem Mauszeiger nach Rechtecken. Das geht mit jeder App, kann aber etwas übersehen oder das Falsche wählen. „Automatisch“ nutzt beides.</translation>
+    </message>
+    <message>
         <source>Also highlight panels, toolbars and controls inside windows.</source>
         <translation>Auch Panels, Werkzeugleisten und Steuerelemente innerhalb von Fenstern hervorheben.</translation>
     </message>

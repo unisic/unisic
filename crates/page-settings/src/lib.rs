@@ -3598,7 +3598,7 @@ const CAPTURE: &[Group] = &[
                 "Hover a window in the selection overlay to highlight it, and click to capture it.",
                 Ctl::Switch(true),
             )
-            .more().set(Bind::Flag("detectWindows")).needs("?window-detect").hint("GNOME Wayland hides window geometry from apps. Supporting this on GNOME requires a GNOME Shell extension — contributions welcome."),
+            .set(Bind::Flag("detectWindows")).needs("?window-detect").hint("GNOME Wayland hides window geometry from apps. Supporting this on GNOME requires a GNOME Shell extension — contributions welcome."),
             row(
                 "select-rectangular",
                 "Auto-detect window areas",

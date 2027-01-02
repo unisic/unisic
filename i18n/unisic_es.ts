@@ -15960,6 +15960,10 @@ Las capturas destacadas (favoritas) se conservan, tanto la entrada como el archi
         <translation>Detectar áreas de ventana automáticamente</translation>
     </message>
     <message>
+        <source>“System” asks the system where the panels and controls of an app are. Not every app tells it, and on a Mac it finds whole windows only. “Visual” looks for boxes in the picture under the pointer, so it works with any app but can miss one or pick a wrong one. “Automatic” uses both.</source>
+        <translation>«Sistema» pregunta al sistema dónde están los paneles y controles de una aplicación. No todas lo indican, y en un Mac solo encuentra ventanas completas. «Visual» busca recuadros en la imagen bajo el puntero, así que funciona con cualquier aplicación, pero puede pasar alguno por alto o elegir uno equivocado. «Automático» usa ambos.</translation>
+    </message>
+    <message>
         <source>Also highlight panels, toolbars and controls inside windows.</source>
         <translation>Resalta también paneles, barras de herramientas y controles dentro de las ventanas.</translation>
     </message>
